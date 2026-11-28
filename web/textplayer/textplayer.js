@@ -15,7 +15,7 @@
 
   // Semantic version of this module, its only copy: the title and TextPlayer.version
   // show it. Bump it with every change and add a CHANGELOG.md entry (CI checks).
-  const VERSION = "0.4.0";
+  const VERSION = "0.5.0";
 
   const DEFAULTS = {
     links: "a[data-tp]",                 // CSS selector or an array of <a> elements
@@ -26,13 +26,16 @@
     width: 70,                           // inner width of the window, in columns
     bufferTarget: 60,                    // seconds buffered ahead that count as a full "Buf"
     spectrum: true,                      // spectrum analyzer under "Buf" (same-origin audio only)
-    spectrumRows: 16,                    // segments per bar (a segment is about a third of a line)
+    spectrumRows: 18,                    // segments per bar (a segment is about a third of a line)
     spectrumCookie: "tp_spectrum",       // cookie that keeps the A key choice (shown / hidden)
     spectrumTheme: "classic",            // analyzer colors: an id from TextPlayer.themes
     spectrumThemeCookie: "tp_spectrum_theme", // cookie that keeps the T key choice (theme id)
-    engine: null,                        // { wasm, worklet }: URLs of the WebAssembly engine
+    visualizer: "spectrum",              // the analyzer's mode: an id from TextPlayer.visualizers
+    visualizerCookie: "tp_visualizer",   // cookie that keeps the V key choice (mode id)
+    engine: null,                        // { wasm, worklet, silence }: URLs of the WebAssembly engine
     gapless: true,                       // with the engine: the next track follows without a gap
     gaplessCookie: "tp_gapless",         // cookie that keeps the choice in the options (O key)
+    artwork: "",                         // image URL for the system's "now playing" (media session)
   };
 
   // The H key help, in the page's language. Each row: the keys, what they do (wrapped
@@ -47,7 +50,8 @@
         ["↑ ↓", "seek a minute forward / back"],
         ["S", "pause / resume"],
         ["+ -", "volume up / down"],
-        ["A", "show / hide the spectrum analyzer"],
+        ["A", "show / hide the analyzer"],
+        ["V  Shift+V", "next / previous analyzer mode: spectrum, bars, scope, VU meter, stars"],
         ["T  Shift+T", "next / previous color theme of the analyzer"],
         ["O", "options: gapless playback, the analyzer and its theme; O or Esc closes them"],
         ["H", "this help; H or Esc closes it"],
@@ -64,7 +68,8 @@
         ["↑ ↓", "перемотка на минуту вперёд / назад"],
         ["S", "пауза / продолжить"],
         ["+ -", "громче / тише"],
-        ["A", "показать / спрятать анализатор спектра"],
+        ["A", "показать / спрятать анализатор"],
+        ["V  Shift+V", "следующий / предыдущий режим анализатора: спектр, столбики, осциллограф, VU-метр, звёзды"],
         ["T  Shift+T", "следующая / предыдущая цветовая тема анализатора"],
         ["O", "настройки: бесшовное воспроизведение, анализатор и его тема; закрыть — O или Esc"],
         ["H", "эта справка; закрыть — H или Esc"],
@@ -81,7 +86,8 @@
         ["↑ ↓", "перемотка на хвилину вперед / назад"],
         ["S", "пауза / продовжити"],
         ["+ -", "гучніше / тихіше"],
-        ["A", "показати / сховати аналізатор спектра"],
+        ["A", "показати / сховати аналізатор"],
+        ["V  Shift+V", "наступний / попередній режим аналізатора: спектр, стовпчики, осцилограф, VU-метр, зорі"],
         ["T  Shift+T", "наступна / попередня кольорова тема аналізатора"],
         ["O", "налаштування: безшовне відтворення, аналізатор і його тема; закрити — O або Esc"],
         ["H", "ця довідка; закрити — H або Esc"],
@@ -93,13 +99,13 @@
   HELP.ua = HELP.uk;                    // the country code is a common mistake for the language
   // The O key options, in the page's language.
   const OPTIONS = {
-    en: { title: "Options", gapless: "Gapless playback", spectrum: "Spectrum analyzer", theme: "Analyzer theme",
+    en: { title: "Options", gapless: "Gapless playback", spectrum: "Analyzer", mode: "Analyzer mode", theme: "Analyzer theme",
       on: "on", off: "off", shown: "shown", hidden: "hidden", na: "not available",
       keys: "↑↓ select   ←→ Space change   O Esc close" },
-    ru: { title: "Настройки", gapless: "Бесшовное воспроизведение", spectrum: "Анализатор спектра", theme: "Тема анализатора",
+    ru: { title: "Настройки", gapless: "Бесшовное воспроизведение", spectrum: "Анализатор", mode: "Режим анализатора", theme: "Тема анализатора",
       on: "вкл", off: "выкл", shown: "показан", hidden: "скрыт", na: "недоступно",
       keys: "↑↓ выбор   ←→ пробел изменить   O Esc закрыть" },
-    uk: { title: "Налаштування", gapless: "Безшовне відтворення", spectrum: "Аналізатор спектра", theme: "Тема аналізатора",
+    uk: { title: "Налаштування", gapless: "Безшовне відтворення", spectrum: "Аналізатор", mode: "Режим аналізатора", theme: "Тема аналізатора",
       on: "увімк", off: "вимк", shown: "показано", hidden: "приховано", na: "недоступно",
       keys: "↑↓ вибір   ←→ пробіл змінити   O Esc закрити" },
   };
@@ -111,6 +117,19 @@
     else lines.push(w.length > n ? fit(w, n) : w);
     return lines;
   }, []);
+
+  // The analyzer's modes, switched with V (Shift+V back). All are as high as the
+  // spectrum (its thin LED lines plus padding), so switching never moves the window. The
+  // LED spectrum packs `spectrumRows` thin lines; the other modes draw `rows` full lines
+  // with no padding, their line height made to fill the same box (about 0.92–1.05em,
+  // within the frame's "║": taller lines would leave gaps in the frame).
+  const VISUALIZERS = [
+    { id: "spectrum", name: "Spectrum", rows: 0 },
+    { id: "bars", name: "Bars", rows: 8 },
+    { id: "scope", name: "Scope", rows: 8 },
+    { id: "vu", name: "VU", rows: 8 },
+    { id: "stars", name: "Stars", rows: 8 },
+  ];
 
   // Color themes of the spectrum analyzer, switched with T (Shift+T back). A theme
   // colors each line of segments by its height f (0 at the bottom .. 1 at the top):
@@ -156,8 +175,36 @@
 /* spectrum analyzer: segments of LED bars. The whole analyzer is one inline block
    with its own, tight line height: a segment is "▂" (a quarter of a cell), so the
    segments come thick with thin gaps; the frame's "║" overlap and stay one line. */
-.tp-win .tp-specbox { display: inline-block; vertical-align: top; line-height: .42em;
-  padding: .3em 0 .35em; }
+.tp-win .tp-specbox { display: inline-block; vertical-align: top; line-height: 0;
+  pointer-events: none; }  /* its text overflows its lines upwards, over the progress bar */
+/* the drawing, and a frame-only gap line above and below it, each a block of its own
+   line height (padding would leave the frame broken: the "║" overflow covers thin
+   lines, not padding). The gaps differ: the separator below draws its line in the
+   middle of its own line, so the space under the drawing looks larger than its gap. */
+.tp-win .tp-specin { display: inline-block; vertical-align: top; }
+/* a filled cell of the bars: a box exactly one line high, so neighbouring lines neither
+   overlap nor leave seams, as glyphs taller than these lines did */
+.tp-win .tp-px { display: inline-block; vertical-align: top; height: 1lh; }
+/* VU bars: a dotted track (like ░) 1.35 lines high, centered on its line, level with the
+   labels beside it (the negative margins keep its line one line high: it reaches into
+   the blank lines around); the level and the held peak laid over it. The track itself
+   never moves or resizes, so its dots stand still. */
+.tp-win .tp-vu { display: inline-block; vertical-align: top; position: relative; height: 1.35lh;
+  margin: -.175lh 0; background-image: radial-gradient(rgb(255 255 255 / .6) 40%, transparent 45%);
+  background-size: .25em .25em; }
+.tp-win .tp-vu > span { position: absolute; top: 0; bottom: 0; }
+.tp-win .tp-gap { display: inline-block; vertical-align: top; line-height: var(--tp-gap, .3em); }
+/* a Braille dot cell: fonts often take these from a fallback font of another width,
+   which would push the frame out of line; a cell of exactly one column keeps it. Its
+   own font: macOS's fallback (Apple Braille) draws every cell's unraised dots too, as
+   rings, so a thin line looked like a band; Noto Sans Symbols 2 and DejaVu draw the
+   raised dots only. The page loads the first (Google Fonts) if it wants it. */
+.tp-win .tp-bc { display: inline-block; width: 1ch; height: 1lh; vertical-align: top; }
+/* the dot itself in that font; the cell keeps the window's font, as 1ch is measured in
+   the element's own font (in the Braille font it is another width), and is exactly one
+   line high, as a font with taller ascenders would make the line taller */
+.tp-win .tp-bc > span {
+  font-family: var(--tp-braille-font, "Noto Sans Symbols 2", "DejaVu Sans Mono", "DejaVu Sans", sans-serif); }
 `;
 
   // Browser name for the "Decoder:" line.
@@ -227,7 +274,7 @@
   // properties, methods and events the player uses.
   const PACE = 120;                     // seconds of compressed audio kept ahead
   const CHUNK = 512 * 1024;             // bytes per range request: about 20 s at 192 kbps
-  function wasmAudio(cfg) {             // cfg: { wasm, worklet, gapless, next(), fail() }
+  function wasmAudio(cfg) {             // cfg: { wasm, worklet, silence, gapless, next(), fail() }
     const ev = new EventTarget();
     const fire = (type) => ev.dispatchEvent(new Event(type));
     const AC = global.AudioContext || global.webkitAudioContext;
@@ -236,6 +283,11 @@
     try { ctx = new AC({ sampleRate: 44100, latencyHint: "playback" }); } catch { ctx = new AC(); }
     const gain = ctx.createGain();
     gain.connect(ctx.destination);
+    // Media keys and the system's "now playing" go to the page's media session, which
+    // only exists while a media element plays: Web Audio alone has none. A silent file
+    // (from the site, so media-src 'self' allows it) loops beside the engine for that.
+    const keep = cfg.silence ? new Audio(cfg.silence) : null;
+    if (keep) keep.loop = true;
     let node = null, port = null, dead = false;
     const queue = [];                    // messages sent before the worklet is up
     const post = (m, transfer = []) => (port ? port.postMessage(m, transfer) : queue.push([m, transfer]));
@@ -426,18 +478,21 @@
         if (ended && cur) start(cur.url, 0);
         paused = false;
         post({ t: "resume" });
+        if (keep) keep.play().catch(() => {});
         fire("play");
         return Promise.all([ctx.resume(), ready]).then(() => {});
       },
       pause() {
         paused = true;
         post({ t: "pause" });
+        if (keep) keep.pause();
         fire("pause");
       },
       // the analyser listens to the worklet's output (before the volume)
       tap(an) { if (node) node.connect(an); else taps.push(an); },
       destroy() {
         dead = true;
+        if (keep) { keep.pause(); keep.removeAttribute("src"); }
         stop(cur);
         stop(next);
         cur = next = null;
@@ -475,7 +530,7 @@
       && global.AudioWorkletNode && global.WebAssembly && links.every((a) => /\.mp3$/i.test(new URL(a.href, global.location.href).pathname));
     let audio = canEngine ? wasmAudio({
       // the visitor's choice from the options (cookie) over the page's default
-      wasm: o.engine.wasm, worklet: o.engine.worklet,
+      wasm: o.engine.wasm, worklet: o.engine.worklet, silence: o.engine.silence,
       gapless: readCookie(o.gaplessCookie) ? readCookie(o.gaplessCookie) === "1" : o.gapless,
       next: () => (cur + 1 < links.length ? links[cur + 1].href : null),
       fail: () => {
@@ -508,6 +563,12 @@
         : g);
     };
     const sep = () => `<span class="tp-fr">╟${"─".repeat(W)}╢</span>`;
+    // gaps above and below the analyzer, em (see .tp-gap), measured to look the same:
+    // the LED segments sit at the bottom of their thin lines, so the spectrum needs
+    // more below; the full-line modes need more above (the separator's line is in the
+    // middle of its own line, which already leaves space below)
+    const gaps = () => (spec.viz.rows ? [0.4, 0] : [0.05, 0.35]);   // the same sum: the same height
+    const gapLine = (em) => `<span class="tp-gap tp-fr" style="--tp-gap:${em}em">║${" ".repeat(W)}║</span>`;
     // A separator with labels: `center` in the middle (the open panel's title), `right`
     // near the right end (a theme's name): ╟──── Options ──────── Fire ─╢. Without
     // room for both, the right one is left out.
@@ -586,11 +647,13 @@
         row(seg(audio.paused ? "║" : "►", "tp-lb tp-st"), L(" " + ct + " "),
             seg(bar(audio.currentTime / dur, pw), "tp-lb tp-slider", 'data-act="seek"'), L(" " + dt)),
         // the analyzer belongs to the playback section: no separator above it
-        ...(spec.on && spec.shown ? [`<span class="tp-specbox">${Array.from({ length: spec.rows }, (_, r) =>
-          `<span class="tp-fr">║</span> <span class="tp-spec">${spec.line(r)}</span> <span class="tp-fr">║</span>`).join("\n")}</span>`] : []),
+        // the analyzer: a gap line (frame only), the drawing, a gap line: the same space
+        // above it as below
+        ...(spec.on && spec.shown ? [`<span class="tp-specbox">${gapLine(gaps()[0])}\n<span class="tp-specin" style="line-height:${spec.lineHeight()}em">${spec.draw().map((l) =>
+          `<span class="tp-fr">║</span> <span class="tp-spec">${l}</span> <span class="tp-fr">║</span>`).join("\n")}</span>\n${gapLine(gaps()[1])}</span>`] : []),
         // above the help or the options their title; for a second after T, the theme's name
         sepWith(helpShown ? help.title : optsShown ? optsText.title : "",
-          spec.on && spec.shown && spec.named ? THEMES[spec.theme].name : ""),
+          spec.on && spec.shown && spec.named ? spec.flash : ""),
         // Esc is in the help: the line has no room left for it next to O
         ...(helpShown ? helpRows() : optsShown ? optsRows() : [row(...keys(["Spc", "next"], ["P", "prev"],
           ["←→↑↓", "seek"], ["S", "pause"], ["+-", "vol"], ["O", "opts"], ["H", "help"]))]),
@@ -598,38 +661,197 @@
       ].join("\n");
     }
 
-    // --- spectrum analyzer ----------------------------------------------------
-    // Web Audio: the element feeds an AnalyserNode. Routing an element through Web
+    // --- analyzer (visualizers) -----------------------------------------------------
+    // Web Audio: the sound feeds an AnalyserNode (spectrum, the mono wave) and, through a
+    // channel splitter, one per channel (the VU meter). Routing an element through Web
     // Audio is for good, and audio from another origin (without CORS) would then come
     // out silent, so it is used only when every link is on this site.
+    //
+    // Every mode draws into the same box (`spec.rows` lines of the spectrum's tight
+    // height): modes drawn with Braille dots or text use fewer, taller lines that add up
+    // to the same height, so switching modes never moves the window.
     const spec = {
       on: o.spectrum && sameOrigin && !!(global.AudioContext || global.webkitAudioContext),
       shown: readCookie(o.spectrumCookie) !== "0",   // the A key; shown unless turned off
       // the T key: the remembered theme, else the option's, else the first one
       theme: [readCookie(o.spectrumThemeCookie), o.spectrumTheme]
         .map((id) => THEMES.findIndex((t) => t.id === id)).find((i) => i >= 0) ?? 0,
+      // the V key: the remembered mode, else the option's, else the spectrum
+      mode: [readCookie(o.visualizerCookie), o.visualizer]
+        .map((id) => VISUALIZERS.findIndex((v) => v.id === id)).find((i) => i >= 0) ?? 0,
       rows: o.spectrumRows,
       // a bar is 2 columns, bars 1 apart: as many as fit the inner width (23 at 70),
       // so the spectrum lines up with the text above it, edge to edge
       bands: Math.floor((W - 1) / 3),
-      named: 0,                             // timer while the theme's name is shown
+      flash: "", named: 0,                  // a name shown for a second (T, V), its timer
       levels: null,                         // per band, 0..rows
       peaks: null, held: null,              // peak level per band, when it was reached
-      ctx: null, an: null, data: null, raf: 0, last: 0,
-      // one text line of the bars, row r from the top: colored "▂▂" segments
-      line(r) {
-        const t = this.rows - r;            // the level this line lights at
-        const color = THEMES[this.theme].color(t / this.rows);
-        const cells = [];
-        for (let b = 0; b < this.bands; b++) {
-          const level = this.levels ? Math.round(this.levels[b]) : 0;
-          const peak = this.peaks ? Math.round(this.peaks[b]) : 0;
-          // a bar up to its level, and above it the hanging peak segment
-          cells.push(level >= t || (peak === t && peak > level) ? "▂▂" : "  ");
+      bass: 0, loud: 0,                     // 0..1: the low bands, all bands (the starfield)
+      vu: [{ rms: -96, peak: -96, held: 0 }, { rms: -96, peak: -96, held: 0 }],
+      gain: { scope: 0.3 },                 // auto-gain of the scope, smoothed
+      fx: { stars: null },                  // the starfield's stars
+      dt: 0,                                // seconds since the last frame (0 before the first)
+      ctx: null, an: null, anL: null, anR: null, data: null, wave: null, waveL: null, waveR: null,
+      raf: 0, last: 0,
+      get viz() { return VISUALIZERS[this.mode]; },
+      lines() { return this.viz.rows || this.rows; },
+      // every mode fills the height of the spectrum's thin lines
+      lineHeight() { return this.viz.rows ? (this.rows * 0.42) / this.viz.rows : 0.42; },
+      color(f) { return THEMES[this.theme].color(Math.min(1, Math.max(0, f))); },
+      // the current mode as HTML lines of W - 2 columns
+      draw() {
+        const n = this.lines();
+        if (!this.an) return Array.from({ length: n }, () => " ".repeat(W - 2));
+        return DRAW[this.viz.id](this, n);
+      },
+    };
+    const COLS = W - 2;
+    const span = (color, text) => (text.trim() ? `<span style="color:${color}">${esc(text)}</span>` : text);
+    const center = (html, len) => {           // `len` visible columns centered in W - 2
+      const left = Math.floor((COLS - len) / 2);
+      return " ".repeat(left) + html + " ".repeat(Math.max(0, COLS - len - left));
+    };
+    // A line of cells, each a character and a level 0..1 (its color from the theme):
+    // runs of one color go into one span. Levels are rounded to 16 steps for that.
+    function cells(list) {
+      let html = "", run = "", q = -1;
+      const flush = () => { if (run) html += q < 0 ? run : span(spec.color(q / 15), run); run = ""; };
+      for (const [ch, v] of list) {
+        const k = ch === " " ? -1 : Math.round(Math.min(1, Math.max(0, v)) * 15);
+        if (k !== q) { flush(); q = k; }
+        run += ch;
+      }
+      flush();
+      return html;
+    }
+    // Braille: a grid of dots (2 × 4 per cell) as text lines; `color(row)` per line.
+    // Each dot cell is kept one column wide (see .tp-bc).
+    function braille(dots, cols, n, color) {
+      const bit = [[0x01, 0x08], [0x02, 0x10], [0x04, 0x20], [0x40, 0x80]];
+      const out = [];
+      for (let r = 0; r < n; r++) {
+        let line = "";
+        for (let c = 0; c < cols; c++) {
+          let v = 0;
+          for (let y = 0; y < 4; y++) for (let x = 0; x < 2; x++) if (dots[(r * 4 + y) * cols * 2 + c * 2 + x]) v |= bit[y][x];
+          line += v ? `<span class="tp-bc"><span>${String.fromCharCode(0x2800 + v)}</span></span>` : " ";
         }
-        // bars centered in the inner width: the spare columns split left and right
-        const bars = cells.join(" "), left = Math.floor((W - 2 - bars.length) / 2);
-        return `<span style="color:${color}">${(" ".repeat(left) + bars).padEnd(W - 2)}</span>`;
+        out.push(line.trim() ? `<span style="color:${color(r)}">${line}</span>` : line);
+      }
+      return out;
+    }
+    const DRAW = {
+      // LED bars of "▂▂" segments with peak hold
+      spectrum(s, n) {
+        const out = [];
+        for (let r = 0; r < n; r++) {
+          const t = n - r;                    // the level this line lights at
+          const row = [];
+          for (let b = 0; b < s.bands; b++) {
+            const level = Math.round(s.levels[b] / s.rows * n), peak = Math.round(s.peaks[b] / s.rows * n);
+            // a bar up to its level, and above it the hanging peak segment
+            row.push(level >= t || (peak === t && peak > level) ? "▂▂" : "  ");
+          }
+          const bars = row.join(" ");
+          out.push(center(span(s.color(t / n), bars), bars.length));
+        }
+        return out;
+      },
+      // the same bands as solid bars: boxes with one vertical gradient of the theme over
+      // the whole drawing (each line shifted to its place, so the color runs on smoothly
+      // from line to line), the top cell filled only as far as the level reaches
+      bars(s, n) {
+        const grad = `linear-gradient(to top, ${Array.from({ length: 9 }, (_, i) => s.color(i / 8)).join(", ")})`;
+        const out = [];
+        for (let r = 0; r < n; r++) {
+          const k = n - 1 - r;                // this line covers heights k..k+1
+          let html = "";
+          for (let b = 0; b < s.bands; b++) {
+            const part = Math.max(0, Math.min(1, s.levels[b] / s.rows * n - k));
+            if (b) html += " ";
+            if (part < 0.04) { html += "  "; continue; }
+            // over a part-filled cell the window's own background hides the top
+            const mask = part < 1 ? `linear-gradient(var(--tp-bg, #aaa) ${((1 - part) * 100).toFixed(1)}%, transparent 0), ` : "";
+            const size = part < 1 ? "100% 100%, " : "";
+            const at = part < 1 ? "0 0, " : "";
+            html += `<span class="tp-px" style="width:2ch;background:${mask}${grad};background-size:${size}100% ${n}lh;background-position:${at}0 -${r}lh"></span>`;
+          }
+          out.push(center(html, s.bands * 3 - 1));
+        }
+        return out;
+      },
+      // an oscilloscope: one thin line of the wave in Braille dots, steady on a rising
+      // zero crossing; each column the mean of its samples (no aliasing)
+      scope(s, n) {
+        const w = COLS * 2, h = n * 4, d = s.wave, dots = new Uint8Array(w * h);
+        let start = 0;
+        for (let i = 1; i < d.length / 2; i++) if (d[i - 1] < 0 && d[i] >= 0) { start = i; break; }
+        let peak = 0;
+        for (let i = 0; i < d.length; i++) peak = Math.max(peak, Math.abs(d[i]));
+        s.gain.scope += (Math.max(0.05, peak) - s.gain.scope) * 0.1;
+        // zero on a row of dots (not between two): silence is one thin line, not a band
+        // of two rows flickering with the faintest noise
+        const len = Math.min(d.length - start, 1024), step = len / w, mid = Math.floor(h / 2);
+        let prev = null;
+        for (let x = 0; x < w; x++) {
+          let sum = 0, k = 0;
+          for (let i = Math.floor(x * step); i < Math.floor((x + 1) * step) || k === 0; i++, k++) sum += d[start + i];
+          const y = Math.min(h - 1, Math.round(mid - Math.max(-1, Math.min(1, sum / k / s.gain.scope)) * (mid - 1)));
+          // joined to the last point: a line, not scattered dots
+          const [a, b] = prev === null ? [y, y] : [Math.min(prev, y), Math.max(prev, y)];
+          for (let yy = a; yy <= b; yy++) dots[yy * w + x] = 1;
+          prev = y;
+        }
+        // the darker half of the theme: a trace on a dark screen, brighter at its swings
+        const half = (n - 1) / 2 || 1;
+        return braille(dots, COLS, n, (r) => s.color(0.05 + 0.4 * Math.abs(r - half) / half));
+      },
+      // left and right levels (RMS, VU-like ballistics) with peak hold, and a dB scale
+      vu(s, n) {
+        const label = 3, tail = 7, bw = COLS - label - tail, lo = -48;   // "L  " … " -12dB"
+        const pos = (db) => Math.round(Math.min(1, Math.max(0, (db - lo) / -lo)) * bw);
+        // the theme across the whole bar: a filled part shows the colors of its place
+        const grad = `linear-gradient(to right, ${Array.from({ length: 9 }, (_, i) => s.color(i / 8)).join(", ")})`;
+        const bar = (ch, i) => {
+          const v = s.vu[i], fill = pos(v.rms), pk = Math.min(bw, pos(v.peak));
+          // the level over the track; the held peak half a column, in its place's color
+          let html = `<span class="tp-vu" style="width:${bw}ch">`;
+          if (fill > 0) html += `<span style="left:0;width:${fill}ch;background:${grad};background-size:${bw}ch 100%"></span>`;
+          if (pk > fill) html += `<span style="left:${pk - 1}ch;width:.5ch;background:${s.color((pk - 1) / bw)}"></span>`;
+          html += "</span>";
+          const db = v.rms <= lo ? "  -∞" : String(Math.round(v.rms)).padStart(4);
+          return `${ch}  ${html} ${esc(db)}dB`;
+        };
+        let scale = " ".repeat(bw);
+        for (const db of [-40, -30, -20, -10, -6, -3, 0]) {
+          const t = String(db), at = Math.min(bw - t.length, Math.max(0, pos(db) - Math.ceil(t.length / 2)));
+          scale = scale.slice(0, at) + t + scale.slice(at + t.length);
+        }
+        // in the middle of the box: as far from the progress line as from the keys
+        const blank = " ".repeat(COLS);
+        // the scale a line under R, raised a third of a line towards the bars
+        const lines = [bar("L", 0), blank, bar("R", 1), blank,
+          `<span class="tp-fr" style="position:relative;top:-.35lh">${" ".repeat(label)}${esc(scale)}${" ".repeat(tail)}</span>`];
+        // the odd spare line goes above: the separator below adds half a line of its own
+        const top = Math.ceil((n - lines.length) / 2);
+        return Array.from({ length: n }, (_, r) => lines[r - top] ?? blank);
+      },
+      // a starfield driven by the music: faster when louder, kicked by the bass
+      stars(s, n) {
+        const fx = s.fx, count = 140;
+        const spawn = (far) => ({ x: Math.random() * 2 - 1, y: Math.random() * 2 - 1, z: far ? 1 : Math.random() });
+        if (!fx.stars) fx.stars = Array.from({ length: count }, () => spawn(false));
+        const speed = 0.08 + 0.9 * s.loud * s.loud + 0.6 * s.bass;
+        const grid = Array.from({ length: n }, () => new Array(COLS).fill(null));
+        for (const st of fx.stars) {
+          st.z -= speed * s.dt;
+          // a cell is about twice as high as wide: x spreads twice as far
+          const sx = Math.round(COLS / 2 + (st.x / st.z) * COLS / 4), sy = Math.round(n / 2 + (st.y / st.z) * n / 4);
+          if (st.z <= 0.02 || sx < 0 || sx >= COLS || sy < 0 || sy >= n) { Object.assign(st, spawn(true)); continue; }
+          const near = 1 - st.z;
+          grid[sy][sx] = [near > 0.75 ? "*" : near > 0.45 ? "+" : near > 0.2 ? "·" : ".", near];
+        }
+        return grid.map((row) => cells(row.map((c) => c || [" ", 0])));
       },
     };
     // A: show / hide the analyzer, remembered in a cookie for a year. The window is
@@ -641,16 +863,27 @@
       render();
       if (spec.shown) specStart();
     }
+    // A name in the separator under the analyzer for a second; another starts it again.
+    function specFlash(text) {
+      spec.flash = text;
+      global.clearTimeout(spec.named);
+      spec.named = global.setTimeout(() => { spec.named = 0; spec.flash = ""; render(); }, 1000);
+      if (!spec.shown) specToggle();
+      else render();
+    }
     // T / Shift+T: the next / previous color theme, remembered in a cookie for a year.
     function specTheme(back) {
       if (!spec.on) return;
       spec.theme = (spec.theme + (back ? THEMES.length - 1 : 1)) % THEMES.length;
       writeCookie(o.spectrumThemeCookie, THEMES[spec.theme].id);
-      // the name for a second; another T starts the second again
-      global.clearTimeout(spec.named);
-      spec.named = global.setTimeout(() => { spec.named = 0; render(); }, 1000);
-      if (!spec.shown) specToggle();
-      else render();
+      specFlash(THEMES[spec.theme].name);
+    }
+    // V / Shift+V: the next / previous visualizer, remembered in a cookie for a year.
+    function specMode(back) {
+      if (!spec.on) return;
+      spec.mode = (spec.mode + (back ? VISUALIZERS.length - 1 : 1)) % VISUALIZERS.length;
+      writeCookie(o.visualizerCookie, spec.viz.id);
+      specFlash(spec.viz.name);
     }
     function specStart() {
       if (!spec.on || !spec.shown) return;
@@ -663,12 +896,24 @@
           spec.an = spec.ctx.createAnalyser();
           spec.an.fftSize = 4096;
           spec.an.smoothingTimeConstant = 0.5;
-          if (audio.tap) audio.tap(spec.an);
+          // the channels apart, for the VU meter
+          const split = spec.ctx.createChannelSplitter(2);
+          spec.anL = spec.ctx.createAnalyser();
+          spec.anR = spec.ctx.createAnalyser();
+          for (const a of [spec.anL, spec.anR]) a.fftSize = 2048;
+          split.connect(spec.anL, 0);
+          split.connect(spec.anR, 1);
+          if (audio.tap) { audio.tap(spec.an); audio.tap(split); }
           else {
-            spec.ctx.createMediaElementSource(audio).connect(spec.an);
+            const src = spec.ctx.createMediaElementSource(audio);
+            src.connect(spec.an);
+            src.connect(split);
             spec.an.connect(spec.ctx.destination);
           }
           spec.data = new Float32Array(spec.an.frequencyBinCount);
+          spec.wave = new Float32Array(spec.an.fftSize);
+          spec.waveL = new Float32Array(spec.anL.fftSize);
+          spec.waveR = new Float32Array(spec.anR.fftSize);
           spec.levels = new Array(spec.bands).fill(0);
           spec.peaks = new Array(spec.bands).fill(0);
           spec.held = new Array(spec.bands).fill(0);
@@ -690,6 +935,8 @@
       RELEASE: 1.6,               // bars fall this many full heights per second (rise at once)
       HOLD: 0.8,                  // seconds a peak stays put
       PEAK_FALL: 0.5,             // then it falls this many full heights per second
+      VU_RISE: 0.06, VU_FALL: 0.3,  // VU time constants, s (a quick rise, a slower fall)
+      VU_PEAK_FALL: 12,           // dB per second, after HOLD
     };
     function specTick(now) {
       spec.raf = 0;
@@ -697,6 +944,27 @@
       // time-based ballistics: the same on 60 and 120 Hz screens
       const dt = spec.last ? Math.min(0.1, (now - spec.last) / 1000) : 0;
       spec.last = now;
+      const id = spec.viz.id;
+      spec.dt = dt;
+      // the bands feed the spectrum, the bars and the starfield
+      if (!["scope", "vu"].includes(id)) {
+        specBands(now, dt);
+        const lv = spec.levels.map((l) => l / spec.rows), low = lv.slice(0, 4);
+        spec.bass += (low.reduce((a, b) => a + b, 0) / low.length - spec.bass) * Math.min(1, dt * 12);
+        spec.loud += (lv.reduce((a, b) => a + b, 0) / lv.length - spec.loud) * Math.min(1, dt * 6);
+      }
+      if (id === "scope") spec.an.getFloatTimeDomainData(spec.wave);
+      if (id === "vu") {
+        spec.anL.getFloatTimeDomainData(spec.waveL);
+        spec.anR.getFloatTimeDomainData(spec.waveR);
+      }
+      if (id === "vu") specVu(now, dt);
+      const html = spec.draw();
+      win.querySelectorAll(".tp-spec").forEach((el, r) => { el.innerHTML = html[r] ?? ""; });
+      spec.raf = global.requestAnimationFrame(specTick);
+    }
+    // the spectrum bands (and their peaks) from the analyser
+    function specBands(now, dt) {
       spec.an.getFloatFrequencyData(spec.data);
       // bands spaced evenly on a log scale, 50 Hz .. 16 kHz
       const nyquist = spec.ctx.sampleRate / 2, n = spec.data.length, rows = spec.rows;
@@ -715,9 +983,18 @@
           spec.peaks[b] = Math.max(spec.levels[b], spec.peaks[b] - rows * SPEC.PEAK_FALL * dt);
         }
       }
-      const lines = win.querySelectorAll(".tp-spec");
-      lines.forEach((el, r) => { el.innerHTML = spec.line(r); });
-      spec.raf = global.requestAnimationFrame(specTick);
+    }
+    // VU levels: RMS of each channel in dBFS, smoothed; the peak held, then falling
+    function specVu(now, dt) {
+      [spec.waveL, spec.waveR].forEach((d, i) => {
+        let sum = 0;
+        for (let k = 0; k < d.length; k++) sum += d[k] * d[k];
+        const db = sum > 0 ? 10 * Math.log10(sum / d.length) + 3 : -96;   // +3: a sine's RMS reads 0 at full scale
+        const v = spec.vu[i], tc = db > v.rms ? SPEC.VU_RISE : SPEC.VU_FALL;
+        v.rms += (db - v.rms) * (dt ? 1 - Math.exp(-dt / tc) : 1);
+        if (v.rms >= v.peak) { v.peak = v.rms; v.held = now; }
+        else if (now - v.held > SPEC.HOLD * 1000) v.peak = Math.max(v.rms, v.peak - SPEC.VU_PEAK_FALL * dt);
+      });
     }
 
 
@@ -728,6 +1005,7 @@
       itemOf(links[cur]).classList.add(o.playingClass);
       audio.src = links[cur].href;
       audio.play().catch(() => {});
+      nowPlaying();
       overlay.hidden = false;
       specStart();                          // a click or a key: Web Audio may start now
       // Otherwise the clicked link keeps focus and, after the first key press, its
@@ -741,7 +1019,7 @@
       const kw = 12, tw = W - 2 - kw;
       const lines = [];                                       // the title is in the separator
       for (const [k, text] of help.rows) {
-        if (!spec.on && /^[AT]\b/.test(k)) continue;
+        if (!spec.on && /^[ATV]\b/.test(k)) continue;
         wrap(text, tw).forEach((t, i) => lines.push(row(V((i ? "" : k).padEnd(kw)), seg(t, "tp-help"))));
       }
       return lines;
@@ -764,6 +1042,9 @@
       { label: optsText.spectrum, can: () => spec.on,
         value: () => (spec.shown ? `[■] ${optsText.shown}` : `[ ] ${optsText.hidden}`),
         change: () => specToggle() },
+      { label: optsText.mode, can: () => spec.on,
+        value: () => `‹ ${spec.viz.name} ›`,
+        change: (back) => specMode(back) },
       { label: optsText.theme, can: () => spec.on,
         value: () => `‹ ${THEMES[spec.theme].name} ›`,
         change: (back) => specTheme(back) },
@@ -823,16 +1104,57 @@
         a.addEventListener(ev, () => { if (a === audio && !overlay.hidden) render(); });
       }
       a.addEventListener("ended", () => { if (a === audio && cur + 1 < links.length) open(cur + 1); });
+      for (const ev of ["play", "pause", "durationchange", "seeked", "timeupdate"]) {
+        a.addEventListener(ev, () => { if (a === audio) sessionState(); });
+      }
       // the engine went on to the next track by itself (gapless): follow it in the list
       a.addEventListener("advance", () => {
         if (a !== audio || cur + 1 >= links.length) return;
         itemOf(links[cur]).classList.remove(o.playingClass);
         cur += 1;
         itemOf(links[cur]).classList.add(o.playingClass);
+        nowPlaying();
         if (!overlay.hidden) render();
       });
     }
     bind(audio);
+
+    // --- media session: media keys and the system's "now playing" -------------------
+    // Play/pause, next/previous, seeking from the keyboard's media keys, headphones and
+    // the OS; the track's title, artist and podcast shown there. With the WebAssembly
+    // engine this is what makes the media keys work at all (it keeps a silent element
+    // playing so that the page has a session).
+    const ms = global.navigator && global.navigator.mediaSession;
+    function nowPlaying() {
+      if (!ms || cur < 0 || !global.MediaMetadata) return;
+      const a = links[cur].dataset;
+      try {
+        ms.metadata = new global.MediaMetadata({
+          title: a.title || links[cur].textContent.trim(), artist: a.artist || "", album: a.podcast || "",
+          artwork: o.artwork ? [{ src: o.artwork }] : [],
+        });
+      } catch { /* metadata is optional */ }
+    }
+    function sessionState() {
+      if (!ms || cur < 0) return;
+      ms.playbackState = audio.paused ? "paused" : "playing";
+      const d = audio.duration;
+      if (isFinite(d) && d > 0 && ms.setPositionState) {
+        try { ms.setPositionState({ duration: d, playbackRate: 1, position: Math.min(d, Math.max(0, audio.currentTime)) }); }
+        catch { /* position is optional */ }
+      }
+    }
+    if (ms) {
+      const on = (action, fn) => { try { ms.setActionHandler(action, fn); } catch { /* not supported */ } };
+      const show = () => { if (overlay.hidden && cur >= 0) { overlay.hidden = false; render(); } };
+      on("play", () => { if (cur < 0) return; show(); audio.play().catch(() => {}); });
+      on("pause", () => audio.pause());
+      on("nexttrack", () => { if (cur >= 0) open(cur + 1); });
+      on("previoustrack", () => { if (cur >= 0) open(cur - 1); });
+      on("seekbackward", (d) => seekBy(-(d.seekOffset || 10)));
+      on("seekforward", (d) => seekBy(d.seekOffset || 10));
+      on("seekto", (d) => { if (isFinite(audio.duration)) audio.currentTime = d.seekTime; });
+    }
 
     // The mouse works only on the two sliders (progress and volume).
     // The window is redrawn several times a second, so a "click" (down and up on the
@@ -869,7 +1191,7 @@
       // Esc / Backspace close an open panel (help, options) first, then the player
       const back = () => (helpShown ? helpToggle(false) : optsShown ? optsToggle(false) : close());
       const act = {
-        Space: () => open(cur + 1), KeyP: () => open(cur - 1), KeyS: toggle, KeyA: specToggle, KeyT: () => specTheme(e.shiftKey), KeyH: () => helpToggle(),
+        Space: () => open(cur + 1), KeyP: () => open(cur - 1), KeyS: toggle, KeyA: specToggle, KeyT: () => specTheme(e.shiftKey), KeyV: () => specMode(e.shiftKey), KeyH: () => helpToggle(),
         KeyO: () => optsToggle(), Escape: back, Backspace: back,
         Comma: () => seekBy(-10), Period: () => seekBy(10), ArrowLeft: () => seekBy(-10), ArrowRight: () => seekBy(10),
         ArrowUp: () => seekBy(60), ArrowDown: () => seekBy(-60),   // bigger steps, as in mpv
@@ -881,5 +1203,9 @@
     return { open, close, audio };
   }
 
-  global.TextPlayer = { attach, themes: THEMES.map(({ id, name }) => ({ id, name })), version: VERSION };
+  global.TextPlayer = {
+    attach, version: VERSION,
+    themes: THEMES.map(({ id, name }) => ({ id, name })),
+    visualizers: VISUALIZERS.map(({ id, name }) => ({ id, name })),
+  };
 })(typeof window !== "undefined" ? window : globalThis);

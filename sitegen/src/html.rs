@@ -234,8 +234,8 @@ pub fn pages(catalog: &Catalog, gopher: &Server, engine: Option<&Engine>) -> Res
     if let Some(e) = engine {
         // URLs made by sitegen itself (content names): nothing to escape
         layout.engine = format!(
-            r#", engine: {{ wasm: "{}", worklet: "{}" }}"#,
-            e.wasm_url, e.worklet_url
+            r#", engine: {{ wasm: "{}", worklet: "{}", silence: "{}" }}"#,
+            e.wasm_url, e.worklet_url, e.silence_url
         );
     }
     layout.built = built_time(catalog.generated_at);
@@ -467,7 +467,7 @@ impl Layout {
 {remember}
 {alternates}<link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Press+Start+2P&family=JetBrains+Mono:wght@400;700&display=swap">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Press+Start+2P&family=JetBrains+Mono:wght@400;700&family=Noto+Sans+Symbols+2&display=swap">
 <link rel="icon" href="/favicon.ico" sizes="16x16 32x32 48x48">
 <link rel="icon" type="image/png" href="/icon-192.png" sizes="192x192">
 <link rel="apple-touch-icon" href="/apple-touch-icon.png">
@@ -553,7 +553,8 @@ impl Layout {
         // the player's help in the page's language: the same code as <html lang>
         let _ = write!(
             body,
-            r#"<script>TextPlayer.attach({{ links: "ol.episodes a[data-file]", lang: "{}"{} }});</script>"#,
+            // artwork: the site's icon in the system's "now playing" (media keys)
+            r#"<script>TextPlayer.attach({{ links: "ol.episodes a[data-file]", lang: "{}", artwork: "/icon-192.png"{} }});</script>"#,
             lang.code, self.engine
         );
         body.push_str(&self.keynav);
@@ -594,7 +595,7 @@ mod tests {
             let page = layout.episode_page(l, "dir/x/", "x", "playlists/x.m3u8", &[]);
             assert!(page.contains(&format!(r#"<html lang="{}">"#, l.code)));
             assert!(
-                page.contains(&format!(r#"lang: "{}" }});"#, l.code)),
+                page.contains(&format!(r#"lang: "{}","#, l.code)),
                 "{}",
                 l.code
             );

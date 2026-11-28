@@ -77,7 +77,9 @@
    Внешние CSS/JS/шрифты — только с CDN (Google Fonts, cdnjs/jsDelivr), локальных
    статических файлов нет; свои стили и скрипты — inline в странице. Исключение — движок
    плеера: `sitegen --engine <audiocore.wasm>` (или `$AUDIOCORE_WASM`, в образе generator задан)
-   кладёт `player/audiocore.<хеш>.wasm` и `player/worklet.<хеш>.js` — имя из FNV-1a
+   кладёт `player/audiocore.<хеш>.wasm`, `player/worklet.<хеш>.js` и `player/silence.<хеш>.wav`
+   (беззвучный WAV 6 с: без играющего медиаэлемента у Web Audio нет медиасессии, и не работают
+   мультимедийные клавиши; плеер регистрирует Media Session) — имя из FNV-1a
    содержимого (`sitegen/src/engine.rs`); Caddy отдаёт `/player/*` с `immutable` на год,
    страницы — с `no-cache`, так что новый модуль подхватывается сразу.
    **audiocore** (Rust → wasm32-unknown-unknown, без wasm-bindgen, MIT): потоковый MP3 на
@@ -95,7 +97,10 @@
    `icon-192.png`, `apple-touch-icon.png` (180, с полями под скругление); CSP — `img-src 'self'`.
    На страницах подкастов и папок — текстовый плеер `web/textplayer/` (окно в стиле DOS
    по центру, рамки из box-drawing, анализатор спектра на Web Audio; клавиши Spc/P, ←→ — 10 с,
-   ↑↓ — минута, S, +-, A — показать/спрятать анализатор (cookie `tp_spectrum`), T / Shift+T —
+   ↑↓ — минута, S, +-, A — показать/спрятать анализатор (cookie `tp_spectrum`), V / Shift+V — режим анализатора
+   (Spectrum, Bars, Scope — Брайль, VU, Stars; cookie
+   `tp_visualizer`; все режимы высотой со спектр (межстрочный интервал подобран), сверху и снизу — строки-прокладки
+   только с рамкой (padding давал разрывы в рамке); клетки Брайля шириной 1ch), T / Shift+T —
    цветовая тема анализатора (7 тем, `TextPlayer.themes`; cookie `tp_spectrum_theme`, название на
    секунду появляется в разделителе под анализатором), O — окно настроек на её месте (бесшовность — cookie `tp_gapless`, анализатор, тема; ↑↓ выбор,
    ←→/пробел/Enter изменить; в строке подсказок `O:opts` вместо `Esc:exit`), H — подробная

@@ -77,16 +77,35 @@ beforehand (in podcast-site this is done by `podscan`, module `mpeg.rs`).
 | `width`        | `70`                    | inner width of the window, in characters |
 | `bufferTarget` | `60`                    | seconds buffered ahead of the playhead shown as a full `Buf` bar |
 | `spectrum`     | `true`                  | spectrum analyzer under the progress line: LED-style bars of `▂▂` segments, from 50 Hz to 16 kHz (Web Audio) |
-| `spectrumRows` | `16`                    | segments per bar (a segment takes about a third of a line) |
+| `spectrumRows` | `18`                    | segments per bar (a segment takes about a third of a line) |
 | `spectrumCookie` | `"tp_spectrum"`      | cookie that keeps the `A` key choice for a year (`1` shown, `0` hidden) |
 | `spectrumTheme` | `"classic"`            | the analyzer's color theme until the visitor picks one with `T` (see below) |
 | `spectrumThemeCookie` | `"tp_spectrum_theme"` | cookie that keeps the `T` key choice for a year (the theme id) |
-| `engine`       | `null`                  | `{ wasm, worklet }`: URLs of `audiocore.wasm` and `worklet.js` — the WebAssembly engine (see below) |
+| `visualizer`   | `"spectrum"`            | the analyzer's mode until the visitor picks one with `V`: `spectrum`, `bars`, `scope`, `vu`, `stars` |
+| `visualizerCookie` | `"tp_visualizer"`   | cookie that keeps the `V` key choice for a year (the mode id) |
+| `engine`       | `null`                  | `{ wasm, worklet, silence }`: URLs of `audiocore.wasm`, `worklet.js` and a silent audio file of at least 5 s — the WebAssembly engine (see below) |
 | `gapless`      | `true`                  | with the engine: the next track follows the current one without a gap |
 | `gaplessCookie` | `"tp_gapless"`         | cookie that keeps the choice made in the options (`O`) for a year; it wins over `gapless` |
+| `artwork`      | `""`                    | image URL shown with the track in the system's "now playing" |
 
 `attach` returns `{ open(index), close(), audio }`, or `null` if there are no links.
 `TextPlayer.themes` lists the analyzer themes as `{ id, name }`.
+
+### Analyzer modes
+
+`V` switches to the next mode, `Shift+V` to the previous one (or the options, `O`):
+
+| id | name | what it shows |
+|---|---|---|
+| `spectrum`  | Spectrum  | 23 bands from 50 Hz to 16 kHz as LED segments with peak hold |
+| `bars`      | Bars      | the same bands as solid bars in a smooth gradient of the theme, their tops exact to the pixel |
+| `scope`     | Scope     | an oscilloscope: the wave (about 23 ms) as a thin line of Braille dots in the theme's darker colors, steady on a rising zero crossing |
+| `vu`        | VU        | left and right levels with peak hold, on a dB scale |
+| `stars`     | Stars     | a starfield, faster when louder |
+
+Every mode uses the color theme and is as high as the spectrum: switching does not move
+the window. Braille
+cells are kept one column wide, whatever font the browser takes them from.
 
 ### Analyzer themes
 
@@ -96,7 +115,6 @@ the analyzer names the new one (`─ Fire ─`). Each colors the segments by the
 | id | name | colors |
 |---|---|---|
 | `classic`   | Classic   | green, yellow, red bands, as on hi-fi LED meters (CSS variables below) |
-| `fire`      | Fire      | dark red, red, orange, yellow |
 | `ice`       | Ice       | navy, blue, sky blue, cyan |
 | `rainbow`   | Rainbow   | violet, blue, green, yellow, red |
 | `matrix`    | Matrix    | dark to bright green |
@@ -119,6 +137,11 @@ bit-exact with minimp3. What it adds:
 
 While the engine plays, the `Decoder:` field reads `audiocore`; with `<audio>` it names the
 browser.
+
+Media keys (play/pause, next, previous) and the system's "now playing" go through the
+Media Session API in both modes. Web Audio alone has no media session, so with the engine
+the player loops `engine.silence` beside it; serve it from the page's own site (sitegen
+writes a 6-second silent WAV as `player/silence.<hash>.wav`).
 
 The engine is used only when the links are on the page's own site and end in `.mp3`, and
 the browser has AudioWorklet and WebAssembly; if it fails to load, the player falls back
@@ -160,6 +183,7 @@ Colors and font are set with CSS variables on `:root` or `.tp-overlay`:
 | `--tp-font-size`  | `min(16px, calc((100vw - 2rem) / 44))` | font size: the window fits a phone screen |
 | `--tp-z`          | `1000`       | z-index |
 | `--tp-spec-low`, `--tp-spec-mid`, `--tp-spec-high` | `#1a1`, `#cc0`, `#d22` | analyzer segments in the Classic theme: bottom, middle, top |
+| `--tp-braille-font` | `"Noto Sans Symbols 2", "DejaVu Sans Mono", "DejaVu Sans", sans-serif` | font of the Scope's Braille dots: one that draws the raised dots only (macOS's own Braille font draws the others as rings); load Noto Sans Symbols 2 from Google Fonts for it |
 
 How the analyzer works: as many bands as fit the window edge to edge (23 at the default width),
 spaced evenly on a log scale from 50 Hz to 16 kHz; a band
