@@ -5,6 +5,30 @@ MAJOR for incompatible changes to options, the API or the CSS variables, MINOR f
 features, PATCH for fixes. The version lives in one place, `VERSION` in `textplayer.js`;
 CI checks that every change to the file bumps it and that this file has an entry for it.
 
+## 0.5.0
+
+- Five analyzer modes, `V` / `Shift+V` (and a row in the `O` options), kept in the
+  `tp_visualizer` cookie (options `visualizer`, `visualizerCookie`; `TextPlayer.visualizers`):
+  - Spectrum, as before;
+  - Bars: the same bands as solid bars in one smooth gradient of the theme, their tops
+    exact to the pixel;
+  - Scope: an oscilloscope, one thin line of the wave in Braille dots (136 × 32) in the
+    theme's darker colors, triggered on a rising zero crossing, auto-gain;
+  - VU: left and right levels (RMS, a quick rise and a slower fall) with peak hold and a
+    dB scale, in the middle of the box; the bars are boxes in the middle of their lines
+    (level with the L/R labels and the dB figures), filled with the theme as a gradient;
+  - Stars: a starfield driven by the music, faster when louder.
+- All modes take the color theme and are as high as the spectrum, so switching does not
+  move the window; a full-line mode's line height fills the same height. Frame-only gap
+  lines above and below (padding left gaps in the frame), sized so the space above and
+  below the drawing looks the same.
+- `spectrumRows` is 18 by default (was 16): a taller analyzer. Braille cells are one column wide
+  whatever font they come from, and drawn in their own font (`--tp-braille-font`, default
+  "Noto Sans Symbols 2", then DejaVu): macOS's own Braille font also draws the unraised
+  dots, as rings, which turned the scope's thin line into a band.
+- The channels are analysed apart (a splitter and two analysers) for the VU meter.
+- The `A` key and the options say "analyzer" instead of "spectrum analyzer".
+
 ## 0.4.0
 
 - A WebAssembly engine for MP3 (option `engine: { wasm, worklet }`): the page downloads
