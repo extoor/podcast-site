@@ -19,6 +19,11 @@ CI checks that every change to the file bumps it and that this file has an entry
   next sample. Off, the next track starts when the current one has ended.
 - Seeking with the engine is a new range request; the end of the track stays exact.
 - `Decoder:` shows `audiocore` while the engine plays, the browser's name with `<audio>`.
+- Media keys and the system's "now playing" (Media Session): play/pause, next and
+  previous track, seeking; title, artist, podcast and an image (option `artwork`). With
+  the engine a silent file (`engine.silence`) loops beside it: Web Audio alone has no
+  media session, so the media keys did nothing. With `<audio>` the next/previous keys
+  now work too.
 - `O` opens the options in place of the key line, like the `H` help: gapless playback,
   the analyzer (shown / hidden) and its theme. `↑↓` pick, `←→`, Space or Enter change, `O`
   or `Esc` close. Every choice is kept in a cookie: the new `tp_gapless` (option

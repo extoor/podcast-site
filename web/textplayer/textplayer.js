@@ -30,9 +30,10 @@
     spectrumCookie: "tp_spectrum",       // cookie that keeps the A key choice (shown / hidden)
     spectrumTheme: "classic",            // analyzer colors: an id from TextPlayer.themes
     spectrumThemeCookie: "tp_spectrum_theme", // cookie that keeps the T key choice (theme id)
-    engine: null,                        // { wasm, worklet }: URLs of the WebAssembly engine
+    engine: null,                        // { wasm, worklet, silence }: URLs of the WebAssembly engine
     gapless: true,                       // with the engine: the next track follows without a gap
     gaplessCookie: "tp_gapless",         // cookie that keeps the choice in the options (O key)
+    artwork: "",                         // image URL for the system's "now playing" (media session)
   };
 
   // The H key help, in the page's language. Each row: the keys, what they do (wrapped
@@ -227,7 +228,7 @@
   // properties, methods and events the player uses.
   const PACE = 120;                     // seconds of compressed audio kept ahead
   const CHUNK = 512 * 1024;             // bytes per range request: about 20 s at 192 kbps
-  function wasmAudio(cfg) {             // cfg: { wasm, worklet, gapless, next(), fail() }
+  function wasmAudio(cfg) {             // cfg: { wasm, worklet, silence, gapless, next(), fail() }
     const ev = new EventTarget();
     const fire = (type) => ev.dispatchEvent(new Event(type));
     const AC = global.AudioContext || global.webkitAudioContext;
@@ -236,6 +237,11 @@
     try { ctx = new AC({ sampleRate: 44100, latencyHint: "playback" }); } catch { ctx = new AC(); }
     const gain = ctx.createGain();
     gain.connect(ctx.destination);
+    // Media keys and the system's "now playing" go to the page's media session, which
+    // only exists while a media element plays: Web Audio alone has none. A silent file
+    // (from the site, so media-src 'self' allows it) loops beside the engine for that.
+    const keep = cfg.silence ? new Audio(cfg.silence) : null;
+    if (keep) keep.loop = true;
     let node = null, port = null, dead = false;
     const queue = [];                    // messages sent before the worklet is up
     const post = (m, transfer = []) => (port ? port.postMessage(m, transfer) : queue.push([m, transfer]));
@@ -426,18 +432,21 @@
         if (ended && cur) start(cur.url, 0);
         paused = false;
         post({ t: "resume" });
+        if (keep) keep.play().catch(() => {});
         fire("play");
         return Promise.all([ctx.resume(), ready]).then(() => {});
       },
       pause() {
         paused = true;
         post({ t: "pause" });
+        if (keep) keep.pause();
         fire("pause");
       },
       // the analyser listens to the worklet's output (before the volume)
       tap(an) { if (node) node.connect(an); else taps.push(an); },
       destroy() {
         dead = true;
+        if (keep) { keep.pause(); keep.removeAttribute("src"); }
         stop(cur);
         stop(next);
         cur = next = null;
@@ -475,7 +484,7 @@
       && global.AudioWorkletNode && global.WebAssembly && links.every((a) => /\.mp3$/i.test(new URL(a.href, global.location.href).pathname));
     let audio = canEngine ? wasmAudio({
       // the visitor's choice from the options (cookie) over the page's default
-      wasm: o.engine.wasm, worklet: o.engine.worklet,
+      wasm: o.engine.wasm, worklet: o.engine.worklet, silence: o.engine.silence,
       gapless: readCookie(o.gaplessCookie) ? readCookie(o.gaplessCookie) === "1" : o.gapless,
       next: () => (cur + 1 < links.length ? links[cur + 1].href : null),
       fail: () => {
@@ -728,6 +737,7 @@
       itemOf(links[cur]).classList.add(o.playingClass);
       audio.src = links[cur].href;
       audio.play().catch(() => {});
+      nowPlaying();
       overlay.hidden = false;
       specStart();                          // a click or a key: Web Audio may start now
       // Otherwise the clicked link keeps focus and, after the first key press, its
@@ -823,16 +833,57 @@
         a.addEventListener(ev, () => { if (a === audio && !overlay.hidden) render(); });
       }
       a.addEventListener("ended", () => { if (a === audio && cur + 1 < links.length) open(cur + 1); });
+      for (const ev of ["play", "pause", "durationchange", "seeked", "timeupdate"]) {
+        a.addEventListener(ev, () => { if (a === audio) sessionState(); });
+      }
       // the engine went on to the next track by itself (gapless): follow it in the list
       a.addEventListener("advance", () => {
         if (a !== audio || cur + 1 >= links.length) return;
         itemOf(links[cur]).classList.remove(o.playingClass);
         cur += 1;
         itemOf(links[cur]).classList.add(o.playingClass);
+        nowPlaying();
         if (!overlay.hidden) render();
       });
     }
     bind(audio);
+
+    // --- media session: media keys and the system's "now playing" -------------------
+    // Play/pause, next/previous, seeking from the keyboard's media keys, headphones and
+    // the OS; the track's title, artist and podcast shown there. With the WebAssembly
+    // engine this is what makes the media keys work at all (it keeps a silent element
+    // playing so that the page has a session).
+    const ms = global.navigator && global.navigator.mediaSession;
+    function nowPlaying() {
+      if (!ms || cur < 0 || !global.MediaMetadata) return;
+      const a = links[cur].dataset;
+      try {
+        ms.metadata = new global.MediaMetadata({
+          title: a.title || links[cur].textContent.trim(), artist: a.artist || "", album: a.podcast || "",
+          artwork: o.artwork ? [{ src: o.artwork }] : [],
+        });
+      } catch { /* metadata is optional */ }
+    }
+    function sessionState() {
+      if (!ms || cur < 0) return;
+      ms.playbackState = audio.paused ? "paused" : "playing";
+      const d = audio.duration;
+      if (isFinite(d) && d > 0 && ms.setPositionState) {
+        try { ms.setPositionState({ duration: d, playbackRate: 1, position: Math.min(d, Math.max(0, audio.currentTime)) }); }
+        catch { /* position is optional */ }
+      }
+    }
+    if (ms) {
+      const on = (action, fn) => { try { ms.setActionHandler(action, fn); } catch { /* not supported */ } };
+      const show = () => { if (overlay.hidden && cur >= 0) { overlay.hidden = false; render(); } };
+      on("play", () => { if (cur < 0) return; show(); audio.play().catch(() => {}); });
+      on("pause", () => audio.pause());
+      on("nexttrack", () => { if (cur >= 0) open(cur + 1); });
+      on("previoustrack", () => { if (cur >= 0) open(cur - 1); });
+      on("seekbackward", (d) => seekBy(-(d.seekOffset || 10)));
+      on("seekforward", (d) => seekBy(d.seekOffset || 10));
+      on("seekto", (d) => { if (isFinite(audio.duration)) audio.currentTime = d.seekTime; });
+    }
 
     // The mouse works only on the two sliders (progress and volume).
     // The window is redrawn several times a second, so a "click" (down and up on the

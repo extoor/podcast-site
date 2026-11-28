@@ -77,7 +77,9 @@
    Внешние CSS/JS/шрифты — только с CDN (Google Fonts, cdnjs/jsDelivr), локальных
    статических файлов нет; свои стили и скрипты — inline в странице. Исключение — движок
    плеера: `sitegen --engine <audiocore.wasm>` (или `$AUDIOCORE_WASM`, в образе generator задан)
-   кладёт `player/audiocore.<хеш>.wasm` и `player/worklet.<хеш>.js` — имя из FNV-1a
+   кладёт `player/audiocore.<хеш>.wasm`, `player/worklet.<хеш>.js` и `player/silence.<хеш>.wav`
+   (беззвучный WAV 6 с: без играющего медиаэлемента у Web Audio нет медиасессии, и не работают
+   мультимедийные клавиши; плеер регистрирует Media Session) — имя из FNV-1a
    содержимого (`sitegen/src/engine.rs`); Caddy отдаёт `/player/*` с `immutable` на год,
    страницы — с `no-cache`, так что новый модуль подхватывается сразу.
    **audiocore** (Rust → wasm32-unknown-unknown, без wasm-bindgen, MIT): потоковый MP3 на

@@ -234,8 +234,8 @@ pub fn pages(catalog: &Catalog, gopher: &Server, engine: Option<&Engine>) -> Res
     if let Some(e) = engine {
         // URLs made by sitegen itself (content names): nothing to escape
         layout.engine = format!(
-            r#", engine: {{ wasm: "{}", worklet: "{}" }}"#,
-            e.wasm_url, e.worklet_url
+            r#", engine: {{ wasm: "{}", worklet: "{}", silence: "{}" }}"#,
+            e.wasm_url, e.worklet_url, e.silence_url
         );
     }
     layout.built = built_time(catalog.generated_at);
@@ -553,7 +553,8 @@ impl Layout {
         // the player's help in the page's language: the same code as <html lang>
         let _ = write!(
             body,
-            r#"<script>TextPlayer.attach({{ links: "ol.episodes a[data-file]", lang: "{}"{} }});</script>"#,
+            // artwork: the site's icon in the system's "now playing" (media keys)
+            r#"<script>TextPlayer.attach({{ links: "ol.episodes a[data-file]", lang: "{}", artwork: "/icon-192.png"{} }});</script>"#,
             lang.code, self.engine
         );
         body.push_str(&self.keynav);
@@ -594,7 +595,7 @@ mod tests {
             let page = layout.episode_page(l, "dir/x/", "x", "playlists/x.m3u8", &[]);
             assert!(page.contains(&format!(r#"<html lang="{}">"#, l.code)));
             assert!(
-                page.contains(&format!(r#"lang: "{}" }});"#, l.code)),
+                page.contains(&format!(r#"lang: "{}","#, l.code)),
                 "{}",
                 l.code
             );

@@ -81,9 +81,10 @@ beforehand (in podcast-site this is done by `podscan`, module `mpeg.rs`).
 | `spectrumCookie` | `"tp_spectrum"`      | cookie that keeps the `A` key choice for a year (`1` shown, `0` hidden) |
 | `spectrumTheme` | `"classic"`            | the analyzer's color theme until the visitor picks one with `T` (see below) |
 | `spectrumThemeCookie` | `"tp_spectrum_theme"` | cookie that keeps the `T` key choice for a year (the theme id) |
-| `engine`       | `null`                  | `{ wasm, worklet }`: URLs of `audiocore.wasm` and `worklet.js` — the WebAssembly engine (see below) |
+| `engine`       | `null`                  | `{ wasm, worklet, silence }`: URLs of `audiocore.wasm`, `worklet.js` and a silent audio file of at least 5 s — the WebAssembly engine (see below) |
 | `gapless`      | `true`                  | with the engine: the next track follows the current one without a gap |
 | `gaplessCookie` | `"tp_gapless"`         | cookie that keeps the choice made in the options (`O`) for a year; it wins over `gapless` |
+| `artwork`      | `""`                    | image URL shown with the track in the system's "now playing" |
 
 `attach` returns `{ open(index), close(), audio }`, or `null` if there are no links.
 `TextPlayer.themes` lists the analyzer themes as `{ id, name }`.
@@ -119,6 +120,11 @@ bit-exact with minimp3. What it adds:
 
 While the engine plays, the `Decoder:` field reads `audiocore`; with `<audio>` it names the
 browser.
+
+Media keys (play/pause, next, previous) and the system's "now playing" go through the
+Media Session API in both modes. Web Audio alone has no media session, so with the engine
+the player loops `engine.silence` beside it; serve it from the page's own site (sitegen
+writes a 6-second silent WAV as `player/silence.<hash>.wav`).
 
 The engine is used only when the links are on the page's own site and end in `.mp3`, and
 the browser has AudioWorklet and WebAssembly; if it fails to load, the player falls back
