@@ -18,10 +18,10 @@
   "use strict";
 
   // the module's version (semver); every change raises it, see CHANGELOG.md
-  const VERSION = "0.1.0";
+  const VERSION = "0.2.0";
 
   // what the player plays
-  const PLAYABLE = /\.(mp3|mod|xm|s3m|it|pt3|ts|pt2|stc)$/i;
+  const PLAYABLE = /\.(mp3|flac|mod|xm|s3m|it|pt3|ts|pt2|stc)$/i;
 
   // --- the remembered folder (IndexedDB keeps a directory handle) -------------------
   const DB = "localfiles", STORE = "folders", KEY = "folder";
@@ -267,10 +267,52 @@
           : AY.test(file.name) ? `${f} (AY)  ${info.channels} channels` : `${f} module  ${info.channels} channels`,
       });
     }
+    // FLAC: STREAMINFO (rate, bits, channels, length) and the Vorbis comment (tags), the
+    // metadata blocks read one by one (a picture skipped, not read)
+    async function readFlac(file) {
+      const get = async (at, len) => new Uint8Array(await file.slice(at, at + len).arrayBuffer());
+      if (ascii(await get(0, 4), 0, 4) !== "fLaC") return {};
+      const info = {};
+      let at = 4;
+      for (let k = 0; k < 64; k++) {
+        const h = await get(at, 4);
+        if (h.length < 4) break;
+        const last = h[0] & 0x80, kind = h[0] & 0x7f, len = (h[1] << 16) | (h[2] << 8) | h[3];
+        if (kind === 0) {
+          const b = await get(at + 4, 18);
+          const rate = (b[10] << 12) | (b[11] << 4) | (b[12] >> 4);
+          const channels = ((b[12] >> 1) & 7) + 1, bits = (((b[12] & 1) << 4) | (b[13] >> 4)) + 1;
+          const samples = (b[13] & 15) * 2 ** 32 + ((b[14] << 24) >>> 0) + (b[15] << 16) + (b[16] << 8) + b[17];
+          if (rate) {
+            info.secs = samples ? Math.floor(samples / rate) : null;
+            const kbps = info.secs ? Math.round(file.size * 8 / info.secs / 1000) : 0;
+            info.format = `FLAC  ${bits} bit  ${rate / 1000} kHz  ${channels === 1 ? "Mono" : channels === 2 ? "Stereo" : `${channels} channels`}${kbps ? `  ${kbps} kbps` : ""}`;
+          }
+        } else if (kind === 4 && len < (16 << 20)) {
+          // little-endian lengths: the vendor, the count, then "KEY=value" in UTF-8
+          const b = await get(at + 4, len), dv = new DataView(b.buffer);
+          let p = 4 + dv.getUint32(0, true);
+          const n = dv.getUint32(p, true), utf8 = new TextDecoder();
+          p += 4;
+          const want = { TITLE: "title", ARTIST: "artist", ALBUM: "album", DATE: "date" };
+          for (let i = 0; i < n && p + 4 <= b.length; i++) {
+            const l = dv.getUint32(p, true), c = utf8.decode(b.subarray(p + 4, p + 4 + l));
+            p += 4 + l;
+            const eq = c.indexOf("="), key = want[c.slice(0, eq).toUpperCase()];
+            if (key && !info[key]) info[key] = clean(c.slice(eq + 1));
+          }
+        }
+        at += 4 + len;
+        if (last) break;
+      }
+      info.column = "FLAC";
+      return info;
+    }
     let length = null;
     // A file's tags, length and format; `wasm`: the engine's URL (module lengths).
     async function read(file, wasm) {
       if (wasm && !length) length = engineLength({ wasm });
+      if (/\.flac$/i.test(file.name)) return readFlac(file);
       return MODULE.test(file.name) || AY.test(file.name) ? readModule(file, length) : readMp3(file);
     }
     return { read };
@@ -325,6 +367,14 @@ self.onmessage = async (e) => {
     const canHandle = typeof global.showDirectoryPicker === "function";
     let handle = null, player = null, urls = [], run = 0, worker = null;
     const say = (s) => { if (status) status.textContent = s; };
+    // the folder's blob: URLs and the player's files behind them, let go
+    const forgetFiles = () => {
+      for (const u of urls) {
+        global.URL.revokeObjectURL(u);
+        if (global.TextPlayer && global.TextPlayer.files) global.TextPlayer.files.delete(u);
+      }
+      urls = [];
+    };
     // a folder's header opens and closes it (a click, Enter; → and ← with keynav)
     const toggle = (head, open = head.getAttribute("aria-expanded") !== "true") => {
       head.setAttribute("aria-expanded", String(open));
@@ -356,8 +406,7 @@ self.onmessage = async (e) => {
       pick.hidden = true;
       other.hidden = false;
       if (shut) shut.hidden = false;
-      urls.forEach((u) => global.URL.revokeObjectURL(u));
-      urls = [];
+      forgetFiles();
       // A tree: at each level the folder's own files first, then its subfolders, each in
       // name order; the tracks are numbered (and played) in that order.
       const cmp = (x, y) => x.localeCompare(y, undefined, { numeric: true, sensitivity: "base" });
@@ -399,6 +448,8 @@ self.onmessage = async (e) => {
         const dir = f.path.replace(/[^/]*$/, ""), name = f.path.slice(dir.length);
         const url = `${global.URL.createObjectURL(f.file)}#${encodeURIComponent(name)}`;
         urls.push(url.split("#")[0]);
+        // the player reads the file itself (a fetch of its blob: URL may fail)
+        if (global.TextPlayer && global.TextPlayer.files) global.TextPlayer.files.set(url.split("#")[0], f.file);
         const li = doc.createElement("li");
         li.innerHTML = `<span class="num">${String(i + 1).padStart(width, "0")}. </span><a></a><span class="dots"></span><span class="meta"></span>`;
         const a = li.querySelector("a");
@@ -498,8 +549,7 @@ self.onmessage = async (e) => {
       run++;
       if (worker) { worker.terminate(); worker = null; }
       if (player) player.setLinks([]);
-      urls.forEach((u) => global.URL.revokeObjectURL(u));
-      urls = [];
+      forgetFiles();
       list.textContent = "";
       handle = null;
       await forget();

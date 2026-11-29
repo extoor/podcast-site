@@ -15,7 +15,7 @@
 
   // Semantic version of this module, its only copy: the title and TextPlayer.version
   // show it. Bump it with every change and add a CHANGELOG.md entry (CI checks).
-  const VERSION = "0.7.0";
+  const VERSION = "0.8.0";
 
   const DEFAULTS = {
     links: "a[data-tp]",                 // CSS selector or an array of <a> elements
@@ -372,6 +372,10 @@
   // tracker modules: small, downloaded whole, rendered by the engine (no <audio> fallback)
   const TRACKER = /\.(mod|xm|s3m|it|pt3|ts|pt2|stc)$/i;
   const AY = /\.(pt3|ts|pt2|stc)$/i;
+  // FLAC: the engine decodes it too, the whole file loaded as a module's (its views are
+  // the ones of MP3)
+  const FLAC = /\.flac$/i;
+  const whole = (url) => TRACKER.test(pathOf(url)) || FLAC.test(pathOf(url));
   // the format the engine is told for AY music whose file doesn't say it (audiocore's ay::Format)
   const ayFormat = (url) => (/\.pt2$/i.test(pathOf(url)) ? 1 : /\.stc$/i.test(pathOf(url)) ? 2 : 0);                 // AY music: it depends on the machine it plays as
   // the machines AY music plays as (audiocore's ay::Machine, in its order)
@@ -392,11 +396,15 @@
   // Bytes `from`..`to` of a file (both inclusive; `to` omitted: the rest) as a fetch
   // Response. A local file (blob:) is sliced as it is, not every browser takes Range
   // there; a file of the site is asked for with Range.
+  // Local files by their blob: URL (without the "#name"), given by the page that made
+  // them (LocalFiles): read straight from the file. Fetching a blob: URL fails in Chrome
+  // for a file picked through the File System Access API; slicing the file does not.
+  const files = new Map();
   const blobs = new Map();
   async function getBytes(url, from, to, signal) {
     if (url.startsWith("blob:")) {
       const key = url.split("#")[0];
-      if (!blobs.has(key)) blobs.set(key, await (await global.fetch(key, { signal })).blob());
+      if (!blobs.has(key)) blobs.set(key, files.get(key) || await (await global.fetch(key, { signal })).blob());
       const b = blobs.get(key), end = to === undefined ? b.size : Math.min(b.size, to + 1);
       if (from >= b.size && b.size) return new Response(null, { status: 416 });
       return new Response(b.slice(from, end), {
@@ -453,7 +461,7 @@
     function track(url, base, from) {
       const t = { id: ++seq, url, base, frames: 0, pending: 0, received: 0, done: false,
         rate: 0, total: -1, bitrate: 0, start: 0, padding: 0, size: 0, ctrl: null,
-        kind: TRACKER.test(pathOf(url)) ? "mod" : "mp3", file: null, seeking: false, view: null };
+        kind: whole(url) ? "mod" : "mp3", file: null, seeking: false, view: null };
       if (from) Object.assign(t, { rate: from.rate, total: from.total, bitrate: from.bitrate,
         start: from.start, padding: from.padding, size: from.size, file: from.file });
       return t;
@@ -874,7 +882,7 @@
     // engine fails to load (old browser, blocked file), the element takes over.
     const canEngine = o.engine && o.engine.wasm && o.engine.worklet && sameOrigin
       && global.AudioWorkletNode && global.WebAssembly
-      && links.every((a) => /\.mp3$/i.test(pathOf(a.href)) || TRACKER.test(pathOf(a.href)));
+      && links.every((a) => /\.mp3$/i.test(pathOf(a.href)) || whole(a.href));
     let audio = canEngine ? wasmAudio({
       // the visitor's choice from the options (cookie) over the page's default
       wasm: o.engine.wasm, worklet: o.engine.worklet, silence: o.engine.silence,
@@ -2085,5 +2093,7 @@
     attach, version: VERSION,
     themes: THEMES.map(({ id, name }) => ({ id, name })),
     visualizers: VISUALIZERS.map(({ id, name }) => ({ id, name })),
+    // the local files behind blob: links, for the engine to read (see getBytes)
+    files,
   };
 })(typeof window !== "undefined" ? window : globalThis);

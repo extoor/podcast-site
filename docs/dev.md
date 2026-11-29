@@ -185,6 +185,7 @@ allows git sources of this account only):
 | nanomp3 | github.com/robbie01/nanomp3 (a GitHub fork) | github.com/extoor/nanomp3 | `master` |
 | xmrs | codeberg.org/sbechet/xmrs | github.com/extoor/xmrs | `main` |
 | xmrsplayer | codeberg.org/sbechet/xmrsplayer | github.com/extoor/xmrsplayer | `podcast-site` |
+| claxon (FLAC) | github.com/ruuda/claxon (a GitHub fork) | github.com/extoor/claxon | `master` (the tag `v0.4.3`) |
 
 xmrs and xmrsplayer live on Codeberg, which GitHub can't fork from: their copies are
 plain repositories holding the upstream history. `podcast-site` in xmrsplayer is its
@@ -203,7 +204,8 @@ git switch podcast-site && git rebase upstream/main && git push --force-with-lea
 git rev-parse HEAD
 ```
 
-For nanomp3, `gh repo sync extoor/nanomp3` does the same. Then put the new commit into
+For nanomp3 and claxon, `gh repo sync extoor/<name>` does the same. A new library of the
+engine is copied the same way first, and used from the copy, never straight from crates.io. Then put the new commit into
 `rev` in the root `Cargo.toml`, run `cargo update -p xmrsplayer` (`-p nanomp3`,
 `-p xmrs`), and check as for any update: tests, `cargo deny check`, `cargo audit`, the
 engine on the site.

@@ -186,6 +186,7 @@ git-источники только этого аккаунта):
 | nanomp3 | github.com/robbie01/nanomp3 (форк на GitHub) | github.com/extoor/nanomp3 | `master` |
 | xmrs | codeberg.org/sbechet/xmrs | github.com/extoor/xmrs | `main` |
 | xmrsplayer | codeberg.org/sbechet/xmrsplayer | github.com/extoor/xmrsplayer | `podcast-site` |
+| claxon (FLAC) | github.com/ruuda/claxon (форк на GitHub) | github.com/extoor/claxon | `master` (метка `v0.4.3`) |
 
 xmrs и xmrsplayer живут на Codeberg, оттуда GitHub форкнуть не умеет: их копии — обычные
 репозитории с историей исходных. `podcast-site` в xmrsplayer — его `main` и ещё один
@@ -204,6 +205,7 @@ git switch podcast-site && git rebase upstream/main && git push --force-with-lea
 git rev-parse HEAD
 ```
 
-Для nanomp3 то же делает `gh repo sync extoor/nanomp3`. Затем новый коммит — в `rev` в
+Для nanomp3 и claxon то же делает `gh repo sync extoor/<имя>`. Новая библиотека движка так же
+сначала копируется в аккаунт и подключается из копии, никогда прямо с crates.io. Затем новый коммит — в `rev` в
 корневом `Cargo.toml`, `cargo update -p xmrsplayer` (`-p nanomp3`, `-p xmrs`) и проверка,
 как при любом обновлении: тесты, `cargo deny check`, `cargo audit`, движок на сайте.

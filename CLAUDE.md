@@ -26,8 +26,11 @@
 - Репозиторий: https://github.com/extoor/podcast-site (публичный, remote `github`). Ветка `main`
   защищена ruleset'ом: только через pull request, подписанные коммиты, без force push, слияние
   squash/merge и только с зелёными проверками (`fmt, clippy, tests`, `cargo audit, cargo deny`,
-  `inlined scripts, Caddyfile`, `no secrets in git`, `helm chart`, `generator`, `gopherd`, `web`).
-  Порядок работы: ветка → push → `gh pr create` → `gh pr merge --squash --auto`.
+  `inlined scripts, Caddyfile`, `no secrets in git`, `helm chart`, `generator`, `gopherd`, `web`,
+  `pull request from beta`). В `main` — только PR из `beta` (проверка `pull request from beta`
+  в `ci.yml`; Dependabot шлёт PR в `beta`). Порядок работы: рабочая ветка → слияние в `beta`
+  (напрямую, это выпуск на beta) → PR `beta` → `main`: `gh pr create --base main --head beta`,
+  `gh pr merge --merge --auto` (merge, не squash: иначе история `beta` и `main` разойдётся).
   Коммиты — редко, связанные правки одним коммитом, и только после вопроса «сделать коммит?»;
   push (а с ним PR и слияние) — только после отдельного вопроса «сделать push?».
   Remote один — `github`.
@@ -112,9 +115,11 @@
    мультимедийные клавиши; плеер регистрирует Media Session) — имя из FNV-1a
    содержимого (`sitegen/src/engine.rs`); Caddy отдаёт `/player/*` с `immutable` на год,
    страницы — с `no-cache`, так что новый модуль подхватывается сразу.
-   **audiocore** (Rust → wasm32-unknown-unknown, без wasm-bindgen, MIT; nanomp3, xmrs и
-   xmrsplayer — из своих копий `github.com/extoor/*` через `[patch.crates-io]` в корневом
-   `Cargo.toml`, закреплены на коммитах; синхронизация — `docs/dev.md`): потоковый MP3 на
+   **audiocore** (Rust → wasm32-unknown-unknown, без wasm-bindgen, MIT; nanomp3, xmrs,
+   xmrsplayer и claxon (FLAC) — из своих копий `github.com/extoor/*` через `[patch.crates-io]` в
+   корневом `Cargo.toml`, закреплены на коммитах выпусков; синхронизация — `docs/dev.md`.
+   Правило: каждая новая библиотека движка сразу копируется в аккаунт (форк или перенос
+   истории) и подключается из копии, не с crates.io): потоковый MP3 на
    `nanomp3` (порт minimp3, MIT/Apache; symphonia не берём — MPL-2.0 нет в deny.toml),
    ленивое декодирование, gapless по LAME-тегу (как `nanomp3::decode_all`; хвостовые теги
    срезаются в `finish`, иначе теряется последний кадр), после перемотки — `trim_end(padding)`.

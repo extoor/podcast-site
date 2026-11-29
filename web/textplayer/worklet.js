@@ -118,10 +118,11 @@ class TextPlayerProcessor extends AudioWorkletProcessor {
       return;
     }
     st.h = h;
-    st.rate = sampleRate;
+    // the rate it renders at: the context's, but FLAC's own (resampled below, as MP3)
+    st.rate = w.mod_rate ? w.mod_rate(h, sampleRate) : sampleRate;
     st.told = true;
     this.port.postMessage({
-      t: "format", id: st.id, rate: sampleRate, total: Math.round(w.mod_duration(h) * sampleRate),
+      t: "format", id: st.id, rate: st.rate, total: Math.round(w.mod_duration(h) * st.rate),
       bitrate: 0, start: 0, padding: 0,
     });
     // the patterns for the pattern view, once (copied out: the module's memory moves)
@@ -136,6 +137,10 @@ class TextPlayerProcessor extends AudioWorkletProcessor {
   seek(st, at) {
     const landed = this.w.mod_seek(st.h, at);
     st.frames = 0;
+    // the resampler starts afresh at the new place (FLAC at another rate)
+    st.pos = 0;
+    st.prev = [0, 0];
+    st.cur = [0, 0];
     this.port.postMessage({ t: "seeked", id: st.id, at: landed });
   }
 
