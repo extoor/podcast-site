@@ -30,6 +30,9 @@ CI checks that every change to the file bumps it and that this file has an entry
   again on the new machine at the same place in the song. "AY chip": the AY-3-8910 or
   the YM2149 (`tp_ay_chip`; `ayChip`, `ayChipCookie`), "AY stereo": ABC, ACB or mono (`tp_ay_stereo`; `ayStereo`, `ayStereoCookie`), both at once as it
   plays.
+- Local files: a link may be a `blob:` URL with the file's name after `#` (its kind comes
+  from the name); such a file is read by slices (`getBytes`), not by Range requests.
+  `setLinks(links)` on the controller gives the player another list (web/localfiles).
 - `Shift+H` (or Shift+click on the `H` hint): what the analyzer's current mode shows, in
   place of the key line, a text of its own for each mode in the help's languages
   (`VIZ_HELP`; it follows a change of mode). A click on a panel's title closes it as Esc

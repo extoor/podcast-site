@@ -50,8 +50,9 @@ The web and Gopher use the same paths:
 | `/` | index | root menu |
 | `/podcast/<slug>/` | episodes of a podcast | menu |
 | `/dir/<slug>/` | episodes of a folder | menu |
-| `/trackers/…` | the same for tracker modules (MOD, XM, S3M, IT): a section of its own, switched under the banner (`MP3 \| TRACKER \| ZX`) | the same, a link in the root menu |
+| `/trackers/…` | the same for tracker modules (MOD, XM, S3M, IT): a section of its own, switched under the banner (`MP3 \| TRACKER \| ZX \| LOCAL`) | the same, a link in the root menu |
 | `/zx/…` | the same for ZX Spectrum (AY) music (PT3, TurboSound too, PT2, STC) | the same |
+| `/local/` | a folder of the visitor's own computer, played in the browser (nothing is uploaded; Chrome and Edge remember it): [web/localfiles](web/localfiles/) | — |
 | `/ru/…`, `/ua/…` | the same pages in Russian and Ukrainian (English is the main version; a switcher in the corner of every page; the choice is kept in a cookie) | — |
 | `/playlists/…` | M3U8, downloaded as a file | M3U8 (type 9) |
 | `/media/<path>` | MP3 and modules (only `*.mp3`, `*.mod`, `*.xm`, `*.s3m`, `*.it`, `*.pt3`) | the same (type 9) |

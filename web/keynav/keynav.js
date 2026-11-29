@@ -2,6 +2,9 @@
  * keynav — keyboard navigation over a list of links, terminal style.
  *   ↑ ↓ (and Home / End) move the selection, Enter opens the selected link
  *   (it is a real focused link, so Enter is a native click), Backspace goes back.
+ *   A tree of nested lists (a header with aria-expanded over a sublist): only what is
+ *   shown is moved through; → opens a closed header, ← closes an open one, or goes from
+ *   an item up to the header of its list.
  * No dependencies. MIT License.
  *
  * Usage: load this file, then call
@@ -26,7 +29,13 @@
       back: null,
       paused: () => !!doc.querySelector(".tp-overlay:not([hidden])"),
     }, options);
-    const items = () => [...doc.querySelectorAll(o.items)];
+    // the items shown (not in a closed part of a tree)
+    const items = () => [...doc.querySelectorAll(o.items)].filter((a) => a.getClientRects().length);
+    // the header over an item's list: the aria-expanded element of the enclosing <li>
+    const parentOf = (a) => {
+      const li = a.closest("li"), up = li && li.parentElement && li.parentElement.closest("li");
+      return up && up.querySelector(":scope > [aria-expanded]");
+    };
 
     const select = (a) => {
       if (!a) return;
@@ -53,6 +62,17 @@
       switch (e.key) {
         case "ArrowDown": next = i < 0 ? list[0] : list[Math.min(i + 1, list.length - 1)]; break;
         case "ArrowUp": next = i < 0 ? list[list.length - 1] : list[Math.max(i - 1, 0)]; break;
+        case "ArrowRight":
+          if (!t || t.getAttribute("aria-expanded") !== "false") return;
+          e.preventDefault();
+          t.click();
+          return;
+        case "ArrowLeft":
+          if (!t || !list.includes(t)) return;
+          if (t.getAttribute("aria-expanded") === "true") { e.preventDefault(); t.click(); return; }
+          next = parentOf(t);
+          if (!next) return;
+          break;
         case "Home": next = list[0]; break;
         case "End": next = list[list.length - 1]; break;
         case "Backspace":
@@ -68,5 +88,5 @@
     });
   }
 
-  global.KeyNav = { attach, version: "0.1.0" };
+  global.KeyNav = { attach, version: "0.2.0" };
 })(typeof window !== "undefined" ? window : globalThis);

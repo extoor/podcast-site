@@ -98,7 +98,12 @@ beforehand (in podcast-site this is done by `podscan`, module `mpeg.rs`).
 | `gaplessCookie` | `"tp_gapless"`         | cookie that keeps the choice made in the options (`O`) for a year; it wins over `gapless` |
 | `artwork`      | `""`                    | image URL shown with the track in the system's "now playing" |
 
-`attach` returns `{ open(index), close(), audio }`, or `null` if there are no links.
+`attach` returns `{ open(index), close(), audio, setLinks(links) }`, or `null` if there are
+no links. `setLinks` gives the player another list (a selector or an array of links; a page
+that builds its list, as [localfiles](../localfiles/) does): the window closes, the new
+links play from the next click. A link may be a `blob:` URL of a local file with the
+file's name after `#` (`blob:…#song.mp3`): the player knows its kind from the name and
+reads it by slices, not by Range requests.
 `TextPlayer.themes` lists the analyzer themes as `{ id, name }`.
 
 ### Analyzer modes

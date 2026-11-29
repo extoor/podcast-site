@@ -366,7 +366,31 @@
   const CHIPS = [{ id: "ay", name: "AY-3-8910" }, { id: "ym", name: "YM2149" }];
   const STEREOS = ["abc", "acb", "mono"]
     .map((id) => ({ id, name: id === "mono" ? "Mono" : id.toUpperCase() }));
-  const pathOf = (url) => { try { return new URL(url, global.location.href).pathname; } catch { return ""; } };
+  // The path of a link's file: for a local file (a blob: URL, see LocalFiles) its name,
+  // given after "#" (a fetch leaves that part out), so its kind is known by extension.
+  const pathOf = (url) => {
+    try {
+      const u = new URL(url, global.location.href);
+      return u.protocol === "blob:" ? decodeURIComponent(u.hash.slice(1)) : u.pathname;
+    } catch { return ""; }
+  };
+  // Bytes `from`..`to` of a file (both inclusive; `to` omitted: the rest) as a fetch
+  // Response. A local file (blob:) is sliced as it is, not every browser takes Range
+  // there; a file of the site is asked for with Range.
+  const blobs = new Map();
+  async function getBytes(url, from, to, signal) {
+    if (url.startsWith("blob:")) {
+      const key = url.split("#")[0];
+      if (!blobs.has(key)) blobs.set(key, await (await global.fetch(key, { signal })).blob());
+      const b = blobs.get(key), end = to === undefined ? b.size : Math.min(b.size, to + 1);
+      if (from >= b.size && b.size) return new Response(null, { status: 416 });
+      return new Response(b.slice(from, end), {
+        status: from || to !== undefined ? 206 : 200,
+        headers: { "Content-Range": `bytes ${from}-${Math.max(from, end - 1)}/${b.size}` },
+      });
+    }
+    return global.fetch(url, to === undefined && !from ? { signal } : { signal, headers: { Range: `bytes=${from}-${to ?? ""}` } });
+  }
   function wasmAudio(cfg) {             // cfg: { wasm, worklet, silence, gapless, machine, chip, stereo, next(), fail() }
     const ev = new EventTarget();
     const fire = (type) => ev.dispatchEvent(new Event(type));
@@ -446,7 +470,7 @@
       while (t.kind === "mod" && !ctrl.signal.aborted) {
         try {
           if (!t.file) {
-            const res = await fetch(t.url, { signal: ctrl.signal });
+            const res = await getBytes(t.url, 0, undefined, ctrl.signal);
             if (!res.ok) throw new Error(`HTTP ${res.status}`);
             t.file = await res.arrayBuffer();
             t.size = t.file.byteLength;
@@ -464,7 +488,7 @@
         while (ahead(t) > (t.bitrate ? PACE : 1) && !ctrl.signal.aborted) await tick();
         if (ctrl.signal.aborted) return;
         try {
-          const res = await fetch(t.url, { signal: ctrl.signal, headers: { Range: `bytes=${pos}-${pos + CHUNK - 1}` } });
+          const res = await getBytes(t.url, pos, pos + CHUNK - 1, ctrl.signal);
           if (res.status === 416) break;                  // asked past the end
           if (!res.ok) throw new Error(`HTTP ${res.status}`);
           if (res.status !== 206) {
@@ -1793,11 +1817,25 @@
     const volBy = (d) => { audio.volume = Math.max(0, Math.min(1, Math.round((audio.volume + d) * 16) / 16)); };
     const toggle = () => (audio.paused ? audio.play().catch(() => {}) : audio.pause());
 
-    links.forEach((a, i) => a.addEventListener("click", (e) => {
+    // a link plays its track (with a modifier key it stays a link: a new tab)
+    const bindLink = (a) => a.addEventListener("click", (e) => {
       if (e.ctrlKey || e.metaKey || e.shiftKey || e.button) return;   // keep "open in new tab"
+      const i = links.indexOf(a);
+      if (i < 0) return;
       e.preventDefault();
       open(i);
-    }));
+    });
+    links.forEach(bindLink);
+    // Another list of tracks (a page that builds it, as LocalFiles does): the player
+    // closes, the new links play from the next click.
+    function setLinks(list) {
+      close();
+      audio.pause();
+      if (cur >= 0 && links[cur]) itemOf(links[cur]).classList.remove(o.playingClass);
+      cur = -1;
+      links.splice(0, links.length, ...(typeof list === "string" ? doc.querySelectorAll(list) : list));
+      links.forEach(bindLink);
+    }
 
     function bind(a) {
       for (const ev of ["timeupdate", "progress", "suspend", "waiting", "volumechange", "play", "pause", "durationchange", "loadedmetadata"]) {
@@ -1929,7 +1967,7 @@
       if (act) { e.preventDefault(); act(); }
     });
 
-    return { open, close, audio };
+    return { open, close, audio, setLinks };
   }
 
   global.TextPlayer = {
