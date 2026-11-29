@@ -168,6 +168,9 @@
    пишется, кроме ошибок; `--log-probes` (`gopher.logProbes: true`) пишет и их. Свои сообщения Caddy
    (старт, ошибки) — встроенный `format console` с `level_format upper` (без ANSI-цветов).
    Обязательно поддержка Range-запросов (перемотка в плеерах).
+   Сжатие заранее: sitegen и podscan кладут рядом со страницами, файлами плеера и плейлистами
+   копии `.gz` (`podscan/src/gz.rs`, flate2 на чистом Rust; PNG и аудио не сжимаются), Caddy
+   отдаёт их через `file_server { precompressed gzip }`; `encode zstd gzip` — для остального.
    Плейлисты `/playlists/*.m3u8` — с `Content-Disposition: attachment`: иначе Chrome и Safari
    открывают их встроенным HLS-плеером вместо скачивания (на страницах — атрибут `download`).
 

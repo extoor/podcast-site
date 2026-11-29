@@ -143,6 +143,8 @@ fn main() -> Result<()> {
         "robots.txt".to_owned(),
         sitegen::ROBOTS_TXT.as_bytes().to_vec(),
     ));
+    // gzip copies next to the pages and the player's files: Caddy sends them as they are
+    let www = podscan::gz::with_copies(www);
     replace_dir(&args.build.join("www"), &www)?;
     println!(
         "Готово: меню Gopher {} → {} (сервер в меню: {}:{}), страниц HTML {} → {}",

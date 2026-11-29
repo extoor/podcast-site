@@ -7,6 +7,10 @@
 # Without an Ingress, SITE_ADDRESS set to a domain makes Caddy get a certificate itself.
 #
 # Range requests (seeking in players) are supported by file_server out of the box.
+#
+# Pages, the player's files and the playlists have gzip copies made with them (sitegen,
+# podscan: `<file>.gz`): `precompressed gzip` sends those as they are, no compressing
+# per request; `encode` stays for what has no copy (and zstd for clients preferring it).
 {
 	# No admin API: the config is static, nothing should be able to change it at runtime.
 	admin off
@@ -109,7 +113,9 @@
 	handle_path /playlists/* {
 		root * {$BUILD_DIR:build}/playlists
 		header Content-Disposition attachment
-		file_server
+		file_server {
+			precompressed gzip
+		}
 	}
 
 	# The player's engine (sitegen --engine): file names carry a hash of their contents,
@@ -118,7 +124,9 @@
 		root * {$BUILD_DIR:build}/www
 		header Cache-Control "public, max-age=31536000, immutable"
 		encode zstd gzip
-		file_server
+		file_server {
+			precompressed gzip
+		}
 	}
 
 	# Generated pages. no-cache: revalidated on every visit (cheap with the ETag), so a
@@ -129,6 +137,7 @@
 		encode zstd gzip
 		file_server {
 			hide .*
+			precompressed gzip
 		}
 	}
 }

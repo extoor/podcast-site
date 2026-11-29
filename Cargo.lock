@@ -211,6 +211,7 @@ name = "podscan"
 version = "0.1.0"
 dependencies = [
  "anyhow",
+ "flate2",
  "id3",
  "serde",
  "serde_json",
