@@ -100,17 +100,27 @@ pub fn run(o: &Options) -> Result<Catalog> {
             keep.insert(dir, HashSet::new());
         }
     }
-    // Every playlist twice: `.m3u8` (the web) and `.m3u` (Gopher), the same text.
+    // Every playlist twice: `.m3u8` (the web) and `.m3u` (Gopher), the same text; each
+    // with a gzip copy for the web (Caddy sends it as it is).
     for (rel, text) in &playlists {
+        let gz = crate::gz::gzip(text.as_bytes());
         for rel in [rel.clone(), m3u::m3u_path(rel)] {
             let path = o.out.join(&rel);
             write_atomic(&path, text.as_bytes())?;
-            if let (Some(dir), Some(name)) =
-                (path.parent(), path.file_name().and_then(|n| n.to_str()))
-            {
-                keep.entry(dir.to_path_buf())
-                    .or_default()
-                    .insert(name.to_owned());
+            let mut names = vec![rel.clone()];
+            if let Some(gz) = &gz {
+                write_atomic(&o.out.join(format!("{rel}.gz")), gz)?;
+                names.push(format!("{rel}.gz"));
+            }
+            for name in names {
+                let path = o.out.join(name);
+                if let (Some(dir), Some(name)) =
+                    (path.parent(), path.file_name().and_then(|n| n.to_str()))
+                {
+                    keep.entry(dir.to_path_buf())
+                        .or_default()
+                        .insert(name.to_owned());
+                }
             }
         }
     }
@@ -225,7 +235,10 @@ fn remove_stale(dir: &Path, keep: &HashSet<String>) -> Result<()> {
         let entry = entry?;
         let name = entry.file_name();
         let Some(name) = name.to_str() else { continue };
-        if (name.ends_with(".m3u8") || name.ends_with(".m3u")) && !keep.contains(name) {
+        let playlist = [".m3u8", ".m3u", ".m3u8.gz", ".m3u.gz"]
+            .iter()
+            .any(|e| name.ends_with(e));
+        if playlist && !keep.contains(name) {
             fs::remove_file(entry.path())
                 .with_context(|| format!("не удалось удалить {}", entry.path().display()))?;
             eprintln!("удалён устаревший плейлист: {name}");

@@ -56,6 +56,10 @@ The web and Gopher use the same paths:
 | `/media/<path>` | MP3 and modules (only `*.mp3`, `*.mod`, `*.xm`, `*.s3m`, `*.it`) | the same (type 9) |
 | `/modules/<path>` | the same from the second library, the tracker modules (`--modules`, default `/media/trackers`) | the same (type 9) |
 
+The pages, the player's files and the playlists are built with gzip copies next to them
+(`<file>.gz`); Caddy sends those as they are (`precompressed gzip`) instead of compressing
+every response.
+
 ## Running it
 
 Development happens in the dev container (`.devcontainer/`, Rust image); it installs
