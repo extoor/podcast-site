@@ -15,6 +15,9 @@
 (function (global) {
   "use strict";
 
+  // the module's version (semver); every change raises it, see CHANGELOG.md
+  const VERSION = "0.3.0";
+
   /**
    * options:
    *   items  — CSS selector of the links to move through (in document order);
@@ -89,5 +92,5 @@
     });
   }
 
-  global.KeyNav = { attach, version: "0.3.0" };
+  global.KeyNav = { attach, version: VERSION };
 })(typeof window !== "undefined" ? window : globalThis);

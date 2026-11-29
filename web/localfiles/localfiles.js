@@ -17,6 +17,9 @@
 (function (global) {
   "use strict";
 
+  // the module's version (semver); every change raises it, see CHANGELOG.md
+  const VERSION = "0.1.0";
+
   // what the player plays
   const PLAYABLE = /\.(mp3|mod|xm|s3m|it|pt3|ts|pt2|stc)$/i;
 
@@ -584,5 +587,5 @@ self.onmessage = async (e) => {
     return { show };
   }
 
-  global.LocalFiles = { attach };
+  global.LocalFiles = { attach, version: VERSION };
 })(typeof window !== "undefined" ? window : globalThis);
