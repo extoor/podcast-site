@@ -53,12 +53,12 @@
         ["S", "pause / resume"],
         ["+ -", "volume up / down"],
         ["A", "show / hide the analyzer"],
-        ["V  Shift+V", "next / previous analyzer mode: spectrum, bars, scope, VU meter, stars; for tracker music also the pattern and the channels"],
-        ["T  Shift+T", "next / previous color theme of the analyzer"],
+        ["V  Shift+V", "next / previous analyzer mode: spectrum, bars, scope, VU meter, stars; for tracker music also the pattern and the channels; or a click on the analyzer (with Shift: back)"],
+        ["T  Shift+T", "next / previous color theme of the analyzer; or Ctrl+click (Cmd+click) on it"],
         ["O", "options: gapless playback, the analyzer and its theme; O or Esc closes them"],
         ["H", "this help; H or Esc closes it"],
         ["Esc  Bksp", "close the player"],
-        ["Mouse", "click or drag the progress and volume bars; a click outside the window closes it"],
+        ["Mouse", "click or drag the progress and volume bars; the key hints below are buttons; a click on the analyzer changes its mode (Ctrl+click: its theme); a click on a panel's title closes it, on an option changes it; a click outside the window closes it"],
       ],
     },
     ru: {
@@ -71,12 +71,12 @@
         ["S", "пауза / продолжить"],
         ["+ -", "громче / тише"],
         ["A", "показать / спрятать анализатор"],
-        ["V  Shift+V", "следующий / предыдущий режим анализатора: спектр, столбики, осциллограф, VU-метр, звёзды; у трекерной музыки ещё паттерн и каналы"],
-        ["T  Shift+T", "следующая / предыдущая цветовая тема анализатора"],
+        ["V  Shift+V", "следующий / предыдущий режим анализатора: спектр, столбики, осциллограф, VU-метр, звёзды; у трекерной музыки ещё паттерн и каналы; или клик по анализатору (с Shift — назад)"],
+        ["T  Shift+T", "следующая / предыдущая цветовая тема анализатора; или Ctrl+клик (Cmd+клик) по нему"],
         ["O", "настройки: бесшовное воспроизведение, анализатор и его тема; закрыть — O или Esc"],
         ["H", "эта справка; закрыть — H или Esc"],
         ["Esc  Bksp", "закрыть плеер"],
-        ["Мышь", "клик и перетаскивание по полосам прогресса и громкости; клик мимо окна закрывает его"],
+        ["Мышь", "клик и перетаскивание по полосам прогресса и громкости; подсказки внизу — кнопки; клик по анализатору меняет режим (Ctrl+клик — тему); клик по заголовку панели закрывает её, по опции — меняет её; клик мимо окна закрывает его"],
       ],
     },
     uk: {
@@ -89,12 +89,12 @@
         ["S", "пауза / продовжити"],
         ["+ -", "гучніше / тихіше"],
         ["A", "показати / сховати аналізатор"],
-        ["V  Shift+V", "наступний / попередній режим аналізатора: спектр, стовпчики, осцилограф, VU-метр, зорі; у трекерної музики ще патерн і канали"],
-        ["T  Shift+T", "наступна / попередня кольорова тема аналізатора"],
+        ["V  Shift+V", "наступний / попередній режим аналізатора: спектр, стовпчики, осцилограф, VU-метр, зорі; у трекерної музики ще патерн і канали; або клік по аналізатору (із Shift — назад)"],
+        ["T  Shift+T", "наступна / попередня кольорова тема аналізатора; або Ctrl+клік (Cmd+клік) по ньому"],
         ["O", "налаштування: безшовне відтворення, аналізатор і його тема; закрити — O або Esc"],
         ["H", "ця довідка; закрити — H або Esc"],
         ["Esc  Bksp", "закрити плеєр"],
-        ["Миша", "клік і перетягування по смугах прогресу та гучності; клік поза вікном закриває його"],
+        ["Миша", "клік і перетягування по смугах прогресу та гучності; підказки внизу — кнопки; клік по аналізатору змінює режим (Ctrl+клік — тему); клік по заголовку панелі закриває її, по опції — змінює її; клік поза вікном закриває його"],
       ],
     },
   };
@@ -174,6 +174,10 @@
 .tp-win .tp-ttl { background: var(--tp-title-bg, #fff); color: var(--tp-title, #555); }
 .tp-win .tp-va { color: var(--tp-value, #ff5); }
 .tp-win .tp-help { color: var(--tp-help, #000); }
+/* the key hints and the panels' titles and rows are buttons as well */
+.tp-win [data-key], .tp-win [data-opt] { cursor: pointer; }
+/* under the mouse a hint's key (not its label) is lit as the picked option is */
+.tp-win [data-key]:hover .tp-k { background: var(--tp-title-bg, #fff); color: var(--tp-title, #555); }
 .tp-win .tp-slider { cursor: pointer; touch-action: none; }
 /* the state glyph may come from a fallback font with a taller line (Menlo lacks
    some of these): keep it out of the line height, or the window jumps on pause */
@@ -235,9 +239,13 @@
   // --- text helpers -----------------------------------------------------------
   const esc = (s) => String(s).replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" })[c]);
   const fit = (s, n) => { s = String(s ?? ""); return s.length > n ? s.slice(0, n - 1) + "…" : s; };
-  // A segment of a row: text, CSS class, extra attributes.
-  const seg = (t, cls = "", attrs = "") => ({ t: String(t), cls, attrs });
-  const html = (s) => (s.cls || s.attrs ? `<span class="${s.cls}" ${s.attrs}>${esc(s.t)}</span>` : esc(s.t));
+  // A segment of a row: text, CSS class, extra attributes, and its HTML when it is more
+  // than the text (the text still gives its width).
+  const seg = (t, cls = "", attrs = "", inner = null) => ({ t: String(t), cls, attrs, inner });
+  const html = (s) => {
+    const body = s.inner ?? esc(s.t);
+    return s.cls || s.attrs ? `<span class="${s.cls}" ${s.attrs}>${body}</span>` : body;
+  };
   const width = (segs) => segs.reduce((n, s) => n + [...s.t].length, 0);
   const bar = (frac, n) => {
     const k = Math.round(Math.min(1, Math.max(0, frac || 0)) * n);
@@ -725,7 +733,7 @@
     // A separator with labels: `center` in the middle (the open panel's title), `right`
     // near the right end (a theme's name): ╟──── Options ──────── Fire ─╢. Without
     // room for both, the right one is left out.
-    const sepWith = (center, right) => {
+    const sepWith = (center, right, centerKey = "") => {
       const parts = [];
       if (center) parts.push([Math.floor((W - center.length - 2) / 2), center]);
       if (right) {
@@ -734,16 +742,25 @@
       }
       let out = `<span class="tp-fr">╟`, x = 0;
       for (const [at, text] of parts) {
-        out += `${"─".repeat(at - x)} </span><span class="tp-help">${esc(text)}</span><span class="tp-fr"> `;
+        // the panel's title closes it on a click, as its key does
+        const key = text === center && centerKey ? ` data-key="${centerKey}" title="${esc(centerKey.replace("Key", ""))}"` : "";
+        const body = key ? `<span class="tp-k">${esc(text)}</span>` : esc(text);
+        out += `${"─".repeat(at - x)} </span><span class="tp-help"${key}>${body}</span><span class="tp-fr"> `;
         x = at + text.length + 2;
       }
       return `${out}${"─".repeat(W - x)}╢</span>`;
     };
     const L = (s) => seg(s, "tp-lb"), V = (s) => seg(s, "tp-va");
-    // Key help is plain text: keyboard only, the mouse does nothing here.
+    // Key help: [keys, label, code] items, each a button doing what its key does (`code`, a
+    // KeyboardEvent.code); with a list of codes each key glyph is a button of its own
+    // ("←→↑↓": four ways to seek).
     // "tp-st": arrow glyphs may come from a fallback font; keep them out of the line height
-    const keys = (...pairs) => pairs.map(([k, label]) => seg(`${k}:${label}`, "tp-help tp-st"))
-      .flatMap((s, i) => (i ? [seg(" | ", "tp-fr"), s] : [s]));   // separators in the frame color
+    // (`.tp-k`: the key, lit under the mouse)
+    const kk = (t) => `<span class="tp-k">${esc(t)}</span>`;
+    const keys = (...items) => items.map(([k, label, code]) => (Array.isArray(code)
+      ? [...[...k].map((ch, i) => seg(ch, "tp-help tp-st", `data-key="${code[i]}"`, kk(ch))), seg(`:${label}`, "tp-help tp-st")]
+      : [seg(`${k}:${label}`, "tp-help tp-st", `data-key="${code}"`, kk(k) + esc(`:${label}`))]))
+      .flatMap((s, i) => (i ? [seg(" | ", "tp-fr"), ...s] : s));   // separators in the frame color
     const itemOf = (a) => (o.item && a.closest(o.item)) || a;
 
     function render() {
@@ -806,10 +823,11 @@
           `<span class="tp-fr">║</span> <span class="tp-spec">${l}</span> <span class="tp-fr">║</span>`).join("\n")}</span>\n${gapLine(gaps()[1])}</span>`] : []),
         // above the help or the options their title; for a second after T, the theme's name
         sepWith(helpShown ? help.title : optsShown ? optsText.title : "",
-          spec.on && spec.shown && spec.named ? spec.flash : ""),
+          spec.on && spec.shown && spec.named ? spec.flash : "", helpShown ? "KeyH" : optsShown ? "KeyO" : ""),
         // Esc is in the help: the line has no room left for it next to O
-        ...(helpShown ? helpRows() : optsShown ? optsRows() : [row(...keys(["Spc", "next"], ["P", "prev"],
-          ["←→↑↓", "seek"], ["S", "pause"], ["+-", "vol"], ["O", "opts"], ["H", "help"]))]),
+        ...(helpShown ? helpRows() : optsShown ? optsRows() : [row(...keys(["Spc", "next", "Space"], ["P", "prev", "KeyP"],
+          ["←→↑↓", "seek", ["ArrowLeft", "ArrowRight", "ArrowUp", "ArrowDown"]], ["S", "pause", "KeyS"],
+          ["+-", "vol", ["Equal", "Minus"]], ["O", "opts", "KeyO"], ["H", "help", "KeyH"]))]),
         `<span class="tp-fr">╚${"═".repeat(W)}╝</span>`,
       ].join("\n");
     }
@@ -1341,8 +1359,10 @@
       list.forEach((x, i) => {
         // the picked row: a marker and the label highlighted; the value three columns on
         const mark = i === optsAt ? "► " : "  ";
-        lines.push(row(seg(mark, "tp-va"), seg(fit(x.label, lw), i === optsAt ? "tp-ttl" : "tp-lb"),
-          seg(" ".repeat(lw - Math.min(lw, x.label.length) + 3)), V(x.can() ? x.value() : optsText.na)));
+        // a click on the row picks it and changes its value
+        const at = `data-opt="${i}"`;
+        lines.push(row(seg(mark, "tp-va", at), seg(fit(x.label, lw), i === optsAt ? "tp-ttl" : "tp-lb", at),
+          seg(" ".repeat(lw - Math.min(lw, x.label.length) + 3), "", at), seg(x.can() ? x.value() : optsText.na, "tp-va", at)));
       });
       lines.push(row(seg("")), row(seg(optsText.keys, "tp-help")));   // the keys, a line apart
       return lines;
@@ -1442,7 +1462,8 @@
       on("seekto", (d) => { if (isFinite(audio.duration)) audio.currentTime = d.seekTime; });
     }
 
-    // The mouse works only on the two sliders (progress and volume).
+    // The mouse: the two sliders (progress and volume), the key hints (each does what its
+    // key does), the panels' titles (close them) and the options' rows (change them).
     // The window is redrawn several times a second, so a "click" (down and up on the
     // same element) often never fires: act on pointerdown and keep dragging with the
     // slider geometry captured at that moment.
@@ -1457,8 +1478,33 @@
     };
     overlay.addEventListener("pointerdown", (e) => {
       if (e.target === overlay) return close();
+      if (e.button !== 0) return;
+      const k = e.target.closest("[data-key]"), op = e.target.closest("[data-opt]");
+      if (k || op) {
+        e.preventDefault();
+        if (k) action(k.dataset.key, e.shiftKey)?.();
+        else {
+          const x = optsList()[optsAt = Number(op.dataset.opt)];
+          if (x && x.can()) x.change(e.shiftKey);
+          render();
+        }
+        return;
+      }
       const t = e.target.closest("[data-act]");
-      if (!t || e.button !== 0) return;
+      // the analyzer (it lets the pointer through to the progress bar under its edge, so
+      // it is found by place): a click is the next mode, Ctrl/Cmd+click the next theme,
+      // with Shift the previous one
+      const box = !t && win.querySelector(".tp-specbox");
+      if (box) {
+        const r = box.getBoundingClientRect();
+        if (e.clientX >= r.left && e.clientX < r.right && e.clientY >= r.top && e.clientY < r.bottom) {
+          e.preventDefault();
+          if (e.ctrlKey || e.metaKey) specTheme(e.shiftKey);
+          else specMode(e.shiftKey);
+          return;
+        }
+      }
+      if (!t) return;
       e.preventDefault();
       const r = t.getBoundingClientRect();
       drag = { act: t.dataset.act, left: r.left, width: r.width };
@@ -1466,23 +1512,32 @@
       applyDrag(e.clientX);
     });
     overlay.addEventListener("pointermove", (e) => { if (drag) applyDrag(e.clientX); });
+    // Ctrl+click on a Mac is the context menu: not over the analyzer, where it is the theme
+    overlay.addEventListener("contextmenu", (e) => {
+      const box = win.querySelector(".tp-specbox"), r = box && box.getBoundingClientRect();
+      if (r && e.clientX >= r.left && e.clientX < r.right && e.clientY >= r.top && e.clientY < r.bottom) e.preventDefault();
+    });
     const endDrag = () => { drag = null; };
     overlay.addEventListener("pointerup", endDrag);
     overlay.addEventListener("pointercancel", endDrag);
 
-    doc.addEventListener("keydown", (e) => {
-      if (overlay.hidden || e.ctrlKey || e.metaKey || e.altKey) return;
-      // e.code, so the keys work in any keyboard layout
-      if (optsShown && optsKey(e.code, e.shiftKey)) { e.preventDefault(); return; }
+    // What a key does (KeyboardEvent.code); the key hints run the same.
+    function action(code, shift) {
       // Esc / Backspace close an open panel (help, options) first, then the player
       const back = () => (helpShown ? helpToggle(false) : optsShown ? optsToggle(false) : close());
-      const act = {
-        Space: () => open(cur + 1), KeyP: () => open(cur - 1), KeyS: toggle, KeyA: specToggle, KeyT: () => specTheme(e.shiftKey), KeyV: () => specMode(e.shiftKey), KeyH: () => helpToggle(),
+      return {
+        Space: () => open(cur + 1), KeyP: () => open(cur - 1), KeyS: toggle, KeyA: specToggle, KeyT: () => specTheme(shift), KeyV: () => specMode(shift), KeyH: () => helpToggle(),
         KeyO: () => optsToggle(), Escape: back, Backspace: back,
         Comma: () => seekBy(-10), Period: () => seekBy(10), ArrowLeft: () => seekBy(-10), ArrowRight: () => seekBy(10),
         ArrowUp: () => seekBy(60), ArrowDown: () => seekBy(-60),   // bigger steps, as in mpv
         Equal: () => volBy(1 / 16), NumpadAdd: () => volBy(1 / 16), Minus: () => volBy(-1 / 16), NumpadSubtract: () => volBy(-1 / 16),
-      }[e.code];
+      }[code];
+    }
+    doc.addEventListener("keydown", (e) => {
+      if (overlay.hidden || e.ctrlKey || e.metaKey || e.altKey) return;
+      // e.code, so the keys work in any keyboard layout
+      if (optsShown && optsKey(e.code, e.shiftKey)) { e.preventDefault(); return; }
+      const act = action(e.code, e.shiftKey);
       if (act) { e.preventDefault(); act(); }
     });
 

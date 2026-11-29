@@ -174,7 +174,10 @@ Content-Security-Policy needs `script-src 'self' 'wasm-unsafe-eval'` and `connec
   Backspace — close (with the help open: close the help). Keys are matched by `e.code`, so they
   work in any keyboard layout.
 - Mouse: click or drag on the progress and volume bars; a click outside the window closes it.
-  The key help line is plain text and does not react to the mouse.
+  The key hints in the bottom line are buttons that do what their keys do (in `←→↑↓` and
+  `+-` each sign is a button of its own); a click on the title of the help or the options
+  closes them, a click on an option changes it. A click on the analyzer is its next mode
+  (`V`), Ctrl+click (Cmd+click) its next theme (`T`); with Shift the previous one.
 
 **Seeking requires the server to support Range requests (status 206).** Without them the
 browser cannot jump to a position in the file.

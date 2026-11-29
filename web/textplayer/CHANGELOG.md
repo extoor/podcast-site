@@ -7,6 +7,13 @@ CI checks that every change to the file bumps it and that this file has an entry
 
 ## 0.6.0
 
+- The mouse: the key hints in the bottom line are buttons doing what their keys do (each
+  of `←→↑↓` and `+-` a button of its own); the title of the help or the options closes
+  them; a click on an option changes it, as ←→ do. Under the mouse a hint's key is lit
+  as the picked option is (its label stays as it is). A click on the analyzer is its
+  next mode, Ctrl+click (Cmd+click) its next theme, with Shift the previous one (no
+  context menu there); the help says so. The keyboard and the mouse share
+  one table of actions.
 - Tracker modules (MOD, XM, S3M, IT) with the WebAssembly engine (audiocore 0.2.0): the
   file is downloaded whole in one request (and kept: playing it again downloads nothing),
   the worklet renders it at the context's rate; a seek stays within the module, without
