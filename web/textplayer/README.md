@@ -83,6 +83,8 @@ beforehand (in podcast-site this is done by `podscan`, module `mpeg.rs`).
 | `spectrumThemeCookie` | `"tp_spectrum_theme"` | cookie that keeps the `T` key choice for a year (the theme id) |
 | `visualizer`   | `"spectrum"`            | the analyzer's mode until the visitor picks one with `V`: `spectrum`, `bars`, `scope`, `vu`, `stars` |
 | `visualizerCookie` | `"tp_visualizer"`   | cookie that keeps the `V` key choice for a year (the mode id) |
+| `trackerVisualizer` | `"channels"`       | the same for tracker music (with the engine), chosen apart from MP3: any mode, `pattern` and `channels` too |
+| `trackerVisualizerCookie` | `"tp_visualizer_tracker"` | cookie that keeps the `V` key choice made while a module plays |
 | `engine`       | `null`                  | `{ wasm, worklet, silence }`: URLs of `audiocore.wasm`, `worklet.js` and a silent audio file of at least 5 s — the WebAssembly engine (see below) |
 | `gapless`      | `true`                  | with the engine: the next track follows the current one without a gap |
 | `gaplessCookie` | `"tp_gapless"`         | cookie that keeps the choice made in the options (`O`) for a year; it wins over `gapless` |
@@ -139,6 +141,11 @@ The engine also plays **tracker modules** — MOD, XM, S3M, IT (xmrsplayer insid
 a module is downloaded whole in one request and rendered at the audio context's rate; a
 seek lands on a row start within the module, without a new download; gapless works as
 with MP3. `<audio>` can't play modules, so they need the engine.
+
+For tracker music the analyzer has two more modes (`V`), only while a module plays: the
+**pattern** as its tracker shows it (note, instrument, the XM volume column, the effect
+with its original code; MOD and XM) and the **channels** (a bar per channel with its
+volume, last note and instrument). The engine gives their data through `audio.tracker()`.
 
 While the engine plays, the `Decoder:` field reads `audiocore`; with `<audio>` it names the
 browser.

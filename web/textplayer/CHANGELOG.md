@@ -12,7 +12,27 @@ CI checks that every change to the file bumps it and that this file has an entry
   the worklet renders it at the context's rate; a seek stays within the module, without
   a new download. Gapless as with MP3: the next track is fetched ahead. Without the
   engine there is no fallback for modules (`<audio>` can't play them).
-- The worklet: streams have a `kind` (`"mod"`), new messages `seek`, `seeked`, `error`.
+- The worklet: streams have a `kind` (`"mod"`), new messages `seek`, `seeked`, `error`,
+  `patterns` and `rows` (the module's patterns and the rows and ticks it plays).
+- Two analyzer modes for tracker music, in the `V` cycle only while a module plays.
+  Tracker music has its own choice of mode, the channels by default (options
+  `trackerVisualizer`, `trackerVisualizerCookie`: `tp_visualizer_tracker`); MP3 keeps
+  its own:
+  - Pattern: the pattern playing as its tracker shows it, the current row in the
+    middle: note, instrument, the XM volume column and the effect with its original
+    code (`A0F`, `C20`), as many columns as fit the channels in a font made smaller
+    down to 60 % (8 channels of MOD keep their effects; MOD and XM; S3M and IT show
+    the channels); above and below it, dimmed, the end of the pattern before and
+    the start of the one after in the song's order list, so the box is never empty;
+  - Channels: a bar per channel like the VU meter's (the dotted track, the level in one
+    smooth gradient of the theme, the held peak): the channel's peak on a dB scale, its
+    last note and instrument beside it (dimmed once the channel is silent), a flash on
+    each new note. The bars share the
+    box's height evenly with a gap between, thinner the more channels there are (8 are
+    a line each); with thin bars the labels get smaller, then only the number.
+- Size: under a megabyte in KB (modules), not "0 MB".
+- The engine: `audio.tracker()` gives the module's state, applied the output latency
+  after it was rendered, so the views keep time with the sound.
 
 ## 0.5.0
 

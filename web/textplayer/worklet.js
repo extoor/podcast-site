@@ -14,7 +14,10 @@
  * { t: "seek", id, at } (modules), { t: "pause" }, { t: "resume" }, { t: "gapless", on }.
  * To the page: { t: "format", id, rate, total, bitrate, start, padding },
  * { t: "time", id, frames, pending, nextId, nextPending }, { t: "waiting", id },
- * { t: "seeked", id, at }, { t: "error", id }, { t: "ended", id, next }.
+ * { t: "seeked", id, at }, { t: "error", id }, { t: "ended", id, next };
+ * for a module's tracker views { t: "patterns", id, buf } once (MOD, XM: the patterns as
+ * audiocore's bytes) and { t: "rows", id, ev } as it plays (the rows and ticks just
+ * rendered, audiocore's event words).
  */
 "use strict";
 
@@ -112,6 +115,12 @@ class TextPlayerProcessor extends AudioWorkletProcessor {
       t: "format", id: st.id, rate: sampleRate, total: Math.round(w.mod_duration(h) * sampleRate),
       bitrate: 0, start: 0, padding: 0,
     });
+    // the patterns for the pattern view, once (copied out: the module's memory moves)
+    const len = w.mod_patterns(h);
+    if (len) {
+      const buf = new Uint8Array(w.memory.buffer, w.bytes_buffer(), len).slice().buffer;
+      this.port.postMessage({ t: "patterns", id: st.id, buf }, [buf]);
+    }
     if (st.seekTo >= 0) this.seek(st, st.seekTo);
   }
 
@@ -148,7 +157,14 @@ class TextPlayerProcessor extends AudioWorkletProcessor {
     const at = w.output_buffer(n);
     if (st.mod) {
       const got = st.h >= 0 ? w.mod_read(st.h, n) : 0;
-      return [new Float32Array(w.memory.buffer, at, got * 2), got];
+      // the rows and ticks of what was just rendered, for the tracker views
+      const k = got ? w.mod_events(st.h) : 0;
+      if (k) {
+        const ev = new Uint32Array(w.memory.buffer, w.words_buffer(), k).slice();
+        this.port.postMessage({ t: "rows", id: st.id, ev }, [ev.buffer]);
+      }
+      // the output buffer's address again: mod_events may have grown the memory
+      return [new Float32Array(w.memory.buffer, w.output_buffer(n), got * 2), got];
     }
     const got = w.mp3_read(st.h, n);
     if (!st.told && got) {
