@@ -85,6 +85,12 @@ beforehand (in podcast-site this is done by `podscan`, module `mpeg.rs`).
 | `visualizerCookie` | `"tp_visualizer"`   | cookie that keeps the `V` key choice for a year (the mode id) |
 | `trackerVisualizer` | `"channels"`       | the same for tracker music (with the engine), chosen apart from MP3: any mode, `pattern` and `channels` too |
 | `trackerVisualizerCookie` | `"tp_visualizer_tracker"` | cookie that keeps the `V` key choice made while a module plays |
+| `ayMachine` | `"pentagon"` | with the engine: the machine AY music plays as, `pentagon` or `spectrum128` |
+| `ayMachineCookie` | `"tp_ay_machine"` | cookie that keeps the choice made in the options (`O`) |
+| `ayChip` | `"ay"` | with the engine: the chip AY music plays on, `ay` (AY-3-8910) or `ym` (YM2149: a 32-step envelope) |
+| `ayChipCookie` | `"tp_ay_chip"` | cookie that keeps the choice made in the options |
+| `ayStereo` | `"abc"` | the channels' places, left / middle / right: `abc`, `acb`, or `mono` |
+| `ayStereoCookie` | `"tp_ay_stereo"` | cookie that keeps the choice made in the options |
 | `engine`       | `null`                  | `{ wasm, worklet, silence }`: URLs of `audiocore.wasm`, `worklet.js` and a silent audio file of at least 5 s — the WebAssembly engine (see below) |
 | `gapless`      | `true`                  | with the engine: the next track follows the current one without a gap |
 | `gaplessCookie` | `"tp_gapless"`         | cookie that keeps the choice made in the options (`O`) for a year; it wins over `gapless` |
@@ -141,6 +147,14 @@ The engine also plays **tracker modules** — MOD, XM, S3M, IT (xmrsplayer insid
 a module is downloaded whole in one request and rendered at the audio context's rate; a
 seek lands on a row start within the module, without a new download; gapless works as
 with MP3. `<audio>` can't play modules, so they need the engine.
+
+And **AY music** of the ZX Spectrum: Pro Tracker 3 modules (`.pt3`), TurboSound (two AY
+chips) too, on emulated AY-3-8910s with ABC stereo, played the same way. A module does
+not say which machine it was written for: the option "AY machine" (`O`) picks the
+Pentagon (48.83 Hz, AY at 1.75 MHz; the default) or the Spectrum 128 (50 Hz, 1.7734 MHz),
+which changes the tempo by 2.4 % and the pitch by a quarter of a semitone. "AY chip"
+picks the AY-3-8910 or the YM2149 (its envelope has 32 steps: smoother), "AY stereo" the
+channels' places (ABC, ACB, mono); both change as it plays.
 
 For tracker music the analyzer has two more modes (`V`), only while a module plays: the
 **pattern** as its tracker shows it (note, instrument, the XM volume column, the effect

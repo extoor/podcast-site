@@ -178,7 +178,20 @@ fn audio_line(a: &AudioInfo) -> String {
 
 /// `XM module  24 channels` — the player's stream line for a tracker module.
 fn module_line(m: &ModuleInfo) -> String {
-    format!("{} module  {} channels", m.format, m.channels)
+    match m.format.as_str() {
+        "PT3" => format!("PT3 (AY)  {} channels", m.channels),
+        "PT3 TS" => format!("PT3 TurboSound (2 AY)  {} channels", m.channels),
+        f => format!("{f} module  {} channels", m.channels),
+    }
+}
+
+/// A module's format in the list's narrow column: `MOD`, `XM`, `PT3`, `TS` (TurboSound).
+fn format_column(m: &ModuleInfo) -> String {
+    if m.format == "PT3 TS" {
+        "TS".to_owned()
+    } else {
+        m.format.clone()
+    }
 }
 
 /// The player's stream line of an episode (blank if nothing is known).
@@ -635,7 +648,7 @@ impl Layout {
                     "{:>4}",
                     match (&ep.audio, &ep.module) {
                         (Some(a), _) => format!("{}k", a.bitrate_kbps),
-                        (None, Some(m)) => m.format.clone(),
+                        (None, Some(m)) => format_column(m),
                         (None, None) => String::new(),
                     }
                 ),

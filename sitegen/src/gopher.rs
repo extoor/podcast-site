@@ -301,7 +301,12 @@ fn episode_menu<'a>(
             // a module: its format in the bitrate column
             match (&ep.audio, &ep.module) {
                 (Some(a), _) => bitrate(a),
-                (None, Some(m)) => m.format.clone(),
+                (None, Some(m)) =>
+                    if m.format == "PT3 TS" {
+                        "TS".to_owned()
+                    } else {
+                        m.format.clone()
+                    },
                 (None, None) => String::new(),
             },
         );

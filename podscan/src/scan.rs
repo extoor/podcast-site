@@ -461,12 +461,14 @@ fn module_episode(
     };
     let podcast = rules.resolve(name, None);
     let song = clean(&probe.name).filter(|t| normalize(t) != normalize(stem(name)));
+    let author = probe.author.as_deref().and_then(clean);
     let (title, artist, tagged) = match song {
-        Some(t) => (t, None, true),
+        Some(t) => (t, author, true),
         None => {
             let parsed = filename::parse(stem(name), podcast.as_deref(), rules);
             let title = clean(&parsed.title).unwrap_or_else(|| name.to_owned());
-            (title, parsed.artist.as_deref().and_then(clean), false)
+            let artist = parsed.artist.as_deref().and_then(clean).or(author);
+            (title, artist, false)
         }
     };
     Some(Episode {

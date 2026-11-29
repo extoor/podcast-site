@@ -67,13 +67,13 @@
 
 # An audio library at {args[0]} (read-only mount). Only audio: a library may hold other
 # files (there is an index.html), and HTML served from our origin could run scripts.
-# MP3 and tracker modules (MOD, XM, S3M, IT; path matching ignores case).
+# MP3, tracker modules (MOD, XM, S3M, IT) and AY music (PT3); path matching ignores case.
 (audio_library) {
-	@not_audio not path *.mp3 *.mod *.xm *.s3m *.it
+	@not_audio not path *.mp3 *.mod *.xm *.s3m *.it *.pt3
 	respond @not_audio 404
 	# no built-in type for modules: without one the type would be sniffed from the
 	# contents, and a "module" holding HTML would become a page of this site
-	@module path *.mod *.xm *.s3m *.it
+	@module path *.mod *.xm *.s3m *.it *.pt3
 	header @module Content-Type application/octet-stream
 	root * {args[0]}
 	file_server {

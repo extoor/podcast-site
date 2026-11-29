@@ -7,6 +7,13 @@ CI checks that every change to the file bumps it and that this file has an entry
 
 ## 0.6.0
 
+- AY music: PT3 modules (TurboSound too) play through the engine as tracker music does
+  (`.pt3`); the Channels view shows their 3 or 6 channels. An option "AY machine"
+  (`O`): the Pentagon (the default) or the Spectrum 128, kept in the `tp_ay_machine`
+  cookie (options `ayMachine`, `ayMachineCookie`); a change starts the piece playing
+  again on the new machine at the same place in the song. "AY chip": the AY-3-8910 or
+  the YM2149 (`tp_ay_chip`; `ayChip`, `ayChipCookie`), "AY stereo": ABC, ACB or mono (`tp_ay_stereo`; `ayStereo`, `ayStereoCookie`), both at once as it
+  plays.
 - The mouse: the key hints in the bottom line are buttons doing what their keys do (each
   of `←→↑↓` and `+-` a button of its own); the title of the help or the options closes
   them; a click on an option changes it, as ←→ do. Under the mouse a hint's key is lit

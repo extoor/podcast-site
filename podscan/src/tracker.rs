@@ -1,4 +1,5 @@
-//! Tracker modules (MOD, XM, S3M, IT): what the catalog needs from one.
+//! Tracker modules (MOD, XM, S3M, IT) and AY music (PT3, TurboSound too): what the
+//! catalog needs from one.
 //!
 //! Modules are small, so the file is read whole (unlike MP3, where only the head is).
 //! The data model is xmrs's, the one the player's engine (audiocore, xmrsplayer) plays,
@@ -12,7 +13,7 @@ use xmrs::tracker::format::ModuleFormat;
 pub const MAX_SIZE: u64 = 64 << 20;
 
 /// Extensions of the module formats (lowercase).
-pub const EXT: &[&str] = &["mod", "xm", "s3m", "it"];
+pub const EXT: &[&str] = &["mod", "xm", "s3m", "it", "pt3"];
 
 pub fn is_module(name: &str) -> bool {
     std::path::Path::new(name)
@@ -25,12 +26,17 @@ pub fn is_module(name: &str) -> bool {
 pub struct Probe {
     /// The song name from the module's header (may be empty or junk).
     pub name: String,
+    /// Its author, where the format has one (PT3).
+    pub author: Option<String>,
     pub duration_secs: Option<u64>,
     pub info: ModuleInfo,
 }
 
-/// Reads a module from its bytes; `None` if it is not a module xmrs can load.
+/// Reads a module from its bytes; `None` if it is not a module the player can play.
 pub fn probe(bytes: &[u8]) -> Option<Probe> {
+    if let Some(p) = pt3(bytes) {
+        return Some(p);
+    }
     let module = Module::load(bytes).ok()?;
     let format = match module.origin {
         Some(ModuleFormat::Mod) => "MOD",
@@ -50,11 +56,33 @@ pub fn probe(bytes: &[u8]) -> Option<Probe> {
         .sum();
     Some(Probe {
         name: module.name.clone(),
+        author: None,
         #[allow(clippy::cast_possible_truncation, clippy::cast_sign_loss)] // a few hours at most
         duration_secs: (secs >= 0.5).then(|| secs.round() as u64),
         info: ModuleInfo {
             format: format.to_owned(),
             channels: u32::try_from(module.get_num_channels()).unwrap_or(u32::MAX),
+        },
+    })
+}
+
+/// AY music: a PT3 module (two in one with TurboSound), its length as the player plays
+/// it on its default machine (the Pentagon).
+fn pt3(bytes: &[u8]) -> Option<Probe> {
+    use audiocore::ay::Machine;
+    let pt3 = audiocore::pt3::Pt3::parse(bytes)?;
+    let (name, author) = audiocore::pt3::Pt3::title_author(bytes);
+    #[allow(clippy::cast_precision_loss)] // hours at most
+    let secs = pt3.frames() as f64 / Machine::default().frame_rate();
+    let chips = pt3.songs.len();
+    Some(Probe {
+        name,
+        author: Some(author).filter(|a| !a.is_empty()),
+        #[allow(clippy::cast_possible_truncation, clippy::cast_sign_loss)] // a few hours at most
+        duration_secs: (secs >= 0.5).then(|| secs.round() as u64),
+        info: ModuleInfo {
+            format: if chips > 1 { "PT3 TS" } else { "PT3" }.to_owned(),
+            channels: u32::try_from(3 * chips).unwrap_or(3),
         },
     })
 }
@@ -69,6 +97,7 @@ mod tests {
         assert!(is_module("A.MOD"));
         assert!(is_module("x.s3m"));
         assert!(is_module("y.It"));
+        assert!(is_module("z.PT3"));
         assert!(!is_module("a.mp3"));
         assert!(!is_module("mod"));
     }

@@ -35,7 +35,7 @@ never per request; the servers only read files.
 | [`gopherd`](gopherd/) | Read-only Gopher server (Rust, tokio). |
 | [`caddy/Caddyfile`](caddy/Caddyfile) | Web server config: pages, playlists, audio with Range requests (seeking). |
 | [`web/textplayer`](web/textplayer/) | The DOS-style audio player; a standalone module with no dependencies, usable in other projects. |
-| [`audiocore`](audiocore/) | The player's audio engine (Rust → WebAssembly): streaming MP3 with gapless playback and tracker modules (MOD, XM, S3M, IT, on xmrsplayer); sitegen puts it on the site as `player/audiocore.<hash>.wasm`. |
+| [`audiocore`](audiocore/) | The player's audio engine (Rust → WebAssembly): streaming MP3 with gapless playback, tracker modules (MOD, XM, S3M, IT, on xmrsplayer) and AY music (PT3, TurboSound too); sitegen puts it on the site as `player/audiocore.<hash>.wasm`. |
 | [`web/keynav`](web/keynav/) | Keyboard navigation for the pages: ↑↓ to select, Enter to open or play, Backspace to go back. |
 
 Terms: a **podcast** is a show (e.g. Zebra), a **folder** is a directory in the media
@@ -53,7 +53,7 @@ The web and Gopher use the same paths:
 | `/trackers/…` | the same for tracker modules (MOD, XM, S3M, IT): a section of its own, switched under the banner (`MP3 \| TRACKER`) | the same, a link in the root menu |
 | `/ru/…`, `/ua/…` | the same pages in Russian and Ukrainian (English is the main version; a switcher in the corner of every page; the choice is kept in a cookie) | — |
 | `/playlists/…` | M3U8, downloaded as a file | M3U8 (type 9) |
-| `/media/<path>` | MP3 and modules (only `*.mp3`, `*.mod`, `*.xm`, `*.s3m`, `*.it`) | the same (type 9) |
+| `/media/<path>` | MP3 and modules (only `*.mp3`, `*.mod`, `*.xm`, `*.s3m`, `*.it`, `*.pt3`) | the same (type 9) |
 | `/modules/<path>` | the same from the second library, the tracker modules (`--modules`, default `/media/trackers`) | the same (type 9) |
 
 The pages, the player's files and the playlists are built with gzip copies next to them

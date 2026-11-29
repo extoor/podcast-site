@@ -19,6 +19,7 @@ name = "audiocore"
 version = "0.2.0"
 dependencies = [
  "nanomp3",
+ "psg",
  "xmrs",
  "xmrsplayer",
 ]
@@ -211,6 +212,7 @@ name = "podscan"
 version = "0.1.0"
 dependencies = [
  "anyhow",
+ "audiocore",
  "flate2",
  "id3",
  "serde",
@@ -227,6 +229,12 @@ checksum = "985e7ec9bb745e6ce6535b544d84d6cd6f7ad8bd711c398938ae983b91a766d9"
 dependencies = [
  "unicode-ident",
 ]
+
+[[package]]
+name = "psg"
+version = "1.0.1"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "f7c0b48b89555e979817c75779d91d7691f508d67de1d5777b52e40f9abff228"
 
 [[package]]
 name = "quote"

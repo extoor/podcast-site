@@ -37,6 +37,12 @@
     engine: null,                        // { wasm, worklet, silence }: URLs of the WebAssembly engine
     gapless: true,                       // with the engine: the next track follows without a gap
     gaplessCookie: "tp_gapless",         // cookie that keeps the choice in the options (O key)
+    ayMachine: "pentagon",               // with the engine: AY music (PT3) as on "pentagon" or "spectrum128"
+    ayMachineCookie: "tp_ay_machine",    // cookie that keeps the choice in the options
+    ayChip: "ay",                        // with the engine: AY music on the "ay" (AY-3-8910) or "ym" (YM2149)
+    ayChipCookie: "tp_ay_chip",
+    ayStereo: "abc",                     // its stereo: abc, acb or mono
+    ayStereoCookie: "tp_ay_stereo",
     artwork: "",                         // image URL for the system's "now playing" (media session)
   };
 
@@ -101,13 +107,13 @@
   HELP.ua = HELP.uk;                    // the country code is a common mistake for the language
   // The O key options, in the page's language.
   const OPTIONS = {
-    en: { title: "Options", gapless: "Gapless playback", spectrum: "Analyzer", mode: "Analyzer mode", theme: "Analyzer theme",
+    en: { title: "Options", machine: "AY machine", chip: "AY chip", stereo: "AY stereo", gapless: "Gapless playback", spectrum: "Analyzer", mode: "Analyzer mode", theme: "Analyzer theme",
       on: "on", off: "off", shown: "shown", hidden: "hidden", na: "not available",
       keys: "↑↓ select   ←→ Space change   O Esc close" },
-    ru: { title: "Настройки", gapless: "Бесшовное воспроизведение", spectrum: "Анализатор", mode: "Режим анализатора", theme: "Тема анализатора",
+    ru: { title: "Настройки", machine: "Машина для AY", chip: "Чип AY", stereo: "Стерео AY", gapless: "Бесшовное воспроизведение", spectrum: "Анализатор", mode: "Режим анализатора", theme: "Тема анализатора",
       on: "вкл", off: "выкл", shown: "показан", hidden: "скрыт", na: "недоступно",
       keys: "↑↓ выбор   ←→ пробел изменить   O Esc закрыть" },
-    uk: { title: "Налаштування", gapless: "Безшовне відтворення", spectrum: "Аналізатор", mode: "Режим аналізатора", theme: "Тема аналізатора",
+    uk: { title: "Налаштування", machine: "Машина для AY", chip: "Чип AY", stereo: "Стерео AY", gapless: "Безшовне відтворення", spectrum: "Аналізатор", mode: "Режим аналізатора", theme: "Тема аналізатора",
       on: "увімк", off: "вимк", shown: "показано", hidden: "приховано", na: "недоступно",
       keys: "↑↓ вибір   ←→ пробіл змінити   O Esc закрити" },
   };
@@ -299,9 +305,17 @@
   const PACE = 120;                     // seconds of compressed audio kept ahead
   const CHUNK = 512 * 1024;             // bytes per range request: about 20 s at 192 kbps
   // tracker modules: small, downloaded whole, rendered by the engine (no <audio> fallback)
-  const TRACKER = /\.(mod|xm|s3m|it)$/i;
+  const TRACKER = /\.(mod|xm|s3m|it|pt3)$/i;
+  const AY = /\.pt3$/i;                 // AY music: it depends on the machine it plays as
+  // the machines AY music plays as (audiocore's ay::Machine, in its order)
+  const MACHINES = [{ id: "pentagon", name: "Pentagon" }, { id: "spectrum128", name: "Spectrum 128" }];
+  const MACHINES_RATE = [3500000 / 71680, 50];   // their frame rates: the songs' tempo
+  // the chip and the stereo layout of AY music (audiocore's ay::Chip, ay::Stereo, in order)
+  const CHIPS = [{ id: "ay", name: "AY-3-8910" }, { id: "ym", name: "YM2149" }];
+  const STEREOS = ["abc", "acb", "mono"]
+    .map((id) => ({ id, name: id === "mono" ? "Mono" : id.toUpperCase() }));
   const pathOf = (url) => { try { return new URL(url, global.location.href).pathname; } catch { return ""; } };
-  function wasmAudio(cfg) {             // cfg: { wasm, worklet, silence, gapless, next(), fail() }
+  function wasmAudio(cfg) {             // cfg: { wasm, worklet, silence, gapless, machine, chip, stereo, next(), fail() }
     const ev = new EventTarget();
     const fire = (type) => ev.dispatchEvent(new Event(type));
     const AC = global.AudioContext || global.webkitAudioContext;
@@ -431,7 +445,7 @@
       const url = cfg.next();
       if (!url) return;
       next = track(url, 0);
-      post({ t: "open", id: next.id, trim: 0, kind: next.kind });
+      post({ t: "open", id: next.id, trim: 0, kind: next.kind, machine: cfg.machine });
       post({ t: "next", id: next.id });
       pump(next, 0);
     }
@@ -530,7 +544,7 @@
         // a seek: the byte for that time (constant bitrate), and the end cut kept exact
         const offset = at && from ? Math.floor(from.start + (at / duration(from)) * (from.size - from.start)) : 0;
         if (cur.kind === "mod") {
-          post({ t: "open", id: cur.id, kind: "mod" });
+          post({ t: "open", id: cur.id, kind: "mod", machine: cfg.machine });
           if (at) { post({ t: "seek", id: cur.id, at }); cur.seeking = true; }
           post({ t: "play", id: cur.id });
           pump(cur, 0);
@@ -628,6 +642,32 @@
         post({ t: "gapless", on: cfg.gapless });
         if (on) preload(); else { stop(next); next = null; }
       },
+      // the machine AY music plays as (an index of MACHINES): a piece playing starts
+      // again on the new one at the same place in the song (the tempo changes with it), a
+      // preloaded one is loaded again
+      // the chip and the stereo layout of AY music (indexes of CHIPS, STEREOS): at once
+      get ayChip() { return cfg.chip; },
+      set ayChip(c) { cfg.chip = c; post({ t: "ay", chip: cfg.chip, stereo: cfg.stereo }); },
+      get ayStereo() { return cfg.stereo; },
+      set ayStereo(s) { cfg.stereo = s; post({ t: "ay", chip: cfg.chip, stereo: cfg.stereo }); },
+      get ayMachine() { return cfg.machine; },
+      set ayMachine(m) {
+        const old = MACHINES_RATE[cfg.machine];
+        cfg.machine = m;
+        if (next && AY.test(pathOf(next.url))) { stop(next); next = null; preload(); }
+        if (cur && AY.test(pathOf(cur.url)) && !ended) {
+          const at = (cur.base + cur.frames / ctx.sampleRate) * old / MACHINES_RATE[m], file = cur.file;
+          stop(cur);
+          cur = track(cur.url, at);
+          cur.file = file;                        // the bytes are kept: nothing to download
+          post({ t: "open", id: cur.id, kind: "mod", machine: m });
+          if (at) { post({ t: "seek", id: cur.id, at }); cur.seeking = true; }
+          post({ t: "play", id: cur.id });
+          pump(cur, 0);                            // (a pause stays: it is the worklet's own)
+          fire("durationchange");
+          fire("timeupdate");
+        }
+      },
       play() {
         if (ended && cur) start(cur.url, 0);
         paused = false;
@@ -662,6 +702,7 @@
       removeEventListener: (...a) => ev.removeEventListener(...a),
     };
     post({ t: "pause" });
+    post({ t: "ay", chip: cfg.chip, stereo: cfg.stereo });
     return api;
   }
 
@@ -693,6 +734,9 @@
       // the visitor's choice from the options (cookie) over the page's default
       wasm: o.engine.wasm, worklet: o.engine.worklet, silence: o.engine.silence,
       gapless: readCookie(o.gaplessCookie) ? readCookie(o.gaplessCookie) === "1" : o.gapless,
+      machine: Math.max(0, MACHINES.findIndex((m) => m.id === (readCookie(o.ayMachineCookie) || o.ayMachine))),
+      chip: Math.max(0, CHIPS.findIndex((c) => c.id === (readCookie(o.ayChipCookie) || o.ayChip))),
+      stereo: Math.max(0, STEREOS.findIndex((x) => x.id === (readCookie(o.ayStereoCookie) || o.ayStereo))),
       next: () => (cur + 1 < links.length ? links[cur + 1].href : null),
       fail: () => {
         audio = new Audio();
@@ -1352,6 +1396,24 @@
       { label: optsText.theme, can: () => spec.on,
         value: () => `‹ ${THEMES[spec.theme].name} ›`,
         change: (back) => specTheme(back) },
+      { label: optsText.machine, can: () => "ayMachine" in audio,
+        value: () => `‹ ${MACHINES[audio.ayMachine].name} ›`,
+        change: () => {
+          audio.ayMachine = (audio.ayMachine + 1) % MACHINES.length;
+          writeCookie(o.ayMachineCookie, MACHINES[audio.ayMachine].id);
+        } },
+      { label: optsText.chip, can: () => "ayChip" in audio,
+        value: () => `‹ ${CHIPS[audio.ayChip].name} ›`,
+        change: () => {
+          audio.ayChip = (audio.ayChip + 1) % CHIPS.length;
+          writeCookie(o.ayChipCookie, CHIPS[audio.ayChip].id);
+        } },
+      { label: optsText.stereo, can: () => "ayStereo" in audio,
+        value: () => `‹ ${STEREOS[audio.ayStereo].name} ›`,
+        change: (back) => {
+          audio.ayStereo = (audio.ayStereo + (back ? STEREOS.length - 1 : 1)) % STEREOS.length;
+          writeCookie(o.ayStereoCookie, STEREOS[audio.ayStereo].id);
+        } },
     ];
     function optsRows() {
       const list = optsList(), lw = Math.min(40, Math.max(...list.map((x) => x.label.length)));
