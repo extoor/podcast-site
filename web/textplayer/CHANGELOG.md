@@ -5,6 +5,15 @@ MAJOR for incompatible changes to options, the API or the CSS variables, MINOR f
 features, PATCH for fixes. The version lives in one place, `VERSION` in `textplayer.js`;
 CI checks that every change to the file bumps it and that this file has an entry for it.
 
+## 0.8.0
+
+- FLAC through the engine (audiocore 0.4.0): downloaded whole as a module is, played at
+  the file's own rate (the worklet's resampler, as for MP3; reset on a seek); its views
+  are the ones of MP3. The worklet asks the engine for the rate (`mod_rate`).
+- Local files are read straight from the file the page gives (`TextPlayer.files`: blob:
+  URL to file), not by fetching the blob: URL: Chrome fails that fetch ("Failed to
+  fetch") for a file picked through the File System Access API.
+
 ## 0.7.0
 
 - AY music (audiocore 0.3.0): PT3 modules (TurboSound too; `.pt3`, `.ts`), Pro Tracker 2 (`.pt2`) and

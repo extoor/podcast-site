@@ -5,6 +5,14 @@ Versions follow [Semantic Versioning](https://semver.org/). The version lives in
 place, `VERSION` in `localfiles.js`; CI checks that every change to the file raises it
 and that this file starts with it.
 
+## 0.2.0
+
+- Each file is given to the player itself (`TextPlayer.files`), to read it straight from
+  the file: fetching its blob: URL fails in Chrome for a folder picked with the File
+  System Access API; let go with the folder.
+- FLAC: its tags from the Vorbis comment, its rate, bits, channels and length from
+  STREAMINFO (a picture block is skipped, not read).
+
 ## 0.1.0
 
 - A folder of the visitor's computer, read in the browser (nothing is uploaded): the File
