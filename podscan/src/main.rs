@@ -11,6 +11,8 @@ const USAGE: &str = "\
 
 Параметры:
   --media <ПАПКА>     корень медиа (по умолчанию /media/podcasts)
+  --modules <ПАПКА>   медиатека трекерных модулей, ссылки /modules/…
+                      (по умолчанию /media/trackers; нет папки — пропускается)
   --out <ПАПКА>       каталог сборки (по умолчанию build)
   --rules <ФАЙЛ>      правила подкастов (по умолчанию podcasts.toml)
   --base-url <URL>    базовый URL сайта, например https://example.org
@@ -19,6 +21,7 @@ const USAGE: &str = "\
 
 fn parse_args() -> Result<Option<Options>> {
     let mut media = PathBuf::from("/media/podcasts");
+    let mut modules = PathBuf::from("/media/trackers");
     let mut out = PathBuf::from("build");
     let mut rules = PathBuf::from("podcasts.toml");
     let mut base_url = std::env::var("PODCAST_BASE_URL").ok();
@@ -28,6 +31,7 @@ fn parse_args() -> Result<Option<Options>> {
         let mut value = |name: &str| it.next().with_context(|| format!("{name}: нужно значение"));
         match arg.as_str() {
             "--media" => media = value("--media")?.into(),
+            "--modules" => modules = value("--modules")?.into(),
             "--out" => out = value("--out")?.into(),
             "--rules" => rules = value("--rules")?.into(),
             "--base-url" => base_url = Some(value("--base-url")?),
@@ -45,6 +49,7 @@ fn parse_args() -> Result<Option<Options>> {
     });
     Ok(Some(Options {
         media,
+        modules: Some(modules),
         out,
         rules,
         base_url: build::base_url(&base_url)?,

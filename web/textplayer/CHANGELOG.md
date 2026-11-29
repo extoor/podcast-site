@@ -5,6 +5,15 @@ MAJOR for incompatible changes to options, the API or the CSS variables, MINOR f
 features, PATCH for fixes. The version lives in one place, `VERSION` in `textplayer.js`;
 CI checks that every change to the file bumps it and that this file has an entry for it.
 
+## 0.6.0
+
+- Tracker modules (MOD, XM, S3M, IT) with the WebAssembly engine (audiocore 0.2.0): the
+  file is downloaded whole in one request (and kept: playing it again downloads nothing),
+  the worklet renders it at the context's rate; a seek stays within the module, without
+  a new download. Gapless as with MP3: the next track is fetched ahead. Without the
+  engine there is no fallback for modules (`<audio>` can't play them).
+- The worklet: streams have a `kind` (`"mod"`), new messages `seek`, `seeked`, `error`.
+
 ## 0.5.0
 
 - Five analyzer modes, `V` / `Shift+V` (and a row in the `O` options), kept in the

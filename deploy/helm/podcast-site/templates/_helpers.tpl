@@ -47,12 +47,87 @@ app.kubernetes.io/component: {{ index . 1 }}
 {{- printf "%s/%s:%s" $.Values.image.registry (index . 1) $.Values.image.tag -}}
 {{- end -}}
 
-{{- define "ps.mediaClaim" -}}
-{{- if eq .Values.media.type "existingClaim" -}}
-{{- required "values.media.existingClaim is required with media.type=existingClaim" .Values.media.existingClaim -}}
+{{/* The claim of an audio library: (list $ "media"|"modules" values). */}}
+{{- define "ps.libraryClaim" -}}
+{{- $ := index . 0 }}{{ $name := index . 1 }}{{ $v := index . 2 -}}
+{{- if eq $v.type "existingClaim" -}}
+{{- required (printf "values.%s.existingClaim is required with %s.type=existingClaim" $name $name) $v.existingClaim -}}
 {{- else -}}
-{{- printf "%s-media" (include "ps.fullname" .) -}}
+{{- printf "%s-%s" (include "ps.fullname" $) $name -}}
 {{- end -}}
+{{- end -}}
+
+{{/*
+An audio library volume, read-only: (list $ "media"|"modules" values). With type csi a
+PersistentVolume of a CSI driver (veloxpack csi-driver-rclone by default) and its claim;
+the rclone configuration with the crypt keys is in a Secret made outside this chart (the
+modules library uses media's unless it names its own).
+*/}}
+{{- define "ps.library" -}}
+{{- $ := index . 0 }}{{ $name := index . 1 }}{{ $v := index . 2 }}
+{{- if eq $v.type "csi" }}
+{{- $secret := $v.csi.nodePublishSecretRef | default $.Values.media.csi.nodePublishSecretRef }}
+---
+# The {{ $name }} library through a CSI driver, read-only.
+apiVersion: v1
+kind: PersistentVolume
+metadata:
+  name: {{ include "ps.fullname" $ }}-{{ $name }}-{{ $.Release.Namespace }}
+  labels:
+    {{- include "ps.labels" $ | nindent 4 }}
+spec:
+  accessModes: [ReadOnlyMany]
+  capacity:
+    storage: {{ $v.size }}
+  persistentVolumeReclaimPolicy: Retain
+  storageClassName: ""
+  claimRef:
+    namespace: {{ $.Release.Namespace }}
+    name: {{ include "ps.fullname" $ }}-{{ $name }}
+  # FUSE is visible only to the mounting user (root on the node) without allow-other; the
+  # kubelet does not hand the fsGroup of a read-only volume to the driver, so set the
+  # owner here from the pods' security context.
+  {{- $psc := $.Values.podSecurityContext }}
+  mountOptions:
+    - allow-other
+    - uid={{ $psc.runAsUser }}
+    - gid={{ default $psc.runAsGroup $psc.fsGroup }}
+    {{- with $v.csi.mountOptions }}
+    {{- toYaml . | nindent 4 }}
+    {{- end }}
+    # no file data on the node's disk: reads stream through RAM buffers only (last, so
+    # mountOptions can't turn the VFS cache on)
+    - vfs-cache-mode=off
+  csi:
+    driver: {{ $v.csi.driver }}
+    volumeHandle: {{ $v.csi.volumeHandle }}
+    readOnly: true
+    {{- with $v.csi.volumeAttributes }}
+    volumeAttributes:
+      {{- toYaml . | nindent 6 }}
+    {{- end }}
+    {{- with $secret }}
+    nodePublishSecretRef:
+      name: {{ required (printf "values.%s.csi.nodePublishSecretRef.name is required" $name) .name }}
+      namespace: {{ default $.Release.Namespace .namespace }}
+    {{- end }}
+---
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata:
+  name: {{ include "ps.fullname" $ }}-{{ $name }}
+  labels:
+    {{- include "ps.labels" $ | nindent 4 }}
+spec:
+  accessModes: [ReadOnlyMany]
+  storageClassName: ""
+  volumeName: {{ include "ps.fullname" $ }}-{{ $name }}-{{ $.Release.Namespace }}
+  resources:
+    requests:
+      storage: {{ $v.size }}
+{{- else if ne $v.type "existingClaim" }}
+{{- fail (printf "values.%s.type: %q, expected csi or existingClaim" $name $v.type) }}
+{{- end }}
 {{- end -}}
 
 {{/* Pod-level settings shared by all pods. */}}
@@ -94,15 +169,23 @@ affinity:
 {{- end }}
 {{- end -}}
 
-{{/* The two data volumes; the site read-only unless "rw" is given. */}}
+{{/* The data volumes: the site (read-only unless "rw" is given), the audio library
+and, when enabled, the module library. */}}
 {{- define "ps.volumes" -}}
+{{- $ := index . 0 -}}
 - name: site
   persistentVolumeClaim:
-    claimName: {{ include "ps.fullname" (index . 0) }}-site
+    claimName: {{ include "ps.fullname" $ }}-site
 - name: media
   persistentVolumeClaim:
-    claimName: {{ include "ps.mediaClaim" (index . 0) }}
+    claimName: {{ include "ps.libraryClaim" (list $ "media" $.Values.media) }}
     readOnly: true
+{{- if $.Values.modules.enabled }}
+- name: modules
+  persistentVolumeClaim:
+    claimName: {{ include "ps.libraryClaim" (list $ "modules" $.Values.modules) }}
+    readOnly: true
+{{- end }}
 {{- end -}}
 
 {{- define "ps.mounts" -}}
@@ -112,6 +195,11 @@ affinity:
 - name: media
   mountPath: /media
   readOnly: true
+{{- if (index . 0).Values.modules.enabled }}
+- name: modules
+  mountPath: /modules
+  readOnly: true
+{{- end }}
 {{- end -}}
 
 {{/* The generator pod: a CronJob and the install-time Job share it. */}}

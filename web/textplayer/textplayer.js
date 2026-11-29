@@ -15,7 +15,7 @@
 
   // Semantic version of this module, its only copy: the title and TextPlayer.version
   // show it. Bump it with every change and add a CHANGELOG.md entry (CI checks).
-  const VERSION = "0.5.0";
+  const VERSION = "0.6.0";
 
   const DEFAULTS = {
     links: "a[data-tp]",                 // CSS selector or an array of <a> elements
@@ -274,6 +274,9 @@
   // properties, methods and events the player uses.
   const PACE = 120;                     // seconds of compressed audio kept ahead
   const CHUNK = 512 * 1024;             // bytes per range request: about 20 s at 192 kbps
+  // tracker modules: small, downloaded whole, rendered by the engine (no <audio> fallback)
+  const TRACKER = /\.(mod|xm|s3m|it)$/i;
+  const pathOf = (url) => { try { return new URL(url, global.location.href).pathname; } catch { return ""; } };
   function wasmAudio(cfg) {             // cfg: { wasm, worklet, silence, gapless, next(), fail() }
     const ev = new EventTarget();
     const fire = (type) => ev.dispatchEvent(new Event(type));
@@ -320,9 +323,10 @@
 
     function track(url, base, from) {
       const t = { id: ++seq, url, base, frames: 0, pending: 0, received: 0, done: false,
-        rate: 0, total: -1, bitrate: 0, start: 0, padding: 0, size: 0, ctrl: null };
+        rate: 0, total: -1, bitrate: 0, start: 0, padding: 0, size: 0, ctrl: null,
+        kind: TRACKER.test(pathOf(url)) ? "mod" : "mp3", file: null, seeking: false };
       if (from) Object.assign(t, { rate: from.rate, total: from.total, bitrate: from.bitrate,
-        start: from.start, padding: from.padding, size: from.size });
+        start: from.start, padding: from.padding, size: from.size, file: from.file });
       return t;
     }
     function stop(t) {
@@ -348,7 +352,25 @@
         if (t === cur) fire("progress");
         return n;
       };
-      while (!ctrl.signal.aborted) {
+      // a module: the whole file at once (kept, so a replay needs no new download)
+      while (t.kind === "mod" && !ctrl.signal.aborted) {
+        try {
+          if (!t.file) {
+            const res = await fetch(t.url, { signal: ctrl.signal });
+            if (!res.ok) throw new Error(`HTTP ${res.status}`);
+            t.file = await res.arrayBuffer();
+            t.size = t.file.byteLength;
+          }
+          give(t.file.slice(0));
+          break;
+        } catch (e) {
+          if (ctrl.signal.aborted) return;
+          global.console.warn(`textplayer: ${t.url}: ${e.message}; trying again`);
+          if (t === cur) fire("waiting");
+          await new Promise((r) => global.setTimeout(r, Math.min(15000, 1000 * 2 ** tries++)));
+        }
+      }
+      while (t.kind !== "mod" && !ctrl.signal.aborted) {
         while (ahead(t) > (t.bitrate ? PACE : 1) && !ctrl.signal.aborted) await tick();
         if (ctrl.signal.aborted) return;
         try {
@@ -385,11 +407,18 @@
       const url = cfg.next();
       if (!url) return;
       next = track(url, 0);
-      post({ t: "open", id: next.id, trim: 0 });
+      post({ t: "open", id: next.id, trim: 0, kind: next.kind });
       post({ t: "next", id: next.id });
       pump(next, 0);
     }
     function start(url, at) {
+      if (!ended && at && cur && cur.url === url && cur.kind === "mod") {
+        // a module seeks within its stream; the worklet says where it landed (a row start)
+        post({ t: "seek", id: cur.id, at });
+        Object.assign(cur, { base: at, frames: 0, seeking: true });
+        fire("timeupdate");
+        return;
+      }
       ended = false;
       if (!at && next && next.url === url) {           // already on its way: just switch
         stop(cur);
@@ -404,9 +433,16 @@
         cur = track(url, at, from);
         // a seek: the byte for that time (constant bitrate), and the end cut kept exact
         const offset = at && from ? Math.floor(from.start + (at / duration(from)) * (from.size - from.start)) : 0;
-        post({ t: "open", id: cur.id, trim: offset ? from.padding : 0 });
-        post({ t: "play", id: cur.id });
-        pump(cur, offset);
+        if (cur.kind === "mod") {
+          post({ t: "open", id: cur.id, kind: "mod" });
+          if (at) { post({ t: "seek", id: cur.id, at }); cur.seeking = true; }
+          post({ t: "play", id: cur.id });
+          pump(cur, 0);
+        } else {
+          post({ t: "open", id: cur.id, trim: offset ? from.padding : 0 });
+          post({ t: "play", id: cur.id });
+          pump(cur, offset);
+        }
       }
       fire("durationchange");
       fire("timeupdate");
@@ -422,7 +458,8 @@
           break;
         }
         case "time":
-          if (cur && m.id === cur.id) { cur.frames = m.frames; cur.pending = m.pending; }
+          // during a module's seek, reports from before it are stale
+          if (cur && m.id === cur.id && !cur.seeking) { cur.frames = m.frames; cur.pending = m.pending; }
           if (next && m.nextId === next.id) next.pending = m.nextPending;
           ticks.splice(0).forEach((r) => r());
           fire("timeupdate");
@@ -430,6 +467,15 @@
         case "waiting":
           fire("waiting");
           break;
+        case "seeked":
+          if (cur && m.id === cur.id) { Object.assign(cur, { base: m.at, frames: 0, seeking: false }); fire("timeupdate"); }
+          break;
+        case "error": {
+          // a file the engine can't play: it ends at once (the next track follows)
+          const t = byId(m.id);
+          if (t) global.console.warn(`textplayer: ${t.url}: not a module the engine can play`);
+          break;
+        }
         case "ended":
           if (!cur || m.id !== cur.id) break;
           if (m.next !== null && next && m.next === next.id) {
@@ -467,7 +513,7 @@
         return { length: t ? 1 : 0, start: () => (t ? t.base : 0), end: () => end || 0 };
       },
       get networkState() { return cur && !cur.done ? 2 : 1; },
-      get readyState() { return cur && cur.pending > 0 ? 4 : 0; },
+      get readyState() { return cur && (cur.kind === "mod" ? cur.done : cur.pending > 0) ? 4 : 0; },
       get gapless() { return cfg.gapless; },
       set gapless(on) {
         cfg.gapless = !!on;
@@ -527,7 +573,8 @@
     // The WebAssembly engine when it is given and can run; else an <audio> element. If the
     // engine fails to load (old browser, blocked file), the element takes over.
     const canEngine = o.engine && o.engine.wasm && o.engine.worklet && sameOrigin
-      && global.AudioWorkletNode && global.WebAssembly && links.every((a) => /\.mp3$/i.test(new URL(a.href, global.location.href).pathname));
+      && global.AudioWorkletNode && global.WebAssembly
+      && links.every((a) => /\.mp3$/i.test(pathOf(a.href)) || TRACKER.test(pathOf(a.href)));
     let audio = canEngine ? wasmAudio({
       // the visitor's choice from the options (cookie) over the page's default
       wasm: o.engine.wasm, worklet: o.engine.worklet, silence: o.engine.silence,

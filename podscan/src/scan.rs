@@ -8,21 +8,57 @@ use crate::filename;
 use crate::mpeg;
 use crate::podcasts::{PodcastRules, normalize};
 use crate::text::{clean, encode_path, slugify, unique_slug};
+use crate::tracker;
 use anyhow::{Context, Result};
 use id3::TagLike;
 use std::collections::{HashMap, HashSet};
 use std::fs;
 use std::path::Path;
 
-/// Supported audio file extensions (lowercase).
-const AUDIO_EXT: &[&str] = &["mp3"];
+/// A media library: the site path it is served under (`media`, `modules`) and its
+/// directory.
+pub struct Root<'a> {
+    pub prefix: &'a str,
+    pub dir: &'a Path,
+    /// Its folders are artists (`HOFFMAN/`): an episode without an artist gets the
+    /// folder's name.
+    pub artist_folders: bool,
+}
 
-/// Scans `root`: every top-level directory is a folder.
-/// Hidden entries and symlinks are skipped. Folders without audio are left out.
-pub fn scan(root: &Path, base_url: &str, rules: &PodcastRules) -> Result<Vec<Folder>> {
+/// Scans the libraries: every top-level directory of each is a folder (slugs are
+/// unique across all of them). Hidden entries and symlinks are skipped. Folders
+/// without audio are left out.
+pub fn scan(roots: &[Root], base_url: &str, rules: &PodcastRules) -> Result<Vec<Folder>> {
+    let mut used_slugs = HashSet::new();
+    let mut folders = Vec::new();
+    let mut tails = HashMap::new();
+    for root in roots {
+        scan_root(
+            root,
+            base_url,
+            rules,
+            &mut used_slugs,
+            &mut folders,
+            &mut tails,
+        )?;
+    }
+    unify_artist_spelling(&mut folders);
+    match_tagged_siblings(&mut folders, &tails);
+    unify_within_podcasts(&mut folders, rules);
+    Ok(folders)
+}
+
+fn scan_root(
+    root: &Root,
+    base_url: &str,
+    rules: &PodcastRules,
+    used_slugs: &mut HashSet<String>,
+    folders: &mut Vec<Folder>,
+    tails: &mut HashMap<String, String>,
+) -> Result<()> {
     let mut dirs = Vec::new();
-    for entry in
-        fs::read_dir(root).with_context(|| format!("не удалось прочитать {}", root.display()))?
+    for entry in fs::read_dir(root.dir)
+        .with_context(|| format!("не удалось прочитать {}", root.dir.display()))?
     {
         let entry = entry?;
         // file_type() does not follow symlinks.
@@ -37,16 +73,21 @@ pub fn scan(root: &Path, base_url: &str, rules: &PodcastRules) -> Result<Vec<Fol
     }
     dirs.sort();
 
-    let mut used_slugs = HashSet::new();
-    let mut folders = Vec::new();
-    let mut tails = HashMap::new();
     for dir in dirs {
-        let episodes = scan_folder(&root.join(&dir), &dir, base_url, rules, &mut tails)?;
+        let rel = format!("{}/{dir}", root.prefix);
+        let mut episodes = scan_folder(&root.dir.join(&dir), &rel, base_url, rules, tails)?;
+        if root.artist_folders
+            && let Some(artist) = clean(&dir)
+        {
+            for ep in episodes.iter_mut().filter(|e| e.artist.is_none()) {
+                ep.artist = Some(artist.clone());
+            }
+        }
         if episodes.is_empty() {
-            warn(&format!("{dir}: нет аудиофайлов, пропущено"));
+            warn(&format!("{rel}: нет аудиофайлов, пропущено"));
             continue;
         }
-        let slug = unique_slug(&slugify(&dir), &mut used_slugs);
+        let slug = unique_slug(&slugify(&dir), used_slugs);
         let total_duration_secs = episodes.iter().filter_map(|e| e.duration_secs).sum();
         folders.push(Folder {
             title: clean(&dir).unwrap_or_else(|| slug.clone()),
@@ -57,10 +98,7 @@ pub fn scan(root: &Path, base_url: &str, rules: &PodcastRules) -> Result<Vec<Fol
             episodes,
         });
     }
-    unify_artist_spelling(&mut folders);
-    match_tagged_siblings(&mut folders, &tails);
-    unify_within_podcasts(&mut folders, rules);
-    Ok(folders)
+    Ok(())
 }
 
 /// An artist parsed from a file name is lowercase and has no
@@ -315,6 +353,13 @@ fn scan_folder(
     let mut episodes = Vec::with_capacity(files.len());
     for (name, size) in files {
         let rel = format!("{dir}/{name}");
+        if tracker::is_module(&name) {
+            if let Some(ep) = module_episode(&path.join(&name), &name, &rel, size, base_url, rules)
+            {
+                episodes.push(ep);
+            }
+            continue;
+        }
         let head = match mpeg::Head::read(&path.join(&name)) {
             Ok(h) => h,
             Err(e) => {
@@ -373,14 +418,71 @@ fn scan_folder(
                     .and_then(|ms| plausible_duration(ms, size))
             }),
             audio: probe.map(|p| p.info),
+            module: None,
             date: filename::date(stem(&name)),
             size,
-            url: format!("{base_url}/media/{}", encode_path(&rel)),
+            url: format!("{base_url}/{}", encode_path(&rel)),
             path: rel,
             tagged,
         });
     }
     Ok(episodes)
+}
+
+/// A tracker module as an episode. The title is the song name from the module's
+/// header; without one (or with one that is the file name again), artist and title
+/// come from the file name as for an untagged MP3. The podcast: from the file name
+/// rules only (a module has no album).
+fn module_episode(
+    file: &Path,
+    name: &str,
+    rel: &str,
+    size: u64,
+    base_url: &str,
+    rules: &PodcastRules,
+) -> Option<Episode> {
+    if size > tracker::MAX_SIZE {
+        warn(&format!(
+            "{rel}: больше {} МБ, пропущено",
+            tracker::MAX_SIZE >> 20
+        ));
+        return None;
+    }
+    let bytes = match fs::read(file) {
+        Ok(b) => b,
+        Err(e) => {
+            warn(&format!("{rel}: не удалось прочитать, пропущено: {e}"));
+            return None;
+        }
+    };
+    let Some(probe) = tracker::probe(&bytes) else {
+        warn(&format!("{rel}: не трекерный модуль, пропущено"));
+        return None;
+    };
+    let podcast = rules.resolve(name, None);
+    let song = clean(&probe.name).filter(|t| normalize(t) != normalize(stem(name)));
+    let (title, artist, tagged) = match song {
+        Some(t) => (t, None, true),
+        None => {
+            let parsed = filename::parse(stem(name), podcast.as_deref(), rules);
+            let title = clean(&parsed.title).unwrap_or_else(|| name.to_owned());
+            (title, parsed.artist.as_deref().and_then(clean), false)
+        }
+    };
+    Some(Episode {
+        title,
+        artist,
+        album: None,
+        podcast,
+        duration_secs: probe.duration_secs,
+        date: filename::date(stem(name)),
+        audio: None,
+        module: Some(probe.info),
+        size,
+        url: format!("{base_url}/{}", encode_path(rel)),
+        path: rel.to_owned(),
+        tagged,
+    })
 }
 
 /// Reads the ID3v2 tag. For a partially corrupted tag, takes whatever could be read.
@@ -412,10 +514,7 @@ fn plausible_duration(ms: u32, size: u64) -> Option<u64> {
 }
 
 fn is_audio(name: &str) -> bool {
-    Path::new(name)
-        .extension()
-        .and_then(|e| e.to_str())
-        .is_some_and(|e| AUDIO_EXT.iter().any(|a| e.eq_ignore_ascii_case(a)))
+    crate::catalog::section_of(name).is_some()
 }
 
 fn stem(name: &str) -> &str {
@@ -450,6 +549,7 @@ mod tests {
             podcast: Some(podcast.to_owned()),
             duration_secs: None,
             audio: None,
+            module: None,
             date: None,
             size: 0,
             path: path.to_owned(),

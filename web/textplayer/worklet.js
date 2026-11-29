@@ -5,13 +5,16 @@
  * Loaded with audioContext.audioWorklet.addModule(); the compiled audiocore module comes
  * in processorOptions. Streams are fed with bytes by the page (see textplayer.js) and
  * played one after another; with `gapless` the next one starts on the very next sample.
+ * A stream is MP3 (decoded as the bytes come) or a tracker module, `kind: "mod"` (MOD,
+ * XM, S3M, IT: loaded once the whole file is in, rendered at the context's rate, seeks
+ * within the stream).
  *
- * Messages from the page: { t: "open", id, trim }, { t: "data", id, buf },
+ * Messages from the page: { t: "open", id, trim, kind }, { t: "data", id, buf },
  * { t: "end", id }, { t: "play", id }, { t: "next", id }, { t: "drop", id },
- * { t: "pause" }, { t: "resume" }, { t: "gapless", on }.
+ * { t: "seek", id, at } (modules), { t: "pause" }, { t: "resume" }, { t: "gapless", on }.
  * To the page: { t: "format", id, rate, total, bitrate, start, padding },
  * { t: "time", id, frames, pending, nextId, nextPending }, { t: "waiting", id },
- * { t: "ended", id, next }.
+ * { t: "seeked", id, at }, { t: "error", id }, { t: "ended", id, next }.
  */
 "use strict";
 
@@ -37,22 +40,33 @@ class TextPlayerProcessor extends AudioWorkletProcessor {
     const w = this.w, st = this.streams.get(m.id);
     switch (m.t) {
       case "open": {
-        const h = w.mp3_new();
-        if (m.trim) w.mp3_trim_end(h, m.trim);
+        const mod = m.kind === "mod";
+        // a module gets its handle once all of it is in (h -1 until then)
+        const h = mod ? -1 : w.mp3_new();
+        if (!mod && m.trim) w.mp3_trim_end(h, m.trim);
         // frames: output frames played (context rate); pos/prev: the resampler
-        this.streams.set(m.id, { id: m.id, h, frames: 0, rate: 0, told: false, pos: 0, prev: [0, 0], cur: [0, 0] });
+        this.streams.set(m.id, { id: m.id, mod, h, frames: 0, rate: 0, told: false, pos: 0, prev: [0, 0], cur: [0, 0],
+          parts: [], size: 0, failed: false, seekTo: -1 });
         break;
       }
       case "data":
-        if (st) {
-          const bytes = new Uint8Array(m.buf);
-          const at = w.input_buffer(bytes.length);   // may grow memory: before .buffer
-          new Uint8Array(w.memory.buffer, at, bytes.length).set(bytes);
-          w.mp3_push(st.h, bytes.length);
+        if (st && st.mod) {
+          st.parts.push(new Uint8Array(m.buf));
+          st.size += m.buf.byteLength;
+        } else if (st) {
+          this.input(new Uint8Array(m.buf));
+          w.mp3_push(st.h, m.buf.byteLength);
         }
         break;
       case "end":
-        if (st) w.mp3_finish(st.h);
+        if (st && st.mod) this.load(st);
+        else if (st) w.mp3_finish(st.h);
+        break;
+      case "seek":
+        if (st && st.mod) {
+          if (st.h >= 0) this.seek(st, m.at);
+          else st.seekTo = m.at;
+        }
         break;
       case "play":
         if (this.cur && this.cur !== st) this.drop(this.cur);
@@ -72,8 +86,56 @@ class TextPlayerProcessor extends AudioWorkletProcessor {
     }
   }
 
+  // copies bytes into the module's input buffer
+  input(bytes) {
+    const at = this.w.input_buffer(bytes.length);    // may grow memory: before .buffer
+    new Uint8Array(this.w.memory.buffer, at, bytes.length).set(bytes);
+  }
+
+  // a module's whole file is in: load it and tell the page its length
+  load(st) {
+    const w = this.w, bytes = new Uint8Array(st.size);
+    let at = 0;
+    for (const p of st.parts) { bytes.set(p, at); at += p.length; }
+    st.parts = [];
+    this.input(bytes);
+    const h = w.mod_new(bytes.length, sampleRate);
+    if ((h >>> 0) === 0xffffffff) {            // u32::MAX: not a module (an i32 in JS)
+      st.failed = true;
+      this.port.postMessage({ t: "error", id: st.id });
+      return;
+    }
+    st.h = h;
+    st.rate = sampleRate;
+    st.told = true;
+    this.port.postMessage({
+      t: "format", id: st.id, rate: sampleRate, total: Math.round(w.mod_duration(h) * sampleRate),
+      bitrate: 0, start: 0, padding: 0,
+    });
+    if (st.seekTo >= 0) this.seek(st, st.seekTo);
+  }
+
+  seek(st, at) {
+    const landed = this.w.mod_seek(st.h, at);
+    st.frames = 0;
+    this.port.postMessage({ t: "seeked", id: st.id, at: landed });
+  }
+
+  // the stream has played out (or can't play at all)
+  ended(st) {
+    if (st.mod) return st.failed || (st.h >= 0 && !!this.w.mod_ended(st.h));
+    return !!this.w.mp3_ended(st.h);
+  }
+
+  // compressed bytes not decoded yet (a module: none once loaded)
+  pending(st) {
+    if (st.mod) return st.h >= 0 ? 0 : st.size;
+    return this.w.mp3_pending_bytes(st.h);
+  }
+
   drop(st) {
-    this.w.mp3_free(st.h);
+    if (!st.mod) this.w.mp3_free(st.h);
+    else if (st.h >= 0) this.w.mod_free(st.h);
     this.streams.delete(st.id);
     if (this.cur === st) this.cur = null;
     if (this.next === st) this.next = null;
@@ -84,6 +146,10 @@ class TextPlayerProcessor extends AudioWorkletProcessor {
   pull(st, n) {
     const w = this.w;
     const at = w.output_buffer(n);
+    if (st.mod) {
+      const got = st.h >= 0 ? w.mod_read(st.h, n) : 0;
+      return [new Float32Array(w.memory.buffer, at, got * 2), got];
+    }
     const got = w.mp3_read(st.h, n);
     if (!st.told && got) {
       st.told = true;
@@ -136,7 +202,7 @@ class TextPlayerProcessor extends AudioWorkletProcessor {
         off += got;
         st.frames += got;
         if (off >= L.length) break;
-        if (!this.w.mp3_ended(st.h)) {
+        if (!this.ended(st)) {
           // the bytes ran out before the end: wait for the network
           if (!this.waiting) this.port.postMessage({ t: "waiting", id: st.id });
           this.waiting = true;
@@ -157,8 +223,8 @@ class TextPlayerProcessor extends AudioWorkletProcessor {
       this.quanta = 0;
       const next = this.next;
       this.port.postMessage({
-        t: "time", id: this.cur.id, frames: this.cur.frames, pending: this.w.mp3_pending_bytes(this.cur.h),
-        nextId: next ? next.id : null, nextPending: next ? this.w.mp3_pending_bytes(next.h) : 0,
+        t: "time", id: this.cur.id, frames: this.cur.frames, pending: this.pending(this.cur),
+        nextId: next ? next.id : null, nextPending: next ? this.pending(next) : 0,
       });
     }
     return true;

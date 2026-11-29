@@ -286,6 +286,7 @@ mod tests {
             podcast: podcast.map(Into::into),
             duration_secs: None,
             audio: None,
+            module: None,
             date: None,
             size: 0,
             path: path.into(),

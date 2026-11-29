@@ -32,6 +32,8 @@ pub struct Config {
     pub playlists: PathBuf,
     /// Audio library (read-only mount).
     pub media: PathBuf,
+    /// Tracker module library (`/modules/…`, read-only mount); `None`: not there.
+    pub modules: Option<PathBuf>,
     /// Concurrent connections; extra clients get an error and are disconnected.
     pub max_conns: usize,
     /// Time to receive the whole request line.
@@ -60,14 +62,17 @@ impl Config {
         self.menus = std::fs::canonicalize(&self.menus)?;
         self.playlists = std::fs::canonicalize(&self.playlists)?;
         self.media = std::fs::canonicalize(&self.media)?;
+        // the module library is optional: a missing one serves nothing
+        self.modules = self.modules.and_then(|m| std::fs::canonicalize(m).ok());
         Ok(self)
     }
 
-    fn root(&self, root: Root) -> &Path {
+    fn root(&self, root: Root) -> Option<&Path> {
         match root {
-            Root::Menus => &self.menus,
-            Root::Playlists => &self.playlists,
-            Root::Media => &self.media,
+            Root::Menus => Some(&self.menus),
+            Root::Playlists => Some(&self.playlists),
+            Root::Media => Some(&self.media),
+            Root::Modules => self.modules.as_deref(),
         }
     }
 }
@@ -201,7 +206,7 @@ async fn read_line(stream: &mut TcpStream) -> io::Result<Option<Vec<u8>>> {
 /// The file to send for a route, or `None` (not found or not allowed).
 /// The real path, after resolving symlinks, must be inside the route's root.
 async fn resolve(cfg: &Config, route: &Route) -> Option<PathBuf> {
-    let root = cfg.root(route.root);
+    let root = cfg.root(route.root)?;
     let path = inside(root, &root.join(&route.rel)).await?;
     let meta = fs::metadata(&path).await.ok()?;
     if meta.is_file() {

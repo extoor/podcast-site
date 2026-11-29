@@ -124,6 +124,24 @@ media:
       namespace: ""            # default: the release namespace
   existingClaim: ""
 
+# The tracker module library (MOD, XM, S3M, IT), laid out like media (a folder each, e.g.
+# by artist), read-only at /modules in every pod and served under /modules/; its files
+# make the site's "trackers" section. Off by default. The same keys as media; without its
+# own nodePublishSecretRef it uses media's Secret (one rclone.conf for both remotes).
+modules:
+  enabled: false
+  type: csi
+  size: 1Ti
+  csi:
+    driver: rclone.csi.veloxpack.io
+    volumeHandle: podcast-site-modules
+    volumeAttributes:
+      remote: crypt
+      remotePath: music/Trackers
+    mountOptions: []
+    nodePublishSecretRef: {}
+  existingClaim: ""
+
 # --- pods ------------------------------------------------------------------------------
 podSecurityContext:
   runAsNonRoot: true

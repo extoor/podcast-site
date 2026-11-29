@@ -135,6 +135,11 @@ bit-exact with minimp3. What it adds:
 - seeking is a new range request from the byte for that time (constant bitrate), and the
   end of the track stays exact after it.
 
+The engine also plays **tracker modules** — MOD, XM, S3M, IT (xmrsplayer inside audiocore):
+a module is downloaded whole in one request and rendered at the audio context's rate; a
+seek lands on a row start within the module, without a new download; gapless works as
+with MP3. `<audio>` can't play modules, so they need the engine.
+
 While the engine plays, the `Decoder:` field reads `audiocore`; with `<audio>` it names the
 browser.
 
@@ -143,7 +148,8 @@ Media Session API in both modes. Web Audio alone has no media session, so with t
 the player loops `engine.silence` beside it; serve it from the page's own site (sitegen
 writes a 6-second silent WAV as `player/silence.<hash>.wav`).
 
-The engine is used only when the links are on the page's own site and end in `.mp3`, and
+The engine is used only when the links are on the page's own site and end in `.mp3` (or
+`.mod`, `.xm`, `.s3m`, `.it`), and
 the browser has AudioWorklet and WebAssembly; if it fails to load, the player falls back
 to `<audio>` and goes on with the same track. Serve both files with a name that changes
 with their contents (sitegen: `player/audiocore.<hash>.wasm`) and a long cache; the

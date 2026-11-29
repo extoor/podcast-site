@@ -10,8 +10,9 @@
   подключение из VS Code через Remote-SSH. Установка инструментов — `.devcontainer/post-create.sh`
   (Caddy из официального репозитория, Chromium, musl-цели Rust, cargo-audit/deny, GPG);
   свой Docker внутри — фича docker-in-docker (контейнер привилегированный).
-- Аудио: rclone-монтирование `crypt:music/Podcast` → `/media/podcasts`,
-  проброшено в контейнер **только на чтение**. Писать туда нельзя и не нужно.
+- Аудио: rclone-монтирование `crypt:music/Podcast` → `/media/podcasts`, трекерные модули —
+  второе монтирование `crypt:music/Trackers` → `/media/trackers` (на хосте — свой юнит systemd),
+  оба проброшены в контейнер **только на чтение**. Писать туда нельзя и не нужно.
 - Порты в разработке: 7070 (Gopher), 8080 (HTTP). Порты <1024 в разработке не используем, root не нужен.
 - Коммиты подписываются GPG-ключом `E1D456A80E71B7AF640F9B5A9D5A6C199F1B5404`. Секретный ключ —
   только на маке; агент пробрасывается мак → radxa (`RemoteForward` на `S.gpg-agent` и
@@ -37,6 +38,16 @@
    - одна папка = один подкаст;
    - читает ID3-теги (название, исполнитель, альбом, длительность); если тегов нет —
      название берётся из имени файла;
+   - вторая медиатека — модули (`--modules`, по умолчанию `/media/trackers`, в подах `/modules`;
+     нет папки — пропускается): то же устройство (папка = автор, у эпизода без исполнителя
+     исполнитель — имя папки), ссылки `/modules/…`; `Episode.path` — путь на сайте с корнем
+     (`media/KissFM/a.mp3`, `modules/HOFFMAN/b.mod`); в Caddy — сниппет `audio_library` для обоих
+     корней (`MODULES_DIR`), в gopherd — `Root::Modules` (`--modules`, необязательный), в чарте —
+     `modules.enabled` (второй PV rclone, Secret от `media`);
+   - трекерные модули (`.mod/.xm/.s3m/.it`, `podscan/src/tracker.rs`) читаются целиком через
+     xmrs (модель данных плеера): название — из заголовка модуля (иначе из имени файла),
+     длительность — по таймлайну первой песни, как в xmrsplayer; в `catalog.json` — `module`
+     (формат, каналы) вместо `audio`; подкаст — только по правилам имён файлов;
    - пишет плейлисты M3U8 (UTF-8) со ссылками вида
      `https://<домен>/media/<путь-в-percent-encoding>`:
      `build/playlists/all.m3u8` (все эпизоды), `build/playlists/dir/<slug>.m3u8` (по папкам),
@@ -44,8 +55,12 @@
      каждый плейлист пишется дважды с одним текстом: `.m3u8` (ссылки в вебе) и `.m3u` (ссылки
      в Gopher: клиенты и плееры на Спектруме знают только `.m3u`);
    - термины: **подкаст** (`Podcast`) — шоу, например Zebra; **папка** (`Folder`) — каталог
-     в `/media/podcasts`, например KissFM. В `catalog.json` (формат 2): `podcasts`, `folders`,
-     у эпизода — `podcast`;
+     в `/media/podcasts`, например KissFM; **раздел** (`Section`) — файлы одного вида:
+     `mp3` (корень сайта) и `trackers` (`trackers/`: модули), список — `SECTIONS` в
+     `podscan/src/catalog.rs`. В `catalog.json` (формат 3): `sections`, в каждом `podcasts`,
+     `folders`, `all_playlist`; у эпизода — `podcast`. Папка с MP3 и модулями — в обоих
+     разделах, плейлисты раздела — под `playlists/<путь раздела>`; у раздела трекеров
+     подкастов нет (`podcasts` пуст, у эпизодов `podcast` — `null`): только папки;
    - эпизоды одного подкаста приводятся к единому виду: псевдонимы исполнителей из
      `[[artist]]` в `podcasts.toml` (опечатки), неверная граница исполнитель/название
      («MORDAX» + «Bastards ZEBRA») заменяется самой частой парой, регистр и пунктуация —
@@ -62,7 +77,10 @@
      длительность — из Xing/Info/VBRI или по размеру для CBR, иначе из TLEN.
 2. **Генератор `sitegen`** (Rust) — из `catalog.json` строит `build/gopher/**/gophermap`
    и `build/www/**/index.html` (`index.html`, `podcast/<slug>/` — по подкастам,
-   `dir/<slug>/` — по папкам; те же пути, что в Gopher). Языки: английский — основной (корень),
+   `dir/<slug>/` — по папкам; те же пути, что в Gopher; раздел трекеров — то же под `trackers/`:
+   баннер «TRACKER / MUSIC» вместо «KISS FM / PODCASTS», под баннером переключатель
+   разделов `MP3 | TRACKER` шрифтом заголовков (Press Start 2P), в Gopher — пункт «> Раздел …»
+   в корневом меню раздела; `look()` в `html.rs` — подпись и строки баннера). Языки: английский — основной (корень),
    русский и украинский — под `/ru/` и `/ua/`; тексты — таблица `LANGS` в `sitegen/src/html.rs`,
    переключатель `EN | UA | RU` (справа в строке «◄ all podcasts») ведёт на ту же страницу
    и запоминает выбор в cookie `lang` (на год): страница другого языка сразу переходит на
@@ -90,8 +108,12 @@
    через `AUDIOCORE_MP3`). Плеер с `engine` играет через AudioWorklet (`web/textplayer/worklet.js`),
    качает сам с ограничением ~2 мин вперёд, перемотка — Range; опция `gapless` (по умолчанию
    вкл.): следующий трек качается заранее и начинается со следующего сэмпла. Без движка,
-   при ошибке загрузки или в старом браузере — `<audio>`. Дальше в этой ветке (`wasm-player`):
-   MOD/S3M/XM (libopenmpt или xmrsplayer), PT2/PT3 (эмуляция AY), поддержка в podscan/Caddy/Gopher.
+   при ошибке загрузки или в старом браузере — `<audio>`. Трекерные модули (MOD/XM/S3M/IT) —
+   `audiocore/src/tracker.rs` на xmrsplayer (выбран вместо libopenmpt): файл целиком, один проход
+   песни (конец — и там, где таймлайн пошёл назад: после seek xmrsplayer сам не останавливается),
+   первый subsong; `mod_*` в wasm, в worklet — поток `kind: "mod"`, перемотка внутри модуля;
+   тест — `audiocore/tests/tracker.rs` (файлы через `AUDIOCORE_MODS`, через `:`).
+   Дальше в ветке `trackers`: анализаторы для трекеров (паттерн, регистры AY), PT2/PT3 (эмуляция AY).
    Исключение — иконки сайта: `sitegen` сам рисует «FM» шрифтом баннера с радугой и тенью
    (`sitegen/src/icon.rs`, свой PNG/ICO без зависимостей): `favicon.ico` (16/32/48),
    `icon-192.png`, `apple-touch-icon.png` (180, с полями под скругление); CSP — `img-src 'self'`.
@@ -119,7 +141,9 @@
 3. **Gopher-сервер** — свой, на Rust (tokio). Отдаёт `build/gopher`,
    плейлисты и, при необходимости, аудио.
 4. **HTTPS** — Caddy, конфиг `caddy/Caddyfile`: отдаёт `build/www`, плейлисты и аудио из
-   `/media/podcasts` (под `/media/` — только `*.mp3`: в библиотеке есть чужой `index.html`).
+   `/media/podcasts` (под `/media/` — только `*.mp3` и модули `*.mod/*.xm/*.s3m/*.it`: в библиотеке есть чужой
+   `index.html`; модулям — явный `Content-Type: application/octet-stream`, иначе тип угадывается
+   по содержимому).
    CSP разрешает inline-скрипты/стили, шрифты Google и движок плеера (`script-src 'self'
    'wasm-unsafe-eval'`, `connect-src 'self'`); админ-API выключен.
    Реальный IP посетителя — из `X-Real-IP`/`X-Forwarded-For` только от `TRUSTED_PROXIES`
@@ -219,7 +243,7 @@
    `cargo run -p podscan -- --base-url http://<dev-host>:8080`, затем sitegen, затем
    `cargo run -p gopherd -- --listen 0.0.0.0:7070` и `caddy run --config caddy/Caddyfile --adapter caddyfile`.
 4. [x] Gopher-сервер `gopherd` (tokio): селекторы `/`, `/podcast/<slug>/`, `/dir/<slug>/`,
-       `/playlists/…`, `/media/…`; запуск: `cargo run -p gopherd -- --listen 127.0.0.1:7070`.
+       `/playlists/…`, `/media/…`, `/modules/…`; запуск: `cargo run -p gopherd -- --listen 127.0.0.1:7070`.
        Тесты атак — `gopherd/tests/server.rs`.
    CI — GitHub Actions (`.github/workflows/`): `ci.yml` — fmt, clippy, тесты, cargo audit/deny,
    JS-модули, Caddyfile, gitleaks; `images.yml` — образы amd64+arm64 в GHCR

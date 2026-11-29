@@ -45,6 +45,8 @@ spec:
             - /site
             - --media
             - /media
+            - --modules
+            - /modules
             - --max-conns
             - {{ .Values.gopher.maxConns | quote }}
             {{- if .Values.gopher.logProbes }}

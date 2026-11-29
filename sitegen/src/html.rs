@@ -9,7 +9,7 @@ use crate::banner;
 use crate::engine::Engine;
 use crate::gopher::Server;
 use anyhow::{Result, bail};
-use podscan::catalog::{AudioInfo, Catalog, Episode};
+use podscan::catalog::{AudioInfo, Catalog, Episode, ModuleInfo};
 use podscan::text::encode_path;
 use std::collections::HashMap;
 use std::fmt::Write;
@@ -17,7 +17,32 @@ use std::fmt::Write;
 const TEXTPLAYER_JS: &str = include_str!("../../web/textplayer/textplayer.js");
 const KEYNAV_JS: &str = include_str!("../../web/keynav/keynav.js");
 
-const SITE_TITLE: &str = "KISS FM PODCASTS";
+/// A section of the site as the pages show it (see `podscan::catalog::SECTIONS`).
+#[derive(Debug, Clone, Copy)]
+pub struct Sec<'a> {
+    /// `mp3` or `trackers`.
+    pub id: &'a str,
+    /// Where its pages live within a language: `""` or `trackers/`.
+    pub path: &'a str,
+}
+
+/// The MP3 section, the site's root.
+pub const MP3: Sec<'static> = Sec {
+    id: "mp3",
+    path: "",
+};
+
+/// A section's label in the switcher and its banner lines (the page title too).
+pub fn look(id: &str) -> (&'static str, [&'static str; 2]) {
+    match id {
+        "trackers" => ("TRACKER", ["TRACKER", "MUSIC"]),
+        _ => ("MP3", ["KISS FM", "PODCASTS"]),
+    }
+}
+
+fn site_title(id: &str) -> String {
+    look(id).1.join(" ")
+}
 
 const CSS: &str = r#"
 :root {
@@ -43,6 +68,11 @@ main { max-width: 52rem; margin: 0 auto; padding: 2rem 1rem 4rem; }
 .banner .ol1 { transform: translate(-.15ch, -.2lh); opacity: .9; }
 .banner .ol2 { transform: translate(.25ch, .15lh); opacity: .55; }
 .banner .fill { position: relative; }
+/* the section switcher under the banner, in the headings' pixel font */
+.sections { font: 12px/1.6 "Press Start 2P", monospace; text-align: center; color: var(--dim);
+  margin: -1rem 0 2rem; }
+.sections .cur { color: var(--hi); }
+.sections .sep { white-space: pre; }
 
 h2 { font: 12px/1.6 "Press Start 2P", monospace; color: var(--hi); margin: 2.5rem 0 1rem; }
 h2::after { content: ""; display: block; margin-top: .6rem; border-top: 3px double var(--dim); }
@@ -146,12 +176,26 @@ fn audio_line(a: &AudioInfo) -> String {
     )
 }
 
+/// `XM module  24 channels` — the player's stream line for a tracker module.
+fn module_line(m: &ModuleInfo) -> String {
+    format!("{} module  {} channels", m.format, m.channels)
+}
+
+/// The player's stream line of an episode (blank if nothing is known).
+fn format_line(ep: &Episode) -> String {
+    match (&ep.audio, &ep.module) {
+        (Some(a), _) => audio_line(a),
+        (None, Some(m)) => module_line(m),
+        (None, None) => String::new(),
+    }
+}
+
 fn duration(secs: u64) -> String {
     format!("{}:{:02}:{:02}", secs / 3600, secs % 3600 / 60, secs % 60)
 }
 
 fn media_url(ep: &Episode) -> String {
-    format!("/media/{}", encode_path(&ep.path))
+    format!("/{}", encode_path(&ep.path))
 }
 
 /// A language of the site: where its pages live and every text they show.
@@ -239,11 +283,13 @@ pub fn pages(catalog: &Catalog, gopher: &Server, engine: Option<&Engine>) -> Res
         );
     }
     layout.built = built_time(catalog.generated_at);
-    let episodes: HashMap<&str, &Episode> = catalog
-        .folders
+    let episodes: HashMap<&str, &Episode> =
+        catalog.episodes().map(|e| (e.path.as_str(), e)).collect();
+
+    layout.sections = catalog
+        .sections
         .iter()
-        .flat_map(|p| &p.episodes)
-        .map(|e| (e.path.as_str(), e))
+        .map(|s| (s.id.clone(), s.path.clone()))
         .collect();
 
     let mut files = Vec::new();
@@ -255,53 +301,64 @@ pub fn pages(catalog: &Catalog, gopher: &Server, engine: Option<&Engine>) -> Res
         } else {
             format!("{dir}/")
         };
+        for section in &catalog.sections {
+            let sec = Sec {
+                id: &section.id,
+                path: &section.path,
+            };
+            let at = sec.path;
+            let count: usize = section.folders.iter().map(|f| f.episodes.len()).sum();
 
-        // Index.
-        // The playlist of all episodes shares the row with the language switcher.
-        let mut body = String::new();
-        let _ = write!(
-            body,
-            r#"<div class="navrow"><p class="lead">♫ <a href="/{}" download>{}</a> <span class="meta">({})</span></p><!--nav--></div>"#,
-            esc(&catalog.all_playlist),
-            esc(lang.all_playlist),
-            episodes.len()
-        );
-        let _ = write!(body, "<h2>{}</h2><ul>", esc(lang.podcasts));
-        for p in &catalog.podcasts {
-            let name = p.name.as_deref().unwrap_or(lang.no_podcast);
-            let href = format!("{}/podcast/{}/", lang.prefix, p.slug);
-            list_row(&mut body, &href, name, p.episodes.len(), &p.playlist);
-        }
-        let _ = write!(body, "</ul><h2>{}</h2><ul>", esc(lang.folders));
-        for p in &catalog.folders {
-            let href = format!("{}/dir/{}/", lang.prefix, p.slug);
-            list_row(&mut body, &href, &p.title, p.episodes.len(), &p.playlist);
-        }
-        body.push_str("</ul>");
-        body.push_str(&layout.keynav);
-        body.push_str(r#"<script>KeyNav.attach({ items: "ul li > a:first-child" });</script>"#);
-        files.push((
-            format!("{dir}index.html"),
-            layout.page(lang, "", SITE_TITLE, &body),
-        ));
+            // Index.
+            // The playlist of all episodes shares the row with the language switcher.
+            let mut body = String::new();
+            let _ = write!(
+                body,
+                r#"<div class="navrow"><p class="lead">♫ <a href="/{}" download>{}</a> <span class="meta">({count})</span></p><!--nav--></div>"#,
+                esc(&section.all_playlist),
+                esc(lang.all_playlist),
+            );
+            // a section without podcasts (trackers) lists only its folders
+            if !section.podcasts.is_empty() {
+                let _ = write!(body, "<h2>{}</h2><ul>", esc(lang.podcasts));
+                for p in &section.podcasts {
+                    let name = p.name.as_deref().unwrap_or(lang.no_podcast);
+                    let href = format!("{}/{at}podcast/{}/", lang.prefix, p.slug);
+                    list_row(&mut body, &href, name, p.episodes.len(), &p.playlist);
+                }
+                body.push_str("</ul>");
+            }
+            let _ = write!(body, "<h2>{}</h2><ul>", esc(lang.folders));
+            for p in &section.folders {
+                let href = format!("{}/{at}dir/{}/", lang.prefix, p.slug);
+                list_row(&mut body, &href, &p.title, p.episodes.len(), &p.playlist);
+            }
+            body.push_str("</ul>");
+            body.push_str(&layout.keynav);
+            body.push_str(r#"<script>KeyNav.attach({ items: "ul li > a:first-child" });</script>"#);
+            files.push((
+                format!("{dir}{at}index.html"),
+                layout.page(lang, sec, at, &site_title(sec.id), &body),
+            ));
 
-        // A page per podcast and per folder.
-        for p in &catalog.podcasts {
-            let name = p.name.as_deref().unwrap_or(lang.no_podcast);
-            let eps: Vec<&Episode> = p
-                .episodes
-                .iter()
-                .filter_map(|path| episodes.get(path.as_str()).copied())
-                .collect();
-            let path = format!("podcast/{}/", p.slug);
-            let page = layout.episode_page(lang, &path, name, &p.playlist, &eps);
-            files.push((format!("{dir}{path}index.html"), page));
-        }
-        for p in &catalog.folders {
-            let eps: Vec<&Episode> = p.episodes.iter().collect();
-            let path = format!("dir/{}/", p.slug);
-            let page = layout.episode_page(lang, &path, &p.title, &p.playlist, &eps);
-            files.push((format!("{dir}{path}index.html"), page));
+            // A page per podcast and per folder.
+            for p in &section.podcasts {
+                let name = p.name.as_deref().unwrap_or(lang.no_podcast);
+                let eps: Vec<&Episode> = p
+                    .episodes
+                    .iter()
+                    .filter_map(|path| episodes.get(path.as_str()).copied())
+                    .collect();
+                let path = format!("{at}podcast/{}/", p.slug);
+                let page = layout.episode_page(lang, sec, &path, name, &p.playlist, &eps);
+                files.push((format!("{dir}{path}index.html"), page));
+            }
+            for p in &section.folders {
+                let eps: Vec<&Episode> = p.episodes.iter().collect();
+                let path = format!("{at}dir/{}/", p.slug);
+                let page = layout.episode_page(lang, sec, &path, &p.title, &p.playlist, &eps);
+                files.push((format!("{dir}{path}index.html"), page));
+            }
         }
     }
     Ok(files)
@@ -361,7 +418,10 @@ fn version() -> String {
 
 /// The parts every page shares, whatever its language.
 struct Layout {
-    banner: String,
+    /// Each section's banner (`Layout::banner`), by section id.
+    banners: Vec<(&'static str, String)>,
+    /// The sections the site has (id, path), for the switcher; one: no switcher.
+    sections: Vec<(String, String)>,
     gopher: String,
     textplayer: String,
     keynav: String,
@@ -373,20 +433,13 @@ struct Layout {
 
 impl Layout {
     fn new(gopher: &Server) -> Result<Self> {
-        let mut banner = format!(r#"<h1 class="sr">{SITE_TITLE}</h1>"#);
-        banner.push_str("\n<div class=\"banners\">\n");
-        for text in ["KISS FM", "PODCASTS"] {
-            let bm = banner::bitmap(text)?;
-            let width = 2 * bm.first().map_or(0, Vec::len);
-            let (fill, ol) = (banner::fill_layer(&bm), banner::outline_layer(&bm));
-            let _ = writeln!(
-                banner,
-                r#"<div class="banner" style="--w:{width}"><pre class="ol ol2" aria-hidden="true">{ol}</pre><pre class="ol ol1" aria-hidden="true">{ol}</pre><pre class="fill" aria-hidden="true">{fill}</pre></div>"#
-            );
-        }
-        banner.push_str("</div>\n");
+        let banners = podscan::catalog::SECTIONS
+            .iter()
+            .map(|&(id, _)| Self::banner(id).map(|b| (id, b)))
+            .collect::<Result<_>>()?;
         Ok(Self {
-            banner,
+            banners,
+            sections: Vec::new(),
             // 70 is the default port of gopher:// URLs: leave it out of the link
             gopher: match gopher.port {
                 70 => format!("gopher://{}/", esc(&gopher.host)),
@@ -399,9 +452,57 @@ impl Layout {
         })
     }
 
-    /// A whole page. `path` is the page within a language ("", "podcast/x/"): the
-    /// language switcher and the hreflang links point to the same page in the others.
-    fn page(&self, lang: &Lang, path: &str, title: &str, body: &str) -> String {
+    /// A section's banner: its two lines in the pixel font, colored.
+    fn banner(id: &str) -> Result<String> {
+        let mut banner = format!(r#"<h1 class="sr">{}</h1>"#, site_title(id));
+        banner.push_str("\n<div class=\"banners\">\n");
+        for text in look(id).1 {
+            let bm = banner::bitmap(text)?;
+            let width = 2 * bm.first().map_or(0, Vec::len);
+            let (fill, ol) = (banner::fill_layer(&bm), banner::outline_layer(&bm));
+            let _ = writeln!(
+                banner,
+                r#"<div class="banner" style="--w:{width}"><pre class="ol ol2" aria-hidden="true">{ol}</pre><pre class="ol ol1" aria-hidden="true">{ol}</pre><pre class="fill" aria-hidden="true">{fill}</pre></div>"#
+            );
+        }
+        banner.push_str("</div>\n");
+        Ok(banner)
+    }
+
+    /// The section switcher under the banner (`MP3 | TRACKER`): to the other
+    /// sections' index in the same language. Nothing with a single section.
+    fn switcher(&self, lang: &Lang, sec: Sec) -> String {
+        if self.sections.len() < 2 {
+            return String::new();
+        }
+        let mut out = String::from(r#"<nav class="sections" aria-label="Section">"#);
+        for (i, (id, path)) in self.sections.iter().enumerate() {
+            if i > 0 {
+                out.push_str(r#"<span class="sep"> | </span>"#);
+            }
+            let label = look(id).0;
+            if id == sec.id {
+                let _ = write!(
+                    out,
+                    r#"<span class="cur" aria-current="true">{label}</span>"#
+                );
+            } else {
+                let _ = write!(
+                    out,
+                    r#"<a href="{}/{}">{label}</a>"#,
+                    lang.prefix,
+                    esc(path)
+                );
+            }
+        }
+        out.push_str("</nav>\n");
+        out
+    }
+
+    /// A whole page of section `sec`. `path` is the page within a language ("",
+    /// "podcast/x/", "trackers/dir/y/"): the language switcher and the hreflang links
+    /// point to the same page in the others.
+    fn page(&self, lang: &Lang, sec: Sec, path: &str, title: &str, body: &str) -> String {
         let url = |l: &Lang| format!("{}/{path}", l.prefix);
         let mut alternates = String::new();
         let mut switch = String::from(r#"<nav class="lang" aria-label="Language">"#);
@@ -475,7 +576,7 @@ impl Layout {
 </head>
 <body>
 <main>
-{banner}{body}
+{banner}{switcher}{body}
 {footer}
 </main>
 </body>
@@ -483,7 +584,12 @@ impl Layout {
 "#,
             code = lang.code,
             title = esc(title),
-            banner = self.banner,
+            banner = self
+                .banners
+                .iter()
+                .find(|(id, _)| *id == sec.id)
+                .map_or("", |(_, b)| b.as_str()),
+            switcher = self.switcher(lang, sec),
         )
     }
 
@@ -491,13 +597,14 @@ impl Layout {
     fn episode_page(
         &self,
         lang: &Lang,
+        sec: Sec,
         path: &str,
         title: &str,
         playlist: &str,
         episodes: &[&Episode],
     ) -> String {
         let width = episodes.len().to_string().len();
-        let home = format!("{}/", lang.prefix);
+        let home = format!("{}/{}", lang.prefix, sec.path);
         let mut body = format!(
             r#"<div class="navrow"><p class="nav"><a href="{}">{}</a></p><!--nav--></div><h2>{}</h2><p class="lead">♫ <a href="/{}" download>{}</a> <span class="meta">({})</span></p><ol class="episodes">"#,
             esc(&home),
@@ -515,7 +622,8 @@ impl Layout {
                 .map(|a| format!(r#"<span class="artist">{} — </span>"#, esc(a)))
                 .unwrap_or_default();
             // Fixed-width columns with equal gaps: date (10), duration (7, up to
-            // 9:59:59), bitrate (`192k`; for VBR the average), size (up to 999 MB).
+            // 9:59:59), bitrate (`192k`; for VBR the average; a module: its format),
+            // size (up to 999 MB; under 1 MB in KB).
             // A missing value keeps its column blank, so the columns line up.
             let meta = [
                 format!(
@@ -525,12 +633,17 @@ impl Layout {
                 format!("{:>7}", ep.duration_secs.map(duration).unwrap_or_default()),
                 format!(
                     "{:>4}",
-                    ep.audio
-                        .as_ref()
-                        .map(|a| format!("{}k", a.bitrate_kbps))
-                        .unwrap_or_default()
+                    match (&ep.audio, &ep.module) {
+                        (Some(a), _) => format!("{}k", a.bitrate_kbps),
+                        (None, Some(m)) => m.format.clone(),
+                        (None, None) => String::new(),
+                    }
                 ),
-                format!("{:>3} MB", (ep.size + 500_000) / 1_000_000),
+                if ep.size < 1_000_000 {
+                    format!("{:>3} KB", ((ep.size + 500) / 1000).clamp(1, 999))
+                } else {
+                    format!("{:>3} MB", (ep.size + 500_000) / 1_000_000)
+                },
             ];
             let _ = write!(
                 body,
@@ -544,7 +657,7 @@ impl Layout {
                 prog = esc(ep.podcast.as_deref().unwrap_or("")),
                 date = esc(&ep.date.as_deref().map(crate::show_date).unwrap_or_default()),
                 size = ep.size,
-                fmt = esc(&ep.audio.as_ref().map(audio_line).unwrap_or_default()),
+                fmt = esc(&format_line(ep)),
                 meta = esc(&meta.join("   ")),
             );
         }
@@ -563,7 +676,8 @@ impl Layout {
             r#"<script>KeyNav.attach({{ items: "ol.episodes a[data-file]", back: "{}" }});</script>"#,
             esc(&home)
         );
-        self.page(lang, path, &format!("{title} — {SITE_TITLE}"), &body)
+        let full = format!("{title} — {}", site_title(sec.id));
+        self.page(lang, sec, path, &full, &body)
     }
 }
 
@@ -592,7 +706,7 @@ mod tests {
         })
         .unwrap();
         for l in &LANGS {
-            let page = layout.episode_page(l, "dir/x/", "x", "playlists/x.m3u8", &[]);
+            let page = layout.episode_page(l, MP3, "dir/x/", "x", "playlists/x.m3u8", &[]);
             assert!(page.contains(&format!(r#"<html lang="{}">"#, l.code)));
             assert!(
                 page.contains(&format!(r#"lang: "{}","#, l.code)),
@@ -636,7 +750,7 @@ mod tests {
             port: 70,
         })
         .unwrap()
-        .page(&LANGS[2], "podcast/x/", "t", "<!--nav-->");
+        .page(&LANGS[2], MP3, "podcast/x/", "t", "<!--nav-->");
         assert!(
             page.contains(
                 r#"var u={"en":"/podcast/x/","ru":"/ru/podcast/x/","uk":"/ua/podcast/x/"}"#
@@ -689,5 +803,10 @@ mod tests {
             audio_line(&a),
             "MPEG-1 Layer III  192 kbps CBR  44.1 kHz  Joint Stereo"
         );
+        let m = ModuleInfo {
+            format: "XM".into(),
+            channels: 24,
+        };
+        assert_eq!(module_line(&m), "XM module  24 channels");
     }
 }

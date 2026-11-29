@@ -3,7 +3,8 @@
 **English** | [Русский](README.ru.md)
 
 A small podcast catalog served over two protocols at once, **Gopher** and **HTTP(S)**.
-The catalog is built from a directory of MP3 files: one scan, then static menus,
+The catalog is built from a directory of MP3 files (and tracker modules: MOD, XM, S3M,
+IT): one scan, then static menus,
 pages and M3U8 playlists that the servers only hand out.
 
 - **Web:** retro pages drawn with text characters only (a pixel banner made of `█`,
@@ -34,7 +35,7 @@ never per request; the servers only read files.
 | [`gopherd`](gopherd/) | Read-only Gopher server (Rust, tokio). |
 | [`caddy/Caddyfile`](caddy/Caddyfile) | Web server config: pages, playlists, audio with Range requests (seeking). |
 | [`web/textplayer`](web/textplayer/) | The DOS-style audio player; a standalone module with no dependencies, usable in other projects. |
-| [`audiocore`](audiocore/) | The player's audio engine (Rust → WebAssembly): streaming MP3 with gapless playback; sitegen puts it on the site as `player/audiocore.<hash>.wasm`. |
+| [`audiocore`](audiocore/) | The player's audio engine (Rust → WebAssembly): streaming MP3 with gapless playback and tracker modules (MOD, XM, S3M, IT, on xmrsplayer); sitegen puts it on the site as `player/audiocore.<hash>.wasm`. |
 | [`web/keynav`](web/keynav/) | Keyboard navigation for the pages: ↑↓ to select, Enter to open or play, Backspace to go back. |
 
 Terms: a **podcast** is a show (e.g. Zebra), a **folder** is a directory in the media
@@ -49,9 +50,11 @@ The web and Gopher use the same paths:
 | `/` | index | root menu |
 | `/podcast/<slug>/` | episodes of a podcast | menu |
 | `/dir/<slug>/` | episodes of a folder | menu |
+| `/trackers/…` | the same for tracker modules (MOD, XM, S3M, IT): a section of its own, switched under the banner (`MP3 \| TRACKER`) | the same, a link in the root menu |
 | `/ru/…`, `/ua/…` | the same pages in Russian and Ukrainian (English is the main version; a switcher in the corner of every page; the choice is kept in a cookie) | — |
 | `/playlists/…` | M3U8, downloaded as a file | M3U8 (type 9) |
-| `/media/<path>` | MP3 (only `*.mp3`) | MP3 (type 9) |
+| `/media/<path>` | MP3 and modules (only `*.mp3`, `*.mod`, `*.xm`, `*.s3m`, `*.it`) | the same (type 9) |
+| `/modules/<path>` | the same from the second library, the tracker modules (`--modules`, default `/media/trackers`) | the same (type 9) |
 
 ## Running it
 
@@ -143,7 +146,8 @@ GitHub Actions (`.github/workflows/`):
   and serves it only if it stays inside its root. Request length, read and write
   timeouts and the number of connections are limited. It only reads files.
   Attacks are covered by integration tests (`gopherd/tests/server.rs`).
-- Caddy serves only MP3 files from the media library, sends a Content Security Policy
+- Caddy serves only MP3 files and tracker modules from the media library (modules always
+  as `application/octet-stream`, never by their contents), sends a Content Security Policy
   that allows only the pages' own inline code and Google Fonts, and has its admin API
   turned off. The visitor's address (`X-Real-IP`, `X-Forwarded-For`) is believed only from
   trusted proxies (`TRUSTED_PROXIES`, in the chart `web.trustedProxies`, default
