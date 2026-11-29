@@ -305,8 +305,10 @@
   const PACE = 120;                     // seconds of compressed audio kept ahead
   const CHUNK = 512 * 1024;             // bytes per range request: about 20 s at 192 kbps
   // tracker modules: small, downloaded whole, rendered by the engine (no <audio> fallback)
-  const TRACKER = /\.(mod|xm|s3m|it|pt3)$/i;
-  const AY = /\.pt3$/i;                 // AY music: it depends on the machine it plays as
+  const TRACKER = /\.(mod|xm|s3m|it|pt3|ts|pt2|stc)$/i;
+  const AY = /\.(pt3|ts|pt2|stc)$/i;
+  // the format the engine is told for AY music whose file doesn't say it (audiocore's ay::Format)
+  const ayFormat = (url) => (/\.pt2$/i.test(pathOf(url)) ? 1 : /\.stc$/i.test(pathOf(url)) ? 2 : 0);                 // AY music: it depends on the machine it plays as
   // the machines AY music plays as (audiocore's ay::Machine, in its order)
   const MACHINES = [{ id: "pentagon", name: "Pentagon" }, { id: "spectrum128", name: "Spectrum 128" }];
   const MACHINES_RATE = [3500000 / 71680, 50];   // their frame rates: the songs' tempo
@@ -445,7 +447,7 @@
       const url = cfg.next();
       if (!url) return;
       next = track(url, 0);
-      post({ t: "open", id: next.id, trim: 0, kind: next.kind, machine: cfg.machine });
+      post({ t: "open", id: next.id, trim: 0, kind: next.kind, machine: cfg.machine, format: ayFormat(next.url) });
       post({ t: "next", id: next.id });
       pump(next, 0);
     }
@@ -544,7 +546,7 @@
         // a seek: the byte for that time (constant bitrate), and the end cut kept exact
         const offset = at && from ? Math.floor(from.start + (at / duration(from)) * (from.size - from.start)) : 0;
         if (cur.kind === "mod") {
-          post({ t: "open", id: cur.id, kind: "mod", machine: cfg.machine });
+          post({ t: "open", id: cur.id, kind: "mod", machine: cfg.machine, format: ayFormat(cur.url) });
           if (at) { post({ t: "seek", id: cur.id, at }); cur.seeking = true; }
           post({ t: "play", id: cur.id });
           pump(cur, 0);
@@ -660,7 +662,7 @@
           stop(cur);
           cur = track(cur.url, at);
           cur.file = file;                        // the bytes are kept: nothing to download
-          post({ t: "open", id: cur.id, kind: "mod", machine: m });
+          post({ t: "open", id: cur.id, kind: "mod", machine: m, format: ayFormat(cur.url) });
           if (at) { post({ t: "seek", id: cur.id, at }); cur.seeking = true; }
           post({ t: "play", id: cur.id });
           pump(cur, 0);                            // (a pause stays: it is the worklet's own)

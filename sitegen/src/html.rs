@@ -180,7 +180,7 @@ fn audio_line(a: &AudioInfo) -> String {
 /// `XM module  24 channels` — the player's stream line for a tracker module.
 fn module_line(m: &ModuleInfo) -> String {
     match m.format.as_str() {
-        "PT3" => format!("PT3 (AY)  {} channels", m.channels),
+        "PT3" | "PT2" | "STC" => format!("{} (AY)  {} channels", m.format, m.channels),
         "PT3 TS" => format!("PT3 TurboSound (2 AY)  {} channels", m.channels),
         f => format!("{f} module  {} channels", m.channels),
     }
@@ -628,6 +628,9 @@ impl Layout {
             esc(lang.download),
             episodes.len()
         );
+        // the date column only on a page that has dates (modules have none): else the names
+        // and their dots run on up to the duration
+        let dated = episodes.iter().any(|e| e.date.is_some());
         for (i, ep) in episodes.iter().enumerate() {
             let file = ep.path.rsplit('/').next().unwrap_or(&ep.path);
             let artist = ep
@@ -640,10 +643,14 @@ impl Layout {
             // size (up to 999 MB; under 1 MB in KB).
             // A missing value keeps its column blank, so the columns line up.
             let meta = [
-                format!(
-                    "{:<10}",
-                    ep.date.as_deref().map(crate::show_date).unwrap_or_default()
-                ),
+                if dated {
+                    format!(
+                        "{:<10}",
+                        ep.date.as_deref().map(crate::show_date).unwrap_or_default()
+                    )
+                } else {
+                    String::new()
+                },
                 format!("{:>7}", ep.duration_secs.map(duration).unwrap_or_default()),
                 format!(
                     "{:>4}",
@@ -672,7 +679,12 @@ impl Layout {
                 date = esc(&ep.date.as_deref().map(crate::show_date).unwrap_or_default()),
                 size = ep.size,
                 fmt = esc(&format_line(ep)),
-                meta = esc(&meta.join("   ")),
+                meta = esc(&meta
+                    .iter()
+                    .filter(|m| !m.is_empty())
+                    .cloned()
+                    .collect::<Vec<_>>()
+                    .join("   ")),
             );
         }
         body.push_str("</ol>");

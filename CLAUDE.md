@@ -132,15 +132,23 @@
    AY-музыка: PT3 и TurboSound (`02TS`/`03TS` и вариант Vortex с байтом 98) —
    `audiocore/src/pt3.rs` (порт C-версии Volutar плеера Бульбы, MIT, уведомление в файле;
    сдвиг огибающей сэмпла — как в оригинале Бульбы, не по приоритетам C) и `ay.rs` (чипы —
-   крейт `psg`, порт Ayumi; стерео ABC); машина — `ay::Machine`: Pentagon (48,83 Гц, AY
+   `audiocore/src/psg/` — крейт psg, порт Ayumi, MIT, взят в проект и подогнан под ZXTune по
+   замерам: таблицы громкости AY/YM, стерео ABC как у ZXTune — A и C целиком на своей
+   стороне, B по 60% на обе, — и резонансный НЧ-фильтр 9,65 кГц, Q 1 на 8× частоте до
+   децимации); машина — `ay::Machine`: Pentagon (48,83 Гц, AY
    1,75 МГц, по умолчанию) или Spectrum 128 (50 Гц, 1,7734 МГц), в плеере — опция «AY machine»
    (cookie `tp_ay_machine`), в wasm — `ay_machine`; чип `ay::Chip` (AY-3-8910 / YM2149, опция
    «AY chip», `tp_ay_chip`, `ay_chip`) и стерео `ay::Stereo` (ABC, ACB, моно; «AY stereo»,
    `tp_ay_stereo`, `ay_stereo`) меняются на лету, и у играющего трека; `mod_new` пробует PT3 первым (xmrs
    принимает почти всё за MOD). Тест `audiocore/tests/ay.rs` (`AUDIOCORE_AY`, длительности
    zxart.ee: 12 файлов, 6 TurboSound — до сотой секунды). podscan: `.pt3`, название и
-   автор из заголовка, длительность на Pentagon, формат `PT3` / `PT3 TS`.
-   Дальше в ветке `trackers`: PT2 и режим регистров AY.
+   автор из заголовка, длительность на Pentagon, формат `PT3` / `PT3 TS`. PT2 и STC —
+   `audiocore/src/pt2.rs`, `stc.rs` на общей построчной части `rows.rs` (свои, по описаниям
+   форматов: ZXTune — LGPL, код не берём); формат — по расширению (`ay::Format`, в wasm —
+   `ay_format`, в worklet — `format` в `open`): у них нет подписи, а xmrs принимает всё за MOD;
+   длительности 16 файлов zxart — до сотой; `.ts` — тоже PT3. Медиатеки: папка без файлов, но
+   с подпапками (сборник) — каждая подпапка отдельной папкой сайта, без исполнителя.
+   Дальше в ветке `trackers`: ASC, STP, SQT и др., режим регистров AY.
    Исключение — иконки сайта: `sitegen` сам рисует «FM» шрифтом баннера с радугой и тенью
    (`sitegen/src/icon.rs`, свой PNG/ICO: построчные фильтры PNG и zlib через flate2, ~1 КБ на иконку): `favicon.ico` (16/32/48),
    `icon-192.png`, `apple-touch-icon.png` (180, с полями под скругление); CSP — `img-src 'self'`.

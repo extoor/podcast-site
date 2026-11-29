@@ -148,8 +148,8 @@ a module is downloaded whole in one request and rendered at the audio context's 
 seek lands on a row start within the module, without a new download; gapless works as
 with MP3. `<audio>` can't play modules, so they need the engine.
 
-And **AY music** of the ZX Spectrum: Pro Tracker 3 modules (`.pt3`), TurboSound (two AY
-chips) too, on emulated AY-3-8910s with ABC stereo, played the same way. A module does
+And **AY music** of the ZX Spectrum: Pro Tracker 3 modules (`.pt3`, `.ts`), TurboSound
+(two AY chips) too, Pro Tracker 2 (`.pt2`) and Sound Tracker (`.stc`), on emulated AY-3-8910s with ABC stereo, played the same way. A module does
 not say which machine it was written for: the option "AY machine" (`O`) picks the
 Pentagon (48.83 Hz, AY at 1.75 MHz; the default) or the Spectrum 128 (50 Hz, 1.7734 MHz),
 which changes the tempo by 2.4 % and the pitch by a quarter of a semitone. "AY chip"

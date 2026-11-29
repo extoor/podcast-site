@@ -13,10 +13,11 @@ use xmrs::tracker::format::ModuleFormat;
 pub const MAX_SIZE: u64 = 64 << 20;
 
 /// Extensions of the module formats (lowercase).
-pub const EXT: &[&str] = &["mod", "xm", "s3m", "it", "pt3"];
+pub const EXT: &[&str] = &["mod", "xm", "s3m", "it", "pt3", "ts", "pt2", "stc"];
 
 /// ZX Spectrum (AY) music among them: the site's ZX section.
-pub const ZX_EXT: &[&str] = &["pt3"];
+/// (`.ts`: PT3 TurboSound files are often named so.)
+pub const ZX_EXT: &[&str] = &["pt3", "ts", "pt2", "stc"];
 
 pub fn is_zx(name: &str) -> bool {
     std::path::Path::new(name)
@@ -42,10 +43,20 @@ pub struct Probe {
     pub info: ModuleInfo,
 }
 
-/// Reads a module from its bytes; `None` if it is not a module the player can play.
-pub fn probe(bytes: &[u8]) -> Option<Probe> {
+/// Reads a module from its bytes (`name`: the file's, whose extension tells the AY
+/// formats that don't say what they are); `None` if it is not one the player can play.
+pub fn probe(bytes: &[u8], name: &str) -> Option<Probe> {
     if let Some(p) = pt3(bytes) {
         return Some(p);
+    }
+    let ext = std::path::Path::new(name)
+        .extension()
+        .and_then(|e| e.to_str())
+        .unwrap_or("");
+    if let Some(f) = audiocore::ay::Format::from_extension(ext)
+        && f != audiocore::ay::Format::Pt3
+    {
+        return ay(bytes, f);
     }
     let module = Module::load(bytes).ok()?;
     let format = match module.origin {
@@ -97,6 +108,29 @@ fn pt3(bytes: &[u8]) -> Option<Probe> {
     })
 }
 
+/// AY music of the formats without a header that says so (PT2, STC): its length on the
+/// default machine; the name, where the format has one (PT2).
+fn ay(bytes: &[u8], format: audiocore::ay::Format) -> Option<Probe> {
+    use audiocore::ay::{Format, Machine};
+    let (_, frames) = audiocore::ay::load(bytes, format)?;
+    #[allow(clippy::cast_precision_loss)] // hours at most
+    let secs = frames as f64 / Machine::default().frame_rate();
+    let (name, label) = match format {
+        Format::Pt2 => (audiocore::pt2::title(bytes), "PT2"),
+        _ => (String::new(), "STC"),
+    };
+    Some(Probe {
+        name,
+        author: None,
+        #[allow(clippy::cast_possible_truncation, clippy::cast_sign_loss)] // a few hours at most
+        duration_secs: (secs >= 0.5).then(|| secs.round() as u64),
+        info: ModuleInfo {
+            format: label.to_owned(),
+            channels: 3,
+        },
+    })
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -114,7 +148,9 @@ mod tests {
 
     #[test]
     fn garbage_is_not_a_module() {
-        assert!(probe(b"").is_none());
-        assert!(probe(&[0x55; 100]).is_none());
+        assert!(probe(b"", "a.mod").is_none());
+        assert!(probe(&[0x55; 100], "a.mod").is_none());
+        assert!(probe(&[0x55; 100], "a.pt2").is_none());
+        assert!(probe(&[0x55; 100], "a.stc").is_none());
     }
 }

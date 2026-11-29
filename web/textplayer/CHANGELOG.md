@@ -7,8 +7,9 @@ CI checks that every change to the file bumps it and that this file has an entry
 
 ## 0.6.0
 
-- AY music: PT3 modules (TurboSound too) play through the engine as tracker music does
-  (`.pt3`); the Channels view shows their 3 or 6 channels. An option "AY machine"
+- AY music: PT3 modules (TurboSound too; `.pt3`, `.ts`), Pro Tracker 2 (`.pt2`) and
+  Sound Tracker (`.stc`) play through the engine as tracker music does (the format from
+  the file's extension, the `format` of the worklet's `open`); the Channels view shows their 3 or 6 channels. An option "AY machine"
   (`O`): the Pentagon (the default) or the Spectrum 128, kept in the `tp_ay_machine`
   cookie (options `ayMachine`, `ayMachineCookie`); a change starts the piece playing
   again on the new machine at the same place in the song. "AY chip": the AY-3-8910 or

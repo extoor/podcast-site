@@ -286,6 +286,8 @@ fn episode_menu<'a>(
         &format!("/{}", m3u_path(playlist)),
     );
     m.blank();
+    // the date column only in a menu that has dates (modules have none)
+    let dated = episodes.iter().any(|e| e.date.is_some());
     for (i, ep) in episodes.iter().enumerate() {
         let name = match &ep.artist {
             Some(a) => format!("{a} - {}", ep.title),
@@ -293,9 +295,16 @@ fn episode_menu<'a>(
         };
         // One line per episode, like a file list: name, then fixed-width columns
         // date | duration | size | bitrate (a missing value keeps its column blank).
+        let date = if dated {
+            format!(
+                "{:<10} | ",
+                ep.date.as_deref().map(crate::show_date).unwrap_or_default()
+            )
+        } else {
+            String::new()
+        };
         let right = format!(
-            "{:<10} | {:>7} | {:>8} | {:>5}",
-            ep.date.as_deref().map(crate::show_date).unwrap_or_default(),
+            "{date}{:>7} | {:>8} | {:>5}",
             ep.duration_secs.map(duration).unwrap_or_default(),
             size(ep.size),
             // a module: its format in the bitrate column
