@@ -123,7 +123,7 @@
    задержку (`audio.tracker()`). Тест `rows_match_the_patterns` сверяет номера паттернов.
    Дальше в ветке `trackers`: PT2/PT3 (эмуляция AY) и режим регистров AY.
    Исключение — иконки сайта: `sitegen` сам рисует «FM» шрифтом баннера с радугой и тенью
-   (`sitegen/src/icon.rs`, свой PNG/ICO без зависимостей): `favicon.ico` (16/32/48),
+   (`sitegen/src/icon.rs`, свой PNG/ICO: построчные фильтры PNG и zlib через flate2, ~1 КБ на иконку): `favicon.ico` (16/32/48),
    `icon-192.png`, `apple-touch-icon.png` (180, с полями под скругление); CSP — `img-src 'self'`.
    На страницах подкастов и папок — текстовый плеер `web/textplayer/` (окно в стиле DOS
    по центру, рамки из box-drawing, анализатор спектра на Web Audio; клавиши Spc/P, ←→ — 10 с,
