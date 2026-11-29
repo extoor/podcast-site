@@ -17,3 +17,6 @@ spec:
 {{- if .Values.modules.enabled }}
 {{- include "ps.library" (list . "modules" .Values.modules) }}
 {{- end }}
+{{- if .Values.ay.enabled }}
+{{- include "ps.library" (list . "ay" .Values.ay) }}
+{{- end }}

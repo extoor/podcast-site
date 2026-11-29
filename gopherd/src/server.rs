@@ -34,6 +34,8 @@ pub struct Config {
     pub media: PathBuf,
     /// Tracker module library (`/modules/…`, read-only mount); `None`: not there.
     pub modules: Option<PathBuf>,
+    /// ZX Spectrum (AY) music library (`/ay/…`, read-only mount); `None`: not there.
+    pub ay: Option<PathBuf>,
     /// Concurrent connections; extra clients get an error and are disconnected.
     pub max_conns: usize,
     /// Time to receive the whole request line.
@@ -64,6 +66,7 @@ impl Config {
         self.media = std::fs::canonicalize(&self.media)?;
         // the module library is optional: a missing one serves nothing
         self.modules = self.modules.and_then(|m| std::fs::canonicalize(m).ok());
+        self.ay = self.ay.and_then(|m| std::fs::canonicalize(m).ok());
         Ok(self)
     }
 
@@ -73,6 +76,7 @@ impl Config {
             Root::Playlists => Some(&self.playlists),
             Root::Media => Some(&self.media),
             Root::Modules => self.modules.as_deref(),
+            Root::Ay => self.ay.as_deref(),
         }
     }
 }

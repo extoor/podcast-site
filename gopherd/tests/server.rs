@@ -56,6 +56,7 @@ async fn start(name: &str, max_conns: usize) -> Fixture {
         playlists,
         media,
         modules: Some(modules),
+        ay: None,
         max_conns,
         read_timeout: Duration::from_millis(300),
         io_timeout: Duration::from_secs(2),

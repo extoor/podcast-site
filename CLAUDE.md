@@ -6,13 +6,16 @@
 ## Окружение
 
 - Сервер: Radxa на Intel N100 (x86_64), Linux.
+- Окружение для разработки целиком (контейнер, медиатеки, user-юниты rclone, запуск) —
+  `docs/dev.md` / `docs/dev.ru.md`.
 - Разработка идёт в dev-контейнере (`.devcontainer/`, образ `mcr.microsoft.com/devcontainers/rust`),
   подключение из VS Code через Remote-SSH. Установка инструментов — `.devcontainer/post-create.sh`
   (Caddy из официального репозитория, Chromium, musl-цели Rust, cargo-audit/deny, GPG);
   свой Docker внутри — фича docker-in-docker (контейнер привилегированный).
-- Аудио: rclone-монтирование `crypt:music/Podcast` → `/media/podcasts`, трекерные модули —
-  второе монтирование `crypt:music/Trackers` → `/media/trackers` (на хосте — свой юнит systemd),
-  оба проброшены в контейнер **только на чтение**. Писать туда нельзя и не нужно.
+- Аудио: три rclone-монтирования (`<remote>:<путь>`, настоящие имена — только в `deploy/local/`)
+  → `/media/podcasts` (подкасты), `/media/trackers` (трекерные модули), `/media/ay` (музыка ZX
+  Spectrum); на хосте — user-юниты systemd (см. `docs/dev.md`), все проброшены в контейнер
+  **только на чтение**. Писать туда нельзя и не нужно.
 - Порты в разработке: 7070 (Gopher), 8080 (HTTP). Порты <1024 в разработке не используем, root не нужен.
 - Коммиты подписываются GPG-ключом `E1D456A80E71B7AF640F9B5A9D5A6C199F1B5404`. Секретный ключ —
   только на маке; агент пробрасывается мак → radxa (`RemoteForward` на `S.gpg-agent` и
@@ -43,7 +46,11 @@
      исполнитель — имя папки), ссылки `/modules/…`; `Episode.path` — путь на сайте с корнем
      (`media/KissFM/a.mp3`, `modules/HOFFMAN/b.mod`); в Caddy — сниппет `audio_library` для обоих
      корней (`MODULES_DIR`), в gopherd — `Root::Modules` (`--modules`, необязательный), в чарте —
-     `modules.enabled` (второй PV rclone, Secret от `media`);
+     `modules.enabled` (второй PV rclone, Secret от `media`); третья — музыка ZX Spectrum
+     (`--ay`, по умолчанию `/media/ay`, в подах `/ay`, ссылки `/ay/…`, `AY_DIR`, `Root::Ay`,
+     в чарте `ay.enabled`), так же: папка = автор; remote и путь у всех трёх томов чарта
+     обязательны (`volumeAttributes.remote`/`remotePath`, без значений по умолчанию —
+     настоящие имена только в `deploy/local/`);
    - трекерные модули (`.mod/.xm/.s3m/.it`, `podscan/src/tracker.rs`) читаются целиком через
      xmrs (модель данных плеера): название — из заголовка модуля (иначе из имени файла),
      длительность — по таймлайну первой песни, как в xmrsplayer; в `catalog.json` — `module`
@@ -56,10 +63,11 @@
      в Gopher: клиенты и плееры на Спектруме знают только `.m3u`);
    - термины: **подкаст** (`Podcast`) — шоу, например Zebra; **папка** (`Folder`) — каталог
      в `/media/podcasts`, например KissFM; **раздел** (`Section`) — файлы одного вида:
-     `mp3` (корень сайта) и `trackers` (`trackers/`: модули), список — `SECTIONS` в
+     `mp3` (корень сайта), `trackers` (`trackers/`: модули) и `zx` (`zx/`: музыка ZX Spectrum,
+     `.pt3` из любой медиатеки — `tracker::is_zx`), список — `SECTIONS` в
      `podscan/src/catalog.rs`. В `catalog.json` (формат 3): `sections`, в каждом `podcasts`,
      `folders`, `all_playlist`; у эпизода — `podcast`. Папка с MP3 и модулями — в обоих
-     разделах, плейлисты раздела — под `playlists/<путь раздела>`; у раздела трекеров
+     разделах, плейлисты раздела — под `playlists/<путь раздела>`; у разделов трекеров и ZX
      подкастов нет (`podcasts` пуст, у эпизодов `podcast` — `null`): только папки;
    - эпизоды одного подкаста приводятся к единому виду: псевдонимы исполнителей из
      `[[artist]]` в `podcasts.toml` (опечатки), неверная граница исполнитель/название
@@ -78,8 +86,8 @@
 2. **Генератор `sitegen`** (Rust) — из `catalog.json` строит `build/gopher/**/gophermap`
    и `build/www/**/index.html` (`index.html`, `podcast/<slug>/` — по подкастам,
    `dir/<slug>/` — по папкам; те же пути, что в Gopher; раздел трекеров — то же под `trackers/`:
-   баннер «TRACKER / MUSIC» вместо «KISS FM / PODCASTS», под баннером переключатель
-   разделов `MP3 | TRACKER` шрифтом заголовков (Press Start 2P), в Gopher — пункт «> Раздел …»
+   баннер «TRACKER / MUSIC» вместо «KISS FM / PODCASTS», у раздела ZX — `zx/` и «ZX / SPECTRUM»;
+   под баннером переключатель разделов `MP3 | TRACKER | ZX` шрифтом заголовков (Press Start 2P), в Gopher — пункт «> Раздел …»
    в корневом меню раздела; `look()` в `html.rs` — подпись и строки баннера). Языки: английский — основной (корень),
    русский и украинский — под `/ru/` и `/ua/`; тексты — таблица `LANGS` в `sitegen/src/html.rs`,
    переключатель `EN | UA | RU` (справа в строке «◄ all podcasts») ведёт на ту же страницу
@@ -295,7 +303,7 @@
        - домен — только `domain` в values (+ `extraDomains`): из него Certificate, IngressRoute,
          base URL плейлистов и `gopher.host` по умолчанию; нигде не дублируется;
        - аудио — rclone CSI-драйвер veloxpack (`rclone.csi.veloxpack.io`, проверен в кластере):
-         PV `crypt:music/Podcasts`, ReadOnlyMany, конфиг — Secret с ключом `configData` (именно
+         PV `<remote>:<путь>` (в values), ReadOnlyMany, конфиг — Secret с ключом `configData` (именно
          так, не `rclone.conf`): секции `[crypt]` и S3 под ней; fsGroup read-only тома kubelet
          драйверу не передаёт — чарт сам добавляет `allow-other`, `uid`/`gid` из podSecurityContext;
          кэш только в памяти: чарт последней опцией ставит `vfs-cache-mode=off` (на диск ноды

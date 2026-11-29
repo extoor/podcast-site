@@ -36,6 +36,7 @@ pub const MP3: Sec<'static> = Sec {
 pub fn look(id: &str) -> (&'static str, [&'static str; 2]) {
     match id {
         "trackers" => ("TRACKER", ["TRACKER", "MUSIC"]),
+        "zx" => ("ZX", ["ZX", "SPECTRUM"]),
         _ => ("MP3", ["KISS FM", "PODCASTS"]),
     }
 }

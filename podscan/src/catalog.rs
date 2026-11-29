@@ -19,11 +19,13 @@ pub struct Catalog {
 
 /// The kinds of files the site has a section for: id and where its pages and
 /// playlists live (`""`: the site's root). The order is the switcher's.
-pub const SECTIONS: &[(&str, &str)] = &[("mp3", ""), ("trackers", "trackers/")];
+pub const SECTIONS: &[(&str, &str)] = &[("mp3", ""), ("trackers", "trackers/"), ("zx", "zx/")];
 
 /// The section of a media file, by its name (`None`: not a file the site serves).
 pub fn section_of(name: &str) -> Option<&'static str> {
-    if crate::tracker::is_module(name) {
+    if crate::tracker::is_zx(name) {
+        Some("zx")
+    } else if crate::tracker::is_module(name) {
         Some("trackers")
     } else if std::path::Path::new(name)
         .extension()
@@ -39,7 +41,7 @@ pub fn section_of(name: &str) -> Option<&'static str> {
 /// their own folders, podcasts and playlists.
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct Section {
-    /// `mp3` or `trackers` (see [`SECTIONS`]).
+    /// `mp3`, `trackers` or `zx` (see [`SECTIONS`]).
     pub id: String,
     /// Where its pages, menus and playlists live, relative to the root: `""` or
     /// `trackers/`.
@@ -49,7 +51,7 @@ pub struct Section {
     /// Folders (top-level directories of the media root) with files of this kind.
     pub folders: Vec<Folder>,
     /// Podcasts (shows) sorted by name; the "no podcast" group comes last. Empty in the
-    /// trackers section: modules have only folders.
+    /// trackers and ZX sections: modules have only folders.
     pub podcasts: Vec<Podcast>,
 }
 

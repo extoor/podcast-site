@@ -15,6 +15,16 @@ pub const MAX_SIZE: u64 = 64 << 20;
 /// Extensions of the module formats (lowercase).
 pub const EXT: &[&str] = &["mod", "xm", "s3m", "it", "pt3"];
 
+/// ZX Spectrum (AY) music among them: the site's ZX section.
+pub const ZX_EXT: &[&str] = &["pt3"];
+
+pub fn is_zx(name: &str) -> bool {
+    std::path::Path::new(name)
+        .extension()
+        .and_then(|e| e.to_str())
+        .is_some_and(|e| ZX_EXT.iter().any(|x| e.eq_ignore_ascii_case(x)))
+}
+
 pub fn is_module(name: &str) -> bool {
     std::path::Path::new(name)
         .extension()

@@ -110,13 +110,13 @@ spec:
       secret: { secretName: podcast-site-rclone }
 EOF
 kubectl -n podcasts wait --for=condition=Ready pod/rclone-cli
-kubectl -n podcasts exec rclone-cli -- rclone lsd crypt:
-kubectl -n podcasts exec rclone-cli -- rclone lsd crypt:music
-kubectl -n podcasts exec rclone-cli -- rclone lsf crypt:music/Podcasts
+kubectl -n podcasts exec rclone-cli -- rclone lsd <remote>:
+kubectl -n podcasts exec rclone-cli -- rclone lsd <remote>:<dir>
+kubectl -n podcasts exec rclone-cli -- rclone lsf <remote>:<dir>/<podcasts>
 kubectl -n podcasts delete pod rclone-cli --now
 ```
 
-Пусто в `crypt:`, хотя в бакете есть данные, — неверные пароли crypt или `remote` указывает
+Пусто в `<remote>:`, хотя в бакете есть данные, — неверные пароли crypt или `remote` указывает
 не туда. Ошибка доступа — проблема в S3-секции.
 
 **5. Типичные симптомы:**

@@ -109,10 +109,11 @@ media:
     # podSecurityContext to the mount, so the non-root pods can read the volume
     driver: rclone.csi.veloxpack.io
     volumeHandle: podcast-site-media
-    # the remote (a section of configData) and the path in it
+    # the remote (a section of configData) and the path in it: both required, set them in
+    # your own values (e.g. remote: <remote>, remotePath: <path/to/podcasts>)
     volumeAttributes:
-      remote: crypt
-      remotePath: music/Podcasts
+      remote: ""
+      remotePath: ""
     # more rclone mount flags without "--", e.g. [dir-cache-time=1h, buffer-size=8M];
     # read-only is added by the driver itself, vfs-cache-mode=off by the chart (nothing is
     # cached on disk; directory listings and read buffers stay in memory)
@@ -135,9 +136,25 @@ modules:
   csi:
     driver: rclone.csi.veloxpack.io
     volumeHandle: podcast-site-modules
-    volumeAttributes:
-      remote: crypt
-      remotePath: music/Trackers
+    volumeAttributes:              # required, as for media
+      remote: ""
+      remotePath: ""
+    mountOptions: []
+    nodePublishSecretRef: {}
+  existingClaim: ""
+
+# The ZX Spectrum (AY) music library (PT3, TurboSound), the same way: read-only at /ay,
+# served under /ay/, its files make the site's "zx" section. Off by default.
+ay:
+  enabled: false
+  type: csi
+  size: 1Ti
+  csi:
+    driver: rclone.csi.veloxpack.io
+    volumeHandle: podcast-site-ay
+    volumeAttributes:              # required, as for media
+      remote: ""
+      remotePath: ""
     mountOptions: []
     nodePublishSecretRef: {}
   existingClaim: ""

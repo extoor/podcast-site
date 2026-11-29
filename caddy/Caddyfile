@@ -3,7 +3,7 @@
 # Dev (from the repository root):
 #   caddy run --config caddy/Caddyfile --adapter caddyfile
 # Kubernetes: the `web` image (docker/Dockerfile) sets SITE_ADDRESS=:8080 (plain HTTP,
-# TLS is done by the Ingress), BUILD_DIR=/site, MEDIA_DIR=/media and MODULES_DIR=/modules.
+# TLS is done by the Ingress), BUILD_DIR=/site, MEDIA_DIR=/media, MODULES_DIR=/modules and AY_DIR=/ay.
 # Without an Ingress, SITE_ADDRESS set to a domain makes Caddy get a certificate itself.
 #
 # Range requests (seeking in players) are supported by file_server out of the box.
@@ -100,12 +100,15 @@
 	}
 
 	# Audio libraries (read-only mounts): podcasts under /media/, tracker modules under
-	# /modules/ (each of them may hold either kind).
+	# /modules/, ZX Spectrum (AY) music under /ay/ (each of them may hold any kind).
 	handle_path /media/* {
 		import audio_library {$MEDIA_DIR:/media/podcasts}
 	}
 	handle_path /modules/* {
 		import audio_library {$MODULES_DIR:/media/trackers}
+	}
+	handle_path /ay/* {
+		import audio_library {$AY_DIR:/media/ay}
 	}
 
 	# Playlists: as attachments, otherwise Chrome and Safari open .m3u8 in their

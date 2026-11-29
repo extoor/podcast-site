@@ -1,0 +1,175 @@
+**English** | [Русский](dev.ru.md)
+
+# The development environment
+
+Development happens in a dev container (`.devcontainer/`) on a Linux host, reached from
+VS Code over Remote-SSH. The host mounts the audio libraries with rclone; the container
+sees them read-only and runs the generator and both servers. Production runs in
+Kubernetes ([deploy.md](deploy.md)); the host only develops.
+
+## What the container has
+
+- the Rust image (`mcr.microsoft.com/devcontainers/rust`), with the musl targets and
+  `wasm32-unknown-unknown`, `cargo-audit` and `cargo-deny`;
+- Caddy from its official repository, with the log plugin added (`caddy add-package`);
+- Chromium, Node.js, GPG (commits are signed through the forwarded agent), the GitHub CLI;
+- Docker of its own (docker-in-docker), for building the images with `docker buildx`.
+
+`.devcontainer/post-create.sh` installs all that. Ports 7070 (Gopher) and 8080 (HTTP)
+are published on the host as well, for clients in the LAN.
+
+## The audio libraries on the host
+
+Three libraries, each an rclone mount, read-only:
+
+| Mount point | What | The site serves it as | Section |
+|-------------|------|-----------------------|---------|
+| `/media/podcasts` | podcasts (MP3) | `/media/…` | MP3 |
+| `/media/trackers` | tracker modules (MOD, XM, S3M, IT) | `/modules/…` | TRACKER |
+| `/media/ay` | ZX Spectrum (AY) music (PT3) | `/ay/…` | ZX |
+
+Each top-level folder of a library is a folder on the site (in the module and AY
+libraries, an artist); files lie right in it, subfolders are skipped. A library that is
+not there is left out.
+
+They run as systemd **user** units: no root, and with lingering they start at boot
+without anyone logged in. Below `<remote>` is your rclone remote (with `crypt`, the
+encrypted one) and `<path/...>` the paths in it; the rclone configuration is your user's
+`~/.config/rclone/rclone.conf`.
+
+### Once: FUSE and the mount points
+
+`--allow-other` (needed: the container runs as another user) is allowed to ordinary users
+only through `/etc/fuse.conf`; the mount points must be yours:
+
+```sh
+grep -q '^user_allow_other' /etc/fuse.conf || echo user_allow_other | sudo tee -a /etc/fuse.conf
+sudo mkdir -p /media/podcasts /media/trackers /media/ay
+sudo chown "$USER": /media/podcasts /media/trackers /media/ay
+command -v rclone fusermount3 fusermount
+```
+
+The last command shows where `rclone` and `fusermount` are; the units below use
+`/usr/bin/rclone` and `/usr/bin/fusermount3`.
+
+### The units
+
+One per library, in `~/.config/systemd/user/` (the same three lines differ: the name, the
+remote path, the mount point):
+
+```sh
+mkdir -p ~/.config/systemd/user
+
+cat > ~/.config/systemd/user/rclone-podcasts.service <<'EOF'
+[Unit]
+Description=rclone mount: podcasts -> /media/podcasts
+
+[Service]
+Type=notify
+ExecStart=/usr/bin/rclone mount <remote>:<path/to/podcasts> /media/podcasts --read-only --allow-other --vfs-cache-mode off --dir-cache-time 5m
+ExecStop=/usr/bin/fusermount3 -uz /media/podcasts
+Restart=always
+RestartSec=15
+
+[Install]
+WantedBy=default.target
+EOF
+
+cat > ~/.config/systemd/user/rclone-trackers.service <<'EOF'
+[Unit]
+Description=rclone mount: tracker modules -> /media/trackers
+
+[Service]
+Type=notify
+ExecStart=/usr/bin/rclone mount <remote>:<path/to/trackers> /media/trackers --read-only --allow-other --vfs-cache-mode off --dir-cache-time 5m
+ExecStop=/usr/bin/fusermount3 -uz /media/trackers
+Restart=always
+RestartSec=15
+
+[Install]
+WantedBy=default.target
+EOF
+
+cat > ~/.config/systemd/user/rclone-ay.service <<'EOF'
+[Unit]
+Description=rclone mount: ZX Spectrum music -> /media/ay
+
+[Service]
+Type=notify
+ExecStart=/usr/bin/rclone mount <remote>:<path/to/ay> /media/ay --read-only --allow-other --vfs-cache-mode off --dir-cache-time 5m
+ExecStop=/usr/bin/fusermount3 -uz /media/ay
+Restart=always
+RestartSec=15
+
+[Install]
+WantedBy=default.target
+EOF
+```
+
+Then start them, and let them start at boot without a login:
+
+```sh
+systemctl --user daemon-reload
+systemctl --user enable --now rclone-podcasts rclone-trackers rclone-ay
+sudo loginctl enable-linger "$USER"
+```
+
+Switching from mounts made by hand (`rclone mount ... --daemon`) or by system units:
+unmount those first (`fusermount3 -uz <mount point>`; `sudo systemctl disable --now
+<unit>`), or the new ones can't take the directories.
+
+Check:
+
+```sh
+systemctl --user status rclone-podcasts rclone-trackers rclone-ay --no-pager
+mount | grep rclone
+```
+
+Notes:
+
+- `--vfs-cache-mode off`: nothing is cached on disk (with `--read-only` there is nothing
+  to write anyway), as in the cluster; directory listings stay in memory for
+  `--dir-cache-time`, so a new file shows up within five minutes.
+- User units can't wait for the network (`network-online.target` is the system
+  manager's): if it is not up yet at boot, rclone fails and starts again 15 s later.
+- `Restart=always`, not `on-failure`: an rclone mount that is unmounted from outside
+  exits with status 0, which systemd does not count as a failure; `systemctl --user
+  stop` still stops it for good.
+- Without lingering (`loginctl show-user "$USER" -p Linger`) the user's units stop when
+  the last session ends: the mounts vanish when you log out.
+
+## The mounts in the container
+
+`.devcontainer/devcontainer.json` binds the three directories read-only with
+`bind-propagation=rslave`: a mount made on the host after the container started shows up
+in it too. The directories themselves must exist when the container starts (the step
+above makes them). After changing `devcontainer.json`, rebuild the container (Dev
+Containers: Rebuild Container); the work tree is not lost.
+
+## Running the site
+
+```sh
+cargo build --release -p audiocore --target wasm32-unknown-unknown
+cargo run --release -p sitegen -- --scan --base-url http://<host>:8080 \
+  --gopher-host <host> --engine target/wasm32-unknown-unknown/release/audiocore.wasm
+cargo run --release -p gopherd -- --listen 0.0.0.0:7070
+caddy run --config caddy/Caddyfile --adapter caddyfile
+```
+
+`sitegen --scan` scans all three libraries (`--media`, `--modules`, `--ay` move them) and
+builds the site into `build/`; `--engine` puts the player's WebAssembly engine on it
+(without it MP3 plays through `<audio>`, and modules not at all). Rebuild the engine
+whenever `audiocore` or the worklet changes. gopherd and Caddy take the same defaults
+(`/media/podcasts`, `/media/trackers`, `/media/ay`).
+
+## Tests with real files
+
+The repository has no audio; the engine's tests take your own files:
+
+```sh
+AUDIOCORE_MP3=<a.mp3>:<b.mp3> cargo test --release -p audiocore --test mp3_stream
+AUDIOCORE_MODS=<a.mod>:<b.xm> cargo test --release -p audiocore --test tracker -- --nocapture
+AUDIOCORE_AY=<a.pt3>:<b.pt3> cargo test --release -p audiocore --test ay -- --nocapture
+```
+
+See [audiocore's README](../audiocore/README.md) for what each checks.

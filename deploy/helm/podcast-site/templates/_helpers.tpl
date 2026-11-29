@@ -47,7 +47,7 @@ app.kubernetes.io/component: {{ index . 1 }}
 {{- printf "%s/%s:%s" $.Values.image.registry (index . 1) $.Values.image.tag -}}
 {{- end -}}
 
-{{/* The claim of an audio library: (list $ "media"|"modules" values). */}}
+{{/* The claim of an audio library: (list $ "media"|"modules"|"ay" values). */}}
 {{- define "ps.libraryClaim" -}}
 {{- $ := index . 0 }}{{ $name := index . 1 }}{{ $v := index . 2 -}}
 {{- if eq $v.type "existingClaim" -}}
@@ -58,15 +58,18 @@ app.kubernetes.io/component: {{ index . 1 }}
 {{- end -}}
 
 {{/*
-An audio library volume, read-only: (list $ "media"|"modules" values). With type csi a
+An audio library volume, read-only: (list $ "media"|"modules"|"ay" values). With type csi a
 PersistentVolume of a CSI driver (veloxpack csi-driver-rclone by default) and its claim;
 the rclone configuration with the crypt keys is in a Secret made outside this chart (the
-modules library uses media's unless it names its own).
+other libraries use media's unless they name their own).
 */}}
 {{- define "ps.library" -}}
 {{- $ := index . 0 }}{{ $name := index . 1 }}{{ $v := index . 2 }}
 {{- if eq $v.type "csi" }}
 {{- $secret := $v.csi.nodePublishSecretRef | default $.Values.media.csi.nodePublishSecretRef }}
+{{- $attrs := $v.csi.volumeAttributes | default dict }}
+{{- $_ := required (printf "values.%s.csi.volumeAttributes.remote is required (the rclone remote)" $name) (get $attrs "remote") }}
+{{- $_ := required (printf "values.%s.csi.volumeAttributes.remotePath is required (the path in the remote)" $name) (get $attrs "remotePath") }}
 ---
 # The {{ $name }} library through a CSI driver, read-only.
 apiVersion: v1
@@ -170,7 +173,7 @@ affinity:
 {{- end -}}
 
 {{/* The data volumes: the site (read-only unless "rw" is given), the audio library
-and, when enabled, the module library. */}}
+and, when enabled, the module and ZX (AY) libraries. */}}
 {{- define "ps.volumes" -}}
 {{- $ := index . 0 -}}
 - name: site
@@ -186,6 +189,12 @@ and, when enabled, the module library. */}}
     claimName: {{ include "ps.libraryClaim" (list $ "modules" $.Values.modules) }}
     readOnly: true
 {{- end }}
+{{- if $.Values.ay.enabled }}
+- name: ay
+  persistentVolumeClaim:
+    claimName: {{ include "ps.libraryClaim" (list $ "ay" $.Values.ay) }}
+    readOnly: true
+{{- end }}
 {{- end -}}
 
 {{- define "ps.mounts" -}}
@@ -198,6 +207,11 @@ and, when enabled, the module library. */}}
 {{- if (index . 0).Values.modules.enabled }}
 - name: modules
   mountPath: /modules
+  readOnly: true
+{{- end }}
+{{- if (index . 0).Values.ay.enabled }}
+- name: ay
+  mountPath: /ay
   readOnly: true
 {{- end }}
 {{- end -}}

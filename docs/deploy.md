@@ -16,15 +16,17 @@ The Helm chart `deploy/helm/podcast-site` deploys everything:
   needs its network interface on that node: limit the nodes with `nodeSelector`;
 - the audio is a read-only PV of the rclone CSI driver
   ([veloxpack/csi-driver-rclone](https://github.com/veloxpack/csi-driver-rclone),
-  `crypt:music/Podcasts`); its configuration (key `configData`, the whole `rclone.conf`) is
+  `<remote>:<path>`, both set in your values); its configuration (key `configData`, the whole `rclone.conf`) is
   a Secret made outside the chart (`media.csi.nodePublishSecretRef`), or use your own
   claim with `media.type: existingClaim`. `helm install`/`upgrade` stops if the Secret or its
   `configData` key is missing. Nothing is cached on the node's disk: the chart pins
   `vfs-cache-mode=off`, so rclone keeps only directory listings and read buffers in memory;
 - the tracker modules (MOD, XM, S3M, IT) can come from a second library, laid out the same
   way (a folder each, e.g. by artist): `modules.enabled: true` mounts it read-only at
-  `/modules` in every pod (default `crypt:music/Trackers`, the same Secret as `media`); the
-  site serves it under `/modules/…` and its files make the "trackers" section;
+  `/modules` in every pod (`<remote>:<path>` of its own, the same Secret as `media`); the
+  site serves it under `/modules/…` and its files make the "trackers" section; the same
+  way `ay.enabled: true` mounts the ZX Spectrum (AY) music at `/ay` (its own
+  `<remote>:<path>`), served under `/ay/…`, its PT3 files making the "zx" section;
 - `gopherd` gets its own address through Multus (`gopher.network`) and listens on
   port 70 without root (the pod sysctl `net.ipv4.ip_unprivileged_port_start=0`); menus
   point to `gopher.host` (default: `domain`, the same name as the web);
@@ -57,6 +59,19 @@ gopher:
     gateway: 192.0.2.1
 web:
   trustedProxies: [<traefik-pod-cidr>]   # default private_ranges
+media:
+  csi:
+    volumeAttributes:      # required: the rclone remote and the path in it
+      remote: <remote>
+      remotePath: <path/to/podcasts>
+modules:                   # optional: the tracker modules
+  enabled: true
+  csi:
+    volumeAttributes: { remote: <remote>, remotePath: <path/to/trackers> }
+ay:                        # optional: ZX Spectrum (AY) music
+  enabled: true
+  csi:
+    volumeAttributes: { remote: <remote>, remotePath: <path/to/ay> }
 ```
 
 All settings with comments are in `deploy/helm/podcast-site/values.yaml`.
