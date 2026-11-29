@@ -199,7 +199,11 @@ Content-Security-Policy needs `script-src 'self' 'wasm-unsafe-eval'` and `connec
   `S` — pause, `+` `-` — volume, `A` — show / hide the spectrum analyzer (the window
   resizes to fit, the choice is kept in a cookie), `T` / `Shift+T` — next / previous analyzer
   theme (kept in a cookie too; shows a hidden analyzer), `H` — a detailed help in place of
-  the key line (every key and the mouse, in the page's language), `Shift+H` — in the same
+  the key line (every key and the mouse, in the page's language), `D` — detach the
+player into a small window over all others (Chrome, Edge 116+: Document Picture-in-Picture;
+also `[↗]` on the right of the top border, shown only where the browser can; `D`, `[↙]` or
+closing that window brings it back; the window is always the player's size: it opens so,
+follows the player, and is put back at the next key or click after a resize by hand), `Shift+H` — in the same
 place, what the analyzer's current mode shows (its own text for each mode; it follows a
 change of mode), `O` — the options in its
   place: gapless playback, the analyzer and its theme (`↑↓` pick, `←→` / Space / Enter
