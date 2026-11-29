@@ -174,3 +174,36 @@ AUDIOCORE_AY=<a.pt3>:<b.pt3> cargo test --release -p audiocore --test ay -- --no
 ```
 
 Что проверяет каждый — в [README движка](../audiocore/README.ru.md).
+
+## Свои копии звуковых библиотек
+
+Библиотеки движка берутся из копий в нашем аккаунте GitHub, а не с crates.io (корневой
+`Cargo.toml`, `[patch.crates-io]`, каждая закреплена на коммите; `deny.toml` разрешает
+git-источники только этого аккаунта):
+
+| Библиотека | Исходная | Наша копия | Ветка |
+|------------|----------|------------|-------|
+| nanomp3 | github.com/robbie01/nanomp3 (форк на GitHub) | github.com/extoor/nanomp3 | `master` |
+| xmrs | codeberg.org/sbechet/xmrs | github.com/extoor/xmrs | `main` |
+| xmrsplayer | codeberg.org/sbechet/xmrsplayer | github.com/extoor/xmrsplayer | `podcast-site` |
+
+xmrs и xmrsplayer живут на Codeberg, оттуда GitHub форкнуть не умеет: их копии — обычные
+репозитории с историей исходных. `podcast-site` в xmrsplayer — его `main` и ещё один
+коммит: xmrs по версии, а не по соседнему пути `../xmrs`, которого у git-зависимости нет
+(в релизах на crates.io то же самое делается при публикации).
+
+Синхронизировать библиотеку, когда нужно (здесь xmrsplayer; у остальных без rebase — их
+ветка та же, что у исходной):
+
+```sh
+git clone https://github.com/extoor/xmrsplayer && cd xmrsplayer
+git remote add upstream https://codeberg.org/sbechet/xmrsplayer
+git fetch upstream
+git push origin upstream/main:main
+git switch podcast-site && git rebase upstream/main && git push --force-with-lease
+git rev-parse HEAD
+```
+
+Для nanomp3 то же делает `gh repo sync extoor/nanomp3`. Затем новый коммит — в `rev` в
+корневом `Cargo.toml`, `cargo update -p xmrsplayer` (`-p nanomp3`, `-p xmrs`) и проверка,
+как при любом обновлении: тесты, `cargo deny check`, `cargo audit`, движок на сайте.

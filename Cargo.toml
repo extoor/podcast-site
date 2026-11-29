@@ -11,3 +11,10 @@ publish = false
 lto = true
 codegen-units = 1
 strip = true
+
+# The audio libraries come from our own copies (the upstream history, synced when needed:
+# docs/dev.md), pinned to the commits their crates.io releases were built from.
+[patch.crates-io]
+nanomp3 = { git = "https://github.com/extoor/nanomp3", rev = "bdf614a85c04bc81e80101ced397dae193da0d6c" }
+xmrs = { git = "https://github.com/extoor/xmrs", rev = "45caca8e69975fe2a46bba509e1b324ceac677e4" }
+xmrsplayer = { git = "https://github.com/extoor/xmrsplayer", rev = "d6a44eaa6704b3511f0548ec3390319717252e94" }

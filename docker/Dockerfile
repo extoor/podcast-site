@@ -54,9 +54,11 @@ COPY gopherd gopherd
 COPY audiocore audiocore
 # inlined into the pages at compile time (include_str!)
 COPY web web
-# The crate download cache is shared by the amd64 and arm64 builds running side by side:
-# locked, or they unpack the same crates at once ("File exists").
+# The crate download caches (crates.io and the git copies of the audio libraries) are
+# shared by the amd64 and arm64 builds running side by side: locked, or they unpack the
+# same crates at once ("File exists").
 RUN --mount=type=cache,target=/usr/local/cargo/registry,sharing=locked \
+    --mount=type=cache,target=/usr/local/cargo/git,sharing=locked \
     --mount=type=cache,target=/src/target,id=podcast-site-target-${TARGETARCH} \
     t="$(cat /rust-target)" \
  && T="$(echo "$t" | tr 'a-z-' 'A-Z_')" \
@@ -67,6 +69,7 @@ RUN --mount=type=cache,target=/usr/local/cargo/registry,sharing=locked \
 # The player's engine (audiocore, WebAssembly): the same file for every architecture.
 # A command of its own: the musl linker settings above are not for wasm32.
 RUN --mount=type=cache,target=/usr/local/cargo/registry,sharing=locked \
+    --mount=type=cache,target=/usr/local/cargo/git,sharing=locked \
     --mount=type=cache,target=/src/target,id=podcast-site-target-${TARGETARCH} \
     cargo build --release --locked --target wasm32-unknown-unknown -p audiocore \
  && cp target/wasm32-unknown-unknown/release/audiocore.wasm /out/

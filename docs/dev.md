@@ -173,3 +173,37 @@ AUDIOCORE_AY=<a.pt3>:<b.pt3> cargo test --release -p audiocore --test ay -- --no
 ```
 
 See [audiocore's README](../audiocore/README.md) for what each checks.
+
+## Our copies of the audio libraries
+
+The engine's libraries come from copies under our GitHub account, not from crates.io
+(the root `Cargo.toml`, `[patch.crates-io]`, each pinned to a commit; `deny.toml`
+allows git sources of this account only):
+
+| Library | Upstream | Our copy | Branch we use |
+|---------|----------|----------|---------------|
+| nanomp3 | github.com/robbie01/nanomp3 (a GitHub fork) | github.com/extoor/nanomp3 | `master` |
+| xmrs | codeberg.org/sbechet/xmrs | github.com/extoor/xmrs | `main` |
+| xmrsplayer | codeberg.org/sbechet/xmrsplayer | github.com/extoor/xmrsplayer | `podcast-site` |
+
+xmrs and xmrsplayer live on Codeberg, which GitHub can't fork from: their copies are
+plain repositories holding the upstream history. `podcast-site` in xmrsplayer is its
+`main` plus one commit: xmrs by version, not by the sibling path `../xmrs`, which a git
+dependency doesn't have (crates.io releases get the same change when published).
+
+To sync a library when needed (here xmrsplayer; the others without the rebase, their
+branch is upstream's own):
+
+```sh
+git clone https://github.com/extoor/xmrsplayer && cd xmrsplayer
+git remote add upstream https://codeberg.org/sbechet/xmrsplayer
+git fetch upstream
+git push origin upstream/main:main
+git switch podcast-site && git rebase upstream/main && git push --force-with-lease
+git rev-parse HEAD
+```
+
+For nanomp3, `gh repo sync extoor/nanomp3` does the same. Then put the new commit into
+`rev` in the root `Cargo.toml`, run `cargo update -p xmrsplayer` (`-p nanomp3`,
+`-p xmrs`), and check as for any update: tests, `cargo deny check`, `cargo audit`, the
+engine on the site.

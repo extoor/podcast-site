@@ -108,7 +108,9 @@
    мультимедийные клавиши; плеер регистрирует Media Session) — имя из FNV-1a
    содержимого (`sitegen/src/engine.rs`); Caddy отдаёт `/player/*` с `immutable` на год,
    страницы — с `no-cache`, так что новый модуль подхватывается сразу.
-   **audiocore** (Rust → wasm32-unknown-unknown, без wasm-bindgen, MIT): потоковый MP3 на
+   **audiocore** (Rust → wasm32-unknown-unknown, без wasm-bindgen, MIT; nanomp3, xmrs и
+   xmrsplayer — из своих копий `github.com/extoor/*` через `[patch.crates-io]` в корневом
+   `Cargo.toml`, закреплены на коммитах; синхронизация — `docs/dev.md`): потоковый MP3 на
    `nanomp3` (порт minimp3, MIT/Apache; symphonia не берём — MPL-2.0 нет в deny.toml),
    ленивое декодирование, gapless по LAME-тегу (как `nanomp3::decode_all`; хвостовые теги
    срезаются в `finish`, иначе теряется последний кадр), после перемотки — `trim_end(padding)`.
