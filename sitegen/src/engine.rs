@@ -21,10 +21,10 @@ pub struct Engine {
 impl Engine {
     /// From the bytes of `audiocore.wasm`.
     pub fn new(wasm: Vec<u8>) -> Self {
-        let wasm_path = content_name("audiocore", "wasm", &wasm);
-        let worklet_path = content_name("worklet", "js", WORKLET_JS.as_bytes());
+        let wasm_path = content_name("player", "audiocore", "wasm", &wasm);
+        let worklet_path = content_name("player", "worklet", "js", WORKLET_JS.as_bytes());
         let silence = silent_wav();
-        let silence_path = content_name("silence", "wav", &silence);
+        let silence_path = content_name("player", "silence", "wav", &silence);
         Self {
             wasm_url: format!("/{wasm_path}"),
             worklet_url: format!("/{worklet_path}"),
@@ -61,13 +61,13 @@ fn silent_wav() -> Vec<u8> {
     wav
 }
 
-/// `player/<stem>.<hash>.<ext>`: 64-bit FNV-1a of the contents, in hex. Not a security
+/// `<dir>/<stem>.<hash>.<ext>`: 64-bit FNV-1a of the contents, in hex. Not a security
 /// hash: it only has to change when the contents do.
-fn content_name(stem: &str, ext: &str, bytes: &[u8]) -> String {
+pub(crate) fn content_name(dir: &str, stem: &str, ext: &str, bytes: &[u8]) -> String {
     let hash = bytes.iter().fold(0xcbf2_9ce4_8422_2325u64, |h, &b| {
         (h ^ u64::from(b)).wrapping_mul(0x0000_0100_0000_01b3)
     });
-    format!("player/{stem}.{hash:016x}.{ext}")
+    format!("{dir}/{stem}.{hash:016x}.{ext}")
 }
 
 #[cfg(test)]
@@ -98,6 +98,9 @@ mod tests {
         );
         assert_eq!(wav.len(), 44 + 48_000);
         // FNV-1a test vector
-        assert_eq!(content_name("x", "y", b"a"), "player/x.af63dc4c8601ec8c.y");
+        assert_eq!(
+            content_name("player", "x", "y", b"a"),
+            "player/x.af63dc4c8601ec8c.y"
+        );
     }
 }

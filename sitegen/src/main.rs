@@ -141,6 +141,7 @@ fn main() -> Result<()> {
         .map(|(p, t)| (p.clone(), t.clone().into_bytes()))
         .collect();
     www.extend(sitegen::icon::files()?);
+    www.extend(sitegen::fonts::files());
     if let Some(e) = engine {
         www.extend(e.files);
     }

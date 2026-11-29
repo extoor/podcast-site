@@ -11,7 +11,7 @@ const MIN_SIZE: usize = 256;
 
 /// Extensions of files worth compressing; images and audio are compressed already.
 const TEXT_LIKE: &[&str] = &[
-    "html", "js", "wasm", "txt", "wav", "ico", "m3u8", "m3u", "json",
+    "html", "css", "js", "wasm", "txt", "wav", "ico", "m3u8", "m3u", "json",
 ];
 
 /// The gzip copy of `bytes`, at the best compression; `None` if the file is too small or

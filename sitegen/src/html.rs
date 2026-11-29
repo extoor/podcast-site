@@ -2,7 +2,8 @@
 //! per folder, in the text-only retro style.
 //!
 //! Everything a page needs is inside it: styles, the player (`web/textplayer`) and
-//! keyboard navigation (`web/keynav`) are inlined; only fonts come from a CDN.
+//! keyboard navigation (`web/keynav`) are inlined; the fonts are files of the site
+//! (`fonts`), nothing comes from elsewhere.
 //! Links are root-relative (`/media/…`, `/playlists/…`), so the pages work on any host.
 
 use crate::banner;
@@ -549,6 +550,7 @@ impl Layout {
         }
         switch.push_str("</nav>");
         let remember = remember_lang(lang, url);
+        let fonts = crate::fonts::stylesheet_url();
         // The nav row under the banner: "◄ all podcasts" (sub-pages) left, languages right.
         let body = body.replacen("<!--nav-->", &switch, 1);
         // Rows with a right column: keys | rev, Gopher | "catalog built", players | the time.
@@ -580,9 +582,7 @@ impl Layout {
 <meta name="robots" content="noindex, nofollow, noarchive, nosnippet, noimageindex">
 <title>{title}</title>
 {remember}
-{alternates}<link rel="preconnect" href="https://fonts.googleapis.com">
-<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Press+Start+2P&family=JetBrains+Mono:wght@400;700&family=Noto+Sans+Symbols+2&display=swap">
+{alternates}<link rel="stylesheet" href="{fonts}">
 <link rel="icon" href="/favicon.ico" sizes="16x16 32x32 48x48">
 <link rel="icon" type="image/png" href="/icon-192.png" sizes="192x192">
 <link rel="apple-touch-icon" href="/apple-touch-icon.png">
@@ -739,10 +739,14 @@ mod tests {
                 "{}",
                 l.code
             );
-            // and the player has its help in that language (HELP in textplayer.js)
-            assert!(
-                TEXTPLAYER_JS.contains(&format!("\n    {}: {{\n      title:", l.code)),
-                "textplayer.js has no help in {}",
+            // and the player has its help in that language, the keys' and the analyzer
+            // modes' (HELP and VIZ_HELP in textplayer.js)
+            assert_eq!(
+                TEXTPLAYER_JS
+                    .matches(&format!("\n    {}: {{\n      title:", l.code))
+                    .count(),
+                2,
+                "textplayer.js lacks its help or its analyzer help in {}",
                 l.code
             );
         }

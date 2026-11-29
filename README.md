@@ -156,7 +156,8 @@ GitHub Actions (`.github/workflows/`):
   Attacks are covered by integration tests (`gopherd/tests/server.rs`).
 - Caddy serves only MP3 files and tracker modules from the media library (modules always
   as `application/octet-stream`, never by their contents), sends a Content Security Policy
-  that allows only the pages' own inline code and Google Fonts, and has its admin API
+  that allows only the site's own files (the fonts too: no CDN) and the pages' inline
+  code, and has its admin API
   turned off. The visitor's address (`X-Real-IP`, `X-Forwarded-For`) is believed only from
   trusted proxies (`TRUSTED_PROXIES`, in the chart `web.trustedProxies`, default
   `private_ranges`) and goes first in the access log line. The log is in the Combined Log

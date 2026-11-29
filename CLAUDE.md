@@ -100,8 +100,12 @@
    HTML в ретро-стиле: всё оформление — только текстовыми символами (без картинок и SVG).
    Заголовок «KISS FM / PODCASTS» — пиксельный шрифт из блоков `█` с контурами из
    box-drawing символов и радужным градиентом (в Gopher — тот же баннер без цвета).
-   Внешние CSS/JS/шрифты — только с CDN (Google Fonts, cdnjs/jsDelivr), локальных
-   статических файлов нет; свои стили и скрипты — inline в странице. Исключение — движок
+   Внешних ресурсов нет: всё отдаёт сам сайт (CDN не используем). Шрифты (Press Start 2P,
+   JetBrains Mono, Noto Sans Symbols 2; OFL) — в `sitegen/fonts/`, как их отдаёт Google Fonts
+   (по диапазонам Unicode); sitegen кладёт `fonts/<имя>.<хеш>.woff2` и `fonts/fonts.<хеш>.css`
+   (`sitegen/src/fonts.rs`, у CSS — копия `.gz`); свои стили и скрипты — inline в странице.
+   Кэш браузера: файлы с хешем в имени (`/player/*`, `/fonts/*`) — год, `immutable`; страницы
+   и плейлисты — `no-cache` (сверка по ETag, 304); аудио, иконки, robots.txt — сутки. Так же — движок
    плеера: `sitegen --engine <audiocore.wasm>` (или `$AUDIOCORE_WASM`, в образе generator задан)
    кладёт `player/audiocore.<хеш>.wasm`, `player/worklet.<хеш>.js` и `player/silence.<хеш>.wav`
    (беззвучный WAV 6 с: без играющего медиаэлемента у Web Audio нет медиасессии, и не работают
@@ -124,9 +128,13 @@
    длины; `max_loop_count` выключен — он обрывал песню на задержке паттерна EEx),
    первый subsong; `mod_*` в wasm, в worklet — поток `kind: "mod"`, перемотка внутри модуля;
    тест — `audiocore/tests/tracker.rs` (файлы через `AUDIOCORE_MODS`, через `:`).
-   Анализатор для трекеров: режимы `pattern` и `channels` (`tracker: true` в `VISUALIZERS`;
-   в `V` только пока играет модуль; у трекерной музыки свой выбор режима — cookie
-   `tp_visualizer_tracker`, по умолчанию `channels`, у MP3 — `tp_visualizer`). Паттерны —
+   Анализатор для трекеров и AY: режимы `pattern` и `channels` (`only: ["tracker", "ay"]` в
+   `VISUALIZERS`), у AY ещё `piano` и `registers` (`only: ["ay"]`, по регистрам чипов каждого
+   кадра — события `REGS`); у каждого вида музыки свой выбор режима — cookie
+   `tp_visualizer_tracker` (по умолчанию `channels`), `tp_visualizer_ay` (`piano`), у MP3 —
+   `tp_visualizer`. Паттерны AY — `audiocore/src/aypattern.rs` (как в Vortex Tracker; PT3 —
+   из потоков каналов, как их читает плеер, PT2/STC — из `rows`; kind 3 в байтах для
+   страницы). Паттерны —
    свой разбор MOD/XM с исходными кодами эффектов (`audiocore/src/pattern.rs`: xmrs хранит
    эффекты типизированными), события строк и тиков — наблюдатель xmrsplayer (`Recorder` в
    `tracker.rs`); worklet шлёт `patterns` и `rows`, страница применяет их через выходную
@@ -150,7 +158,7 @@
    `ay_format`, в worklet — `format` в `open`): у них нет подписи, а xmrs принимает всё за MOD;
    длительности 16 файлов zxart — до сотой; `.ts` — тоже PT3. Медиатеки: папка без файлов, но
    с подпапками (сборник) — каждая подпапка отдельной папкой сайта, без исполнителя.
-   Дальше в ветке `trackers`: ASC, STP, SQT и др., режим регистров AY.
+   Дальше в ветке `trackers`: ASC, STP, SQT и др.
    Исключение — иконки сайта: `sitegen` сам рисует «FM» шрифтом баннера с радугой и тенью
    (`sitegen/src/icon.rs`, свой PNG/ICO: построчные фильтры PNG и zlib через flate2, ~1 КБ на иконку): `favicon.ico` (16/32/48),
    `icon-192.png`, `apple-touch-icon.png` (180, с полями под скругление); CSP — `img-src 'self'`.
@@ -165,7 +173,9 @@
    ←→/пробел/Enter изменить; в строке подсказок `O:opts` вместо `Esc:exit`), H — подробная
    справка вместо строки подсказок (en/ru/uk:
    sitegen передаёт `lang` из `LANGS` — тот же код, что в `<html lang>`; тест проверяет, что у
-   плеера есть справка на каждом языке сайта; при открытой справке Esc/Backspace закрывают её),
+   плеера есть справка на каждом языке сайта; при открытой справке Esc/Backspace закрывают её; Shift+H или Shift+клик по H — на её месте
+   описание текущего режима анализатора, `VIZ_HELP`, тест — у каждого языка обе справки;
+   клик по анализатору — следующий режим, Shift+клик — тема),
    закрыть — Esc или Backspace). Это отдельный переиспользуемый модуль без зависимостей
    и без знания о сайте (см. его README); генератор встраивает его
    в страницу и вызывает `TextPlayer.attach(...)`. В файле не должно быть закрывающего
@@ -181,7 +191,7 @@
    `/media/podcasts` (под `/media/` — только `*.mp3` и модули `*.mod/*.xm/*.s3m/*.it`: в библиотеке есть чужой
    `index.html`; модулям — явный `Content-Type: application/octet-stream`, иначе тип угадывается
    по содержимому).
-   CSP разрешает inline-скрипты/стили, шрифты Google и движок плеера (`script-src 'self'
+   CSP разрешает inline-скрипты/стили, свои файлы (шрифты: `font-src 'self'`) и движок плеера (`script-src 'self'
    'wasm-unsafe-eval'`, `connect-src 'self'`); админ-API выключен.
    Реальный IP посетителя — из `X-Real-IP`/`X-Forwarded-For` только от `TRUSTED_PROXIES`
    (чарт: `web.trustedProxies`, по умолчанию `private_ranges`), в логе — `client_ip`.
