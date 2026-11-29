@@ -1,0 +1,29 @@
+# Changelog
+
+All notable changes to localfiles, a folder of the visitor's computer as a playlist.
+Versions follow [Semantic Versioning](https://semver.org/). The version lives in one
+place, `VERSION` in `localfiles.js`; CI checks that every change to the file raises it
+and that this file starts with it.
+
+## 0.2.0
+
+- Each file is given to the player itself (`TextPlayer.files`), to read it straight from
+  the file: fetching its blob: URL fails in Chrome for a folder picked with the File
+  System Access API; let go with the folder.
+- FLAC: its tags from the Vorbis comment, its rate, bits, channels and length from
+  STREAMINFO (a picture block is skipped, not read).
+
+## 0.1.0
+
+- A folder of the visitor's computer, read in the browser (nothing is uploaded): the File
+  System Access API in Chromium browsers (the folder remembered in IndexedDB), else a
+  folder input or a folder dropped on the page. "Another folder", "Close the folder"
+  (stops, empties the list, forgets the folder); the page's notes hidden while a folder
+  is open.
+- A tree of folders, closed by default (a click or Enter; → ← with keynav), the folder's
+  own files first; the tracks numbered and played in the tree's order, a closed folder
+  opened when the player goes on into it.
+- Tags and lengths as podscan reads them (ID3v2 or ID3v1 and the first MPEG frame of an
+  MP3; a module's header, its length from the audiocore engine), in a Web Worker made
+  from the module's own code, the rows updated in batches.
+- Each file a `blob:` URL with its name after `#`, given to textplayer (`setLinks`).

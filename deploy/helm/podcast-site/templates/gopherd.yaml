@@ -45,6 +45,10 @@ spec:
             - /site
             - --media
             - /media
+            - --modules
+            - /modules
+            - --ay
+            - /ay
             - --max-conns
             - {{ .Values.gopher.maxConns | quote }}
             {{- if .Values.gopher.logProbes }}

@@ -17,6 +17,25 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
+  # main takes pull requests from beta only (beta first, then main): a required check of
+  # main's ruleset. Anything else (pushes, pull requests into other branches) passes.
+  source:
+    name: pull request from beta
+    runs-on: ubuntu-latest
+    steps:
+      - name: main takes beta only
+        env:
+          BASE: ${{ github.base_ref }}
+          HEAD: ${{ github.head_ref }}
+          FROM: ${{ github.event.pull_request.head.repo.full_name }}
+          REPO: ${{ github.repository }}
+        run: |
+          if [ "$BASE" = main ] && { [ "$HEAD" != beta ] || [ "$FROM" != "$REPO" ]; }; then
+            echo "::error::main takes pull requests from beta of $REPO only, not from $FROM:$HEAD"
+            exit 1
+          fi
+          echo "ok: ${HEAD:-push} -> ${BASE:-$GITHUB_REF_NAME}"
+
   rust:
     name: fmt, clippy, tests
     runs-on: ubuntu-latest
@@ -30,6 +49,12 @@ jobs:
       - run: cargo fmt --all --check
       - run: cargo clippy --all-targets --locked -- -D warnings
       - run: cargo test --locked
+      # the player's engine is built for the browser too
+      - name: audiocore for WebAssembly
+        run: |
+          rustup target add wasm32-unknown-unknown
+          cargo clippy --locked -p audiocore --target wasm32-unknown-unknown -- -D warnings
+          cargo build --locked --release -p audiocore --target wasm32-unknown-unknown
 
   supply-chain:
     name: cargo audit, cargo deny
@@ -49,24 +74,41 @@ jobs:
       - uses: actions/checkout@v7
         with:
           fetch-depth: 0     # the base of a pull request, for the version check
-      # textplayer's version (web/textplayer/CHANGELOG.md): one VERSION in the file, the
-      # changelog's top entry is that version, and a pull request that changes the file
-      # raises it
-      - name: textplayer version and changelog
+      # Versioned modules keep a changelog: its top entry is the module's version, and a
+      # pull request that changes the module raises it.
+      # audiocore: the version in Cargo.toml.
+      - name: audiocore version and changelog
         env:
           BASE: ${{ github.event.pull_request.base.sha }}
         run: |
-          js=web/textplayer/textplayer.js
-          ver() { sed -n 's/^  const VERSION = "\([0-9]*\.[0-9]*\.[0-9]*\)";$/\1/p'; }
-          new=$(ver < "$js")
-          [ -n "$new" ] || { echo "::error file=$js::no semantic VERSION in $js"; exit 1; }
-          top=$(sed -n 's/^## \([0-9][^ ]*\)$/\1/p' web/textplayer/CHANGELOG.md | head -1)
-          [ "$top" = "$new" ] || { echo "::error::CHANGELOG.md starts with $top, textplayer.js is $new"; exit 1; }
-          if [ -n "$BASE" ] && ! git diff --quiet "$BASE" HEAD -- "$js"; then
-            old=$(git show "$BASE:$js" | ver)
-            [ "$old" != "$new" ] || { echo "::error file=$js::$js changed, bump VERSION ($new)"; exit 1; }
+          ver() { sed -n 's/^version = "\([0-9]*\.[0-9]*\.[0-9]*\)"$/\1/p' | head -1; }
+          new=$(ver < audiocore/Cargo.toml)
+          top=$(sed -n 's/^## \([0-9][^ ]*\)$/\1/p' audiocore/CHANGELOG.md | head -1)
+          [ "$top" = "$new" ] || { echo "::error::audiocore/CHANGELOG.md starts with $top, Cargo.toml is $new"; exit 1; }
+          if [ -n "$BASE" ] && ! git diff --quiet "$BASE" HEAD -- audiocore ':!audiocore/CHANGELOG.md'; then
+            old=$(git show "$BASE:audiocore/Cargo.toml" 2>/dev/null | ver)
+            [ "$old" != "$new" ] || { echo "::error::audiocore changed, raise its version ($new)"; exit 1; }
           fi
-          echo "textplayer $new"
+          echo "audiocore $new"
+      # The web modules: one VERSION in each, its changelog starting with it, raised by
+      # a change to the module in a pull request.
+      - name: web modules' versions and changelogs
+        env:
+          BASE: ${{ github.event.pull_request.base.sha }}
+        run: |
+          ver() { sed -n 's/^  const VERSION = "\([0-9]*\.[0-9]*\.[0-9]*\)";$/\1/p'; }
+          for m in textplayer keynav localfiles; do
+            js=web/$m/$m.js
+            new=$(ver < "$js")
+            [ -n "$new" ] || { echo "::error file=$js::no semantic VERSION in $js"; exit 1; }
+            top=$(sed -n 's/^## \([0-9][^ ]*\)$/\1/p' web/$m/CHANGELOG.md | head -1)
+            [ "$top" = "$new" ] || { echo "::error::web/$m/CHANGELOG.md starts with $top, $m.js is $new"; exit 1; }
+            if [ -n "$BASE" ] && git cat-file -e "$BASE:$js" 2>/dev/null && ! git diff --quiet "$BASE" HEAD -- "$js"; then
+              old=$(git show "$BASE:$js" | ver)
+              [ "$old" != "$new" ] || { echo "::error file=$js::$js changed, bump VERSION ($new)"; exit 1; }
+            fi
+            echo "$m $new"
+          done
       - name: JavaScript modules parse and can be inlined
         run: |
           for f in web/*/*.js; do

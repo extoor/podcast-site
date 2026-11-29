@@ -5,6 +5,160 @@ MAJOR for incompatible changes to options, the API or the CSS variables, MINOR f
 features, PATCH for fixes. The version lives in one place, `VERSION` in `textplayer.js`;
 CI checks that every change to the file bumps it and that this file has an entry for it.
 
+## 0.9.0
+
+- About (`Ctrl+A`, or a click on the window's title): the player's version, the engine
+  and its version (from the worklet: audiocore 0.5.0's `audiocore_version`) or the
+  browser's `<audio>`, the formats, the libraries inside, the license and where the
+  source is; in place of the key line, as the help, in its languages (`ABOUT`). Ctrl+A
+  is taken only while the window is open.
+
+## 0.8.0
+
+- FLAC through the engine (audiocore 0.4.0): downloaded whole as a module is, played at
+  the file's own rate (the worklet's resampler, as for MP3; reset on a seek); its views
+  are the ones of MP3. The worklet asks the engine for the rate (`mod_rate`).
+- Local files are read straight from the file the page gives (`TextPlayer.files`: blob:
+  URL to file), not by fetching the blob: URL: Chrome fails that fetch ("Failed to
+  fetch") for a file picked through the File System Access API.
+
+## 0.7.0
+
+- AY music (audiocore 0.3.0): PT3 modules (TurboSound too; `.pt3`, `.ts`), Pro Tracker 2 (`.pt2`) and
+  Sound Tracker (`.stc`) play through the engine as tracker music does (the format from
+  the file's extension, the `format` of the worklet's `open`); the tracker views (Pattern,
+  Channels) stay with tracker modules; AY music has two modes of its own, from the chips'
+  registers of every frame (audiocore's `REGS` events): Piano (8 octaves, each channel's
+  note lit in its color, brighter the louder, an envelope's "buzzer" at the note of its
+  cycle; the channels' notes above) and Registers (R0..RD, the ones just changed bright;
+  per channel the note, tone period, volume bar, mixer; the noise and the envelope;
+  TurboSound a block a chip), chosen apart (`ayVisualizer`, default `piano`, cookie
+  `tp_visualizer_ay`). Pattern and Channels for AY music too: its patterns as Vortex
+  Tracker shows them (the engine's kind 3: per row and chip the envelope period and
+  noise, per channel note, sample, envelope, ornament, volume, effect; TurboSound's
+  chips side by side, the font smaller as needed), the channels named A, B, C with the
+  note and volume of their registers. In Channels and Registers a new note flashes its channel's bar
+  (150 ms, falling fast: notes a tenth of a second apart still pulse), trackers and AY alike: a channel held at one level (an envelope's
+  "buzzer" bass) still shows its notes. The volume bars of Registers in one smooth
+  gradient of the theme. `TextPlayer.visualizers` lists the kinds of music a mode is
+  for in `only` (`["tracker", "ay"]`, `["ay"]`) instead of `tracker: true`. An option "AY machine"
+  (`O`): the Pentagon (the default) or the Spectrum 128, kept in the `tp_ay_machine`
+  cookie (options `ayMachine`, `ayMachineCookie`); a change starts the piece playing
+  again on the new machine at the same place in the song. "AY chip": the AY-3-8910 or
+  the YM2149 (`tp_ay_chip`; `ayChip`, `ayChipCookie`), "AY stereo": ABC, ACB or mono (`tp_ay_stereo`; `ayStereo`, `ayStereoCookie`), both at once as it
+  plays.
+- `D` (or `[↗]` on the right of the top border, shown where the browser can): the
+  player detached into a small window over all others (Document Picture-in-Picture,
+  Chrome and Edge 116+). The same window is moved there with the page's styles and
+  fonts, at its size on the page: the window opens just that size (not the size it
+  last had: `preferInitialWindowPlacement`, Chrome 130+), follows the player as it grows
+  or shrinks (options, help, the analyzer), and after its user resized it is put back
+  at the next key or click in it (a page may resize such a window only then); the player
+  is never zoomed, only shrunk while the window is smaller than it; the keys work there,
+  the analyzer draws on that window's frames (timed by the page's clock: that window's
+  own starts at zero); the sound stays with the page. `D`, `[↙]`
+  or closing that window brings the player back. While it is detached the page has
+  `data-tp-detached` on `<html>` (keynav waits).
+- Local files: a link may be a `blob:` URL with the file's name after `#` (its kind comes
+  from the name); such a file is read by slices (`getBytes`), not by Range requests.
+  `setLinks(links)` on the controller gives the player another list (web/localfiles).
+- `Shift+H` (or Shift+click on the `H` hint): what the analyzer's current mode shows, in
+  place of the key line, a text of its own for each mode in the help's languages
+  (`VIZ_HELP`; it follows a change of mode). A click on a panel's title closes it as Esc
+  does.
+- The VU meter's bars thicker (1.7 lines instead of 1.35).
+- The mouse on the analyzer: a click is its next mode, Shift+click its next theme (was
+  Ctrl+click, Cmd+click; the previous mode and theme are Shift+V and Shift+T); the help
+  says so.
+
+## 0.6.0
+
+- The mouse: the key hints in the bottom line are buttons doing what their keys do (each
+  of `←→↑↓` and `+-` a button of its own); the title of the help or the options closes
+  them; a click on an option changes it, as ←→ do. Under the mouse a hint's key is lit
+  as the picked option is (its label stays as it is). A click on the analyzer is its
+  next mode, Ctrl+click (Cmd+click) its next theme, with Shift the previous one (no
+  context menu there); the help says so. The keyboard and the mouse share
+  one table of actions.
+- Tracker modules (MOD, XM, S3M, IT) with the WebAssembly engine (audiocore 0.2.0): the
+  file is downloaded whole in one request (and kept: playing it again downloads nothing),
+  the worklet renders it at the context's rate; a seek stays within the module, without
+  a new download. Gapless as with MP3: the next track is fetched ahead. Without the
+  engine there is no fallback for modules (`<audio>` can't play them).
+- The worklet: streams have a `kind` (`"mod"`), new messages `seek`, `seeked`, `error`,
+  `patterns` and `rows` (the module's patterns and the rows and ticks it plays).
+- Two analyzer modes for tracker music, in the `V` cycle only while a module plays.
+  Tracker music has its own choice of mode, the channels by default (options
+  `trackerVisualizer`, `trackerVisualizerCookie`: `tp_visualizer_tracker`); MP3 keeps
+  its own:
+  - Pattern: the pattern playing as its tracker shows it, the current row in the
+    middle: note, instrument, the XM volume column and the effect with its original
+    code (`A0F`, `C20`), as many columns as fit the channels in a font made smaller
+    down to 60 % (8 channels of MOD keep their effects; MOD and XM; S3M and IT show
+    the channels); above and below it, dimmed, the end of the pattern before and
+    the start of the one after in the song's order list, so the box is never empty;
+  - Channels: a bar per channel like the VU meter's (the dotted track, the level in one
+    smooth gradient of the theme, the held peak): the channel's peak on a dB scale, its
+    last note and instrument beside it (dimmed once the channel is silent), a flash on
+    each new note. The bars share the
+    box's height evenly with a gap between, thinner the more channels there are (8 are
+    a line each); with thin bars the labels get smaller, then only the number.
+- Size: under a megabyte in KB (modules), not "0 MB".
+- The engine: `audio.tracker()` gives the module's state, applied the output latency
+  after it was rendered, so the views keep time with the sound.
+
+## 0.5.0
+
+- Five analyzer modes, `V` / `Shift+V` (and a row in the `O` options), kept in the
+  `tp_visualizer` cookie (options `visualizer`, `visualizerCookie`; `TextPlayer.visualizers`):
+  - Spectrum, as before;
+  - Bars: the same bands as solid bars in one smooth gradient of the theme, their tops
+    exact to the pixel;
+  - Scope: an oscilloscope, one thin line of the wave in Braille dots (136 × 32) in the
+    theme's darker colors, triggered on a rising zero crossing, auto-gain;
+  - VU: left and right levels (RMS, a quick rise and a slower fall) with peak hold and a
+    dB scale, in the middle of the box; the bars are boxes in the middle of their lines
+    (level with the L/R labels and the dB figures), filled with the theme as a gradient;
+  - Stars: a starfield driven by the music, faster when louder.
+- All modes take the color theme and are as high as the spectrum, so switching does not
+  move the window; a full-line mode's line height fills the same height. Frame-only gap
+  lines above and below (padding left gaps in the frame), sized so the space above and
+  below the drawing looks the same.
+- `spectrumRows` is 18 by default (was 16): a taller analyzer. Braille cells are one column wide
+  whatever font they come from, and drawn in their own font (`--tp-braille-font`, default
+  "Noto Sans Symbols 2", then DejaVu): macOS's own Braille font also draws the unraised
+  dots, as rings, which turned the scope's thin line into a band.
+- The channels are analysed apart (a splitter and two analysers) for the VU meter.
+- The `A` key and the options say "analyzer" instead of "spectrum analyzer".
+
+## 0.4.0
+
+- A WebAssembly engine for MP3 (option `engine: { wasm, worklet }`): the page downloads
+  the file in range requests of 512 KB, only as needed to stay about two minutes ahead
+  (no connection held open for minutes; a failed request is retried with a growing
+  delay), and an AudioWorklet (`worklet.js`) decodes it with audiocore (Rust,
+  minimp3-exact). It stands in for the `<audio>` element; without
+  the option, in a browser without AudioWorklet or WebAssembly, or if the engine fails
+  to load, the player uses the element as before.
+- Gapless playback with the engine (option `gapless`, on by default): the encoder delay
+  and padding are cut off, and the next track is downloaded ahead and starts on the very
+  next sample. Off, the next track starts when the current one has ended.
+- Seeking with the engine is a new range request; the end of the track stays exact.
+- `Decoder:` shows `audiocore` while the engine plays, the browser's name with `<audio>`.
+- Media keys and the system's "now playing" (Media Session): play/pause, next and
+  previous track, seeking; title, artist, podcast and an image (option `artwork`). With
+  the engine a silent file (`engine.silence`) loops beside it: Web Audio alone has no
+  media session, so the media keys did nothing. With `<audio>` the next/previous keys
+  now work too.
+- `O` opens the options in place of the key line, like the `H` help: gapless playback,
+  the analyzer (shown / hidden) and its theme. `↑↓` pick, `←→`, Space or Enter change, `O`
+  or `Esc` close. Every choice is kept in a cookie: the new `tp_gapless` (option
+  `gaplessCookie`; it wins over the page's `gapless`), and the analyzer's two. In English,
+  Russian or Ukrainian, after `lang`. The key line ends with `O:opts | H:help` instead of `H:help | Esc:exit`
+  (the help still lists Esc).
+- The titles of the help and the options sit in the middle of the separator above them,
+  next to a theme's name on the right; the panels start right with their rows.
+
 ## 0.3.0
 
 - `H` opens a detailed help instead of the key line: every key and what it does, and the

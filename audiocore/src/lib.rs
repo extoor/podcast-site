@@ -1,0 +1,30 @@
+//! Audio engine of the text player (`web/textplayer`), built to WebAssembly and run in an
+//! AudioWorklet. It turns bytes, fed as they download, into PCM:
+//!
+//! - [`mp3::Mp3Stream`]: MP3 with the encoder delay and padding cut off (gapless), so the
+//!   next track can start on the very next sample.
+//! - [`tracker::TrackerStream`]: tracker modules (MOD, XM, S3M, IT) by xmrsplayer.
+//!
+//! - [`flac::FlacStream`]: FLAC, the whole file decoded a frame at a time as it plays.
+//! - [`ay::AyStream`]: ZX Spectrum AY music (PT3 with TurboSound, PT2, STC) on emulated
+//!   AY-3-8910 / YM2149 chips (`psg`).
+//!
+//! The WebAssembly interface is in
+//! `wasm` (only on wasm32); everything else is plain Rust, tested on the host.
+
+#![deny(unsafe_code)]
+
+pub mod ay;
+pub mod aypattern;
+pub mod flac;
+pub mod mp3;
+pub mod pattern;
+pub mod psg;
+pub mod pt2;
+pub mod pt3;
+pub mod rows;
+pub mod stc;
+pub mod tracker;
+
+#[cfg(target_arch = "wasm32")]
+mod wasm;

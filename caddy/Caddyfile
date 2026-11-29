@@ -3,10 +3,15 @@
 # Dev (from the repository root):
 #   caddy run --config caddy/Caddyfile --adapter caddyfile
 # Kubernetes: the `web` image (docker/Dockerfile) sets SITE_ADDRESS=:8080 (plain HTTP,
-# TLS is done by the Ingress), BUILD_DIR=/site and MEDIA_DIR=/media. Without an Ingress,
-# SITE_ADDRESS set to a domain makes Caddy get a certificate itself.
+# TLS is done by the Ingress), BUILD_DIR=/site, MEDIA_DIR=/media, MODULES_DIR=/modules and AY_DIR=/ay.
+# Without an Ingress, SITE_ADDRESS set to a domain makes Caddy get a certificate itself.
 #
 # Range requests (seeking in players) are supported by file_server out of the box.
+#
+# Pages, the player's files, the fonts' stylesheet and the playlists have gzip copies
+# made with them (sitegen,
+# podscan: `<file>.gz`): `precompressed gzip` sends those as they are, no compressing
+# per request; `encode` stays for what has no copy (and zstd for clients preferring it).
 {
 	# No admin API: the config is static, nothing should be able to change it at runtime.
 	admin off
@@ -61,6 +66,27 @@
 	respond 404
 }
 
+# An audio library at {args[0]} (read-only mount). Only audio: a library may hold other
+# files (there is an index.html), and HTML served from our origin could run scripts.
+# MP3, tracker modules (MOD, XM, S3M, IT) and AY music (PT3, PT2, STC); path matching
+# ignores case.
+(audio_library) {
+	@not_audio not path *.mp3 *.mod *.xm *.s3m *.it *.pt3 *.ts *.pt2 *.stc
+	respond @not_audio 404
+	# no built-in type for modules: without one the type would be sniffed from the
+	# contents, and a "module" holding HTML would become a page of this site
+	@module path *.mod *.xm *.s3m *.it *.pt3 *.ts *.pt2 *.stc
+	header @module Content-Type application/octet-stream
+	# Audio hardly ever changes under its name: kept a day without asking, then checked
+	# against its ETag (a reload checks at once); an explicit lifetime, or browsers guess
+	# one from the file's age (months for old files)
+	header Cache-Control "public, max-age=86400"
+	root * {args[0]}
+	file_server {
+		hide .*
+	}
+}
+
 {$SITE_ADDRESS::8080} {
 	import access_log
 
@@ -72,20 +98,27 @@
 		X-Frame-Options DENY
 		# Keep the site out of search engines and their caches (with /robots.txt)
 		X-Robots-Tag "noindex, nofollow, noarchive, nosnippet, noimageindex"
-		# Pages carry their own inline styles and scripts; only fonts come from Google.
-		Content-Security-Policy "default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline' https://fonts.googleapis.com; font-src https://fonts.gstatic.com; img-src 'self'; media-src 'self'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'"
+		# Pages carry their own inline styles and scripts; everything else is the site's own,
+		# the fonts too (/fonts/: no CDN). The player's WebAssembly engine: its worklet is a
+		# script of ours ('self'), the module needs 'wasm-unsafe-eval', and it fetches the
+		# module and the audio (connect-src). blob: is the visitor's own files on the local
+		# page (read in the browser, never sent anywhere): the engine reads them (connect-src),
+		# <audio> plays them without the engine (media-src); their tags are read in a worker
+		# the page makes from its own code (worker-src blob:).
+		Content-Security-Policy "default-src 'none'; script-src 'unsafe-inline' 'self' 'wasm-unsafe-eval'; connect-src 'self' blob:; style-src 'unsafe-inline' 'self'; font-src 'self'; img-src 'self'; media-src 'self' blob:; worker-src blob:; base-uri 'none'; form-action 'none'; frame-ancestors 'none'"
 		-Server
 	}
 
-	# Audio library (read-only mount). Only audio: the library may hold other files
-	# (there is an index.html), and HTML served from our origin could run scripts.
+	# Audio libraries (read-only mounts): podcasts under /media/, tracker modules under
+	# /modules/, ZX Spectrum (AY) music under /ay/ (each of them may hold any kind).
 	handle_path /media/* {
-		@not_audio not path *.mp3 *.MP3
-		respond @not_audio 404
-		root * {$MEDIA_DIR:/media/podcasts}
-		file_server {
-			hide .*
-		}
+		import audio_library {$MEDIA_DIR:/media/podcasts}
+	}
+	handle_path /modules/* {
+		import audio_library {$MODULES_DIR:/media/trackers}
+	}
+	handle_path /ay/* {
+		import audio_library {$AY_DIR:/media/ay}
 	}
 
 	# Playlists: as attachments, otherwise Chrome and Safari open .m3u8 in their
@@ -93,15 +126,39 @@
 	handle_path /playlists/* {
 		root * {$BUILD_DIR:build}/playlists
 		header Content-Disposition attachment
-		file_server
+		# rebuilt with the catalog: checked on every use (a 304 when unchanged)
+		header Cache-Control no-cache
+		file_server {
+			precompressed gzip
+		}
 	}
 
-	# Generated pages.
+	# The player's engine (sitegen --engine) and the fonts: file names carry a hash of
+	# their contents, so a file never changes under its name and browsers may keep it for
+	# good. The fonts (woff2) are compressed already; their stylesheet has a gzip copy.
+	@immutable path /player/* /fonts/*
+	handle @immutable {
+		root * {$BUILD_DIR:build}/www
+		header Cache-Control "public, max-age=31536000, immutable"
+		encode zstd gzip
+		file_server {
+			precompressed gzip
+		}
+	}
+
+	# Generated pages. no-cache: revalidated on every visit (cheap with the ETag), so a
+	# rebuilt page and the new engine and font names it points at are seen at once. The
+	# icons and robots.txt keep their names and hardly change: a day.
 	handle {
+		@daily path /favicon.ico /icon-192.png /apple-touch-icon.png /robots.txt
+		@pages not path /favicon.ico /icon-192.png /apple-touch-icon.png /robots.txt
+		header @daily Cache-Control "public, max-age=86400"
+		header @pages Cache-Control no-cache
 		root * {$BUILD_DIR:build}/www
 		encode zstd gzip
 		file_server {
 			hide .*
+			precompressed gzip
 		}
 	}
 }

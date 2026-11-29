@@ -20,7 +20,7 @@ One file, no dependencies; it adds its own styles.
 ╟──────────────────────────────────────────────────────────────────────╢
 ║ ► 00:02 ░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░ 59:59 ║
 ╟──────────────────────────────────────────────────────────────────────╢
-║ Spc:next | P:prev | ←→↑↓:seek | S:pause | +-:vol | H:help | Esc:exit ║
+║ Spc:next | P:prev | ←→↑↓:seek | S:pause | +-:vol | O:opts | H:help   ║
 ╚══════════════════════════════════════════════════════════════════════╝
 ```
 
@@ -77,13 +77,50 @@ beforehand (in podcast-site this is done by `podscan`, module `mpeg.rs`).
 | `width`        | `70`                    | inner width of the window, in characters |
 | `bufferTarget` | `60`                    | seconds buffered ahead of the playhead shown as a full `Buf` bar |
 | `spectrum`     | `true`                  | spectrum analyzer under the progress line: LED-style bars of `▂▂` segments, from 50 Hz to 16 kHz (Web Audio) |
-| `spectrumRows` | `16`                    | segments per bar (a segment takes about a third of a line) |
+| `spectrumRows` | `18`                    | segments per bar (a segment takes about a third of a line) |
 | `spectrumCookie` | `"tp_spectrum"`      | cookie that keeps the `A` key choice for a year (`1` shown, `0` hidden) |
 | `spectrumTheme` | `"classic"`            | the analyzer's color theme until the visitor picks one with `T` (see below) |
 | `spectrumThemeCookie` | `"tp_spectrum_theme"` | cookie that keeps the `T` key choice for a year (the theme id) |
+| `visualizer`   | `"spectrum"`            | the analyzer's mode until the visitor picks one with `V`: `spectrum`, `bars`, `scope`, `vu`, `stars` |
+| `visualizerCookie` | `"tp_visualizer"`   | cookie that keeps the `V` key choice for a year (the mode id) |
+| `trackerVisualizer` | `"channels"`       | the same for tracker modules (with the engine), chosen apart from MP3: any mode, `pattern` and `channels` too |
+| `trackerVisualizerCookie` | `"tp_visualizer_tracker"` | cookie that keeps the `V` key choice made while a module plays |
+| `ayVisualizer`      | `"piano"`          | the same for AY music (with the engine), chosen apart: any mode, `piano` and `registers` too |
+| `ayVisualizerCookie` | `"tp_visualizer_ay"` | cookie that keeps the `V` key choice made while AY music plays |
+| `ayMachine` | `"pentagon"` | with the engine: the machine AY music plays as, `pentagon` or `spectrum128` |
+| `ayMachineCookie` | `"tp_ay_machine"` | cookie that keeps the choice made in the options (`O`) |
+| `ayChip` | `"ay"` | with the engine: the chip AY music plays on, `ay` (AY-3-8910) or `ym` (YM2149: a 32-step envelope) |
+| `ayChipCookie` | `"tp_ay_chip"` | cookie that keeps the choice made in the options |
+| `ayStereo` | `"abc"` | the channels' places, left / middle / right: `abc`, `acb`, or `mono` |
+| `ayStereoCookie` | `"tp_ay_stereo"` | cookie that keeps the choice made in the options |
+| `engine`       | `null`                  | `{ wasm, worklet, silence }`: URLs of `audiocore.wasm`, `worklet.js` and a silent audio file of at least 5 s — the WebAssembly engine (see below) |
+| `gapless`      | `true`                  | with the engine: the next track follows the current one without a gap |
+| `gaplessCookie` | `"tp_gapless"`         | cookie that keeps the choice made in the options (`O`) for a year; it wins over `gapless` |
+| `artwork`      | `""`                    | image URL shown with the track in the system's "now playing" |
 
-`attach` returns `{ open(index), close(), audio }`, or `null` if there are no links.
+`attach` returns `{ open(index), close(), audio, setLinks(links) }`, or `null` if there are
+no links. `setLinks` gives the player another list (a selector or an array of links; a page
+that builds its list, as [localfiles](../localfiles/) does): the window closes, the new
+links play from the next click. A link may be a `blob:` URL of a local file with the
+file's name after `#` (`blob:…#song.mp3`): the player knows its kind from the name and
+reads it by slices, not by Range requests.
 `TextPlayer.themes` lists the analyzer themes as `{ id, name }`.
+
+### Analyzer modes
+
+`V` switches to the next mode, `Shift+V` to the previous one (or the options, `O`):
+
+| id | name | what it shows |
+|---|---|---|
+| `spectrum`  | Spectrum  | 23 bands from 50 Hz to 16 kHz as LED segments with peak hold |
+| `bars`      | Bars      | the same bands as solid bars in a smooth gradient of the theme, their tops exact to the pixel |
+| `scope`     | Scope     | an oscilloscope: the wave (about 23 ms) as a thin line of Braille dots in the theme's darker colors, steady on a rising zero crossing |
+| `vu`        | VU        | left and right levels with peak hold, on a dB scale |
+| `stars`     | Stars     | a starfield, faster when louder |
+
+Every mode uses the color theme and is as high as the spectrum: switching does not move
+the window. Braille
+cells are kept one column wide, whatever font the browser takes them from.
 
 ### Analyzer themes
 
@@ -93,12 +130,68 @@ the analyzer names the new one (`─ Fire ─`). Each colors the segments by the
 | id | name | colors |
 |---|---|---|
 | `classic`   | Classic   | green, yellow, red bands, as on hi-fi LED meters (CSS variables below) |
-| `fire`      | Fire      | dark red, red, orange, yellow |
 | `ice`       | Ice       | navy, blue, sky blue, cyan |
 | `rainbow`   | Rainbow   | violet, blue, green, yellow, red |
 | `matrix`    | Matrix    | dark to bright green |
 | `amber`     | Amber     | brown to amber, like an amber CRT |
 | `synthwave` | Synthwave | violet, magenta, pink, cyan |
+
+## WebAssembly engine
+
+With the `engine` option MP3 plays through Web Audio instead of an `<audio>` element. The
+page downloads the file itself, in range requests of 512 KB as needed to stay about two
+minutes ahead (a failed request is retried), and an AudioWorklet
+(`worklet.js`) decodes it with [audiocore](../../audiocore) — Rust built to WebAssembly,
+bit-exact with minimp3. What it adds:
+
+- **gapless playback** (`gapless: true`): the encoder delay and padding are cut off (from
+  the LAME tag), the next track is downloaded once the current one is, and it starts on
+  the very next sample; with `gapless: false` it starts when the current one has ended;
+- seeking is a new range request from the byte for that time (constant bitrate), and the
+  end of the track stays exact after it.
+
+The engine also plays **tracker modules** — MOD, XM, S3M, IT (xmrsplayer inside audiocore):
+a module is downloaded whole in one request and rendered at the audio context's rate; a
+seek lands on a row start within the module, without a new download; gapless works as
+with MP3. `<audio>` can't play modules, so they need the engine.
+
+And **AY music** of the ZX Spectrum: Pro Tracker 3 modules (`.pt3`, `.ts`), TurboSound
+(two AY chips) too, Pro Tracker 2 (`.pt2`) and Sound Tracker (`.stc`), on emulated AY-3-8910s with ABC stereo, played the same way. A module does
+not say which machine it was written for: the option "AY machine" (`O`) picks the
+Pentagon (48.83 Hz, AY at 1.75 MHz; the default) or the Spectrum 128 (50 Hz, 1.7734 MHz),
+which changes the tempo by 2.4 % and the pitch by a quarter of a semitone. "AY chip"
+picks the AY-3-8910 or the YM2149 (its envelope has 32 steps: smoother), "AY stereo" the
+channels' places (ABC, ACB, mono); both change as it plays.
+
+For tracker modules the analyzer has two more modes (`V`), only while a module plays: the
+**pattern** as its tracker shows it (note, instrument, the XM volume column, the effect
+with its original code; MOD and XM) and the **channels** (a bar per channel with its
+volume, last note and instrument; a new note flashes its bar). AY music has them too (its patterns as Vortex
+Tracker shows them: per row the envelope period and the noise, per channel the note,
+sample, envelope, ornament, volume and effect; the channels named A, B, C with the note
+and volume of their registers), and two more, from the chips' registers of every frame:
+the **piano** (8 octaves, each channel's note lit in a color of its own,
+brighter the louder; an envelope's "buzzer" at the note of its cycle) and the
+**registers** (R0..RD, the ones just changed bright; per channel the note, tone period,
+volume, mixer, a new note flashing the bar; the noise and the envelope; TurboSound a block a chip). Each kind of music
+keeps its own choice of mode. The engine gives their data through `audio.tracker()`;
+`TextPlayer.visualizers` marks such modes with the kinds of music they are for:
+`only: ["tracker", "ay"]`, `only: ["ay"]`.
+
+While the engine plays, the `Decoder:` field reads `audiocore`; with `<audio>` it names the
+browser.
+
+Media keys (play/pause, next, previous) and the system's "now playing" go through the
+Media Session API in both modes. Web Audio alone has no media session, so with the engine
+the player loops `engine.silence` beside it; serve it from the page's own site (sitegen
+writes a 6-second silent WAV as `player/silence.<hash>.wav`).
+
+The engine is used only when the links are on the page's own site and end in `.mp3` (or
+`.mod`, `.xm`, `.s3m`, `.it`), and
+the browser has AudioWorklet and WebAssembly; if it fails to load, the player falls back
+to `<audio>` and goes on with the same track. Serve both files with a name that changes
+with their contents (sitegen: `player/audiocore.<hash>.wasm`) and a long cache; the
+Content-Security-Policy needs `script-src 'self' 'wasm-unsafe-eval'` and `connect-src 'self'`.
 
 ## Controls
 
@@ -106,11 +199,24 @@ the analyzer names the new one (`─ Fire ─`). Each colors the segments by the
   `S` — pause, `+` `-` — volume, `A` — show / hide the spectrum analyzer (the window
   resizes to fit, the choice is kept in a cookie), `T` / `Shift+T` — next / previous analyzer
   theme (kept in a cookie too; shows a hidden analyzer), `H` — a detailed help in place of
-  the key line (every key and the mouse, in the page's language), `Esc` or
+  the key line (every key and the mouse, in the page's language), `Ctrl+A` (or a click on
+the window's title) — about the player: its version, the engine and its version, the
+libraries, the license, `D` — detach the
+player into a small window over all others (Chrome, Edge 116+: Document Picture-in-Picture;
+also `[↗]` on the right of the top border, shown only where the browser can; `D`, `[↙]` or
+closing that window brings it back; the window is always the player's size: it opens so,
+follows the player, and is put back at the next key or click after a resize by hand), `Shift+H` — in the same
+place, what the analyzer's current mode shows (its own text for each mode; it follows a
+change of mode), `O` — the options in its
+  place: gapless playback, the analyzer and its theme (`↑↓` pick, `←→` / Space / Enter
+  change; each choice is kept in a cookie), `Esc` or
   Backspace — close (with the help open: close the help). Keys are matched by `e.code`, so they
   work in any keyboard layout.
 - Mouse: click or drag on the progress and volume bars; a click outside the window closes it.
-  The key help line is plain text and does not react to the mouse.
+  The key hints in the bottom line are buttons that do what their keys do (in `←→↑↓` and
+  `+-` each sign is a button of its own); a click on the title of the help or the options
+  closes them, a click on an option changes it; Shift+click on `H` is `Shift+H`. A click
+  on the analyzer is its next mode (`V`), Shift+click its next theme (`T`).
 
 **Seeking requires the server to support Range requests (status 206).** Without them the
 browser cannot jump to a position in the file.
@@ -132,6 +238,7 @@ Colors and font are set with CSS variables on `:root` or `.tp-overlay`:
 | `--tp-font-size`  | `min(16px, calc((100vw - 2rem) / 44))` | font size: the window fits a phone screen |
 | `--tp-z`          | `1000`       | z-index |
 | `--tp-spec-low`, `--tp-spec-mid`, `--tp-spec-high` | `#1a1`, `#cc0`, `#d22` | analyzer segments in the Classic theme: bottom, middle, top |
+| `--tp-braille-font` | `"Noto Sans Symbols 2", "DejaVu Sans Mono", "DejaVu Sans", sans-serif` | font of the Scope's Braille dots: one that draws the raised dots only (macOS's own Braille font draws the others as rings); load Noto Sans Symbols 2 from Google Fonts for it |
 
 How the analyzer works: as many bands as fit the window edge to edge (23 at the default width),
 spaced evenly on a log scale from 50 Hz to 16 kHz; a band

@@ -1,0 +1,267 @@
+/*!
+ * textplayer worklet: the audio thread of textplayer's WebAssembly engine.
+ * MIT License.
+ *
+ * Loaded with audioContext.audioWorklet.addModule(); the compiled audiocore module comes
+ * in processorOptions. Streams are fed with bytes by the page (see textplayer.js) and
+ * played one after another; with `gapless` the next one starts on the very next sample.
+ * A stream is MP3 (decoded as the bytes come) or a tracker module, `kind: "mod"` (MOD,
+ * XM, S3M, IT, and AY music: PT3, TurboSound too, PT2 and STC (`format` 1, 2, from the
+ * file's name), as on the machine `machine`, 0
+ * Pentagon or 1 Spectrum 128; loaded once the whole file is in, rendered at the
+ * context's rate, seeks within the stream).
+ *
+ * Messages from the page: { t: "open", id, trim, kind, machine, format }, { t: "data", id, buf },
+ * { t: "end", id }, { t: "play", id }, { t: "next", id }, { t: "drop", id },
+ * { t: "seek", id, at } (modules), { t: "pause" }, { t: "resume" }, { t: "gapless", on },
+ * { t: "ay", chip, stereo } (AY music: 0 AY / 1 YM; 0 ABC, 1 ACB, 2 mono;
+ * at once, also for what is playing).
+ * To the page: { t: "format", id, rate, total, bitrate, start, padding },
+ * { t: "time", id, frames, pending, nextId, nextPending }, { t: "waiting", id },
+ * { t: "seeked", id, at }, { t: "error", id }, { t: "ended", id, next };
+ * for a module's tracker views { t: "patterns", id, buf } once (MOD, XM: the patterns as
+ * audiocore's bytes) and { t: "rows", id, ev } as it plays (the rows and ticks just
+ * rendered, audiocore's event words).
+ */
+"use strict";
+
+// how often the position goes to the page, in render quanta of 128 frames (~0.1 s)
+const REPORT_EVERY = 32;
+
+class TextPlayerProcessor extends AudioWorkletProcessor {
+  constructor(options) {
+    super();
+    const o = options.processorOptions;
+    this.w = new WebAssembly.Instance(o.module, {}).exports;
+    this.gapless = !!o.gapless;
+    this.streams = new Map();          // id -> stream state
+    this.cur = null;                   // the stream playing
+    this.next = null;                  // the one to follow it seamlessly (gapless)
+    this.paused = false;
+    this.quanta = 0;
+    this.waiting = false;
+    this.port.onmessage = (e) => this.message(e.data);
+    // the engine's version, for the player's About (major << 16 | minor << 8 | patch)
+    const v = this.w.audiocore_version ? this.w.audiocore_version() : 0;
+    this.port.postMessage({ t: "engine", version: v ? `${v >> 16}.${(v >> 8) & 255}.${v & 255}` : "" });
+  }
+
+  message(m) {
+    const w = this.w, st = this.streams.get(m.id);
+    switch (m.t) {
+      case "open": {
+        const mod = m.kind === "mod";
+        // a module gets its handle once all of it is in (h -1 until then)
+        const h = mod ? -1 : w.mp3_new();
+        if (!mod && m.trim) w.mp3_trim_end(h, m.trim);
+        // frames: output frames played (context rate); pos/prev: the resampler
+        this.streams.set(m.id, { id: m.id, mod, h, frames: 0, rate: 0, told: false, pos: 0, prev: [0, 0], cur: [0, 0],
+          parts: [], size: 0, failed: false, seekTo: -1, machine: m.machine | 0, format: m.format | 0 });
+        break;
+      }
+      case "data":
+        if (st && st.mod) {
+          st.parts.push(new Uint8Array(m.buf));
+          st.size += m.buf.byteLength;
+        } else if (st) {
+          this.input(new Uint8Array(m.buf));
+          w.mp3_push(st.h, m.buf.byteLength);
+        }
+        break;
+      case "end":
+        if (st && st.mod) this.load(st);
+        else if (st) w.mp3_finish(st.h);
+        break;
+      case "seek":
+        if (st && st.mod) {
+          if (st.h >= 0) this.seek(st, m.at);
+          else st.seekTo = m.at;
+        }
+        break;
+      case "play":
+        if (this.cur && this.cur !== st) this.drop(this.cur);
+        if (this.next === st) this.next = null;
+        this.cur = st || null;
+        break;
+      case "next":
+        if (this.next && this.next !== st) this.drop(this.next);
+        this.next = st || null;
+        break;
+      case "drop":
+        if (st) this.drop(st);
+        break;
+      case "pause": this.paused = true; break;
+      case "resume": this.paused = false; break;
+      case "gapless": this.gapless = !!m.on; break;
+      case "ay":
+        if (this.w.ay_chip) { this.w.ay_chip(m.chip | 0); this.w.ay_stereo(m.stereo | 0); }
+        break;
+    }
+  }
+
+  // copies bytes into the module's input buffer
+  input(bytes) {
+    const at = this.w.input_buffer(bytes.length);    // may grow memory: before .buffer
+    new Uint8Array(this.w.memory.buffer, at, bytes.length).set(bytes);
+  }
+
+  // a module's whole file is in: load it and tell the page its length
+  load(st) {
+    const w = this.w, bytes = new Uint8Array(st.size);
+    let at = 0;
+    for (const p of st.parts) { bytes.set(p, at); at += p.length; }
+    st.parts = [];
+    this.input(bytes);
+    if (w.ay_machine) w.ay_machine(st.machine);     // for AY music: the machine it plays as
+    if (w.ay_format) w.ay_format(st.format);        // and its format (PT2, STC: by the name)
+    const h = w.mod_new(bytes.length, sampleRate);
+    if ((h >>> 0) === 0xffffffff) {            // u32::MAX: not a module (an i32 in JS)
+      st.failed = true;
+      this.port.postMessage({ t: "error", id: st.id });
+      return;
+    }
+    st.h = h;
+    // the rate it renders at: the context's, but FLAC's own (resampled below, as MP3)
+    st.rate = w.mod_rate ? w.mod_rate(h, sampleRate) : sampleRate;
+    st.told = true;
+    this.port.postMessage({
+      t: "format", id: st.id, rate: st.rate, total: Math.round(w.mod_duration(h) * st.rate),
+      bitrate: 0, start: 0, padding: 0,
+    });
+    // the patterns for the pattern view, once (copied out: the module's memory moves)
+    const len = w.mod_patterns(h);
+    if (len) {
+      const buf = new Uint8Array(w.memory.buffer, w.bytes_buffer(), len).slice().buffer;
+      this.port.postMessage({ t: "patterns", id: st.id, buf }, [buf]);
+    }
+    if (st.seekTo >= 0) this.seek(st, st.seekTo);
+  }
+
+  seek(st, at) {
+    const landed = this.w.mod_seek(st.h, at);
+    st.frames = 0;
+    // the resampler starts afresh at the new place (FLAC at another rate)
+    st.pos = 0;
+    st.prev = [0, 0];
+    st.cur = [0, 0];
+    this.port.postMessage({ t: "seeked", id: st.id, at: landed });
+  }
+
+  // the stream has played out (or can't play at all)
+  ended(st) {
+    if (st.mod) return st.failed || (st.h >= 0 && !!this.w.mod_ended(st.h));
+    return !!this.w.mp3_ended(st.h);
+  }
+
+  // compressed bytes not decoded yet (a module: none once loaded)
+  pending(st) {
+    if (st.mod) return st.h >= 0 ? 0 : st.size;
+    return this.w.mp3_pending_bytes(st.h);
+  }
+
+  drop(st) {
+    if (!st.mod) this.w.mp3_free(st.h);
+    else if (st.h >= 0) this.w.mod_free(st.h);
+    this.streams.delete(st.id);
+    if (this.cur === st) this.cur = null;
+    if (this.next === st) this.next = null;
+  }
+
+  // Up to `n` stereo frames of `st` at the stream's own rate; returns a view (valid until
+  // the next call into the module) and the count.
+  pull(st, n) {
+    const w = this.w;
+    const at = w.output_buffer(n);
+    if (st.mod) {
+      const got = st.h >= 0 ? w.mod_read(st.h, n) : 0;
+      // the rows and ticks of what was just rendered, for the tracker views
+      const k = got ? w.mod_events(st.h) : 0;
+      if (k) {
+        const ev = new Uint32Array(w.memory.buffer, w.words_buffer(), k).slice();
+        this.port.postMessage({ t: "rows", id: st.id, ev }, [ev.buffer]);
+      }
+      // the output buffer's address again: mod_events may have grown the memory
+      return [new Float32Array(w.memory.buffer, w.output_buffer(n), got * 2), got];
+    }
+    const got = w.mp3_read(st.h, n);
+    if (!st.told && got) {
+      st.told = true;
+      st.rate = w.mp3_sample_rate(st.h);
+      this.port.postMessage({
+        t: "format", id: st.id, rate: st.rate, total: w.mp3_total_frames(st.h),
+        bitrate: w.mp3_bitrate(st.h), start: w.mp3_audio_start(st.h), padding: w.mp3_end_padding(st.h),
+      });
+    }
+    return [new Float32Array(w.memory.buffer, at, got * 2), got];
+  }
+
+  // Fills L/R from `off` with frames of `st`; returns how many were written. A stream at
+  // another rate than the context is resampled linearly (the files here are 44.1 kHz,
+  // the context too, so this is the rare case).
+  fill(st, L, R, off) {
+    const want = L.length - off;
+    if (!st.rate || st.rate === sampleRate) {
+      const [pcm, got] = this.pull(st, want);
+      for (let i = 0; i < got; i++) { L[off + i] = pcm[2 * i]; R[off + i] = pcm[2 * i + 1]; }
+      if (st.rate && st.rate !== sampleRate) st.cur = [pcm[2 * got - 2], pcm[2 * got - 1]];
+      return got;
+    }
+    const step = st.rate / sampleRate;
+    let i = 0;
+    while (i < want) {
+      while (st.pos >= 1) {
+        const [pcm, got] = this.pull(st, 1);
+        if (!got) return i;
+        st.prev = st.cur;
+        st.cur = [pcm[0], pcm[1]];
+        st.pos -= 1;
+      }
+      const f = st.pos;
+      L[off + i] = st.prev[0] + (st.cur[0] - st.prev[0]) * f;
+      R[off + i] = st.prev[1] + (st.cur[1] - st.prev[1]) * f;
+      st.pos += step;
+      i++;
+    }
+    return i;
+  }
+
+  process(inputs, outputs) {
+    const out = outputs[0], L = out[0], R = out[1] || out[0];
+    let off = 0;
+    if (!this.paused) {
+      while (this.cur && off < L.length) {
+        const st = this.cur;
+        const got = this.fill(st, L, R, off);
+        off += got;
+        st.frames += got;
+        if (off >= L.length) break;
+        if (!this.ended(st)) {
+          // the bytes ran out before the end: wait for the network
+          if (!this.waiting) this.port.postMessage({ t: "waiting", id: st.id });
+          this.waiting = true;
+          break;
+        }
+        // the end of the track: with gapless, the next one goes on in this very block
+        const next = this.gapless ? this.next : null;
+        this.port.postMessage({ t: "ended", id: st.id, next: next ? next.id : null });
+        this.drop(st);
+        this.cur = next;
+        this.next = null;
+      }
+      if (off === L.length) this.waiting = false;
+    }
+    L.fill(0, off);
+    if (R !== L) R.fill(0, off);
+    if (this.cur && ++this.quanta >= REPORT_EVERY) {
+      this.quanta = 0;
+      const next = this.next;
+      this.port.postMessage({
+        t: "time", id: this.cur.id, frames: this.cur.frames, pending: this.pending(this.cur),
+        nextId: next ? next.id : null, nextPending: next ? this.pending(next) : 0,
+      });
+    }
+    return true;
+  }
+}
+
+registerProcessor("textplayer", TextPlayerProcessor);

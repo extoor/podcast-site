@@ -1,6 +1,6 @@
 //! Site icons: the letters "FM" in the pixel font of the banner, rainbow colors,
-//! a dark offset copy for depth. PNG and ICO are written here directly (stored
-//! deflate blocks, no compression), so no image crate is needed.
+//! a dark offset copy for depth. PNG and ICO are written here directly (scanlines
+//! filtered as libpng does, then zlib), so no image crate is needed.
 
 use crate::banner;
 use anyhow::Result;
@@ -101,15 +101,6 @@ fn crc32(data: &[u8]) -> u32 {
     !crc
 }
 
-fn adler32(data: &[u8]) -> u32 {
-    let (mut a, mut b) = (1u32, 0u32);
-    for &x in data {
-        a = (a + u32::from(x)) % 65521;
-        b = (b + a) % 65521;
-    }
-    (b << 16) | a
-}
-
 fn chunk(out: &mut Vec<u8>, kind: &[u8; 4], data: &[u8]) {
     let len = u32::try_from(data.len()).unwrap_or(u32::MAX);
     out.extend_from_slice(&len.to_be_bytes());
@@ -120,6 +111,79 @@ fn chunk(out: &mut Vec<u8>, kind: &[u8; 4], data: &[u8]) {
     out.extend_from_slice(&crc.to_be_bytes());
 }
 
+/// The PNG filter byte of each scanline and the row filtered with it: the one of the five
+/// filters with the smallest sum of absolute values (the heuristic libpng uses), which
+/// leaves runs that compress well.
+fn filtered(size: usize, rgba: &[u8]) -> Vec<u8> {
+    const BPP: usize = 4;
+    let stride = size * BPP;
+    let mut out = Vec::with_capacity(size * (stride + 1));
+    let zero = vec![0u8; stride];
+    let mut prev: &[u8] = &zero;
+    for row in rgba.chunks(stride) {
+        let mut best: Option<(u64, u8, Vec<u8>)> = None;
+        for f in 0..=4u8 {
+            let line: Vec<u8> = (0..row.len())
+                .map(|i| {
+                    let a = if i >= BPP { row[i - BPP] } else { 0 };
+                    let b = prev[i];
+                    let c = if i >= BPP { prev[i - BPP] } else { 0 };
+                    let pred = match f {
+                        0 => 0,
+                        1 => a,
+                        2 => b,
+                        #[allow(clippy::cast_possible_truncation)] // a mean of two bytes
+                        3 => ((u16::from(a) + u16::from(b)) / 2) as u8,
+                        _ => paeth(a, b, c),
+                    };
+                    row[i].wrapping_sub(pred)
+                })
+                .collect();
+            // the bytes read as signed: small either way round is what compresses
+            let cost = line
+                .iter()
+                .map(|&x| u64::from(x.min(x.wrapping_neg())))
+                .sum();
+            if best.as_ref().is_none_or(|(c, _, _)| cost < *c) {
+                best = Some((cost, f, line));
+            }
+        }
+        if let Some((_, f, line)) = best {
+            out.push(f);
+            out.extend_from_slice(&line);
+        }
+        prev = row;
+    }
+    out
+}
+
+/// The Paeth predictor of PNG: whichever of left, up and up-left is nearest to
+/// left + up - up-left.
+fn paeth(a: u8, b: u8, c: u8) -> u8 {
+    let p = i16::from(a) + i16::from(b) - i16::from(c);
+    let (pa, pb, pc) = (
+        (p - i16::from(a)).abs(),
+        (p - i16::from(b)).abs(),
+        (p - i16::from(c)).abs(),
+    );
+    if pa <= pb && pa <= pc {
+        a
+    } else if pb <= pc {
+        b
+    } else {
+        c
+    }
+}
+
+/// A zlib stream of `data` at the best compression.
+fn zlib(data: &[u8]) -> Vec<u8> {
+    use std::io::Write;
+    let mut z = flate2::write::ZlibEncoder::new(Vec::new(), flate2::Compression::best());
+    // writing into a Vec cannot fail
+    let _ = z.write_all(data);
+    z.finish().unwrap_or_default()
+}
+
 /// A PNG of `size`×`size` RGBA pixels.
 pub fn png(size: usize, rgba: &[u8]) -> Vec<u8> {
     let side = u32::try_from(size).unwrap_or(u32::MAX);
@@ -128,24 +192,7 @@ pub fn png(size: usize, rgba: &[u8]) -> Vec<u8> {
     ihdr.extend_from_slice(&side.to_be_bytes());
     ihdr.extend_from_slice(&[8, 6, 0, 0, 0]); // 8 bit, RGBA, deflate, no filter, no interlace
 
-    // scanlines, each with filter type 0
-    let mut raw = Vec::with_capacity(size * (size * 4 + 1));
-    for row in rgba.chunks(size * 4) {
-        raw.push(0);
-        raw.extend_from_slice(row);
-    }
-    // zlib stream of stored (uncompressed) deflate blocks
-    let mut z = vec![0x78, 0x01];
-    let blocks: Vec<&[u8]> = raw.chunks(65_535).collect();
-    for (i, block) in blocks.iter().enumerate() {
-        z.push(u8::from(i + 1 == blocks.len()));
-        let n = u16::try_from(block.len()).unwrap_or(u16::MAX);
-        z.extend_from_slice(&n.to_le_bytes());
-        z.extend_from_slice(&(!n).to_le_bytes());
-        z.extend_from_slice(block);
-    }
-    z.extend_from_slice(&adler32(&raw).to_be_bytes());
-
+    let z = zlib(&filtered(size, rgba));
     let mut out = b"\x89PNG\r\n\x1a\n".to_vec();
     chunk(&mut out, b"IHDR", &ihdr);
     chunk(&mut out, b"IDAT", &z);
@@ -193,7 +240,6 @@ mod tests {
     #[test]
     fn checksums() {
         assert_eq!(crc32(b"IEND"), 0xAE42_6082);
-        assert_eq!(adler32(b"Wikipedia"), 0x11E6_0398);
     }
 
     #[test]
@@ -204,6 +250,56 @@ mod tests {
         let i = ico(&[(16, p.clone())]);
         assert_eq!(&i[..6], &[0, 0, 1, 0, 1, 0]);
         assert_eq!(&i[22..], &p[..]);
+    }
+
+    /// The PNG data unpacked again (zlib, then each scanline's filter undone) gives the
+    /// pixels back, and the icons are small now.
+    #[test]
+    fn png_round_trip() {
+        use std::io::Read;
+        for size in [16, 180, 192] {
+            let rgba = render(size).unwrap();
+            let p = png(size, &rgba);
+            // IDAT: after the signature (8) and IHDR (25), its length and type
+            let at = 8 + 25;
+            let len = u32::from_be_bytes(p[at..at + 4].try_into().unwrap()) as usize;
+            assert_eq!(&p[at + 4..at + 8], b"IDAT");
+            let mut raw = Vec::new();
+            flate2::read::ZlibDecoder::new(&p[at + 8..at + 8 + len])
+                .read_to_end(&mut raw)
+                .unwrap();
+            let stride = size * 4;
+            let mut out: Vec<u8> = Vec::with_capacity(rgba.len());
+            for (y, line) in raw.chunks(stride + 1).enumerate() {
+                let (f, line) = (line[0], &line[1..]);
+                for i in 0..stride {
+                    let a = if i >= 4 { out[y * stride + i - 4] } else { 0 };
+                    let b = if y > 0 { out[(y - 1) * stride + i] } else { 0 };
+                    let c = if y > 0 && i >= 4 {
+                        out[(y - 1) * stride + i - 4]
+                    } else {
+                        0
+                    };
+                    let pred = match f {
+                        0 => 0,
+                        1 => a,
+                        2 => b,
+                        3 => ((u16::from(a) + u16::from(b)) / 2) as u8,
+                        4 => paeth(a, b, c),
+                        _ => panic!("filter {f}"),
+                    };
+                    out.push(line[i].wrapping_add(pred));
+                }
+            }
+            assert_eq!(out, rgba, "{size} px: pixels back");
+            // a tiny icon is mostly headers; the big ones shrink many times over
+            let most = if size >= 128 {
+                rgba.len() / 20
+            } else {
+                rgba.len() / 2
+            };
+            assert!(p.len() < most, "{size} px: {} bytes", p.len());
+        }
     }
 
     #[test]

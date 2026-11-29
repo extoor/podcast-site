@@ -179,63 +179,88 @@ pub type Files = Vec<(String, String)>;
 
 /// Builds all menus.
 pub fn menus(catalog: &Catalog, server: &Server) -> Result<Files> {
-    let banner: Vec<Vec<String>> = ["KISS FM", "PODCASTS"]
-        .into_iter()
-        .map(|t| banner::bitmap(t).map(|b| banner::half_blocks(&b)))
-        .collect::<Result<_>>()?;
-    let episodes: HashMap<&str, &Episode> = catalog
-        .folders
-        .iter()
-        .flat_map(|p| &p.episodes)
-        .map(|e| (e.path.as_str(), e))
-        .collect();
+    let episodes: HashMap<&str, &Episode> =
+        catalog.episodes().map(|e| (e.path.as_str(), e)).collect();
     let web = &catalog.base_url;
 
     let mut files = Vec::new();
+    for section in &catalog.sections {
+        let at = section.path.as_str();
+        let banner: Vec<Vec<String>> = crate::html::look(&section.id)
+            .1
+            .into_iter()
+            .map(|t| banner::bitmap(t).map(|b| banner::half_blocks(&b)))
+            .collect::<Result<_>>()?;
+        let count: usize = section.folders.iter().map(|f| f.episodes.len()).sum();
 
-    // Root menu.
-    let mut m = Menu::new(server);
-    m.banner(&banner);
-    m.binary(
-        &format!("Все эпизоды одним плейлистом [m3u] ({})", episodes.len()),
-        &format!("/{}", m3u_path(&catalog.all_playlist)),
-    );
-    m.blank();
-    m.heading("ПОДКАСТЫ");
-    for p in &catalog.podcasts {
-        let name = p.name.as_deref().unwrap_or("Без подкаста");
-        m.menu(
-            &format!("{name} ({})", p.episodes.len()),
-            &format!("/podcast/{}/", p.slug),
-        );
-    }
-    m.blank();
-    m.heading("ПАПКИ");
-    for p in &catalog.folders {
-        m.menu(
-            &format!("{} ({})", p.title, p.episodes.len()),
-            &format!("/dir/{}/", p.slug),
-        );
-    }
-    m.blank();
-    m.url("Веб-версия", &format!("{web}/"));
-    m.info("Плейлисты M3U открываются в VLC, foobar2000, mpv.");
-    m.info(&format!("Версия: {}", crate::COMMIT));
-    files.push(("gophermap".to_owned(), m.finish()));
-
-    // A menu per podcast (podcast) and per folder.
-    for p in &catalog.podcasts {
-        let name = p.name.as_deref().unwrap_or("Без подкаста");
-        let eps = p
-            .episodes
+        // The section's root menu; the other sections first, as the web's switcher.
+        let mut m = Menu::new(server);
+        m.banner(&banner);
+        let others: Vec<_> = catalog
+            .sections
             .iter()
-            .filter_map(|path| episodes.get(path.as_str()).copied());
-        let menu = episode_menu(server, &banner, name, &p.playlist, eps);
-        files.push((format!("podcast/{}/gophermap", p.slug), menu));
-    }
-    for p in &catalog.folders {
-        let menu = episode_menu(server, &banner, &p.title, &p.playlist, p.episodes.iter());
-        files.push((format!("dir/{}/gophermap", p.slug), menu));
+            .filter(|s| s.id != section.id)
+            .collect();
+        for other in &others {
+            m.menu(
+                &format!("> Раздел {}", crate::html::look(&other.id).0),
+                &format!("/{}", other.path),
+            );
+        }
+        if !others.is_empty() {
+            m.blank();
+        }
+        m.binary(
+            &format!("Все эпизоды одним плейлистом [m3u] ({count})"),
+            &format!("/{}", m3u_path(&section.all_playlist)),
+        );
+        m.blank();
+        // a section without podcasts (trackers) lists only its folders
+        if !section.podcasts.is_empty() {
+            m.heading("ПОДКАСТЫ");
+            for p in &section.podcasts {
+                let name = p.name.as_deref().unwrap_or("Без подкаста");
+                m.menu(
+                    &format!("{name} ({})", p.episodes.len()),
+                    &format!("/{at}podcast/{}/", p.slug),
+                );
+            }
+            m.blank();
+        }
+        m.heading("ПАПКИ");
+        for p in &section.folders {
+            m.menu(
+                &format!("{} ({})", p.title, p.episodes.len()),
+                &format!("/{at}dir/{}/", p.slug),
+            );
+        }
+        m.blank();
+        m.url("Веб-версия", &format!("{web}/{at}"));
+        m.info("Плейлисты M3U открываются в VLC, foobar2000, mpv.");
+        m.info(&format!("Версия: {}", crate::COMMIT));
+        files.push((format!("{at}gophermap"), m.finish()));
+
+        // A menu per podcast and per folder.
+        for p in &section.podcasts {
+            let name = p.name.as_deref().unwrap_or("Без подкаста");
+            let eps = p
+                .episodes
+                .iter()
+                .filter_map(|path| episodes.get(path.as_str()).copied());
+            let menu = episode_menu(server, &banner, at, name, &p.playlist, eps);
+            files.push((format!("{at}podcast/{}/gophermap", p.slug), menu));
+        }
+        for p in &section.folders {
+            let menu = episode_menu(
+                server,
+                &banner,
+                at,
+                &p.title,
+                &p.playlist,
+                p.episodes.iter(),
+            );
+            files.push((format!("{at}dir/{}/gophermap", p.slug), menu));
+        }
     }
     Ok(files)
 }
@@ -244,6 +269,7 @@ pub fn menus(catalog: &Catalog, server: &Server) -> Result<Files> {
 fn episode_menu<'a>(
     server: &Server,
     banner: &[Vec<String>],
+    section_path: &str,
     title: &str,
     playlist: &str,
     episodes: impl Iterator<Item = &'a Episode>,
@@ -252,7 +278,7 @@ fn episode_menu<'a>(
     let width = episodes.len().to_string().len();
     let mut m = Menu::new(server);
     m.banner(banner);
-    m.menu("< все подкасты", "/");
+    m.menu("< все подкасты", &format!("/{section_path}"));
     m.blank();
     m.heading(&title.to_uppercase());
     m.binary(
@@ -260,6 +286,8 @@ fn episode_menu<'a>(
         &format!("/{}", m3u_path(playlist)),
     );
     m.blank();
+    // the date column only in a menu that has dates (modules have none)
+    let dated = episodes.iter().any(|e| e.date.is_some());
     for (i, ep) in episodes.iter().enumerate() {
         let name = match &ep.artist {
             Some(a) => format!("{a} - {}", ep.title),
@@ -267,16 +295,33 @@ fn episode_menu<'a>(
         };
         // One line per episode, like a file list: name, then fixed-width columns
         // date | duration | size | bitrate (a missing value keeps its column blank).
+        let date = if dated {
+            format!(
+                "{:<10} | ",
+                ep.date.as_deref().map(crate::show_date).unwrap_or_default()
+            )
+        } else {
+            String::new()
+        };
         let right = format!(
-            "{:<10} | {:>7} | {:>8} | {:>5}",
-            ep.date.as_deref().map(crate::show_date).unwrap_or_default(),
+            "{date}{:>7} | {:>8} | {:>5}",
             ep.duration_secs.map(duration).unwrap_or_default(),
             size(ep.size),
-            ep.audio.as_ref().map(bitrate).unwrap_or_default(),
+            // a module: its format in the bitrate column
+            match (&ep.audio, &ep.module) {
+                (Some(a), _) => bitrate(a),
+                (None, Some(m)) =>
+                    if m.format == "PT3 TS" {
+                        "TS".to_owned()
+                    } else {
+                        m.format.clone()
+                    },
+                (None, None) => String::new(),
+            },
         );
         m.binary(
             &columns(&format!("{:0width$}. {name}", i + 1), &right),
-            &format!("/media/{}", ep.path),
+            &format!("/{}", ep.path),
         );
     }
     m.finish()

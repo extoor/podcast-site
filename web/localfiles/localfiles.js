@@ -1,0 +1,641 @@
+/*!
+ * localfiles — a folder of the visitor's own computer as a playlist for textplayer.
+ * The folder is read in the browser: nothing is uploaded. Chromium browsers (the File
+ * System Access API) remember the folder, so the next visit opens it with one click;
+ * elsewhere it is picked (or dropped on the page) on each visit.
+ * Tags and lengths are read as the site's scanner reads them: ID3 and the first MPEG
+ * frame of an MP3, the header of a module; a module's length from the player's own
+ * engine (audiocore), when the page gives it.
+ * No dependencies. MIT License.
+ *
+ * Usage: load textplayer, keynav and this file, then call
+ *   LocalFiles.attach({ list: "ol.episodes", pick: "#lf-pick", other: "#lf-other",
+ *                       status: "#lf-status", text: {...}, player: {...} });
+ *
+ * This file may be inlined into a page: it must never contain a closing script tag.
+ */
+(function (global) {
+  "use strict";
+
+  // the module's version (semver); every change raises it, see CHANGELOG.md
+  const VERSION = "0.2.0";
+
+  // what the player plays
+  const PLAYABLE = /\.(mp3|flac|mod|xm|s3m|it|pt3|ts|pt2|stc)$/i;
+
+  // --- the remembered folder (IndexedDB keeps a directory handle) -------------------
+  const DB = "localfiles", STORE = "folders", KEY = "folder";
+  function db() {
+    return new Promise((ok, fail) => {
+      const req = global.indexedDB.open(DB, 1);
+      req.onupgradeneeded = () => req.result.createObjectStore(STORE);
+      req.onsuccess = () => ok(req.result);
+      req.onerror = () => fail(req.error);
+    });
+  }
+  async function remembered() {
+    try {
+      const d = await db();
+      return await new Promise((ok) => {
+        const r = d.transaction(STORE).objectStore(STORE).get(KEY);
+        r.onsuccess = () => ok(r.result || null);
+        r.onerror = () => ok(null);
+      });
+    } catch { return null; }
+  }
+  async function remember(handle) {
+    try {
+      const d = await db();
+      d.transaction(STORE, "readwrite").objectStore(STORE).put(handle, KEY);
+    } catch { /* private mode: not remembered */ }
+  }
+  async function forget() {
+    try {
+      const d = await db();
+      d.transaction(STORE, "readwrite").objectStore(STORE).delete(KEY);
+    } catch { /* nothing kept */ }
+  }
+
+  // --- the files of a folder, with their paths in it ---------------------------------
+  async function walkHandle(dir, prefix, out) {
+    for await (const [name, h] of dir.entries()) {
+      if (name.startsWith(".")) continue;
+      if (h.kind === "directory") await walkHandle(h, `${prefix}${name}/`, out);
+      else if (PLAYABLE.test(name)) out.push({ path: prefix + name, file: await h.getFile() });
+    }
+  }
+  // a dropped folder (the older entries API: every browser)
+  async function walkEntry(entry, prefix, out) {
+    if (entry.name.startsWith(".")) return;
+    if (entry.isFile) {
+      if (PLAYABLE.test(entry.name)) out.push({ path: prefix + entry.name, file: await new Promise((ok, no) => entry.file(ok, no)) });
+      return;
+    }
+    const reader = entry.createReader();
+    for (;;) {
+      const batch = await new Promise((ok, no) => reader.readEntries(ok, no));
+      if (!batch.length) break;
+      for (const e of batch) await walkEntry(e, `${prefix}${entry.name}/`, out);
+    }
+  }
+
+  // --- tags and lengths ----------------------------------------------------------------
+  // Self-contained (no outer names): it runs in a Web Worker, built from its own source,
+  // so reading a big folder never holds up the page or the player; where a worker can't
+  // start, on the page itself.
+  function scanner() {
+    const MODULE = /\.(mod|xm|s3m|it)$/i;
+    const AY = /\.(pt3|ts|pt2|stc)$/i;
+    // modules are small: read whole up to this (an MP3 only its head and tail)
+    const MODULE_MAX = 8 << 20;
+    const ascii = (b, from, to) => {
+      let s = "";
+      for (let i = from; i < Math.min(to, b.length); i++) s += String.fromCharCode(b[i] || 32);
+      return s;
+    };
+    // text in an 8-bit code page: tags here are mostly Windows-1251 when not Unicode
+    const cp1251 = new TextDecoder("windows-1251");
+    const clean = (s) => s.replace(/[\u0000-\u001f]+/g, " ").replace(/\s+/g, " ").trim();
+    const text8 = (b, from, to) => clean(cp1251.decode(b.subarray(from, Math.min(to, b.length))));
+
+    // ID3v2 text frames: title, artist, album, date
+    function id3v2(b) {
+      if (ascii(b, 0, 3) !== "ID3") return null;
+      const v = b[3], size = ((b[6] & 127) << 21) | ((b[7] & 127) << 14) | ((b[8] & 127) << 7) | (b[9] & 127);
+      const end = Math.min(b.length, 10 + size), tags = {};
+      const want = v === 2 ? { TT2: "title", TP1: "artist", TAL: "album", TYE: "date" }
+        : { TIT2: "title", TPE1: "artist", TALB: "album", TDRC: "date", TYER: "date" };
+      let at = 10;
+      if (v > 2 && b[5] & 0x40) at += v === 4 ? (((b[10] & 127) << 21) | ((b[11] & 127) << 14) | ((b[12] & 127) << 7) | (b[13] & 127)) : 4 + ((b[10] << 24) | (b[11] << 16) | (b[12] << 8) | b[13]);
+      while (at + (v === 2 ? 6 : 10) <= end) {
+        const id = ascii(b, at, at + (v === 2 ? 3 : 4));
+        if (!/^[A-Z0-9]+$/.test(id)) break;
+        const len = v === 2 ? (b[at + 3] << 16) | (b[at + 4] << 8) | b[at + 5]
+          : v === 4 ? ((b[at + 4] & 127) << 21) | ((b[at + 5] & 127) << 14) | ((b[at + 6] & 127) << 7) | (b[at + 7] & 127)
+          : (b[at + 4] << 24) | (b[at + 5] << 16) | (b[at + 6] << 8) | b[at + 7];
+        const body = at + (v === 2 ? 6 : 10);
+        if (want[id] && len > 1 && body + len <= end) {
+          const enc = b[body], data = b.subarray(body + 1, body + len);
+          const t = enc === 1 || enc === 2
+            ? new TextDecoder(enc === 2 ? "utf-16be" : data[0] === 0xfe ? "utf-16be" : "utf-16le").decode(data[0] === 0xfe || data[0] === 0xff ? data.subarray(2) : data)
+            : enc === 3 ? new TextDecoder().decode(data) : cp1251.decode(data);
+          const value = clean(t.split("\u0000")[0]);
+          if (value && !tags[want[id]]) tags[want[id]] = value;
+        }
+        at = body + len;
+      }
+      return { tags, end: 10 + size + (b[5] & 0x10 ? 10 : 0) };
+    }
+    function id3v1(b) {
+      if (b.length < 128 || ascii(b, 0, 3) !== "TAG") return {};
+      const t = { title: text8(b, 3, 33), artist: text8(b, 33, 63), album: text8(b, 63, 93), date: text8(b, 93, 97) };
+      for (const k of Object.keys(t)) if (!t[k]) delete t[k];
+      return t;
+    }
+    // The first MPEG frame (confirmed by the next): version, layer, bitrate, rate, mode;
+    // the length from a Xing/Info or VBRI header, else by the size for constant bitrate.
+    // As podscan does it (podscan/src/mpeg.rs).
+    const RATES = {
+      "1,1": [0, 32, 64, 96, 128, 160, 192, 224, 256, 288, 320, 352, 384, 416, 448],
+      "1,2": [0, 32, 48, 56, 64, 80, 96, 112, 128, 160, 192, 224, 256, 320, 384],
+      "1,3": [0, 32, 40, 48, 56, 64, 80, 96, 112, 128, 160, 192, 224, 256, 320],
+      "2,1": [0, 32, 48, 56, 64, 80, 96, 112, 128, 144, 160, 176, 192, 224, 256],
+      "2,x": [0, 8, 16, 24, 32, 40, 48, 56, 64, 80, 96, 112, 128, 144, 160],
+    };
+    function header(b, i) {
+      if (b[i] !== 0xff || (b[i + 1] & 0xe0) !== 0xe0) return null;
+      const ver = [2.5, 0, 2, 1][(b[i + 1] >> 3) & 3], layer = [0, 3, 2, 1][(b[i + 1] >> 1) & 3];
+      if (!ver || !layer) return null;
+      const table = ver === 1 ? RATES[`1,${layer}`] : layer === 1 ? RATES["2,1"] : RATES["2,x"];
+      const kbps = table[b[i + 2] >> 4], base = [44100, 48000, 32000][(b[i + 2] >> 2) & 3];
+      if (!kbps || !base) return null;
+      const rate = ver === 1 ? base : ver === 2 ? base / 2 : base / 4, pad = (b[i + 2] >> 1) & 1, mode = b[i + 3] >> 6;
+      const len = layer === 1 ? (Math.floor(12 * kbps * 1000 / rate) + pad) * 4
+        : layer === 3 && ver !== 1 ? Math.floor(72 * kbps * 1000 / rate) + pad : Math.floor(144 * kbps * 1000 / rate) + pad;
+      const spf = layer === 1 ? 384 : layer === 3 && ver !== 1 ? 576 : 1152;
+      return { ver, layer, kbps, rate, mode, len, spf };
+    }
+    function mpeg(b, start, size) {
+      let at = -1, h = null;
+      for (let i = 0; i + 4 < b.length; i++) {
+        const x = header(b, i);
+        if (!x) continue;
+        const n = header(b, i + x.len);
+        if ((n && n.ver === x.ver && n.layer === x.layer && n.rate === x.rate) || i + x.len + 4 > b.length) { at = i; h = x; break; }
+      }
+      if (!h) return null;
+      const be32 = (k) => ((b[k] << 24) | (b[k + 1] << 16) | (b[k + 2] << 8) | b[k + 3]) >>> 0;
+      const xo = at + (h.ver === 1 ? (h.mode === 3 ? 21 : 36) : (h.mode === 3 ? 13 : 21));
+      let frames = null, vbr = null;
+      const tag = ascii(b, xo, xo + 4);
+      if (tag === "Xing" || tag === "Info") {
+        if (be32(xo + 4) & 1) frames = be32(xo + 8);
+        vbr = tag === "Xing";
+      } else if (ascii(b, at + 36, at + 40) === "VBRI") { frames = be32(at + 36 + 14); vbr = true; }
+      if (vbr === null) {
+        vbr = false;
+        for (let i = at, n = 0; n < 50; n++) {
+          const x = header(b, i);
+          if (!x || x.ver !== h.ver || x.layer !== h.layer || x.rate !== h.rate) break;
+          if (x.kbps !== h.kbps) { vbr = true; break; }
+          i += x.len;
+        }
+      }
+      const bits = Math.max(0, size - (start + at)) * 8;
+      const secs = frames ? Math.floor(frames * h.spf / h.rate) : !vbr ? Math.floor(bits / (h.kbps * 1000)) : null;
+      const kbps = vbr && secs ? Math.floor(bits / secs / 1000) : h.kbps;
+      const ver = h.ver === 1 ? "MPEG-1" : h.ver === 2 ? "MPEG-2" : "MPEG-2.5";
+      return {
+        secs, column: `${kbps}k`,
+        format: `${ver} Layer ${["", "I", "II", "III"][h.layer]}  ${kbps} kbps ${vbr ? "VBR" : "CBR"}  ${h.rate / 1000} kHz  ${["Stereo", "Joint Stereo", "Dual Channel", "Mono"][h.mode]}`,
+      };
+    }
+    async function readMp3(file) {
+      const head = new Uint8Array(await file.slice(0, 64 << 10).arrayBuffer());
+      let info = {}, start = 0;
+      const v2 = id3v2(head);
+      if (v2) {
+        start = v2.end;
+        // a big tag (pictures): read it whole for the text frames that may follow them
+        const tag = start > head.length ? id3v2(new Uint8Array(await file.slice(0, Math.min(start, 16 << 20)).arrayBuffer())) : v2;
+        info = tag.tags;
+      }
+      if (!info.title) info = Object.assign(id3v1(new Uint8Array(await file.slice(file.size - 128).arrayBuffer())), info);
+      const frame = start + 4 <= head.length - 16384 ? head.subarray(start) : new Uint8Array(await file.slice(start, start + (16 << 10)).arrayBuffer());
+      // a title tag without an artist is no title (station codes): the file's name tells
+      if (info.title && !info.artist) delete info.title;
+      return Object.assign(info, mpeg(frame, start, file.size) || {});
+    }
+    // A module's title and channels from its header (the length from the engine).
+    function moduleHead(b, name) {
+      const ext = name.split(".").pop().toLowerCase();
+      if (ascii(b, 0, 17) === "Extended Module: ") return { title: text8(b, 17, 37), format: "XM", channels: b[68] | (b[69] << 8) };
+      if (ascii(b, 44, 48) === "SCRM") {
+        let ch = 0;
+        for (let i = 0; i < 32; i++) if (b[64 + i] < 16) ch++;
+        return { title: text8(b, 0, 28), format: "S3M", channels: ch };
+      }
+      if (ascii(b, 0, 4) === "IMPM") {
+        let ch = 0;
+        for (let i = 0; i < 64; i++) if (b[64 + i] <= 64 || b[64 + i] === 100) ch++;
+        return { title: text8(b, 4, 30), format: "IT", channels: ch };
+      }
+      if (/^(ProTracker 3|Vortex Tracker II)/.test(ascii(b, 0, 18))) {
+        const ts = ascii(b, b.length - 4, b.length), turbo = ts === "02TS" || ts === "03TS" || b[98] !== 0x20;
+        const chips = ts === "03TS" ? 3 : turbo ? 2 : 1;
+        return { title: text8(b, 0x1e, 0x3e), artist: text8(b, 0x42, 0x62), format: turbo ? "PT3 TS" : "PT3", channels: 3 * chips };
+      }
+      if (ext === "pt2") return { title: text8(b, 101, 131), format: "PT2", channels: 3 };
+      if (ext === "stc") return { format: "STC", channels: 3 };
+      const magic = ascii(b, 1080, 1084);
+      const ch = /^\d\dCH$/.test(magic) ? Number(magic.slice(0, 2)) : /^\dCHN$/.test(magic) ? Number(magic[0]) : 4;
+      return { title: text8(b, 0, 20), format: "MOD", channels: ch };
+    }
+    // The engine's module length (seconds), the same code the player plays with.
+    function engineLength(engine) {
+      let w = null, failed = false;
+      return async (bytes, name) => {
+        if (failed) return null;
+        try {
+          if (!w) w = (await globalThis.WebAssembly.instantiate(await (await globalThis.fetch(engine.wasm)).arrayBuffer(), {})).instance.exports;
+          const ext = name.split(".").pop().toLowerCase();
+          w.ay_machine(0);
+          w.ay_format(ext === "pt2" ? 1 : ext === "stc" ? 2 : 0);
+          // the address first: asking for it may grow the memory (a new buffer)
+          const at = w.input_buffer(bytes.length);
+          new Uint8Array(w.memory.buffer, at, bytes.length).set(bytes);
+          const h = w.mod_new(bytes.length, 44100);
+          if (h === 0xffffffff || h === -1) return null;
+          const secs = w.mod_duration(h);
+          w.mod_free(h);
+          return Number.isFinite(secs) ? Math.floor(secs) : null;   // whole seconds, as the site
+        } catch { failed = true; return null; }
+      };
+    }
+    async function readModule(file, length) {
+      if (file.size > MODULE_MAX) return {};
+      const b = new Uint8Array(await file.arrayBuffer());
+      const info = moduleHead(b, file.name);
+      if (!info.title) delete info.title;
+      if (!info.artist) delete info.artist;
+      const secs = length ? await length(b, file.name) : null;
+      const f = info.format;
+      return Object.assign(info, {
+        secs,
+        column: f === "PT3 TS" ? "TS" : f,
+        format: f === "PT3 TS" ? `PT3 TurboSound (2 AY)  ${info.channels} channels`
+          : AY.test(file.name) ? `${f} (AY)  ${info.channels} channels` : `${f} module  ${info.channels} channels`,
+      });
+    }
+    // FLAC: STREAMINFO (rate, bits, channels, length) and the Vorbis comment (tags), the
+    // metadata blocks read one by one (a picture skipped, not read)
+    async function readFlac(file) {
+      const get = async (at, len) => new Uint8Array(await file.slice(at, at + len).arrayBuffer());
+      if (ascii(await get(0, 4), 0, 4) !== "fLaC") return {};
+      const info = {};
+      let at = 4;
+      for (let k = 0; k < 64; k++) {
+        const h = await get(at, 4);
+        if (h.length < 4) break;
+        const last = h[0] & 0x80, kind = h[0] & 0x7f, len = (h[1] << 16) | (h[2] << 8) | h[3];
+        if (kind === 0) {
+          const b = await get(at + 4, 18);
+          const rate = (b[10] << 12) | (b[11] << 4) | (b[12] >> 4);
+          const channels = ((b[12] >> 1) & 7) + 1, bits = (((b[12] & 1) << 4) | (b[13] >> 4)) + 1;
+          const samples = (b[13] & 15) * 2 ** 32 + ((b[14] << 24) >>> 0) + (b[15] << 16) + (b[16] << 8) + b[17];
+          if (rate) {
+            info.secs = samples ? Math.floor(samples / rate) : null;
+            const kbps = info.secs ? Math.round(file.size * 8 / info.secs / 1000) : 0;
+            info.format = `FLAC  ${bits} bit  ${rate / 1000} kHz  ${channels === 1 ? "Mono" : channels === 2 ? "Stereo" : `${channels} channels`}${kbps ? `  ${kbps} kbps` : ""}`;
+          }
+        } else if (kind === 4 && len < (16 << 20)) {
+          // little-endian lengths: the vendor, the count, then "KEY=value" in UTF-8
+          const b = await get(at + 4, len), dv = new DataView(b.buffer);
+          let p = 4 + dv.getUint32(0, true);
+          const n = dv.getUint32(p, true), utf8 = new TextDecoder();
+          p += 4;
+          const want = { TITLE: "title", ARTIST: "artist", ALBUM: "album", DATE: "date" };
+          for (let i = 0; i < n && p + 4 <= b.length; i++) {
+            const l = dv.getUint32(p, true), c = utf8.decode(b.subarray(p + 4, p + 4 + l));
+            p += 4 + l;
+            const eq = c.indexOf("="), key = want[c.slice(0, eq).toUpperCase()];
+            if (key && !info[key]) info[key] = clean(c.slice(eq + 1));
+          }
+        }
+        at += 4 + len;
+        if (last) break;
+      }
+      info.column = "FLAC";
+      return info;
+    }
+    let length = null;
+    // A file's tags, length and format; `wasm`: the engine's URL (module lengths).
+    async function read(file, wasm) {
+      if (wasm && !length) length = engineLength({ wasm });
+      if (/\.flac$/i.test(file.name)) return readFlac(file);
+      return MODULE.test(file.name) || AY.test(file.name) ? readModule(file, length) : readMp3(file);
+    }
+    return { read };
+  }
+  // the scanner as a worker: files in, one answer per file out
+  function scanWorker() {
+    const src = `const S = (${scanner})();
+self.onmessage = async (e) => {
+  const { files, wasm } = e.data;
+  for (let i = 0; i < files.length; i++) {
+    let info = {};
+    try { info = await S.read(files[i], wasm); } catch { info = {}; }
+    self.postMessage({ i, info });
+  }
+  self.postMessage({ done: true });
+};`;
+    try {
+      const url = global.URL.createObjectURL(new Blob([src], { type: "text/javascript" }));
+      const w = new global.Worker(url);
+      global.URL.revokeObjectURL(url);
+      return w;
+    } catch { return null; }
+  }
+
+  // --- the page ----------------------------------------------------------------------
+  const esc = (s) => String(s).replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", "\"": "&quot;" })[c]);
+  const hms = (s) => `${Math.floor(s / 3600)}:${String(Math.floor(s / 60) % 60).padStart(2, "0")}:${String(s % 60).padStart(2, "0")}`;
+  const sizeOf = (n) => (n < 1e6 ? `${String(Math.min(999, Math.max(1, Math.round(n / 1000)))).padStart(3)} KB` : `${String(Math.round(n / 1e6)).padStart(3)} MB`);
+  const showDate = (d) => { const m = /^(\d{4})-(\d\d)-(\d\d)/.exec(d || ""); return m ? `${m[3]}.${m[2]}.${m[1]}` : d || ""; };
+
+  /**
+   * options:
+   *   list   — the <ol> the tracks go into (selector or element);
+   *   pick   — the button that opens a folder (the remembered one, if there is);
+   *   other  — the button that opens another folder (shown once one is open);
+   *   close  — the button that closes the folder (and forgets it);
+   *   hints  — what to hide while a folder is open (selector or elements);
+   *   status — where the progress and the count are written;
+   *   drop   — the element a folder can be dropped on (default: the page);
+   *   text   — { open, reopen ("{name}"), other, reading ("{n}", "{of}"), found ("{n}"),
+   *              none, denied };
+   *   player — the options of TextPlayer.attach (lang, engine, artwork, ...): it is
+   *            attached to the first list and given every next one.
+   */
+  function attach(options) {
+    const doc = global.document, o = options;
+    const $ = (x) => (typeof x === "string" ? doc.querySelector(x) : x);
+    const list = $(o.list), pick = $(o.pick), other = $(o.other), status = $(o.status), shut = $(o.close);
+    // the notes over an empty list (what the section is, its formats): gone with a folder
+    const hints = typeof o.hints === "string" ? [...doc.querySelectorAll(o.hints)] : o.hints || [];
+    const drop = $(o.drop) || doc.documentElement, t = o.text;
+    const canHandle = typeof global.showDirectoryPicker === "function";
+    let handle = null, player = null, urls = [], run = 0, worker = null;
+    const say = (s) => { if (status) status.textContent = s; };
+    // the folder's blob: URLs and the player's files behind them, let go
+    const forgetFiles = () => {
+      for (const u of urls) {
+        global.URL.revokeObjectURL(u);
+        if (global.TextPlayer && global.TextPlayer.files) global.TextPlayer.files.delete(u);
+      }
+      urls = [];
+    };
+    // a folder's header opens and closes it (a click, Enter; → and ← with keynav)
+    const toggle = (head, open = head.getAttribute("aria-expanded") !== "true") => {
+      head.setAttribute("aria-expanded", String(open));
+      head.textContent = `${open ? "▾" : "▸"} ${head.dataset.name}`;
+      head.nextElementSibling.hidden = !open;
+    };
+    list.addEventListener("click", (e) => {
+      const head = e.target.closest("a.lf-dir");
+      if (!head) return;
+      e.preventDefault();
+      toggle(head);
+    });
+    // the track playing is shown: its folders open (the player goes on into closed ones)
+    new global.MutationObserver((changes) => {
+      for (const c of changes) {
+        if (!c.target.classList || !c.target.classList.contains("tp-playing")) continue;
+        for (let li = c.target.parentElement && c.target.parentElement.closest("li.dir"); li; li = li.parentElement.closest("li.dir")) {
+          const head = li.querySelector(":scope > a.lf-dir");
+          if (head.getAttribute("aria-expanded") !== "true") toggle(head, true);
+        }
+      }
+    }).observe(list, { subtree: true, attributes: true, attributeFilter: ["class"] });
+
+    // a folder's tracks into the list, then their tags one by one
+    async function show(files) {
+      const me = ++run;
+      hints.forEach((h) => { h.hidden = true; });
+      // a folder open: "another folder" and "close" in place of "open"
+      pick.hidden = true;
+      other.hidden = false;
+      if (shut) shut.hidden = false;
+      forgetFiles();
+      // A tree: at each level the folder's own files first, then its subfolders, each in
+      // name order; the tracks are numbered (and played) in that order.
+      const cmp = (x, y) => x.localeCompare(y, undefined, { numeric: true, sensitivity: "base" });
+      files.sort((a, b) => {
+        const p = a.path.split("/"), q = b.path.split("/");
+        for (let k = 0; ; k++) {
+          const fileP = k === p.length - 1, fileQ = k === q.length - 1;
+          if (fileP !== fileQ) return fileP ? -1 : 1;           // a file before a folder
+          const c = cmp(p[k], q[k]);
+          if (c || fileP) return c;
+        }
+      });
+      list.textContent = "";
+      if (!files.length) { say(t.none); return; }
+      const width = String(files.length).length, links = [];
+      // the folders, each a closed header (▸ NAME (count)) over its own list
+      const count = (dir) => files.filter((f) => f.path.startsWith(dir)).length;
+      const lists = new Map([["", list]]);
+      const folder = (dir) => {
+        if (lists.has(dir)) return lists.get(dir);
+        const parent = folder(dir.replace(/[^/]*\/$/, ""));
+        const name = dir.slice(0, -1).split("/").pop();
+        const li = doc.createElement("li");
+        li.className = "dir";
+        const head = doc.createElement("a");
+        head.href = "#";
+        head.className = "lf-dir";
+        head.setAttribute("aria-expanded", "false");
+        head.dataset.name = `${name.toUpperCase()}/ (${count(dir)})`;
+        head.textContent = `▸ ${head.dataset.name}`;
+        const sub = doc.createElement("ol");
+        sub.hidden = true;
+        li.append(head, sub);
+        parent.append(li);
+        lists.set(dir, sub);
+        return sub;
+      };
+      files.forEach((f, i) => {
+        const dir = f.path.replace(/[^/]*$/, ""), name = f.path.slice(dir.length);
+        const url = `${global.URL.createObjectURL(f.file)}#${encodeURIComponent(name)}`;
+        urls.push(url.split("#")[0]);
+        // the player reads the file itself (a fetch of its blob: URL may fail)
+        if (global.TextPlayer && global.TextPlayer.files) global.TextPlayer.files.set(url.split("#")[0], f.file);
+        const li = doc.createElement("li");
+        li.innerHTML = `<span class="num">${String(i + 1).padStart(width, "0")}. </span><a></a><span class="dots"></span><span class="meta"></span>`;
+        const a = li.querySelector("a");
+        a.href = url;
+        a.title = f.path;
+        Object.assign(a.dataset, { file: name, title: name.replace(/\.[^.]*$/, ""), artist: "", podcast: "", date: "", size: f.file.size, format: "" });
+        a.textContent = a.dataset.title;
+        li.querySelector(".meta").textContent = sizeOf(f.file.size);
+        folder(dir).append(li);
+        links.push(a);
+        f.link = a;
+        f.dir = dir;
+      });
+      if (player) player.setLinks(links);
+      else if (global.TextPlayer) player = global.TextPlayer.attach(Object.assign({}, o.player, { links }));
+      // The tags, read in a worker (on the page where none starts); the rows are updated
+      // in batches, a few times a second, so neither the page nor the player waits.
+      const infos = new Array(files.length);
+      let dated = false, done = 0, queued = [], timer = 0;
+      const meta = (f, i) => [
+        dated ? showDate(i.date).padEnd(10) : "",
+        (i.secs != null ? hms(i.secs) : "").padStart(7),
+        (i.column || "").padStart(4),
+        sizeOf(f.file.size),
+      ].filter((x) => x.trim()).join("   ");
+      const apply = (k, info) => {
+        const f = files[k], a = f.link, d = a.dataset;
+        infos[k] = info;
+        if (info.title) d.title = info.title;
+        d.artist = info.artist || "";
+        d.podcast = info.album || "";
+        d.date = showDate(info.date);
+        d.format = info.format || "";
+        a.innerHTML = (d.artist ? `<span class="artist">${esc(d.artist)} — </span>` : "") + esc(d.title);
+        // the first date: every row read so far gets the date column
+        if (info.date && !dated) {
+          dated = true;
+          infos.forEach((x, j) => { if (x && j !== k) files[j].link.parentNode.querySelector(".meta").textContent = meta(files[j], x); });
+        }
+        a.parentNode.querySelector(".meta").textContent = meta(f, info);
+      };
+      const flush = () => {
+        timer = 0;
+        if (me !== run) return;
+        for (const [k, info] of queued.splice(0)) apply(k, info);
+        say(done < files.length ? t.reading.replace("{n}", done).replace("{of}", files.length) : t.found.replace("{n}", files.length));
+      };
+      const got = (k, info) => {
+        done++;
+        queued.push([k, info]);
+        if (!timer) timer = global.setTimeout(flush, 250);
+      };
+      const wasm = o.player && o.player.engine ? new URL(o.player.engine.wasm, global.location.href).href : null;
+      if (worker) worker.terminate();
+      worker = scanWorker();
+      if (worker) {
+        await new Promise((ok) => {
+          worker.onmessage = (e) => { if (e.data.done) ok(); else got(e.data.i, e.data.info || {}); };
+          worker.onerror = () => ok();
+          worker.postMessage({ files: files.map((f) => f.file), wasm });
+        });
+      } else {
+        // no worker: on the page, one file at a time, letting the page breathe between
+        const S = scanner();
+        for (let k = 0; k < files.length; k++) {
+          if (me !== run) return;
+          let info = {};
+          try { info = await S.read(files[k].file, wasm); } catch { info = {}; }
+          got(k, info);
+          await new Promise((r) => global.setTimeout(r, 0));
+        }
+      }
+      if (me !== run) return;
+      global.clearTimeout(timer);
+      flush();
+    }
+
+    async function openHandle(h) {
+      say(t.reading.replace("{n}", 0).replace("{of}", "…"));
+      const files = [];
+      await walkHandle(h, "", files);
+      show(files);
+    }
+    async function askAndOpen(h) {
+      try {
+        if ((await h.requestPermission({ mode: "read" })) !== "granted") { say(t.denied); return; }
+        await openHandle(h);
+      } catch { say(t.denied); }
+    }
+    function shown(name) {
+      pick.textContent = t.reopen.replace("{name}", name);
+      other.hidden = false;
+    }
+    // Close the folder: the player stops, the list empties, the folder is forgotten (the
+    // next visit does not open it); the notes come back.
+    async function closeFolder() {
+      run++;
+      if (worker) { worker.terminate(); worker = null; }
+      if (player) player.setLinks([]);
+      forgetFiles();
+      list.textContent = "";
+      handle = null;
+      await forget();
+      pick.textContent = t.open;
+      pick.hidden = false;
+      other.hidden = true;
+      if (shut) shut.hidden = true;
+      hints.forEach((h) => { h.hidden = false; });
+      say("");
+      pick.focus({ preventScroll: true });
+    }
+    // a new folder: the Chromium picker (remembered), else the file input
+    const input = doc.createElement("input");
+    input.type = "file";
+    input.webkitdirectory = true;
+    input.multiple = true;
+    input.hidden = true;
+    doc.body.append(input);
+    input.addEventListener("change", () => {
+      const files = [...input.files].filter((f) => PLAYABLE.test(f.name))
+        .map((f) => ({ file: f, path: (f.webkitRelativePath || f.name).split("/").slice(1).join("/") || f.name }));
+      const top = (input.files[0] && input.files[0].webkitRelativePath.split("/")[0]) || "";
+      if (top) shown(top);
+      input.value = "";
+      show(files);
+    });
+    async function choose() {
+      if (!canHandle) { input.click(); return; }
+      try {
+        const h = await global.showDirectoryPicker({ id: "localfiles", mode: "read" });
+        handle = h;
+        await remember(h);
+        shown(h.name);
+        await openHandle(h);
+      } catch (e) { if (e && e.name !== "AbortError") say(t.denied); }
+    }
+    pick.addEventListener("click", () => (handle ? askAndOpen(handle) : choose()));
+    other.addEventListener("click", choose);
+    if (shut) shut.addEventListener("click", closeFolder);
+
+    // a folder dropped on the page (a handle, remembered, where the browser gives one)
+    drop.addEventListener("dragover", (e) => { e.preventDefault(); drop.classList.add("lf-drop"); });
+    drop.addEventListener("dragleave", (e) => { if (e.target === drop) drop.classList.remove("lf-drop"); });
+    drop.addEventListener("drop", async (e) => {
+      e.preventDefault();
+      drop.classList.remove("lf-drop");
+      const item = [...e.dataTransfer.items].find((i) => i.kind === "file");
+      if (!item) return;
+      if (item.getAsFileSystemHandle) {
+        const h = await item.getAsFileSystemHandle();
+        if (h && h.kind === "directory") {
+          handle = h;
+          await remember(h);
+          shown(h.name);
+          return openHandle(h);
+        }
+      }
+      const entry = item.webkitGetAsEntry && item.webkitGetAsEntry();
+      if (!entry) return;
+      const files = [];
+      if (entry.isDirectory) {
+        shown(entry.name);
+        const reader = entry.createReader();
+        for (;;) {
+          const batch = await new Promise((ok, no) => reader.readEntries(ok, no));
+          if (!batch.length) break;
+          for (const x of batch) await walkEntry(x, "", files);
+        }
+      } else await walkEntry(entry, "", files);
+      show(files);
+    });
+
+    // the remembered folder: at once if the browser still lets us read it, else a click
+    pick.textContent = t.open;
+    other.hidden = true;
+    if (shut) shut.hidden = true;
+    if (canHandle) {
+      remembered().then(async (h) => {
+        if (!h) return;
+        handle = h;
+        shown(h.name);
+        try { if ((await h.queryPermission({ mode: "read" })) === "granted") await openHandle(h); } catch { /* a click asks */ }
+      });
+    }
+    return { show };
+  }
+
+  global.LocalFiles = { attach, version: VERSION };
+})(typeof window !== "undefined" ? window : globalThis);

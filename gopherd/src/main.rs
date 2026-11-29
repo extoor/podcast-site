@@ -16,6 +16,10 @@ const USAGE: &str = "\
   --build <ПАПКА>        каталог сборки: меню в gopher/, плейлисты в playlists/
                          (по умолчанию build)
   --media <ПАПКА>        корень медиа (по умолчанию /media/podcasts)
+  --ay <ПАПКА>           медиатека музыки ZX Spectrum (AY), селекторы /ay/…
+                         (по умолчанию /media/ay; нет папки — не отдаётся)
+  --modules <ПАПКА>      медиатека трекерных модулей, селекторы /modules/…
+                         (по умолчанию /media/trackers; нет папки — не отдаётся)
   --max-conns <N>        одновременных соединений (по умолчанию 256)
   --log-probes           писать в лог и проверки (`--check`, пробы Kubernetes):
                          без него в лог попадают только их ошибки
@@ -53,6 +57,8 @@ fn parse_args() -> Result<Option<(String, Config)>> {
     let mut listen = "127.0.0.1:7070".to_owned();
     let mut build = std::path::PathBuf::from("build");
     let mut media = std::path::PathBuf::from("/media/podcasts");
+    let mut modules = std::path::PathBuf::from("/media/trackers");
+    let mut ay = std::path::PathBuf::from("/media/ay");
     let mut max_conns = 256usize;
     let mut log_probes = false;
 
@@ -63,6 +69,8 @@ fn parse_args() -> Result<Option<(String, Config)>> {
             "--listen" => listen = value("--listen")?,
             "--build" => build = value("--build")?.into(),
             "--media" => media = value("--media")?.into(),
+            "--modules" => modules = value("--modules")?.into(),
+            "--ay" => ay = value("--ay")?.into(),
             "--check" => {
                 let addr = value("--check")?;
                 check(&addr)?;
@@ -89,6 +97,8 @@ fn parse_args() -> Result<Option<(String, Config)>> {
         menus: build.join("gopher"),
         playlists: build.join("playlists"),
         media,
+        modules: Some(modules),
+        ay: Some(ay),
         max_conns,
         read_timeout: Duration::from_secs(10),
         io_timeout: Duration::from_secs(60),
@@ -109,10 +119,16 @@ async fn main() -> Result<()> {
         .await
         .with_context(|| format!("не удалось слушать {listen}"))?;
     eprintln!(
-        "gopherd слушает {listen}: меню {}, плейлисты {}, медиа {}",
+        "gopherd слушает {listen}: меню {}, плейлисты {}, медиа {}, модули {}, ZX {}",
         cfg.menus.display(),
         cfg.playlists.display(),
-        cfg.media.display()
+        cfg.media.display(),
+        cfg.modules
+            .as_deref()
+            .map_or_else(|| "нет".to_owned(), |m| m.display().to_string()),
+        cfg.ay
+            .as_deref()
+            .map_or_else(|| "нет".to_owned(), |m| m.display().to_string())
     );
     server::serve(listener, Arc::new(cfg), shutdown_signal()).await;
     eprintln!("gopherd остановлен");

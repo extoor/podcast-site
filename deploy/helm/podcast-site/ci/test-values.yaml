@@ -18,3 +18,18 @@ networkPolicy:
 media:
   csi:
     mountOptions: [dir-cache-time=1h]
+    volumeAttributes:
+      remote: remote
+      remotePath: audio/podcasts
+modules:
+  enabled: true
+  csi:
+    volumeAttributes:
+      remote: remote
+      remotePath: audio/trackers
+ay:
+  enabled: true
+  csi:
+    volumeAttributes:
+      remote: remote
+      remotePath: audio/ay
