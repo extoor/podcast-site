@@ -70,22 +70,25 @@ jobs:
             [ "$old" != "$new" ] || { echo "::error::audiocore changed, raise its version ($new)"; exit 1; }
           fi
           echo "audiocore $new"
-      # textplayer: one VERSION in textplayer.js
-      - name: textplayer version and changelog
+      # The web modules: one VERSION in each, its changelog starting with it, raised by
+      # a change to the module in a pull request.
+      - name: web modules' versions and changelogs
         env:
           BASE: ${{ github.event.pull_request.base.sha }}
         run: |
-          js=web/textplayer/textplayer.js
           ver() { sed -n 's/^  const VERSION = "\([0-9]*\.[0-9]*\.[0-9]*\)";$/\1/p'; }
-          new=$(ver < "$js")
-          [ -n "$new" ] || { echo "::error file=$js::no semantic VERSION in $js"; exit 1; }
-          top=$(sed -n 's/^## \([0-9][^ ]*\)$/\1/p' web/textplayer/CHANGELOG.md | head -1)
-          [ "$top" = "$new" ] || { echo "::error::CHANGELOG.md starts with $top, textplayer.js is $new"; exit 1; }
-          if [ -n "$BASE" ] && ! git diff --quiet "$BASE" HEAD -- "$js"; then
-            old=$(git show "$BASE:$js" | ver)
-            [ "$old" != "$new" ] || { echo "::error file=$js::$js changed, bump VERSION ($new)"; exit 1; }
-          fi
-          echo "textplayer $new"
+          for m in textplayer keynav localfiles; do
+            js=web/$m/$m.js
+            new=$(ver < "$js")
+            [ -n "$new" ] || { echo "::error file=$js::no semantic VERSION in $js"; exit 1; }
+            top=$(sed -n 's/^## \([0-9][^ ]*\)$/\1/p' web/$m/CHANGELOG.md | head -1)
+            [ "$top" = "$new" ] || { echo "::error::web/$m/CHANGELOG.md starts with $top, $m.js is $new"; exit 1; }
+            if [ -n "$BASE" ] && git cat-file -e "$BASE:$js" 2>/dev/null && ! git diff --quiet "$BASE" HEAD -- "$js"; then
+              old=$(git show "$BASE:$js" | ver)
+              [ "$old" != "$new" ] || { echo "::error file=$js::$js changed, bump VERSION ($new)"; exit 1; }
+            fi
+            echo "$m $new"
+          done
       - name: JavaScript modules parse and can be inlined
         run: |
           for f in web/*/*.js; do

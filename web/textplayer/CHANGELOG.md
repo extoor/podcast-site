@@ -5,9 +5,9 @@ MAJOR for incompatible changes to options, the API or the CSS variables, MINOR f
 features, PATCH for fixes. The version lives in one place, `VERSION` in `textplayer.js`;
 CI checks that every change to the file bumps it and that this file has an entry for it.
 
-## 0.6.0
+## 0.7.0
 
-- AY music: PT3 modules (TurboSound too; `.pt3`, `.ts`), Pro Tracker 2 (`.pt2`) and
+- AY music (audiocore 0.3.0): PT3 modules (TurboSound too; `.pt3`, `.ts`), Pro Tracker 2 (`.pt2`) and
   Sound Tracker (`.stc`) play through the engine as tracker music does (the format from
   the file's extension, the `format` of the worklet's `open`); the tracker views (Pattern,
   Channels) stay with tracker modules; AY music has two modes of its own, from the chips'
@@ -50,11 +50,18 @@ CI checks that every change to the file bumps it and that this file has an entry
   (`VIZ_HELP`; it follows a change of mode). A click on a panel's title closes it as Esc
   does.
 - The VU meter's bars thicker (1.7 lines instead of 1.35).
+- The mouse on the analyzer: a click is its next mode, Shift+click its next theme (was
+  Ctrl+click, Cmd+click; the previous mode and theme are Shift+V and Shift+T); the help
+  says so.
+
+## 0.6.0
+
 - The mouse: the key hints in the bottom line are buttons doing what their keys do (each
   of `←→↑↓` and `+-` a button of its own); the title of the help or the options closes
   them; a click on an option changes it, as ←→ do. Under the mouse a hint's key is lit
   as the picked option is (its label stays as it is). A click on the analyzer is its
-  next mode, Shift+click its next theme; the help says so. The keyboard and the mouse share
+  next mode, Ctrl+click (Cmd+click) its next theme, with Shift the previous one (no
+  context menu there); the help says so. The keyboard and the mouse share
   one table of actions.
 - Tracker modules (MOD, XM, S3M, IT) with the WebAssembly engine (audiocore 0.2.0): the
   file is downloaded whole in one request (and kept: playing it again downloads nothing),
