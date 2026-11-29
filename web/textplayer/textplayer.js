@@ -15,7 +15,7 @@
 
   // Semantic version of this module, its only copy: the title and TextPlayer.version
   // show it. Bump it with every change and add a CHANGELOG.md entry (CI checks).
-  const VERSION = "0.8.0";
+  const VERSION = "0.9.0";
 
   const DEFAULTS = {
     links: "a[data-tp]",                 // CSS selector or an array of <a> elements
@@ -65,10 +65,11 @@
         ["T  Shift+T", "next / previous color theme of the analyzer; or Shift+click on it"],
         ["O", "options: gapless playback, the analyzer and its theme; O or Esc closes them"],
         ["H", "this help; H or Esc closes it"],
+        ["Ctrl+A", "about the player: its version, engine, libraries, license; or a click on the window's title"],
         ["D", "detach the player into a small window over all others (Chrome, Edge), or [↗] in the top border; D, [↙] or closing that window brings it back"],
         ["Shift+H", "a description of the analyzer's current mode; Shift+H or Esc closes it"],
         ["Esc  Bksp", "close the player"],
-        ["Mouse", "click or drag the progress and volume bars; the key hints below are buttons; a click on the analyzer changes its mode (Shift+click: its theme); Shift+click on H: the mode's description; a click on a panel's title closes it, on an option changes it; a click outside the window closes it"],
+        ["Mouse", "click or drag the progress and volume bars; the key hints below are buttons; a click on the analyzer changes its mode (Shift+click: its theme); Shift+click on H: the mode's description; a click on the window's title: about the player; a click on a panel's title closes it, on an option changes it; a click outside the window closes it"],
       ],
     },
     ru: {
@@ -85,10 +86,11 @@
         ["T  Shift+T", "следующая / предыдущая цветовая тема анализатора; или Shift+клик по нему"],
         ["O", "настройки: бесшовное воспроизведение, анализатор и его тема; закрыть — O или Esc"],
         ["H", "эта справка; закрыть — H или Esc"],
+        ["Ctrl+A", "о плеере: версия, движок, библиотеки, лицензия; или клик по заголовку окна"],
         ["D", "открепить плеер в маленькое окно поверх всех окон (Chrome, Edge), или [↗] в верхней рамке; вернуть — D, [↙] или закрыть это окно"],
         ["Shift+H", "описание текущего режима анализатора; закрыть — Shift+H или Esc"],
         ["Esc  Bksp", "закрыть плеер"],
-        ["Мышь", "клик и перетаскивание по полосам прогресса и громкости; подсказки внизу — кнопки; клик по анализатору меняет режим (Shift+клик — тему); Shift+клик по H — описание режима; клик по заголовку панели закрывает её, по опции — меняет её; клик мимо окна закрывает его"],
+        ["Мышь", "клик и перетаскивание по полосам прогресса и громкости; подсказки внизу — кнопки; клик по анализатору меняет режим (Shift+клик — тему); Shift+клик по H — описание режима; клик по заголовку окна — о плеере; клик по заголовку панели закрывает её, по опции — меняет её; клик мимо окна закрывает его"],
       ],
     },
     uk: {
@@ -105,10 +107,53 @@
         ["T  Shift+T", "наступна / попередня кольорова тема аналізатора; або Shift+клік по ньому"],
         ["O", "налаштування: безшовне відтворення, аналізатор і його тема; закрити — O або Esc"],
         ["H", "ця довідка; закрити — H або Esc"],
+        ["Ctrl+A", "про плеєр: версія, рушій, бібліотеки, ліцензія; або клік по заголовку вікна"],
         ["D", "відкріпити плеєр у маленьке вікно поверх усіх вікон (Chrome, Edge), або [↗] у верхній рамці; повернути — D, [↙] або закрити це вікно"],
         ["Shift+H", "опис поточного режиму аналізатора; закрити — Shift+H або Esc"],
         ["Esc  Bksp", "закрити плеєр"],
-        ["Миша", "клік і перетягування по смугах прогресу та гучності; підказки внизу — кнопки; клік по аналізатору змінює режим (Shift+клік — тему); Shift+клік по H — опис режиму; клік по заголовку панелі закриває її, по опції — змінює її; клік поза вікном закриває його"],
+        ["Миша", "клік і перетягування по смугах прогресу та гучності; підказки внизу — кнопки; клік по аналізатору змінює режим (Shift+клік — тему); Shift+клік по H — опис режиму; клік по заголовку вікна — про плеєр; клік по заголовку панелі закриває її, по опції — змінює її; клік поза вікном закриває його"],
+      ],
+    },
+  };
+
+  // About the player (Ctrl+A, or a click on the window's title), in the help's languages.
+  // `engine` is the engine's version, or "" when the browser plays.
+  const HOME = "github.com/extoor/podcast-site";
+  const ABOUT = {
+    en: {
+      title: "About",
+      lines: (engine, browser) => [
+        `Browser Player ${VERSION}: a text-mode (DOS-style) audio player for web pages, with no dependencies.`,
+        engine
+          ? `Engine: audiocore ${engine} (Rust, WebAssembly): MP3 (gapless), FLAC, tracker modules MOD, XM, S3M, IT, ZX Spectrum AY music PT3 (TurboSound too), PT2, STC.`
+          : `Engine: the browser's own <audio> (${browser}).`,
+        "Inside: nanomp3 (minimp3), xmrs and xmrsplayer, claxon, psg (Ayumi by Peter Sovietov), the PT3 player after Sergey Bulba (Volutar's C version).",
+        `License: MIT. Source: ${HOME}`,
+        "Ctrl+A or a click on the title opens and closes this; Esc closes it.",
+      ],
+    },
+    ru: {
+      title: "О плеере",
+      lines: (engine, browser) => [
+        `Browser Player ${VERSION}: текстовый аудиоплеер в стиле DOS для веб-страниц, без зависимостей.`,
+        engine
+          ? `Движок: audiocore ${engine} (Rust, WebAssembly): MP3 (бесшовно), FLAC, трекерные модули MOD, XM, S3M, IT, AY-музыка ZX Spectrum PT3 (в том числе TurboSound), PT2, STC.`
+          : `Движок: встроенный <audio> браузера (${browser}).`,
+        "Внутри: nanomp3 (minimp3), xmrs и xmrsplayer, claxon, psg (Ayumi Петра Советова), плеер PT3 по Сергею Бульбе (C-версия Volutar).",
+        `Лицензия: MIT. Исходники: ${HOME}`,
+        "Ctrl+A или клик по заголовку открывают и закрывают это окно; Esc закрывает.",
+      ],
+    },
+    uk: {
+      title: "Про плеєр",
+      lines: (engine, browser) => [
+        `Browser Player ${VERSION}: текстовий аудіоплеєр у стилі DOS для вебсторінок, без залежностей.`,
+        engine
+          ? `Рушій: audiocore ${engine} (Rust, WebAssembly): MP3 (безшовно), FLAC, трекерні модулі MOD, XM, S3M, IT, AY-музика ZX Spectrum PT3 (зокрема TurboSound), PT2, STC.`
+          : `Рушій: вбудований <audio> браузера (${browser}).`,
+        "Усередині: nanomp3 (minimp3), xmrs і xmrsplayer, claxon, psg (Ayumi Петра Совєтова), плеєр PT3 за Сергієм Бульбою (C-версія Volutar).",
+        `Ліцензія: MIT. Сирці: ${HOME}`,
+        "Ctrl+A або клік по заголовку відкривають і закривають це вікно; Esc закриває.",
       ],
     },
   };
@@ -432,6 +477,7 @@
     const queue = [];                    // messages sent before the worklet is up
     const post = (m, transfer = []) => (port ? port.postMessage(m, transfer) : queue.push([m, transfer]));
     const taps = [];                     // analysers waiting for the node
+    let engineVersion = "";              // what the worklet says (About)
     const ready = (async () => {
       const res = await fetch(cfg.wasm);
       if (!res.ok) throw new Error(`${cfg.wasm}: ${res.status}`);
@@ -703,6 +749,9 @@
     }
     function message(m) {
       switch (m.t) {
+        case "engine":
+          engineVersion = m.version || "";
+          break;
         case "format": {
           const t = byId(m.id);
           if (t && !t.rate) {
@@ -762,6 +811,8 @@
     const api = {
       NETWORK_IDLE: 1, HAVE_FUTURE_DATA: 3, preload: "auto",
       ctx,
+      // the engine's version, once the worklet has said it
+      get engineVersion() { return engineVersion; },
       get src() { return cur ? cur.url : ""; },
       set src(url) { start(url, 0); },
       get paused() { return paused; },
@@ -861,6 +912,7 @@
     const lang = (o.lang || doc.documentElement.lang || "en").toLowerCase().split("-")[0];
     const help = HELP[lang] || HELP.en;
     const vizHelp = VIZ_HELP[lang] || VIZ_HELP.en;
+    const about = ABOUT[lang] || ABOUT.en;
     let helpShown = false;                 // the H key: the help instead of the key line;
                                            // "viz": Shift+H, what the analyzer's mode shows
     let optsShown = false, optsAt = 0;     // the O key: the options instead of it, the row picked
@@ -989,7 +1041,8 @@
       const pw = W - 2 - 2 - ct.length - 1 - 1 - dt.length;   // "► " time " " bar " " time
 
       win.innerHTML = [
-        `<span class="tp-fr">╔${"═".repeat(left)}</span><span class="tp-ttl">${esc(title)}</span>` +
+        // the title: a button for About (Ctrl+A)
+        `<span class="tp-fr">╔${"═".repeat(left)}</span><span class="tp-ttl" data-key="About" title="Ctrl+A">${esc(title)}</span>` +
           // D: on the right of the top border, where the browser can detach the player
           (canDetach
             // "[↗]═╗" in place of the last four "═" and the corner: three cells of one
@@ -1025,7 +1078,7 @@
         ...(spec.on && spec.shown ? [`<span class="tp-specbox">${gapLine(gaps()[0])}\n<span class="tp-specin" style="line-height:${spec.lineHeight()}em">${spec.draw().map((l) =>
           `<span class="tp-fr">║</span> <span class="tp-spec">${l}</span> <span class="tp-fr">║</span>`).join("\n")}</span>\n${gapLine(gaps()[1])}</span>`] : []),
         // above the help or the options their title; for a second after T, the theme's name
-        sepWith(helpShown === "viz" ? `${vizHelp.title}: ${spec.viz.name}` : helpShown ? help.title : optsShown ? optsText.title : "",
+        sepWith(helpShown === "viz" ? `${vizHelp.title}: ${spec.viz.name}` : helpShown === "about" ? about.title : helpShown ? help.title : optsShown ? optsText.title : "",
           spec.on && spec.shown && spec.named ? spec.flash : "", helpShown || optsShown ? "Escape" : ""),
         // Esc is in the help: the line has no room left for it next to O
         ...(helpShown ? helpRows() : optsShown ? optsRows() : [row(...keys(["Spc", "next", "Space"], ["P", "prev", "KeyP"],
@@ -1759,6 +1812,10 @@
     function helpRows() {
       // Shift+H: the analyzer's mode, what it shows (the text follows a change of mode)
       if (helpShown === "viz") return wrap(vizHelp[spec.viz.id] || "", W - 2).map((t) => row(seg(t, "tp-help")));
+      // Ctrl+A: about the player, a paragraph a line or more
+      if (helpShown === "about") {
+        return about.lines(audio.engineVersion || "", BROWSER).flatMap((p) => wrap(p, W - 2)).map((t) => row(seg(t, "tp-help")));
+      }
       const kw = 12, tw = W - 2 - kw;
       const lines = [];                                       // the title is in the separator
       for (const [k, text] of help.rows) {
@@ -1996,12 +2053,19 @@
       return {
         Space: () => open(cur + 1), KeyP: () => open(cur - 1), KeyS: toggle, KeyA: specToggle, KeyT: () => specTheme(shift), KeyV: () => specMode(shift), KeyH: () => (shift ? spec.on && helpToggle(helpShown === "viz" ? false : "viz") : helpToggle(helpShown !== true)),
         KeyO: () => optsToggle(), KeyD: () => detachToggle(), Escape: back, Backspace: back,
+        About: () => helpToggle(helpShown === "about" ? false : "about"),
         Comma: () => seekBy(-10), Period: () => seekBy(10), ArrowLeft: () => seekBy(-10), ArrowRight: () => seekBy(10),
         ArrowUp: () => seekBy(60), ArrowDown: () => seekBy(-60),   // bigger steps, as in mpv
         Equal: () => volBy(1 / 16), NumpadAdd: () => volBy(1 / 16), Minus: () => volBy(-1 / 16), NumpadSubtract: () => volBy(-1 / 16),
       }[code];
     }
     const onKey = (e) => {
+      // Ctrl+A: About, while the window is open (else the page's own select-all)
+      if (!overlay.hidden && e.ctrlKey && !e.metaKey && !e.altKey && e.code === "KeyA") {
+        e.preventDefault();
+        action("About")();
+        return;
+      }
       if (overlay.hidden || e.ctrlKey || e.metaKey || e.altKey) return;
       // e.code, so the keys work in any keyboard layout
       if (optsShown && optsKey(e.code, e.shiftKey)) { e.preventDefault(); return; }

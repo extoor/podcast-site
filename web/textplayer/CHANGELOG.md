@@ -5,6 +5,14 @@ MAJOR for incompatible changes to options, the API or the CSS variables, MINOR f
 features, PATCH for fixes. The version lives in one place, `VERSION` in `textplayer.js`;
 CI checks that every change to the file bumps it and that this file has an entry for it.
 
+## 0.9.0
+
+- About (`Ctrl+A`, or a click on the window's title): the player's version, the engine
+  and its version (from the worklet: audiocore 0.5.0's `audiocore_version`) or the
+  browser's `<audio>`, the formats, the libraries inside, the license and where the
+  source is; in place of the key line, as the help, in its languages (`ABOUT`). Ctrl+A
+  is taken only while the window is open.
+
 ## 0.8.0
 
 - FLAC through the engine (audiocore 0.4.0): downloaded whole as a module is, played at

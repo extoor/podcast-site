@@ -41,6 +41,9 @@ class TextPlayerProcessor extends AudioWorkletProcessor {
     this.quanta = 0;
     this.waiting = false;
     this.port.onmessage = (e) => this.message(e.data);
+    // the engine's version, for the player's About (major << 16 | minor << 8 | patch)
+    const v = this.w.audiocore_version ? this.w.audiocore_version() : 0;
+    this.port.postMessage({ t: "engine", version: v ? `${v >> 16}.${(v >> 8) & 255}.${v & 255}` : "" });
   }
 
   message(m) {
