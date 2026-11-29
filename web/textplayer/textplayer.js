@@ -34,9 +34,17 @@
     visualizerCookie: "tp_visualizer",   // cookie that keeps the V key choice (mode id)
     trackerVisualizer: "channels",       // the same for tracker music, chosen apart from MP3
     trackerVisualizerCookie: "tp_visualizer_tracker",
+    ayVisualizer: "piano",               // and for AY music
+    ayVisualizerCookie: "tp_visualizer_ay",
     engine: null,                        // { wasm, worklet, silence }: URLs of the WebAssembly engine
     gapless: true,                       // with the engine: the next track follows without a gap
     gaplessCookie: "tp_gapless",         // cookie that keeps the choice in the options (O key)
+    ayMachine: "pentagon",               // with the engine: AY music (PT3) as on "pentagon" or "spectrum128"
+    ayMachineCookie: "tp_ay_machine",    // cookie that keeps the choice in the options
+    ayChip: "ay",                        // with the engine: AY music on the "ay" (AY-3-8910) or "ym" (YM2149)
+    ayChipCookie: "tp_ay_chip",
+    ayStereo: "abc",                     // its stereo: abc, acb or mono
+    ayStereoCookie: "tp_ay_stereo",
     artwork: "",                         // image URL for the system's "now playing" (media session)
   };
 
@@ -53,12 +61,13 @@
         ["S", "pause / resume"],
         ["+ -", "volume up / down"],
         ["A", "show / hide the analyzer"],
-        ["V  Shift+V", "next / previous analyzer mode: spectrum, bars, scope, VU meter, stars; for tracker music also the pattern and the channels; or a click on the analyzer (with Shift: back)"],
-        ["T  Shift+T", "next / previous color theme of the analyzer; or Ctrl+click (Cmd+click) on it"],
+        ["V  Shift+V", "next / previous analyzer mode: spectrum, bars, scope, VU meter, stars; for tracker modules and AY music also the pattern and the channels, for AY music the piano and the registers too; or a click on the analyzer"],
+        ["T  Shift+T", "next / previous color theme of the analyzer; or Shift+click on it"],
         ["O", "options: gapless playback, the analyzer and its theme; O or Esc closes them"],
         ["H", "this help; H or Esc closes it"],
+        ["Shift+H", "a description of the analyzer's current mode; Shift+H or Esc closes it"],
         ["Esc  Bksp", "close the player"],
-        ["Mouse", "click or drag the progress and volume bars; the key hints below are buttons; a click on the analyzer changes its mode (Ctrl+click: its theme); a click on a panel's title closes it, on an option changes it; a click outside the window closes it"],
+        ["Mouse", "click or drag the progress and volume bars; the key hints below are buttons; a click on the analyzer changes its mode (Shift+click: its theme); Shift+click on H: the mode's description; a click on a panel's title closes it, on an option changes it; a click outside the window closes it"],
       ],
     },
     ru: {
@@ -71,12 +80,13 @@
         ["S", "пауза / продолжить"],
         ["+ -", "громче / тише"],
         ["A", "показать / спрятать анализатор"],
-        ["V  Shift+V", "следующий / предыдущий режим анализатора: спектр, столбики, осциллограф, VU-метр, звёзды; у трекерной музыки ещё паттерн и каналы; или клик по анализатору (с Shift — назад)"],
-        ["T  Shift+T", "следующая / предыдущая цветовая тема анализатора; или Ctrl+клик (Cmd+клик) по нему"],
+        ["V  Shift+V", "следующий / предыдущий режим анализатора: спектр, столбики, осциллограф, VU-метр, звёзды; у трекерных модулей и AY-музыки ещё паттерн и каналы, у AY-музыки — также пианино и регистры; или клик по анализатору"],
+        ["T  Shift+T", "следующая / предыдущая цветовая тема анализатора; или Shift+клик по нему"],
         ["O", "настройки: бесшовное воспроизведение, анализатор и его тема; закрыть — O или Esc"],
         ["H", "эта справка; закрыть — H или Esc"],
+        ["Shift+H", "описание текущего режима анализатора; закрыть — Shift+H или Esc"],
         ["Esc  Bksp", "закрыть плеер"],
-        ["Мышь", "клик и перетаскивание по полосам прогресса и громкости; подсказки внизу — кнопки; клик по анализатору меняет режим (Ctrl+клик — тему); клик по заголовку панели закрывает её, по опции — меняет её; клик мимо окна закрывает его"],
+        ["Мышь", "клик и перетаскивание по полосам прогресса и громкости; подсказки внизу — кнопки; клик по анализатору меняет режим (Shift+клик — тему); Shift+клик по H — описание режима; клик по заголовку панели закрывает её, по опции — меняет её; клик мимо окна закрывает его"],
       ],
     },
     uk: {
@@ -89,25 +99,66 @@
         ["S", "пауза / продовжити"],
         ["+ -", "гучніше / тихіше"],
         ["A", "показати / сховати аналізатор"],
-        ["V  Shift+V", "наступний / попередній режим аналізатора: спектр, стовпчики, осцилограф, VU-метр, зорі; у трекерної музики ще патерн і канали; або клік по аналізатору (із Shift — назад)"],
-        ["T  Shift+T", "наступна / попередня кольорова тема аналізатора; або Ctrl+клік (Cmd+клік) по ньому"],
+        ["V  Shift+V", "наступний / попередній режим аналізатора: спектр, стовпчики, осцилограф, VU-метр, зорі; у трекерних модулів і AY-музики ще патерн і канали, у AY-музики — також піаніно і регістри; або клік по аналізатору"],
+        ["T  Shift+T", "наступна / попередня кольорова тема аналізатора; або Shift+клік по ньому"],
         ["O", "налаштування: безшовне відтворення, аналізатор і його тема; закрити — O або Esc"],
         ["H", "ця довідка; закрити — H або Esc"],
+        ["Shift+H", "опис поточного режиму аналізатора; закрити — Shift+H або Esc"],
         ["Esc  Bksp", "закрити плеєр"],
-        ["Миша", "клік і перетягування по смугах прогресу та гучності; підказки внизу — кнопки; клік по аналізатору змінює режим (Ctrl+клік — тему); клік по заголовку панелі закриває її, по опції — змінює її; клік поза вікном закриває його"],
+        ["Миша", "клік і перетягування по смугах прогресу та гучності; підказки внизу — кнопки; клік по аналізатору змінює режим (Shift+клік — тему); Shift+клік по H — опис режиму; клік по заголовку панелі закриває її, по опції — змінює її; клік поза вікном закриває його"],
       ],
+    },
+  };
+
+  // What each analyzer mode shows (Shift+H), in the languages of the help.
+  const VIZ_HELP = {
+    en: {
+      title: "Analyzer",
+      spectrum: "The sound split into frequency bands, the lowest on the left, the highest on the right, spaced as the ear hears pitch. A bar is the loudness of its band in decibels; a segment hangs a moment at its recent peak.",
+      bars: "The same bands as the spectrum, as solid bars in one gradient of the theme: a bar is the loudness of its band, the low notes on the left, the high on the right.",
+      scope: "An oscilloscope: the waveform of the sound (both channels together), drawn in Braille dots and held still at a rising zero crossing. Its height follows the loudness, so quiet passages show too.",
+      vu: "A VU meter: the loudness of the left (L) and right (R) channels, as RMS in decibels with a needle's rise and fall; the thin mark is the recent peak. The scale is in dB below full scale.",
+      stars: "A starfield flying with the music: faster when it is louder, kicked forward by the bass. For the mood.",
+      pattern: "The pattern playing, as its tracker shows it: rows top to bottom, the current one in the middle, the channels side by side. MOD and XM: note, instrument, the XM volume column, the effect with its code (A0F). AY music, as Vortex Tracker shows it: per row the envelope period and the noise, per channel note, sample, envelope shape (F: off), ornament, volume, then the effect: number, delay, parameter.",
+      channels: "A bar per channel: how loud it is (a tracker module: the channel's peak in decibels; AY music: its volume, 0 to 15, an envelope at a fixed high level), the thin mark the recent peak; a new note flashes the bar. Beside it the channel with its note and instrument (AY: the letter, the note and volume from the chip).",
+      piano: "AY music on a keyboard of 8 octaves, C1 to B8: each channel's note lit in its own color, brighter the louder; an envelope played as a tone (a \"buzzer\" bass) lights the note of its cycle. Above, the channels' notes and volumes (E: the envelope); below, the octaves.",
+      registers: "The AY chip's 14 registers in hex, the ones just changed bright: R0-R5 the tone periods of A, B, C, R6 the noise, R7 the mixer, R8-RA the volumes, RB-RC the envelope period, RD its shape. Per channel its note, tone period, volume (striped: the envelope), the mixer: T tone, N noise, E envelope; a new note flashes the bar. Below, the noise period and the envelope's period and shape.",
+    },
+    ru: {
+      title: "Анализатор",
+      spectrum: "Звук, разложенный на полосы частот: самые низкие слева, самые высокие справа, с шагом, как ухо слышит высоту. Столбик — громкость своей полосы в децибелах; сегмент над ним ненадолго задерживается на недавнем пике.",
+      bars: "Те же полосы, что у спектра, сплошными столбиками в одном градиенте темы: столбик — громкость своей полосы, низкие ноты слева, высокие справа.",
+      scope: "Осциллограф: форма звуковой волны (оба канала вместе) точками Брайля, остановленная на переходе через ноль вверх. Высота подстраивается под громкость, так что видно и тихие места.",
+      vu: "VU-метр: громкость левого (L) и правого (R) каналов — среднеквадратичная, в децибелах, со стрелочной инерцией; тонкая метка — недавний пик. Шкала — в дБ ниже полной.",
+      stars: "Звёздное поле, летящее под музыку: громче — быстрее, бас толкает вперёд. Для настроения.",
+      pattern: "Играющий паттерн, как его показывает трекер: строки сверху вниз, текущая посередине, каналы рядом. MOD и XM: нота, инструмент, колонка громкости XM, эффект с исходным кодом (A0F). AY-музыка — как в Vortex Tracker: на строку период огибающей и шум, на канал нота, сэмпл, форма огибающей (F — выключена), орнамент, громкость, затем эффект: номер, задержка, параметр.",
+      channels: "Полоса на канал: насколько он громкий (трекерный модуль — пик канала в децибелах; AY-музыка — громкость от 0 до 15, огибающая — постоянный высокий уровень), тонкая метка — недавний пик; новая нота подсвечивает полосу. Рядом канал с нотой и инструментом (у AY — буква, нота и громкость из чипа).",
+      piano: "AY-музыка на клавиатуре в 8 октав, от C1 до B8: нота каждого канала горит своим цветом, ярче — громче; огибающая, звучащая как тон («бузер»-бас), подсвечивает ноту своего цикла. Сверху ноты и громкости каналов (E — огибающая), снизу октавы.",
+      registers: "14 регистров чипа AY в шестнадцатеричном виде, только что изменённые — ярко: R0-R5 периоды тона A, B, C, R6 шум, R7 микшер, R8-RA громкости, RB-RC период огибающей, RD её форма. По каналам нота, период тона, громкость (штриховка — огибающая), микшер: T тон, N шум, E огибающая; новая нота подсвечивает полосу. Внизу период шума, период и форма огибающей.",
+    },
+    uk: {
+      title: "Аналізатор",
+      spectrum: "Звук, розкладений на смуги частот: найнижчі ліворуч, найвищі праворуч, з кроком, як вухо чує висоту. Стовпчик — гучність своєї смуги в децибелах; сегмент над ним ненадовго затримується на недавньому піку.",
+      bars: "Ті самі смуги, що й у спектра, суцільними стовпчиками в одному градієнті теми: стовпчик — гучність своєї смуги, низькі ноти ліворуч, високі праворуч.",
+      scope: "Осцилограф: форма звукової хвилі (обидва канали разом) точками Брайля, зупинена на переході через нуль угору. Висота підлаштовується під гучність, тож видно й тихі місця.",
+      vu: "VU-метр: гучність лівого (L) і правого (R) каналів — середньоквадратична, у децибелах, зі стрілковою інерцією; тонка мітка — недавній пік. Шкала — в дБ нижче повної.",
+      stars: "Зоряне поле, що летить під музику: гучніше — швидше, бас штовхає вперед. Для настрою.",
+      pattern: "Патерн, що грає, як його показує трекер: рядки згори вниз, поточний посередині, канали поруч. MOD і XM: нота, інструмент, колонка гучності XM, ефект із вихідним кодом (A0F). AY-музика — як у Vortex Tracker: на рядок період обвідної і шум, на канал нота, семпл, форма обвідної (F — вимкнена), орнамент, гучність, далі ефект: номер, затримка, параметр.",
+      channels: "Смуга на канал: наскільки він гучний (трекерний модуль — пік каналу в децибелах; AY-музика — гучність від 0 до 15, обвідна — постійний високий рівень), тонка мітка — недавній пік; нова нота підсвічує смугу. Поруч канал із нотою та інструментом (в AY — літера, нота і гучність із чипа).",
+      piano: "AY-музика на клавіатурі у 8 октав, від C1 до B8: нота кожного каналу світиться своїм кольором, яскравіше — гучніше; обвідна, що звучить як тон («бузер»-бас), підсвічує ноту свого циклу. Згори ноти й гучності каналів (E — обвідна), знизу октави.",
+      registers: "14 регістрів чипа AY у шістнадцятковому вигляді, щойно змінені — яскраво: R0-R5 періоди тону A, B, C, R6 шум, R7 мікшер, R8-RA гучності, RB-RC період обвідної, RD її форма. По каналах нота, період тону, гучність (штрихування — обвідна), мікшер: T тон, N шум, E обвідна; нова нота підсвічує смугу. Унизу період шуму, період і форма обвідної.",
     },
   };
   HELP.ua = HELP.uk;                    // the country code is a common mistake for the language
   // The O key options, in the page's language.
   const OPTIONS = {
-    en: { title: "Options", gapless: "Gapless playback", spectrum: "Analyzer", mode: "Analyzer mode", theme: "Analyzer theme",
+    en: { title: "Options", machine: "AY machine", chip: "AY chip", stereo: "AY stereo", gapless: "Gapless playback", spectrum: "Analyzer", mode: "Analyzer mode", theme: "Analyzer theme",
       on: "on", off: "off", shown: "shown", hidden: "hidden", na: "not available",
       keys: "↑↓ select   ←→ Space change   O Esc close" },
-    ru: { title: "Настройки", gapless: "Бесшовное воспроизведение", spectrum: "Анализатор", mode: "Режим анализатора", theme: "Тема анализатора",
+    ru: { title: "Настройки", machine: "Машина для AY", chip: "Чип AY", stereo: "Стерео AY", gapless: "Бесшовное воспроизведение", spectrum: "Анализатор", mode: "Режим анализатора", theme: "Тема анализатора",
       on: "вкл", off: "выкл", shown: "показан", hidden: "скрыт", na: "недоступно",
       keys: "↑↓ выбор   ←→ пробел изменить   O Esc закрыть" },
-    uk: { title: "Налаштування", gapless: "Безшовне відтворення", spectrum: "Аналізатор", mode: "Режим аналізатора", theme: "Тема аналізатора",
+    uk: { title: "Налаштування", machine: "Машина для AY", chip: "Чип AY", stereo: "Стерео AY", gapless: "Безшовне відтворення", spectrum: "Аналізатор", mode: "Режим аналізатора", theme: "Тема аналізатора",
       on: "увімк", off: "вимк", shown: "показано", hidden: "приховано", na: "недоступно",
       keys: "↑↓ вибір   ←→ пробіл змінити   O Esc закрити" },
   };
@@ -131,11 +182,16 @@
     { id: "scope", name: "Scope", rows: 8 },
     { id: "vu", name: "VU", rows: 8 },
     { id: "stars", name: "Stars", rows: 8 },
-    // tracker music only (a module playing through the engine): what it plays, as a
-    // tracker shows it
-    { id: "pattern", name: "Pattern", rows: 8, tracker: true },
-    { id: "channels", name: "Channels", rows: 8, tracker: true },
+    // tracker modules (MOD, XM, S3M, IT) and AY music only, through the engine: what they
+    // play, as a tracker shows it
+    { id: "pattern", name: "Pattern", rows: 8, only: ["tracker", "ay"] },
+    { id: "channels", name: "Channels", rows: 8, only: ["tracker", "ay"] },
+    // AY music only: the chips' registers, frame by frame
+    { id: "piano", name: "Piano", rows: 8, only: ["ay"] },
+    { id: "registers", name: "Registers", rows: 8, only: ["ay"] },
   ];
+  // whether a mode shows for this kind of music ("tracker", "ay", "" for the rest)
+  const fits = (v, kind) => !v.only || v.only.includes(kind);
 
   // Color themes of the spectrum analyzer, switched with T (Shift+T back). A theme
   // colors each line of segments by its height f (0 at the bottom .. 1 at the top):
@@ -209,8 +265,8 @@
    labels beside it (the negative margins keep its line one line high: it reaches into
    the blank lines around); the level and the held peak laid over it. The track itself
    never moves or resizes, so its dots stand still. */
-.tp-win .tp-vu { display: inline-block; vertical-align: top; position: relative; height: 1.35lh;
-  margin: -.175lh 0; background-image: radial-gradient(rgb(255 255 255 / .6) 40%, transparent 45%);
+.tp-win .tp-vu { display: inline-block; vertical-align: top; position: relative; height: 1.7lh;
+  margin: -.35lh 0; background-image: radial-gradient(rgb(255 255 255 / .6) 40%, transparent 45%);
   background-size: .25em .25em; }
 .tp-win .tp-vu > span { position: absolute; top: 0; bottom: 0; }
 .tp-win .tp-gap { display: inline-block; vertical-align: top; line-height: var(--tp-gap, .3em); }
@@ -299,9 +355,19 @@
   const PACE = 120;                     // seconds of compressed audio kept ahead
   const CHUNK = 512 * 1024;             // bytes per range request: about 20 s at 192 kbps
   // tracker modules: small, downloaded whole, rendered by the engine (no <audio> fallback)
-  const TRACKER = /\.(mod|xm|s3m|it)$/i;
+  const TRACKER = /\.(mod|xm|s3m|it|pt3|ts|pt2|stc)$/i;
+  const AY = /\.(pt3|ts|pt2|stc)$/i;
+  // the format the engine is told for AY music whose file doesn't say it (audiocore's ay::Format)
+  const ayFormat = (url) => (/\.pt2$/i.test(pathOf(url)) ? 1 : /\.stc$/i.test(pathOf(url)) ? 2 : 0);                 // AY music: it depends on the machine it plays as
+  // the machines AY music plays as (audiocore's ay::Machine, in its order)
+  const MACHINES = [{ id: "pentagon", name: "Pentagon" }, { id: "spectrum128", name: "Spectrum 128" }];
+  const MACHINES_RATE = [3500000 / 71680, 50];   // their frame rates: the songs' tempo
+  // the chip and the stereo layout of AY music (audiocore's ay::Chip, ay::Stereo, in order)
+  const CHIPS = [{ id: "ay", name: "AY-3-8910" }, { id: "ym", name: "YM2149" }];
+  const STEREOS = ["abc", "acb", "mono"]
+    .map((id) => ({ id, name: id === "mono" ? "Mono" : id.toUpperCase() }));
   const pathOf = (url) => { try { return new URL(url, global.location.href).pathname; } catch { return ""; } };
-  function wasmAudio(cfg) {             // cfg: { wasm, worklet, silence, gapless, next(), fail() }
+  function wasmAudio(cfg) {             // cfg: { wasm, worklet, silence, gapless, machine, chip, stereo, next(), fail() }
     const ev = new EventTarget();
     const fire = (type) => ev.dispatchEvent(new Event(type));
     const AC = global.AudioContext || global.webkitAudioContext;
@@ -431,7 +497,7 @@
       const url = cfg.next();
       if (!url) return;
       next = track(url, 0);
-      post({ t: "open", id: next.id, trim: 0, kind: next.kind });
+      post({ t: "open", id: next.id, trim: 0, kind: next.kind, machine: cfg.machine, format: ayFormat(next.url) });
       post({ t: "next", id: next.id });
       pump(next, 0);
     }
@@ -439,20 +505,50 @@
     // The worklet sends a module's patterns once and, as it renders, its rows and ticks
     // (audiocore's event words); they are applied as the sound leaves the speakers, the
     // output latency later, so the views keep time with what is heard.
-    const ROW = 1, CHANNELS = 2;              // event word tags (the top 4 bits)
+    const ROW = 1, CHANNELS = 2, REGS = 3;    // event word tags (the top 4 bits)
     const viewOf = (t) => t.view || (t.view = {
       pat: null,                              // the patterns (MOD, XM), see patterns()
       pattern: -1, row: -1,                   // where the song is
       order: -1,                              // its position in the order list (a guess)
       channels: 0, vols: [], hits: [],        // per channel: volume 0..1, when (re)struck (ms)
       notes: [], instrs: [],                  // per channel: the last note and instrument
+      chips: 0, regs: null,                   // AY music: the chips' registers 0..13 (14 a chip)
+      changed: [], shapes: [], shaped: [],    // when each register last changed (ms); per chip
+                                              // the envelope's last shape, when it was written
       queue: [],                              // [when (ms), words] not applied yet
     });
+    // AY music (audiocore's aypattern::Patterns, kind 3): the same head, then per row and
+    // chip 4 bytes (flags: 1 an envelope period, 2 a noise; the period, LE; the noise) and
+    // its 3 cells of 8 bytes: note, sample, envelope, ornament, volume, effect, delay,
+    // parameter.
+    function ayPatterns(b, count, ch) {
+      const chips = ch / 3, rowLen = chips * 28;
+      const norders = b[4] | (b[5] << 8), orders = Array.from(b.subarray(6, 6 + norders));
+      const rows = [], off = [];
+      let at = 6 + norders;
+      for (let p = 0; p < count && at + 2 <= b.length; p++) {
+        const r = b[at] | (b[at + 1] << 8);
+        rows.push(r);
+        off.push(at + 2);
+        at += 2 + r * rowLen;
+      }
+      const base = (p, r, chip) => off[p] + r * rowLen + chip * 28;
+      return {
+        kind: "ay", channels: ch, chips, rows, orders,
+        cell: (p, r, c) => { const i = base(p, r, (c / 3) | 0) + 4 + (c % 3) * 8; return b.subarray(i, i + 8); },
+        // the chip's envelope period and noise set on the row (null: not set)
+        head: (p, r, chip) => {
+          const i = base(p, r, chip);
+          return { env: b[i] & 1 ? b[i + 1] | (b[i + 2] << 8) : null, noise: b[i] & 2 ? b[i + 3] : null };
+        },
+      };
+    }
     // The byte form of audiocore's pattern::Patterns: kind, channels, count (u16), the
     // order list (u16 length, a byte each), then per pattern its rows (u16) and 5 bytes a
     // cell: note, instrument, volume, effect, parameter.
     function patterns(buf) {
       const b = new Uint8Array(buf), count = b[2] | (b[3] << 8), ch = b[1];
+      if (b[0] === 3) return ayPatterns(b, count, ch);
       const norders = b[4] | (b[5] << 8), orders = Array.from(b.subarray(6, 6 + norders));
       const rows = [], off = [];
       let at = 6 + norders;
@@ -502,6 +598,21 @@
               if (x & 0x80) v.hits[c] = now;
             }
             i += 1 + Math.ceil(n / 4);
+          } else if (tag === REGS) {
+            // the AY chips' registers of a frame; 13 is 0xFF when the shape was not
+            // written (a write restarts the envelope)
+            const n = w & 0xff, len = 14 * n;
+            if (v.chips !== n) Object.assign(v, { chips: n, regs: new Uint8Array(len), changed: [], shapes: [], shaped: [] });
+            for (let k = 0; k < len; k++) {
+              const x = (ev[i + 1 + (k >> 2)] >>> (8 * (k & 3))) & 0xff, r = k % 14, c = (k / 14) | 0;
+              if (r === 13) {
+                if (x !== 0xff) { v.shapes[c] = x; v.shaped[c] = now; v.changed[k] = now; }
+                continue;
+              }
+              if (v.regs[k] !== x) v.changed[k] = now;
+              v.regs[k] = x;
+            }
+            i += 1 + Math.ceil(len / 4);
           } else break;                        // unknown: the rest can't be read
         }
       }
@@ -530,7 +641,7 @@
         // a seek: the byte for that time (constant bitrate), and the end cut kept exact
         const offset = at && from ? Math.floor(from.start + (at / duration(from)) * (from.size - from.start)) : 0;
         if (cur.kind === "mod") {
-          post({ t: "open", id: cur.id, kind: "mod" });
+          post({ t: "open", id: cur.id, kind: "mod", machine: cfg.machine, format: ayFormat(cur.url) });
           if (at) { post({ t: "seek", id: cur.id, at }); cur.seeking = true; }
           post({ t: "play", id: cur.id });
           pump(cur, 0);
@@ -628,6 +739,32 @@
         post({ t: "gapless", on: cfg.gapless });
         if (on) preload(); else { stop(next); next = null; }
       },
+      // the machine AY music plays as (an index of MACHINES): a piece playing starts
+      // again on the new one at the same place in the song (the tempo changes with it), a
+      // preloaded one is loaded again
+      // the chip and the stereo layout of AY music (indexes of CHIPS, STEREOS): at once
+      get ayChip() { return cfg.chip; },
+      set ayChip(c) { cfg.chip = c; post({ t: "ay", chip: cfg.chip, stereo: cfg.stereo }); },
+      get ayStereo() { return cfg.stereo; },
+      set ayStereo(s) { cfg.stereo = s; post({ t: "ay", chip: cfg.chip, stereo: cfg.stereo }); },
+      get ayMachine() { return cfg.machine; },
+      set ayMachine(m) {
+        const old = MACHINES_RATE[cfg.machine];
+        cfg.machine = m;
+        if (next && AY.test(pathOf(next.url))) { stop(next); next = null; preload(); }
+        if (cur && AY.test(pathOf(cur.url)) && !ended) {
+          const at = (cur.base + cur.frames / ctx.sampleRate) * old / MACHINES_RATE[m], file = cur.file;
+          stop(cur);
+          cur = track(cur.url, at);
+          cur.file = file;                        // the bytes are kept: nothing to download
+          post({ t: "open", id: cur.id, kind: "mod", machine: m, format: ayFormat(cur.url) });
+          if (at) { post({ t: "seek", id: cur.id, at }); cur.seeking = true; }
+          post({ t: "play", id: cur.id });
+          pump(cur, 0);                            // (a pause stays: it is the worklet's own)
+          fire("durationchange");
+          fire("timeupdate");
+        }
+      },
       play() {
         if (ended && cur) start(cur.url, 0);
         paused = false;
@@ -662,6 +799,7 @@
       removeEventListener: (...a) => ev.removeEventListener(...a),
     };
     post({ t: "pause" });
+    post({ t: "ay", chip: cfg.chip, stereo: cfg.stereo });
     return api;
   }
 
@@ -675,7 +813,9 @@
     const W = o.width;
     const lang = (o.lang || doc.documentElement.lang || "en").toLowerCase().split("-")[0];
     const help = HELP[lang] || HELP.en;
-    let helpShown = false;                 // the H key: the help instead of the key line
+    const vizHelp = VIZ_HELP[lang] || VIZ_HELP.en;
+    let helpShown = false;                 // the H key: the help instead of the key line;
+                                           // "viz": Shift+H, what the analyzer's mode shows
     let optsShown = false, optsAt = 0;     // the O key: the options instead of it, the row picked
     const BROWSER = browserName();
     let cur = -1;
@@ -693,6 +833,9 @@
       // the visitor's choice from the options (cookie) over the page's default
       wasm: o.engine.wasm, worklet: o.engine.worklet, silence: o.engine.silence,
       gapless: readCookie(o.gaplessCookie) ? readCookie(o.gaplessCookie) === "1" : o.gapless,
+      machine: Math.max(0, MACHINES.findIndex((m) => m.id === (readCookie(o.ayMachineCookie) || o.ayMachine))),
+      chip: Math.max(0, CHIPS.findIndex((c) => c.id === (readCookie(o.ayChipCookie) || o.ayChip))),
+      stereo: Math.max(0, STEREOS.findIndex((x) => x.id === (readCookie(o.ayStereoCookie) || o.ayStereo))),
       next: () => (cur + 1 < links.length ? links[cur + 1].href : null),
       fail: () => {
         audio = new Audio();
@@ -822,8 +965,8 @@
         ...(spec.on && spec.shown ? [`<span class="tp-specbox">${gapLine(gaps()[0])}\n<span class="tp-specin" style="line-height:${spec.lineHeight()}em">${spec.draw().map((l) =>
           `<span class="tp-fr">║</span> <span class="tp-spec">${l}</span> <span class="tp-fr">║</span>`).join("\n")}</span>\n${gapLine(gaps()[1])}</span>`] : []),
         // above the help or the options their title; for a second after T, the theme's name
-        sepWith(helpShown ? help.title : optsShown ? optsText.title : "",
-          spec.on && spec.shown && spec.named ? spec.flash : "", helpShown ? "KeyH" : optsShown ? "KeyO" : ""),
+        sepWith(helpShown === "viz" ? `${vizHelp.title}: ${spec.viz.name}` : helpShown ? help.title : optsShown ? optsText.title : "",
+          spec.on && spec.shown && spec.named ? spec.flash : "", helpShown || optsShown ? "Escape" : ""),
         // Esc is in the help: the line has no room left for it next to O
         ...(helpShown ? helpRows() : optsShown ? optsRows() : [row(...keys(["Spc", "next", "Space"], ["P", "prev", "KeyP"],
           ["←→↑↓", "seek", ["ArrowLeft", "ArrowRight", "ArrowUp", "ArrowDown"]], ["S", "pause", "KeyS"],
@@ -848,11 +991,12 @@
       theme: [readCookie(o.spectrumThemeCookie), o.spectrumTheme]
         .map((id) => THEMES.findIndex((t) => t.id === id)).find((i) => i >= 0) ?? 0,
       // the V key: the remembered mode, else the option's, else the spectrum; tracker
-      // music has a choice of its own (the channels by default)
-      mode: [readCookie(o.visualizerCookie), o.visualizer]
-        .map((id) => VISUALIZERS.findIndex((v) => v.id === id)).find((i) => i >= 0) ?? 0,
-      trackerMode: [readCookie(o.trackerVisualizerCookie), o.trackerVisualizer]
-        .map((id) => VISUALIZERS.findIndex((v) => v.id === id)).find((i) => i >= 0) ?? 0,
+      // modules and AY music have choices of their own (the channels, the piano)
+      modes: Object.fromEntries([["", o.visualizerCookie, o.visualizer],
+        ["tracker", o.trackerVisualizerCookie, o.trackerVisualizer],
+        ["ay", o.ayVisualizerCookie, o.ayVisualizer]].map(([kind, cookie, id]) => [kind,
+        [readCookie(cookie), id].map((x) => VISUALIZERS.findIndex((v) => v.id === x && fits(v, kind)))
+          .find((i) => i >= 0) ?? 0])),
       rows: o.spectrumRows,
       // a bar is 2 columns, bars 1 apart: as many as fit the inner width (23 at 70),
       // so the spectrum lines up with the text above it, edge to edge
@@ -867,11 +1011,10 @@
       dt: 0,                                // seconds since the last frame (0 before the first)
       ctx: null, an: null, anL: null, anR: null, data: null, wave: null, waveL: null, waveR: null,
       raf: 0, last: 0,
-      // the module's choice while one plays; a tracker mode never shows for MP3
+      // the choice for what plays; a mode only for some music never shows for the rest
       get viz() {
-        if (moduleOn()) return VISUALIZERS[this.trackerMode];
-        const v = VISUALIZERS[this.mode];
-        return v.tracker ? VISUALIZERS[0] : v;
+        const v = VISUALIZERS[this.modes[playing()]];
+        return fits(v, playing()) ? v : VISUALIZERS[0];
       },
       lines() { return this.viz.rows || this.rows; },
       // every mode fills the height of the spectrum's thin lines
@@ -919,8 +1062,13 @@
       }
       return out;
     }
-    // a module is playing through the engine: the tracker modes have something to show
-    const moduleOn = () => !!audio.tracker && cur >= 0 && TRACKER.test(pathOf(links[cur].href));
+    // what is playing through the engine, for the modes only some music has: "tracker"
+    // (MOD, XM, S3M, IT), "ay" (AY music), else "" (MP3, or no engine)
+    const playing = () => {
+      if (!audio.tracker || cur < 0) return "";
+      const path = pathOf(links[cur].href);
+      return AY.test(path) ? "ay" : TRACKER.test(path) ? "tracker" : "";
+    };
     // A cell as its tracker shows it: note (C-0 is 1; 255 a key-off), instrument, the XM
     // volume column, the effect with its code.
     const NOTE = ["C-", "C#", "D-", "D#", "E-", "F-", "F#", "G-", "G#", "A-", "A#", "B-"];
@@ -933,6 +1081,109 @@
     // the dim parts (empty cells, separators, row numbers) in the frame's color
     const dim = (t) => `<span class="tp-fr">${esc(t)}</span>`;
     const blankLines = (n) => Array.from({ length: n }, () => " ".repeat(COLS));
+    // AY music: notes are named for the Spectrum's AY clock (1.7734 MHz), the one the
+    // trackers' note tables are made for, whatever machine plays them
+    const AY_CLOCK = 1773400, LOW = 24;       // the keyboard from C1 (MIDI 24), 8 octaves
+    const BLACK = [0, 1, 0, 1, 0, 0, 1, 0, 1, 0, 1, 0];
+    const whiteAt = (m) => { let k = 0; for (let x = LOW; x < m; x++) if (!BLACK[x % 12]) k++; return k; };
+    const midiOf = (hz) => (hz > 0 ? Math.round(69 + 12 * Math.log2(hz / 440)) : -1);
+    const fmtMidi = (m) => (m < 0 ? "···" : NOTE[m % 12] + ((m / 12 | 0) - 1));
+    // the envelope's 16 shapes as text (ASCII and Latin-1: one column in every font)
+    const SHAPES = ["\\___", "\\___", "\\___", "\\___", "/___", "/___", "/___", "/___",
+      "\\\\\\\\", "\\___", "\\/\\/", "\\¯¯¯", "////", "/¯¯¯", "/\\/\\", "/___"];
+    // Every channel of the AY chips playing: its note (from the tone period), what the
+    // mixer lets through, its volume or the envelope, the note of the envelope's cycle
+    // when it repeats ("buzzer"), how loud it is (0..1), its color in the theme.
+    function ayChannels(v) {
+      const out = [], hues = v.chips > 1 ? [0.15, 0.5, 0.85, 0.32, 0.67, 1] : [0.3, 0.65, 1];
+      for (let chip = 0; chip < v.chips; chip++) {
+        const r = v.regs.subarray(14 * chip, 14 * chip + 14), shape = (v.shapes[chip] ?? 0) & 15;
+        const ep = r[11] | (r[12] << 8);
+        for (let c = 0; c < 3; c++) {
+          const period = r[2 * c] | ((r[2 * c + 1] & 15) << 8);
+          const tone = !((r[7] >> c) & 1), noise = !((r[7] >> (c + 3)) & 1);
+          const vol = r[8 + c] & 15, env = !!(r[8 + c] & 16);
+          // a repeating envelope is a tone of its own: a saw's cycle 256 periods of the
+          // clock, a triangle's 512
+          const cycle = [8, 12].includes(shape) ? 256 : [10, 14].includes(shape) ? 512 : 0;
+          const buzz = env && cycle && ep ? midiOf(AY_CLOCK / (cycle * ep)) : -1;
+          const sounds = (tone || noise || buzz >= 0) && (vol || env);
+          out.push({
+            name: "ABC"[c], tone: tone && sounds, noise, env, vol, period,
+            note: tone && period ? midiOf(AY_CLOCK / (16 * period)) : -1, buzz: sounds ? buzz : -1,
+            level: sounds ? (env ? 1 : vol / 15) : 0, hue: hues[3 * chip + c],
+          });
+        }
+      }
+      return out;
+    }
+    // An AY cell as Vortex Tracker shows it: the note (C-1 is 1, a rest R--), then the
+    // sample (0-9A-V), envelope shape (F: off), ornament and volume, then the effect
+    // (number, delay, parameter); "·" for nothing.
+    const B32 = "0123456789ABCDEFGHIJKLMNOPQRSTUV";
+    const ayNote = (x) => (!x ? "···" : x === 255 ? "R--" : NOTE[(x - 1) % 12] + (((x - 1) / 12 | 0) + 1));
+    const ayCell = (c) => [ayNote(c[0]),
+      (c[1] ? B32[(c[1] - 1) & 31] : "·") + (!c[2] ? "·" : c[2] === 16 ? "F" : c[2].toString(16).toUpperCase())
+        + (c[3] ? ((c[3] - 1) & 15).toString(16).toUpperCase() : "·") + (c[4] ? c[4].toString(16).toUpperCase() : "·"),
+      c[5] ? c[5].toString(16).toUpperCase() + (c[6] & 15).toString(16).toUpperCase() + hex2(c[7]) : "····"];
+    // the pattern playing, as Vortex Tracker shows it: per row and chip the envelope
+    // period and the noise set there, then its channels; as many columns as fit (in a
+    // font made smaller down to 0.6), the current row in the middle, the neighbours in
+    // the order list dimmed
+    function ayPattern(s, n, v) {
+      const p = v.pat, at = v.pattern, now = v.row;
+      if (at < 0 || at >= p.rows.length) return blankLines(n);
+      const forms = [(c) => ayCell(c), (c) => ayCell(c).slice(0, 2), (c) => ayCell(c).slice(0, 1)];
+      const cellW = (f) => f(new Uint8Array(8)).join(" ").length;
+      const need = (f) => 3 + p.chips * 8 + p.channels * (1 + cellW(f));
+      const form = forms.find((f) => need(f) * 0.6 <= COLS) || forms[2];
+      const scale = Math.min(1, COLS / need(form));
+      const o = p.orders, valid = (q) => q !== undefined && q < p.rows.length;
+      const before = v.order > 0 && valid(o[v.order - 1]) ? o[v.order - 1] : -1;
+      const after = v.order >= 0 && valid(o[v.order + 1]) ? o[v.order + 1] : -1;
+      const mid = Math.floor((n - 1) / 2), out = [];
+      for (let l = 0; l < n; l++) {
+        let r = now + l - mid, q = at;
+        if (r < 0 && before >= 0) { q = before; r += p.rows[before]; }
+        else if (r >= p.rows[at] && after >= 0) { r -= p.rows[at]; q = after; }
+        if (r < 0 || r >= p.rows[q]) { out.push(" ".repeat(COLS)); continue; }
+        const cur = q === at && r === now, near = q !== at, color = s.color(cur ? 1 : 0.5);
+        const paint = (t) => (near || /^[·]+$/.test(t) ? dim(t) : span(color, t));
+        let html = cur ? span(color, hex2(r) + "►") : dim(hex2(r) + " ");
+        for (let chip = 0; chip < p.chips; chip++) {
+          const h = p.head(q, r, chip);
+          html += dim("│") + paint(h.env === null ? "····" : h.env.toString(16).toUpperCase().padStart(4, "0"))
+            + " " + paint(h.noise === null ? "··" : hex2(h.noise));
+          for (let c = 3 * chip; c < 3 * chip + 3; c++) html += dim("│") + form(p.cell(q, r, c)).map(paint).join(" ");
+        }
+        out.push(scale < 1
+          ? `<span style="display:inline-block;width:${COLS}ch;text-align:center;white-space:pre"><span style="font-size:${(scale * 100).toFixed(1)}%">${html}</span></span>`
+          : center(html, need(form)));
+      }
+      return out;
+    }
+    // A new note flashes its channel's bar (Channels, Registers): a channel at one level
+    // (a held envelope, a "buzzer" bass) still shows its notes. Short and falling fast
+    // (150 ms, squared), so notes a tenth of a second apart still pulse instead of
+    // keeping the bar lit. The style for the bar's fill ("" when not lit).
+    function noteFlash(v, c, t) {
+      const k = Math.max(0, 1 - (t - (v.hits[c] ?? -1e9)) / 150) ** 2;
+      return k > 0 ? `filter:brightness(${(1 + 0.8 * k).toFixed(2)}) saturate(${(1 - 0.4 * k).toFixed(2)});` : "";
+    }
+    // the theme across a bar, left to right (the filled part shows the colors of its place)
+    const barGrad = (s) => `linear-gradient(to right, ${Array.from({ length: 9 }, (_, i) => s.color(i / 8)).join(", ")})`;
+    // the channels' notes in a line, each in its color (a chip's channels apart)
+    function ayLegend(s, chs) {
+      let html = "", len = 0;
+      chs.forEach((c, i) => {
+        if (i) { const sep = i % 3 ? "  " : " │ "; html += dim(sep); len += sep.length; }
+        const note = c.tone ? fmtMidi(c.note) : c.buzz >= 0 ? fmtMidi(c.buzz) : c.noise && c.level ? "nse" : "···";
+        const text = `${note.padEnd(4)}${c.env ? "E" : c.vol.toString(16).toUpperCase()}`;
+        html += span(s.color(c.hue), c.name) + " " + (c.level ? span(s.color(c.hue), text) : dim(text));
+        len += 2 + text.length;
+      });
+      return center(html, len);
+    }
     const DRAW = {
       // LED bars of "▂▂" segments with peak hold
       spectrum(s, n) {
@@ -1034,6 +1285,7 @@
       // the XM volume, the effect); a format without patterns (S3M, IT) shows its channels
       pattern(s, n) {
         const v = audio.tracker();
+        if (v && v.pat && v.pat.kind === "ay") return ayPattern(s, n, v);
         if (!v || !v.pat) return DRAW.channels(s, n);
         const p = v.pat, ch = p.channels, at = v.pattern, now = v.row;
         if (at < 0 || at >= p.rows.length) return blankLines(n);
@@ -1103,6 +1355,17 @@
           else if (t - fx.cht[c] > SPEC.HOLD * 1000) fx.chp[c] = Math.max(fx.chv[c], fx.chp[c] - s.dt * 0.5);
         }
         const struck = (c) => t - (v.hits[c] || -1e9) < 120;
+        // AY music: the channel's letter (with the chip's number under TurboSound), its
+        // note and volume from the registers; tracker modules: the number, the last note
+        // and instrument
+        const ay = v.chips ? ayChannels(v) : null;
+        const nameOf = (c) => {
+          if (ay && ay[c]) {
+            const a = ay[c], note = a.tone ? fmtMidi(a.note) : a.buzz >= 0 ? fmtMidi(a.buzz) : a.noise && a.level ? "nse" : "···";
+            return [(v.chips > 1 ? String((c / 3 | 0) + 1) : " ") + a.name, `${note.padEnd(4)}${a.env ? "E" : a.vol.toString(16).toUpperCase()} `];
+          }
+          return [String(c + 1).padStart(2, "0"), `${v.notes[c] ? fmtNote(v.notes[c]) : "···"} ${fmtInstr(v.instrs[c] || 0)}`];
+        };
         const h = n / ch, gap = Math.min(0.35, h * 0.25);   // lines per channel, between bars
         // labels as big as the bars allow: whole ones from a line, the number alone when thin
         const scale = Math.min(1, h / 0.9), full = scale >= 0.75, label = full ? 10 : 3, bw = COLS - label;
@@ -1113,8 +1376,8 @@
             const y0 = c * h + gap / 2, y1 = (c + 1) * h - gap / 2, mid = (y0 + y1) / 2;
             // the label on the line with the middle of its bar, centred on it
             if (Math.floor(mid) === l && scale >= 0.35) {
-              const head = `${String(c + 1).padStart(2, "0")}`;
-              const text = full ? `${head} ${v.notes[c] ? fmtNote(v.notes[c]) : "···"} ${fmtInstr(v.instrs[c] || 0)}` : head;
+              const [head, rest] = nameOf(c);
+              const text = full ? `${head} ${rest}` : head;
               // a silent channel (its last note played out) shows that note dimmed
               const quiet = fx.chv[c] < 0.02;
               const html = full
@@ -1129,11 +1392,122 @@
             // the dots keep their places across the lines a bar spans
             bars += `<span class="tp-cbt" style="${box}width:${bw}ch;background-position:0 ${(y0 - l - top).toFixed(3)}lh"></span>`;
             const fill = fx.chv[c] * bw, pk = Math.min(bw, fx.chp[c] * bw);
-            if (fill > 0.02) bars += `<span style="${box}width:${fill.toFixed(2)}ch;background:${grad};background-size:${bw}ch 100%"></span>`;
+            const lit = noteFlash(v, c, t);
+            if (fill > 0.02) bars += `<span style="${box}width:${fill.toFixed(2)}ch;background:${grad};background-size:${bw}ch 100%;${lit}"></span>`;
             if (pk > fill + 0.5) bars += `<span style="${box}left:${(pk - 0.5).toFixed(2)}ch;width:.5ch;background:${s.color(pk / bw)}"></span>`;
           }
           return `<span class="tp-cl" style="width:${label}ch">${labels}</span><span class="tp-cb" style="width:${bw}ch">${bars}</span>`;
         });
+      },
+      // AY music: a keyboard of the 8 octaves the trackers play (C1..B8), each channel's
+      // note lit in a color of its own, brighter the louder it is (an envelope's "buzzer"
+      // bass at the note of its cycle); a line of the channels' notes above, the octaves
+      // below
+      piano(s, n) {
+        const v = audio.tracker();
+        if (!v || !v.chips) return blankLines(n);
+        const chs = ayChannels(v), whites = 56, kw = COLS / whites;
+        // the key lit for each note, by the loudest channel on it
+        const lit = new Map();
+        for (const c of chs) {
+          for (const m of [c.tone ? c.note : -1, c.buzz]) {
+            if (m < LOW || m > LOW + 95 || !c.level) continue;
+            if (!lit.has(m) || lit.get(m).level < c.level) lit.set(m, c);
+          }
+        }
+        const fill = (m, base) => {
+          const c = lit.get(m);
+          return c ? `color-mix(in srgb, ${s.color(c.hue)} ${Math.round(40 + 60 * c.level)}%, ${base})` : base;
+        };
+        const key = (left, width, bg) => `<span style="top:0;height:100%;left:${left.toFixed(2)}ch;width:${width.toFixed(2)}ch;background:${bg}"></span>`;
+        const keys = (black) => {
+          let html = "";
+          for (let m = LOW; m < LOW + 96; m++) {
+            if (!BLACK[m % 12]) html += key(whiteAt(m) * kw + 0.06, kw - 0.12, fill(m, "#e8e8e8"));
+          }
+          if (black) {
+            for (let m = LOW; m < LOW + 96; m++) {
+              if (BLACK[m % 12]) html += key(whiteAt(m + 1) * kw - kw * 0.32, kw * 0.64, fill(m, "#181818"));
+            }
+          }
+          return `<span class="tp-cb" style="width:${COLS}ch">${html}</span>`;
+        };
+        // the octaves under their C keys
+        const oct = new Array(COLS).fill(" ");
+        for (let m = LOW; m < LOW + 96; m += 12) oct[Math.min(COLS - 1, Math.round(whiteAt(m) * kw + kw / 2 - 0.5))] = String((m / 12 | 0) - 1);
+        const out = [ayLegend(s, chs)];
+        for (let l = 1; l < n - 1; l++) out.push(keys(l <= Math.round((n - 2) * 0.6)));
+        out.push(dim(oct.join("")));
+        return out;
+      },
+      // AY music: the chips' registers as the scene's tools show them, the ones just
+      // changed bright; under them per channel its note, tone period, volume (a bar; an
+      // envelope striped), the mixer (tone, noise, envelope); the noise, the envelope's
+      // period and shape
+      registers(s, n) {
+        const v = audio.tracker();
+        if (!v || !v.chips) return blankLines(n);
+        const t = global.performance.now(), chs = ayChannels(v);
+        const fresh = (k) => t - (v.changed[k] || -1e9) < 150;
+        const hexLine = (chip, label) => {
+          const r = v.regs.subarray(14 * chip, 14 * chip + 14);
+          let html = dim(label);
+          for (let k = 0; k < 14; k++) {
+            const x = k === 13 ? (v.shapes[chip] ?? 0) : r[k];
+            html += " " + span(s.color(fresh(14 * chip + k) ? 1 : 0.45), hex2(x));
+          }
+          return [html, label.length + 42];
+        };
+        // the noise period, the envelope's period and shape: 25 columns, or 14 short
+        const envLine = (chip, short) => {
+          const r = v.regs.subarray(14 * chip, 14 * chip + 14), sh = (v.shapes[chip] ?? 0) & 15;
+          const ep = r[11] | (r[12] << 8), restarted = t - (v.shaped[chip] || -1e9) < 150;
+          const [nl, el] = short ? ["N", " E"] : ["noise ", "  env "];
+          return `${dim(nl)}${span(s.color(0.7), hex2(r[6] & 31))}${dim(el)}${span(s.color(0.7), ep.toString(16).toUpperCase().padStart(4, "0"))}`
+            + ` ${span(s.color(restarted ? 1 : 0.6), SHAPES[sh])}` + (short ? "" : ` ${span(s.color(0.6), sh.toString(16).toUpperCase())}`);
+        };
+        const chLine = (c, bar) => {
+          const lit = noteFlash(v, chs.indexOf(c), t);
+          const quiet = !c.level;
+          const note = c.tone ? fmtMidi(c.note) : c.buzz >= 0 ? fmtMidi(c.buzz) : "···";
+          const flags = (c.tone ? "T" : "·") + (c.noise ? "N" : "·") + (c.env ? "E" : "·");
+          // the volume as the channels' bars are drawn: the dotted track, the level in one
+          // smooth gradient of the theme over the whole width; the envelope striped
+          const fill = (c.env ? 1 : c.vol / 15) * bar, box = "top:22%;height:56%;";
+          const stripes = c.env ? "repeating-linear-gradient(90deg, transparent 0 .4ch, var(--tp-bg, #aaa) .4ch .55ch), " : "";
+          let cellsHtml = `<span class="tp-cb" style="width:${bar}ch"><span class="tp-cbt" style="${box}width:${bar}ch"></span>`;
+          if (fill > 0) {
+            cellsHtml += `<span style="${box}width:${fill.toFixed(2)}ch;background:${stripes}${barGrad(s)};background-size:${stripes ? "auto, " : ""}${bar}ch 100%;${lit}"></span>`;
+          }
+          cellsHtml += "</span>";
+          const head = span(s.color(c.hue), c.name) + " " + (quiet ? dim(note.padEnd(4)) : span(s.color(0.8), note.padEnd(4)));
+          return head + dim(c.period.toString(16).toUpperCase().padStart(3, "0")) + " " + cellsHtml + " "
+            + span(s.color(0.8), c.env ? "E" : c.vol.toString(16).toUpperCase()) + " " + span(s.color(0.6), flags);
+        };
+        const width = (bar) => 1 + 1 + 4 + 3 + 1 + bar + 1 + 1 + 1 + 3;
+        const out = [];
+        if (v.chips === 1) {
+          const [hex, hl] = hexLine(0, "  ");
+          let head = "  ";
+          for (let k = 0; k < 14; k++) head += " R" + k.toString(16).toUpperCase();
+          out.push(center(dim(head), hl), center(hex, hl), " ".repeat(COLS));
+          for (const c of chs) out.push(center(chLine(c, 30), width(30)));
+          out.push(" ".repeat(COLS), center(envLine(0), 25));
+        } else if (v.chips === 2) {
+          // TurboSound: a block of four lines a chip
+          for (let chip = 0; chip < 2; chip++) {
+            const [hex, hl] = hexLine(chip, `AY${chip + 1}`);
+            out.push(center(hex + "  " + envLine(chip, true), hl + 2 + 14));
+            for (const c of chs.slice(3 * chip, 3 * chip + 3)) out.push(center(chLine(c, 30), width(30)));
+          }
+        } else {
+          for (let chip = 0; chip < v.chips; chip++) {
+            const [hex, hl] = hexLine(chip, `AY${chip + 1}`);
+            out.push(center(hex + "  " + envLine(chip, true), hl + 2 + 14));
+          }
+        }
+        while (out.length < n) out.push(" ".repeat(COLS));
+        return out.slice(0, n);
       },
       // a starfield driven by the music: faster when louder, kicked by the bass
       stars(s, n) {
@@ -1177,16 +1551,15 @@
       writeCookie(o.spectrumThemeCookie, THEMES[spec.theme].id);
       specFlash(THEMES[spec.theme].name);
     }
-    // V / Shift+V: the next / previous visualizer, remembered in a cookie for a year; for
-    // tracker music apart (its own cookie), with the tracker modes only there.
+    // V / Shift+V: the next / previous visualizer, remembered in a cookie for a year;
+    // tracker modules and AY music apart (cookies of their own), their modes only there.
     function specMode(back) {
       if (!spec.on) return;
-      const n = VISUALIZERS.length, mod = moduleOn();
+      const n = VISUALIZERS.length, kind = playing();
       let m = VISUALIZERS.indexOf(spec.viz);
-      do m = (m + (back ? n - 1 : 1)) % n; while (VISUALIZERS[m].tracker && !mod);
-      if (mod) spec.trackerMode = m;
-      else spec.mode = m;
-      writeCookie(mod ? o.trackerVisualizerCookie : o.visualizerCookie, spec.viz.id);
+      do m = (m + (back ? n - 1 : 1)) % n; while (!fits(VISUALIZERS[m], kind));
+      spec.modes[kind] = m;
+      writeCookie({ tracker: o.trackerVisualizerCookie, ay: o.ayVisualizerCookie }[kind] || o.visualizerCookie, spec.viz.id);
       specFlash(spec.viz.name);
     }
     function specStart() {
@@ -1251,7 +1624,7 @@
       const id = spec.viz.id;
       spec.dt = dt;
       // the bands feed the spectrum, the bars and the starfield
-      if (!["scope", "vu", "pattern", "channels"].includes(id)) {
+      if (!["scope", "vu", "pattern", "channels", "piano", "registers"].includes(id)) {
         specBands(now, dt);
         const lv = spec.levels.map((l) => l / spec.rows), low = lv.slice(0, 4);
         spec.bass += (low.reduce((a, b) => a + b, 0) / low.length - spec.bass) * Math.min(1, dt * 12);
@@ -1320,6 +1693,8 @@
     // The help: a title line, then each key and what it does, the description wrapped
     // under itself. Without an analyzer its keys are left out.
     function helpRows() {
+      // Shift+H: the analyzer's mode, what it shows (the text follows a change of mode)
+      if (helpShown === "viz") return wrap(vizHelp[spec.viz.id] || "", W - 2).map((t) => row(seg(t, "tp-help")));
       const kw = 12, tw = W - 2 - kw;
       const lines = [];                                       // the title is in the separator
       for (const [k, text] of help.rows) {
@@ -1328,6 +1703,7 @@
       }
       return lines;
     }
+    // H: the help; Shift+H: what the analyzer's mode shows (one closes the other)
     function helpToggle(on = !helpShown) {
       helpShown = on;
       if (on) optsShown = false;
@@ -1352,6 +1728,24 @@
       { label: optsText.theme, can: () => spec.on,
         value: () => `‹ ${THEMES[spec.theme].name} ›`,
         change: (back) => specTheme(back) },
+      { label: optsText.machine, can: () => "ayMachine" in audio,
+        value: () => `‹ ${MACHINES[audio.ayMachine].name} ›`,
+        change: () => {
+          audio.ayMachine = (audio.ayMachine + 1) % MACHINES.length;
+          writeCookie(o.ayMachineCookie, MACHINES[audio.ayMachine].id);
+        } },
+      { label: optsText.chip, can: () => "ayChip" in audio,
+        value: () => `‹ ${CHIPS[audio.ayChip].name} ›`,
+        change: () => {
+          audio.ayChip = (audio.ayChip + 1) % CHIPS.length;
+          writeCookie(o.ayChipCookie, CHIPS[audio.ayChip].id);
+        } },
+      { label: optsText.stereo, can: () => "ayStereo" in audio,
+        value: () => `‹ ${STEREOS[audio.ayStereo].name} ›`,
+        change: (back) => {
+          audio.ayStereo = (audio.ayStereo + (back ? STEREOS.length - 1 : 1)) % STEREOS.length;
+          writeCookie(o.ayStereoCookie, STEREOS[audio.ayStereo].id);
+        } },
     ];
     function optsRows() {
       const list = optsList(), lw = Math.min(40, Math.max(...list.map((x) => x.label.length)));
@@ -1492,15 +1886,14 @@
       }
       const t = e.target.closest("[data-act]");
       // the analyzer (it lets the pointer through to the progress bar under its edge, so
-      // it is found by place): a click is the next mode, Ctrl/Cmd+click the next theme,
-      // with Shift the previous one
+      // it is found by place): a click is the next mode, Shift+click the next theme
       const box = !t && win.querySelector(".tp-specbox");
       if (box) {
         const r = box.getBoundingClientRect();
         if (e.clientX >= r.left && e.clientX < r.right && e.clientY >= r.top && e.clientY < r.bottom) {
           e.preventDefault();
-          if (e.ctrlKey || e.metaKey) specTheme(e.shiftKey);
-          else specMode(e.shiftKey);
+          if (e.shiftKey) specTheme(false);
+          else specMode(false);
           return;
         }
       }
@@ -1512,11 +1905,6 @@
       applyDrag(e.clientX);
     });
     overlay.addEventListener("pointermove", (e) => { if (drag) applyDrag(e.clientX); });
-    // Ctrl+click on a Mac is the context menu: not over the analyzer, where it is the theme
-    overlay.addEventListener("contextmenu", (e) => {
-      const box = win.querySelector(".tp-specbox"), r = box && box.getBoundingClientRect();
-      if (r && e.clientX >= r.left && e.clientX < r.right && e.clientY >= r.top && e.clientY < r.bottom) e.preventDefault();
-    });
     const endDrag = () => { drag = null; };
     overlay.addEventListener("pointerup", endDrag);
     overlay.addEventListener("pointercancel", endDrag);
@@ -1526,7 +1914,7 @@
       // Esc / Backspace close an open panel (help, options) first, then the player
       const back = () => (helpShown ? helpToggle(false) : optsShown ? optsToggle(false) : close());
       return {
-        Space: () => open(cur + 1), KeyP: () => open(cur - 1), KeyS: toggle, KeyA: specToggle, KeyT: () => specTheme(shift), KeyV: () => specMode(shift), KeyH: () => helpToggle(),
+        Space: () => open(cur + 1), KeyP: () => open(cur - 1), KeyS: toggle, KeyA: specToggle, KeyT: () => specTheme(shift), KeyV: () => specMode(shift), KeyH: () => (shift ? spec.on && helpToggle(helpShown === "viz" ? false : "viz") : helpToggle(helpShown !== true)),
         KeyO: () => optsToggle(), Escape: back, Backspace: back,
         Comma: () => seekBy(-10), Period: () => seekBy(10), ArrowLeft: () => seekBy(-10), ArrowRight: () => seekBy(10),
         ArrowUp: () => seekBy(60), ArrowDown: () => seekBy(-60),   // bigger steps, as in mpv

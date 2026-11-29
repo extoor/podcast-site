@@ -74,30 +74,91 @@ fn scan_root(
     dirs.sort();
 
     for dir in dirs {
-        let rel = format!("{}/{dir}", root.prefix);
-        let mut episodes = scan_folder(&root.dir.join(&dir), &rel, base_url, rules, tails)?;
-        if root.artist_folders
-            && let Some(artist) = clean(&dir)
-        {
-            for ep in episodes.iter_mut().filter(|e| e.artist.is_none()) {
-                ep.artist = Some(artist.clone());
+        let path = root.dir.join(&dir);
+        // A folder of folders and no files (a collection of disks, say): each of its
+        // folders is a folder of the site, under its own name; not an artist.
+        let (files, subdirs) = entries(&path)?;
+        if !files && !subdirs.is_empty() {
+            for sub in subdirs {
+                let rel_dir = format!("{dir}/{sub}");
+                add_folder(
+                    root, &rel_dir, &sub, None, base_url, rules, used_slugs, folders, tails,
+                )?;
             }
-        }
-        if episodes.is_empty() {
-            warn(&format!("{rel}: нет аудиофайлов, пропущено"));
             continue;
         }
-        let slug = unique_slug(&slugify(&dir), used_slugs);
-        let total_duration_secs = episodes.iter().filter_map(|e| e.duration_secs).sum();
-        folders.push(Folder {
-            title: clean(&dir).unwrap_or_else(|| slug.clone()),
-            playlist: format!("playlists/dir/{slug}.m3u8"),
-            slug,
-            dir,
-            total_duration_secs,
-            episodes,
-        });
+        let artist = if root.artist_folders {
+            clean(&dir)
+        } else {
+            None
+        };
+        add_folder(
+            root, &dir, &dir, artist, base_url, rules, used_slugs, folders, tails,
+        )?;
     }
+    Ok(())
+}
+
+/// Whether a directory holds files (not hidden), and its folders (sorted).
+fn entries(path: &Path) -> Result<(bool, Vec<String>)> {
+    let mut files = false;
+    let mut dirs = Vec::new();
+    for entry in
+        fs::read_dir(path).with_context(|| format!("не удалось прочитать {}", path.display()))?
+    {
+        let entry = entry?;
+        let Ok(name) = entry.file_name().into_string() else {
+            continue;
+        };
+        if name.starts_with('.') {
+            continue;
+        }
+        let ft = entry.file_type()?;
+        if ft.is_dir() {
+            dirs.push(name);
+        } else if ft.is_file() {
+            files = true;
+        }
+    }
+    dirs.sort();
+    Ok((files, dirs))
+}
+
+/// Scans one folder (`dir`, relative to the library) into the site's folder `title`;
+/// `artist`: for its episodes without one.
+#[allow(clippy::too_many_arguments)]
+fn add_folder(
+    root: &Root,
+    dir: &str,
+    title: &str,
+    artist: Option<String>,
+    base_url: &str,
+    rules: &PodcastRules,
+    used_slugs: &mut HashSet<String>,
+    folders: &mut Vec<Folder>,
+    tails: &mut HashMap<String, String>,
+) -> Result<()> {
+    let rel = format!("{}/{dir}", root.prefix);
+    let mut episodes = scan_folder(&root.dir.join(dir), &rel, base_url, rules, tails)?;
+    if let Some(artist) = artist {
+        for ep in episodes.iter_mut().filter(|e| e.artist.is_none()) {
+            ep.artist = Some(artist.clone());
+        }
+    }
+    if episodes.is_empty() {
+        warn(&format!("{rel}: нет аудиофайлов, пропущено"));
+        return Ok(());
+    }
+    let slug = unique_slug(&slugify(title), used_slugs);
+    let total_duration_secs = episodes.iter().filter_map(|e| e.duration_secs).sum();
+    folders.push(Folder {
+        title: clean(title).unwrap_or_else(|| slug.clone()),
+        playlist: format!("playlists/dir/{slug}.m3u8"),
+        slug,
+        dir: dir.to_owned(),
+        total_duration_secs,
+        episodes,
+    });
     Ok(())
 }
 
@@ -455,18 +516,20 @@ fn module_episode(
             return None;
         }
     };
-    let Some(probe) = tracker::probe(&bytes) else {
+    let Some(probe) = tracker::probe(&bytes, name) else {
         warn(&format!("{rel}: не трекерный модуль, пропущено"));
         return None;
     };
     let podcast = rules.resolve(name, None);
     let song = clean(&probe.name).filter(|t| normalize(t) != normalize(stem(name)));
+    let author = probe.author.as_deref().and_then(clean);
     let (title, artist, tagged) = match song {
-        Some(t) => (t, None, true),
+        Some(t) => (t, author, true),
         None => {
             let parsed = filename::parse(stem(name), podcast.as_deref(), rules);
             let title = clean(&parsed.title).unwrap_or_else(|| name.to_owned());
-            (title, parsed.artist.as_deref().and_then(clean), false)
+            let artist = parsed.artist.as_deref().and_then(clean).or(author);
+            (title, artist, false)
         }
     };
     Some(Episode {
@@ -704,6 +767,42 @@ mod tests {
         let tails = [("b".to_owned(), "Radioshow 20".to_owned())].into();
         match_tagged_siblings(&mut p, &tails);
         assert_eq!(p[0].episodes[1].title, "Preview Radioshow 20");
+    }
+
+    /// A folder of folders (a collection): each of them a folder of the site, not an
+    /// artist; a folder with files: one folder, its name the artist (in such a library).
+    #[test]
+    fn folders_of_folders() {
+        let dir = std::env::temp_dir().join(format!("podscan-nested-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&dir);
+        for f in ["Coll/Disk1/a.mp3", "Coll/Disk2/b.mp3", "Artist/c.mp3"] {
+            let p = dir.join(f);
+            fs::create_dir_all(p.parent().unwrap()).unwrap();
+            fs::write(p, [0u8; 64]).unwrap();
+        }
+        let root = Root {
+            prefix: "ay",
+            dir: &dir,
+            artist_folders: true,
+        };
+        let rules = PodcastRules::default();
+        let folders = scan(&[root], "http://x", &rules).unwrap();
+        let got: Vec<(&str, &str)> = folders
+            .iter()
+            .map(|f| (f.title.as_str(), f.dir.as_str()))
+            .collect();
+        assert_eq!(
+            got,
+            [
+                ("Artist", "Artist"),
+                ("Disk1", "Coll/Disk1"),
+                ("Disk2", "Coll/Disk2")
+            ]
+        );
+        assert_eq!(folders[0].episodes[0].artist.as_deref(), Some("Artist"));
+        assert_eq!(folders[1].episodes[0].path, "ay/Coll/Disk1/a.mp3");
+        assert_ne!(folders[1].episodes[0].artist.as_deref(), Some("Disk1"));
+        let _ = fs::remove_dir_all(&dir);
     }
 
     #[test]

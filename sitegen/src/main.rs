@@ -20,6 +20,8 @@ const USAGE: &str = "\
   --scan                сначала просканировать медиатеку (как podscan): плейлисты
                         и catalog.json пишутся в каталог сборки
   --media <ПАПКА>       с --scan: корень медиа (по умолчанию /media/podcasts)
+  --ay <ПАПКА>          с --scan: медиатека музыки ZX Spectrum (AY), ссылки /ay/…
+                        (по умолчанию /media/ay; нет папки — пропускается)
   --modules <ПАПКА>     с --scan: медиатека трекерных модулей, ссылки /modules/…
                         (по умолчанию /media/trackers; нет папки — пропускается)
   --rules <ФАЙЛ>        с --scan: правила подкастов (по умолчанию podcasts.toml)
@@ -50,6 +52,7 @@ fn parse_args() -> Result<Option<Args>> {
     let mut scan = false;
     let mut media = PathBuf::from("/media/podcasts");
     let mut modules = PathBuf::from("/media/trackers");
+    let mut ay = PathBuf::from("/media/ay");
     let mut rules = PathBuf::from("podcasts.toml");
     let mut base_url = std::env::var("PODCAST_BASE_URL").ok();
     let mut engine = std::env::var_os("AUDIOCORE_WASM").map(PathBuf::from);
@@ -64,6 +67,7 @@ fn parse_args() -> Result<Option<Args>> {
             "--scan" => scan = true,
             "--media" => media = value("--media")?.into(),
             "--modules" => modules = value("--modules")?.into(),
+            "--ay" => ay = value("--ay")?.into(),
             "--rules" => rules = value("--rules")?.into(),
             "--base-url" => base_url = Some(value("--base-url")?),
             "--engine" => engine = Some(value("--engine")?.into()),
@@ -91,6 +95,7 @@ fn parse_args() -> Result<Option<Args>> {
         Some(Options {
             media,
             modules: Some(modules),
+            ay: Some(ay),
             out: build.clone(),
             rules,
             base_url: build::base_url(&base_url)?,
@@ -136,6 +141,7 @@ fn main() -> Result<()> {
         .map(|(p, t)| (p.clone(), t.clone().into_bytes()))
         .collect();
     www.extend(sitegen::icon::files()?);
+    www.extend(sitegen::fonts::files());
     if let Some(e) = engine {
         www.extend(e.files);
     }

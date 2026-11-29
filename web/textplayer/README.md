@@ -83,8 +83,16 @@ beforehand (in podcast-site this is done by `podscan`, module `mpeg.rs`).
 | `spectrumThemeCookie` | `"tp_spectrum_theme"` | cookie that keeps the `T` key choice for a year (the theme id) |
 | `visualizer`   | `"spectrum"`            | the analyzer's mode until the visitor picks one with `V`: `spectrum`, `bars`, `scope`, `vu`, `stars` |
 | `visualizerCookie` | `"tp_visualizer"`   | cookie that keeps the `V` key choice for a year (the mode id) |
-| `trackerVisualizer` | `"channels"`       | the same for tracker music (with the engine), chosen apart from MP3: any mode, `pattern` and `channels` too |
+| `trackerVisualizer` | `"channels"`       | the same for tracker modules (with the engine), chosen apart from MP3: any mode, `pattern` and `channels` too |
 | `trackerVisualizerCookie` | `"tp_visualizer_tracker"` | cookie that keeps the `V` key choice made while a module plays |
+| `ayVisualizer`      | `"piano"`          | the same for AY music (with the engine), chosen apart: any mode, `piano` and `registers` too |
+| `ayVisualizerCookie` | `"tp_visualizer_ay"` | cookie that keeps the `V` key choice made while AY music plays |
+| `ayMachine` | `"pentagon"` | with the engine: the machine AY music plays as, `pentagon` or `spectrum128` |
+| `ayMachineCookie` | `"tp_ay_machine"` | cookie that keeps the choice made in the options (`O`) |
+| `ayChip` | `"ay"` | with the engine: the chip AY music plays on, `ay` (AY-3-8910) or `ym` (YM2149: a 32-step envelope) |
+| `ayChipCookie` | `"tp_ay_chip"` | cookie that keeps the choice made in the options |
+| `ayStereo` | `"abc"` | the channels' places, left / middle / right: `abc`, `acb`, or `mono` |
+| `ayStereoCookie` | `"tp_ay_stereo"` | cookie that keeps the choice made in the options |
 | `engine`       | `null`                  | `{ wasm, worklet, silence }`: URLs of `audiocore.wasm`, `worklet.js` and a silent audio file of at least 5 s — the WebAssembly engine (see below) |
 | `gapless`      | `true`                  | with the engine: the next track follows the current one without a gap |
 | `gaplessCookie` | `"tp_gapless"`         | cookie that keeps the choice made in the options (`O`) for a year; it wins over `gapless` |
@@ -142,10 +150,28 @@ a module is downloaded whole in one request and rendered at the audio context's 
 seek lands on a row start within the module, without a new download; gapless works as
 with MP3. `<audio>` can't play modules, so they need the engine.
 
-For tracker music the analyzer has two more modes (`V`), only while a module plays: the
+And **AY music** of the ZX Spectrum: Pro Tracker 3 modules (`.pt3`, `.ts`), TurboSound
+(two AY chips) too, Pro Tracker 2 (`.pt2`) and Sound Tracker (`.stc`), on emulated AY-3-8910s with ABC stereo, played the same way. A module does
+not say which machine it was written for: the option "AY machine" (`O`) picks the
+Pentagon (48.83 Hz, AY at 1.75 MHz; the default) or the Spectrum 128 (50 Hz, 1.7734 MHz),
+which changes the tempo by 2.4 % and the pitch by a quarter of a semitone. "AY chip"
+picks the AY-3-8910 or the YM2149 (its envelope has 32 steps: smoother), "AY stereo" the
+channels' places (ABC, ACB, mono); both change as it plays.
+
+For tracker modules the analyzer has two more modes (`V`), only while a module plays: the
 **pattern** as its tracker shows it (note, instrument, the XM volume column, the effect
 with its original code; MOD and XM) and the **channels** (a bar per channel with its
-volume, last note and instrument). The engine gives their data through `audio.tracker()`.
+volume, last note and instrument; a new note flashes its bar). AY music has them too (its patterns as Vortex
+Tracker shows them: per row the envelope period and the noise, per channel the note,
+sample, envelope, ornament, volume and effect; the channels named A, B, C with the note
+and volume of their registers), and two more, from the chips' registers of every frame:
+the **piano** (8 octaves, each channel's note lit in a color of its own,
+brighter the louder; an envelope's "buzzer" at the note of its cycle) and the
+**registers** (R0..RD, the ones just changed bright; per channel the note, tone period,
+volume, mixer, a new note flashing the bar; the noise and the envelope; TurboSound a block a chip). Each kind of music
+keeps its own choice of mode. The engine gives their data through `audio.tracker()`;
+`TextPlayer.visualizers` marks such modes with the kinds of music they are for:
+`only: ["tracker", "ay"]`, `only: ["ay"]`.
 
 While the engine plays, the `Decoder:` field reads `audiocore`; with `<audio>` it names the
 browser.
@@ -168,7 +194,9 @@ Content-Security-Policy needs `script-src 'self' 'wasm-unsafe-eval'` and `connec
   `S` — pause, `+` `-` — volume, `A` — show / hide the spectrum analyzer (the window
   resizes to fit, the choice is kept in a cookie), `T` / `Shift+T` — next / previous analyzer
   theme (kept in a cookie too; shows a hidden analyzer), `H` — a detailed help in place of
-  the key line (every key and the mouse, in the page's language), `O` — the options in its
+  the key line (every key and the mouse, in the page's language), `Shift+H` — in the same
+place, what the analyzer's current mode shows (its own text for each mode; it follows a
+change of mode), `O` — the options in its
   place: gapless playback, the analyzer and its theme (`↑↓` pick, `←→` / Space / Enter
   change; each choice is kept in a cookie), `Esc` or
   Backspace — close (with the help open: close the help). Keys are matched by `e.code`, so they
@@ -176,8 +204,8 @@ Content-Security-Policy needs `script-src 'self' 'wasm-unsafe-eval'` and `connec
 - Mouse: click or drag on the progress and volume bars; a click outside the window closes it.
   The key hints in the bottom line are buttons that do what their keys do (in `←→↑↓` and
   `+-` each sign is a button of its own); a click on the title of the help or the options
-  closes them, a click on an option changes it. A click on the analyzer is its next mode
-  (`V`), Ctrl+click (Cmd+click) its next theme (`T`); with Shift the previous one.
+  closes them, a click on an option changes it; Shift+click on `H` is `Shift+H`. A click
+  on the analyzer is its next mode (`V`), Shift+click its next theme (`T`).
 
 **Seeking requires the server to support Range requests (status 206).** Without them the
 browser cannot jump to a position in the file.

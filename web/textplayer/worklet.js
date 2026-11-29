@@ -6,12 +6,16 @@
  * in processorOptions. Streams are fed with bytes by the page (see textplayer.js) and
  * played one after another; with `gapless` the next one starts on the very next sample.
  * A stream is MP3 (decoded as the bytes come) or a tracker module, `kind: "mod"` (MOD,
- * XM, S3M, IT: loaded once the whole file is in, rendered at the context's rate, seeks
- * within the stream).
+ * XM, S3M, IT, and AY music: PT3, TurboSound too, PT2 and STC (`format` 1, 2, from the
+ * file's name), as on the machine `machine`, 0
+ * Pentagon or 1 Spectrum 128; loaded once the whole file is in, rendered at the
+ * context's rate, seeks within the stream).
  *
- * Messages from the page: { t: "open", id, trim, kind }, { t: "data", id, buf },
+ * Messages from the page: { t: "open", id, trim, kind, machine, format }, { t: "data", id, buf },
  * { t: "end", id }, { t: "play", id }, { t: "next", id }, { t: "drop", id },
- * { t: "seek", id, at } (modules), { t: "pause" }, { t: "resume" }, { t: "gapless", on }.
+ * { t: "seek", id, at } (modules), { t: "pause" }, { t: "resume" }, { t: "gapless", on },
+ * { t: "ay", chip, stereo } (AY music: 0 AY / 1 YM; 0 ABC, 1 ACB, 2 mono;
+ * at once, also for what is playing).
  * To the page: { t: "format", id, rate, total, bitrate, start, padding },
  * { t: "time", id, frames, pending, nextId, nextPending }, { t: "waiting", id },
  * { t: "seeked", id, at }, { t: "error", id }, { t: "ended", id, next };
@@ -49,7 +53,7 @@ class TextPlayerProcessor extends AudioWorkletProcessor {
         if (!mod && m.trim) w.mp3_trim_end(h, m.trim);
         // frames: output frames played (context rate); pos/prev: the resampler
         this.streams.set(m.id, { id: m.id, mod, h, frames: 0, rate: 0, told: false, pos: 0, prev: [0, 0], cur: [0, 0],
-          parts: [], size: 0, failed: false, seekTo: -1 });
+          parts: [], size: 0, failed: false, seekTo: -1, machine: m.machine | 0, format: m.format | 0 });
         break;
       }
       case "data":
@@ -86,6 +90,9 @@ class TextPlayerProcessor extends AudioWorkletProcessor {
       case "pause": this.paused = true; break;
       case "resume": this.paused = false; break;
       case "gapless": this.gapless = !!m.on; break;
+      case "ay":
+        if (this.w.ay_chip) { this.w.ay_chip(m.chip | 0); this.w.ay_stereo(m.stereo | 0); }
+        break;
     }
   }
 
@@ -102,6 +109,8 @@ class TextPlayerProcessor extends AudioWorkletProcessor {
     for (const p of st.parts) { bytes.set(p, at); at += p.length; }
     st.parts = [];
     this.input(bytes);
+    if (w.ay_machine) w.ay_machine(st.machine);     // for AY music: the machine it plays as
+    if (w.ay_format) w.ay_format(st.format);        // and its format (PT2, STC: by the name)
     const h = w.mod_new(bytes.length, sampleRate);
     if ((h >>> 0) === 0xffffffff) {            // u32::MAX: not a module (an i32 in JS)
       st.failed = true;

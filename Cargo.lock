@@ -182,8 +182,7 @@ dependencies = [
 [[package]]
 name = "nanomp3"
 version = "0.2.0"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "acd9a8d0592a17ee5211aae2f976e6dc2f6846135d1f49665b3f19a7afd23435"
+source = "git+https://github.com/extoor/nanomp3?rev=bdf614a85c04bc81e80101ced397dae193da0d6c#bdf614a85c04bc81e80101ced397dae193da0d6c"
 dependencies = [
  "nanomp3-core",
 ]
@@ -191,8 +190,7 @@ dependencies = [
 [[package]]
 name = "nanomp3-core"
 version = "0.2.0"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "63fa2238e662d3d3c1a71168b3278f23422cf9bf76f6943ee6b1c2581d74eb5c"
+source = "git+https://github.com/extoor/nanomp3?rev=bdf614a85c04bc81e80101ced397dae193da0d6c#bdf614a85c04bc81e80101ced397dae193da0d6c"
 
 [[package]]
 name = "oplon"
@@ -211,6 +209,7 @@ name = "podscan"
 version = "0.1.0"
 dependencies = [
  "anyhow",
+ "audiocore",
  "flate2",
  "id3",
  "serde",
@@ -447,8 +446,7 @@ checksum = "8c3b93199df0ab874cdf0c6a94f0a0dc3423fe41f1cafb62b8bd7b1deb277aef"
 [[package]]
 name = "xmrs"
 version = "0.15.2"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "28f2177dbaa7894cdba1ca410dd20944dee4db1058c73698b895d532c2e552ff"
+source = "git+https://github.com/extoor/xmrs?rev=45caca8e69975fe2a46bba509e1b324ceac677e4#45caca8e69975fe2a46bba509e1b324ceac677e4"
 dependencies = [
  "ciborium",
  "oplon",
@@ -459,8 +457,7 @@ dependencies = [
 [[package]]
 name = "xmrsplayer"
 version = "0.15.0"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "169a698f959736b2a837375ff299b8b4ecf177d9d38780e1788e7c857bf71087"
+source = "git+https://github.com/extoor/xmrsplayer?rev=d6a44eaa6704b3511f0548ec3390319717252e94#d6a44eaa6704b3511f0548ec3390319717252e94"
 dependencies = [
  "xmrs",
 ]

@@ -111,13 +111,13 @@ spec:
       secret: { secretName: podcast-site-rclone }
 EOF
 kubectl -n podcasts wait --for=condition=Ready pod/rclone-cli
-kubectl -n podcasts exec rclone-cli -- rclone lsd crypt:
-kubectl -n podcasts exec rclone-cli -- rclone lsd crypt:music
-kubectl -n podcasts exec rclone-cli -- rclone lsf crypt:music/Podcasts
+kubectl -n podcasts exec rclone-cli -- rclone lsd <remote>:
+kubectl -n podcasts exec rclone-cli -- rclone lsd <remote>:<dir>
+kubectl -n podcasts exec rclone-cli -- rclone lsf <remote>:<dir>/<podcasts>
 kubectl -n podcasts delete pod rclone-cli --now
 ```
 
-`crypt:` is empty although the bucket has data: wrong crypt passwords, or `remote` points
+`<remote>:` is empty although the bucket has data: wrong crypt passwords, or `remote` points
 elsewhere. An access error: the S3 section is wrong.
 
 **5. Typical symptoms:**

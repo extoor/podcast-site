@@ -54,9 +54,11 @@ COPY gopherd gopherd
 COPY audiocore audiocore
 # inlined into the pages at compile time (include_str!)
 COPY web web
-# The crate download cache is shared by the amd64 and arm64 builds running side by side:
-# locked, or they unpack the same crates at once ("File exists").
+# The crate download caches (crates.io and the git copies of the audio libraries) are
+# shared by the amd64 and arm64 builds running side by side: locked, or they unpack the
+# same crates at once ("File exists").
 RUN --mount=type=cache,target=/usr/local/cargo/registry,sharing=locked \
+    --mount=type=cache,target=/usr/local/cargo/git,sharing=locked \
     --mount=type=cache,target=/src/target,id=podcast-site-target-${TARGETARCH} \
     t="$(cat /rust-target)" \
  && T="$(echo "$t" | tr 'a-z-' 'A-Z_')" \
@@ -67,13 +69,14 @@ RUN --mount=type=cache,target=/usr/local/cargo/registry,sharing=locked \
 # The player's engine (audiocore, WebAssembly): the same file for every architecture.
 # A command of its own: the musl linker settings above are not for wasm32.
 RUN --mount=type=cache,target=/usr/local/cargo/registry,sharing=locked \
+    --mount=type=cache,target=/usr/local/cargo/git,sharing=locked \
     --mount=type=cache,target=/src/target,id=podcast-site-target-${TARGETARCH} \
     cargo build --release --locked --target wasm32-unknown-unknown -p audiocore \
  && cp target/wasm32-unknown-unknown/release/audiocore.wasm /out/
 
 # --- generator: CronJob ----------------------------------------------------------------
-# Needs: /media (read-only), /site (writable); /modules (read-only), the tracker module
-# library, if there is one. Settings by environment:
+# Needs: /media (read-only), /site (writable); /modules and /ay (read-only), the tracker
+# module and ZX Spectrum music libraries, if there are. Settings by environment:
 #   PODCAST_BASE_URL  site URL for the playlists, e.g. https://podcasts.example.org
 #   GOPHER_HOST, GOPHER_PORT  where the Gopher menus point (the public name and port)
 FROM gcr.io/distroless/static-debian12:nonroot AS generator
@@ -87,10 +90,10 @@ COPY --from=build --chown=65532:65532 /out/site /site
 COPY podcasts.toml /etc/podcast-site/podcasts.toml
 USER 65532:65532
 ENTRYPOINT ["/usr/local/bin/sitegen", "--scan"]
-CMD ["--media", "/media", "--modules", "/modules", "--build", "/site", "--rules", "/etc/podcast-site/podcasts.toml"]
+CMD ["--media", "/media", "--modules", "/modules", "--ay", "/ay", "--build", "/site", "--rules", "/etc/podcast-site/podcasts.toml"]
 
 # --- gopherd: Deployment ---------------------------------------------------------------
-# Needs: /media and /site (both read-only), /modules if there is a module library.
+# Needs: /media and /site (both read-only), /modules and /ay if those libraries are there.
 # Listens on 7070 by default; to listen on 70
 # without root, give the pod the sysctl net.ipv4.ip_unprivileged_port_start=0.
 FROM gcr.io/distroless/static-debian12:nonroot AS gopherd
@@ -99,13 +102,13 @@ COPY --from=build --chown=65532:65532 /out/site /site
 USER 65532:65532
 EXPOSE 7070
 ENTRYPOINT ["/usr/local/bin/gopherd"]
-CMD ["--listen", "0.0.0.0:7070", "--build", "/site", "--media", "/media", "--modules", "/modules"]
+CMD ["--listen", "0.0.0.0:7070", "--build", "/site", "--media", "/media", "--modules", "/modules", "--ay", "/ay"]
 HEALTHCHECK --interval=30s --timeout=5s \
   CMD ["/usr/local/bin/gopherd", "--check", "127.0.0.1:7070"]
 
 # --- web: Deployment -------------------------------------------------------------------
 # Caddy on 8080 (plain HTTP: TLS is the Ingress's job), BUILD_DIR=/site, MEDIA_DIR=/media,
-# MODULES_DIR=/modules.
+# MODULES_DIR=/modules, AY_DIR=/ay.
 # The official binary is replaced with ours (with the log plugin). It has no file
 # capabilities, unlike the official one with cap_net_bind_service (see XCADDY_SETCAP
 # above): with all capabilities dropped (Pod Security "restricted") such a binary cannot
@@ -117,7 +120,7 @@ RUN caddy version \
 COPY caddy/Caddyfile /etc/caddy/Caddyfile
 COPY --from=build --chown=65532:65532 /out/site /site
 ENV SITE_ADDRESS=:8080 HEALTH_ADDRESS=:8081 BUILD_DIR=/site MEDIA_DIR=/media \
-    MODULES_DIR=/modules \
+    MODULES_DIR=/modules AY_DIR=/ay \
     XDG_DATA_HOME=/tmp/caddy-data XDG_CONFIG_HOME=/tmp/caddy-config
 USER 65532:65532
 EXPOSE 8080

@@ -18,6 +18,8 @@ pub struct Options {
     /// The tracker module library, laid out the same way, served under `/modules/`;
     /// left out if the directory is not there (not mounted).
     pub modules: Option<PathBuf>,
+    /// The ZX Spectrum (AY) music library, the same way, served under `/ay/`.
+    pub ay: Option<PathBuf>,
     /// Build directory: `catalog.json` and `playlists/` go there.
     pub out: PathBuf,
     /// Podcast rules (`podcasts.toml`); a missing file is not an error.
@@ -45,15 +47,20 @@ pub fn run(o: &Options) -> Result<Catalog> {
         dir: &o.media,
         artist_folders: false,
     }];
-    if let Some(dir) = &o.modules {
+    // the other libraries: their folders are artists
+    for (prefix, dir, what) in [
+        ("modules", &o.modules, "модулей"),
+        ("ay", &o.ay, "музыки ZX Spectrum"),
+    ] {
+        let Some(dir) = dir else { continue };
         if dir.is_dir() {
             roots.push(scan::Root {
-                prefix: "modules",
+                prefix,
                 dir,
                 artist_folders: true,
             });
         } else {
-            eprintln!("медиатеки модулей {} нет, пропущено", dir.display());
+            eprintln!("медиатеки {what} {} нет, пропущено", dir.display());
         }
     }
     let folders = scan::scan(&roots, &o.base_url, &rules)?;
@@ -160,8 +167,8 @@ fn sections(folders: Vec<Folder>) -> Vec<Section> {
         if mine.is_empty() && id != "mp3" {
             continue;
         }
-        // Tracker modules have no podcasts (shows): only folders.
-        let podcasts = if id == "trackers" {
+        // Tracker modules and ZX music have no podcasts (shows): only folders.
+        let podcasts = if id != "mp3" {
             for ep in mine.iter_mut().flat_map(|f| &mut f.episodes) {
                 ep.podcast = None;
             }

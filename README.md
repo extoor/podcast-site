@@ -35,7 +35,7 @@ never per request; the servers only read files.
 | [`gopherd`](gopherd/) | Read-only Gopher server (Rust, tokio). |
 | [`caddy/Caddyfile`](caddy/Caddyfile) | Web server config: pages, playlists, audio with Range requests (seeking). |
 | [`web/textplayer`](web/textplayer/) | The DOS-style audio player; a standalone module with no dependencies, usable in other projects. |
-| [`audiocore`](audiocore/) | The player's audio engine (Rust → WebAssembly): streaming MP3 with gapless playback and tracker modules (MOD, XM, S3M, IT, on xmrsplayer); sitegen puts it on the site as `player/audiocore.<hash>.wasm`. |
+| [`audiocore`](audiocore/) | The player's audio engine (Rust → WebAssembly): streaming MP3 with gapless playback, tracker modules (MOD, XM, S3M, IT, on xmrsplayer) and AY music (PT3, TurboSound too); sitegen puts it on the site as `player/audiocore.<hash>.wasm`. |
 | [`web/keynav`](web/keynav/) | Keyboard navigation for the pages: ↑↓ to select, Enter to open or play, Backspace to go back. |
 
 Terms: a **podcast** is a show (e.g. Zebra), a **folder** is a directory in the media
@@ -50,11 +50,17 @@ The web and Gopher use the same paths:
 | `/` | index | root menu |
 | `/podcast/<slug>/` | episodes of a podcast | menu |
 | `/dir/<slug>/` | episodes of a folder | menu |
-| `/trackers/…` | the same for tracker modules (MOD, XM, S3M, IT): a section of its own, switched under the banner (`MP3 \| TRACKER`) | the same, a link in the root menu |
+| `/trackers/…` | the same for tracker modules (MOD, XM, S3M, IT): a section of its own, switched under the banner (`MP3 \| TRACKER \| ZX`) | the same, a link in the root menu |
+| `/zx/…` | the same for ZX Spectrum (AY) music (PT3, TurboSound too, PT2, STC) | the same |
 | `/ru/…`, `/ua/…` | the same pages in Russian and Ukrainian (English is the main version; a switcher in the corner of every page; the choice is kept in a cookie) | — |
 | `/playlists/…` | M3U8, downloaded as a file | M3U8 (type 9) |
-| `/media/<path>` | MP3 and modules (only `*.mp3`, `*.mod`, `*.xm`, `*.s3m`, `*.it`) | the same (type 9) |
+| `/media/<path>` | MP3 and modules (only `*.mp3`, `*.mod`, `*.xm`, `*.s3m`, `*.it`, `*.pt3`) | the same (type 9) |
 | `/modules/<path>` | the same from the second library, the tracker modules (`--modules`, default `/media/trackers`) | the same (type 9) |
+| `/ay/<path>` | the same from the third, ZX Spectrum (AY) music (`--ay`, default `/media/ay`) | the same (type 9) |
+
+The pages, the player's files and the playlists are built with gzip copies next to them
+(`<file>.gz`); Caddy sends those as they are (`precompressed gzip`) instead of compressing
+every response.
 
 The pages, the player's files and the playlists are built with gzip copies next to them
 (`<file>.gz`); Caddy sends those as they are (`precompressed gzip`) instead of compressing
@@ -63,8 +69,10 @@ every response.
 ## Running it
 
 Development happens in the dev container (`.devcontainer/`, Rust image); it installs
-Caddy and publishes ports 7070 (Gopher) and 8080 (HTTP) on the host. The media library
-is mounted at `/media/podcasts`, read-only.
+Caddy and publishes ports 7070 (Gopher) and 8080 (HTTP) on the host. The audio libraries
+are rclone mounts on the host (`/media/podcasts`, `/media/trackers`, `/media/ay`), read-only
+in the container: how to set them up as systemd user units, and the whole environment, is
+in [docs/dev.md](docs/dev.md).
 
 ```bash
 # 1. scan the library; the base URL goes into the playlists
@@ -82,7 +90,7 @@ Then open `http://<host>:8080/` in a browser and `gopher://<host>:7070/` in a Go
 client (or `curl gopher://<host>:7070/1/`). Each tool prints its options with `--help`.
 
 For production, Caddy takes `SITE_ADDRESS` (the domain; it gets a certificate itself),
-`BUILD_DIR` and `MEDIA_DIR` from the environment.
+`BUILD_DIR`, `MEDIA_DIR`, `MODULES_DIR` and `AY_DIR` from the environment.
 
 ## Container images
 
@@ -152,7 +160,8 @@ GitHub Actions (`.github/workflows/`):
   Attacks are covered by integration tests (`gopherd/tests/server.rs`).
 - Caddy serves only MP3 files and tracker modules from the media library (modules always
   as `application/octet-stream`, never by their contents), sends a Content Security Policy
-  that allows only the pages' own inline code and Google Fonts, and has its admin API
+  that allows only the site's own files (the fonts too: no CDN) and the pages' inline
+  code, and has its admin API
   turned off. The visitor's address (`X-Real-IP`, `X-Forwarded-For`) is believed only from
   trusted proxies (`TRUSTED_PROXIES`, in the chart `web.trustedProxies`, default
   `private_ranges`) and goes first in the access log line. The log is in the Combined Log

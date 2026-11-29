@@ -21,3 +21,6 @@ allow-wildcard-paths = true
 unknown-registry = "deny"
 unknown-git = "deny"
 allow-registry = ["https://github.com/rust-lang/crates.io-index"]
+# our copies of the audio libraries (Cargo.toml, [patch.crates-io])
+[sources.allow-org]
+github = ["extoor"]

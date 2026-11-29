@@ -7,12 +7,39 @@ CI checks that every change to the file bumps it and that this file has an entry
 
 ## 0.6.0
 
+- AY music: PT3 modules (TurboSound too; `.pt3`, `.ts`), Pro Tracker 2 (`.pt2`) and
+  Sound Tracker (`.stc`) play through the engine as tracker music does (the format from
+  the file's extension, the `format` of the worklet's `open`); the tracker views (Pattern,
+  Channels) stay with tracker modules; AY music has two modes of its own, from the chips'
+  registers of every frame (audiocore's `REGS` events): Piano (8 octaves, each channel's
+  note lit in its color, brighter the louder, an envelope's "buzzer" at the note of its
+  cycle; the channels' notes above) and Registers (R0..RD, the ones just changed bright;
+  per channel the note, tone period, volume bar, mixer; the noise and the envelope;
+  TurboSound a block a chip), chosen apart (`ayVisualizer`, default `piano`, cookie
+  `tp_visualizer_ay`). Pattern and Channels for AY music too: its patterns as Vortex
+  Tracker shows them (the engine's kind 3: per row and chip the envelope period and
+  noise, per channel note, sample, envelope, ornament, volume, effect; TurboSound's
+  chips side by side, the font smaller as needed), the channels named A, B, C with the
+  note and volume of their registers. In Channels and Registers a new note flashes its channel's bar
+  (150 ms, falling fast: notes a tenth of a second apart still pulse), trackers and AY alike: a channel held at one level (an envelope's
+  "buzzer" bass) still shows its notes. The volume bars of Registers in one smooth
+  gradient of the theme. `TextPlayer.visualizers` lists the kinds of music a mode is
+  for in `only` (`["tracker", "ay"]`, `["ay"]`) instead of `tracker: true`. An option "AY machine"
+  (`O`): the Pentagon (the default) or the Spectrum 128, kept in the `tp_ay_machine`
+  cookie (options `ayMachine`, `ayMachineCookie`); a change starts the piece playing
+  again on the new machine at the same place in the song. "AY chip": the AY-3-8910 or
+  the YM2149 (`tp_ay_chip`; `ayChip`, `ayChipCookie`), "AY stereo": ABC, ACB or mono (`tp_ay_stereo`; `ayStereo`, `ayStereoCookie`), both at once as it
+  plays.
+- `Shift+H` (or Shift+click on the `H` hint): what the analyzer's current mode shows, in
+  place of the key line, a text of its own for each mode in the help's languages
+  (`VIZ_HELP`; it follows a change of mode). A click on a panel's title closes it as Esc
+  does.
+- The VU meter's bars thicker (1.7 lines instead of 1.35).
 - The mouse: the key hints in the bottom line are buttons doing what their keys do (each
   of `←→↑↓` and `+-` a button of its own); the title of the help or the options closes
   them; a click on an option changes it, as ←→ do. Under the mouse a hint's key is lit
   as the picked option is (its label stays as it is). A click on the analyzer is its
-  next mode, Ctrl+click (Cmd+click) its next theme, with Shift the previous one (no
-  context menu there); the help says so. The keyboard and the mouse share
+  next mode, Shift+click its next theme; the help says so. The keyboard and the mouse share
   one table of actions.
 - Tracker modules (MOD, XM, S3M, IT) with the WebAssembly engine (audiocore 0.2.0): the
   file is downloaded whole in one request (and kept: playing it again downloads nothing),

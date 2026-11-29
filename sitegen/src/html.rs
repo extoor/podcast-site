@@ -2,7 +2,8 @@
 //! per folder, in the text-only retro style.
 //!
 //! Everything a page needs is inside it: styles, the player (`web/textplayer`) and
-//! keyboard navigation (`web/keynav`) are inlined; only fonts come from a CDN.
+//! keyboard navigation (`web/keynav`) are inlined; the fonts are files of the site
+//! (`fonts`), nothing comes from elsewhere.
 //! Links are root-relative (`/media/…`, `/playlists/…`), so the pages work on any host.
 
 use crate::banner;
@@ -36,6 +37,7 @@ pub const MP3: Sec<'static> = Sec {
 pub fn look(id: &str) -> (&'static str, [&'static str; 2]) {
     match id {
         "trackers" => ("TRACKER", ["TRACKER", "MUSIC"]),
+        "zx" => ("ZX", ["ZX", "SPECTRUM"]),
         _ => ("MP3", ["KISS FM", "PODCASTS"]),
     }
 }
@@ -178,7 +180,20 @@ fn audio_line(a: &AudioInfo) -> String {
 
 /// `XM module  24 channels` — the player's stream line for a tracker module.
 fn module_line(m: &ModuleInfo) -> String {
-    format!("{} module  {} channels", m.format, m.channels)
+    match m.format.as_str() {
+        "PT3" | "PT2" | "STC" => format!("{} (AY)  {} channels", m.format, m.channels),
+        "PT3 TS" => format!("PT3 TurboSound (2 AY)  {} channels", m.channels),
+        f => format!("{f} module  {} channels", m.channels),
+    }
+}
+
+/// A module's format in the list's narrow column: `MOD`, `XM`, `PT3`, `TS` (TurboSound).
+fn format_column(m: &ModuleInfo) -> String {
+    if m.format == "PT3 TS" {
+        "TS".to_owned()
+    } else {
+        m.format.clone()
+    }
 }
 
 /// The player's stream line of an episode (blank if nothing is known).
@@ -535,6 +550,7 @@ impl Layout {
         }
         switch.push_str("</nav>");
         let remember = remember_lang(lang, url);
+        let fonts = crate::fonts::stylesheet_url();
         // The nav row under the banner: "◄ all podcasts" (sub-pages) left, languages right.
         let body = body.replacen("<!--nav-->", &switch, 1);
         // Rows with a right column: keys | rev, Gopher | "catalog built", players | the time.
@@ -566,9 +582,7 @@ impl Layout {
 <meta name="robots" content="noindex, nofollow, noarchive, nosnippet, noimageindex">
 <title>{title}</title>
 {remember}
-{alternates}<link rel="preconnect" href="https://fonts.googleapis.com">
-<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Press+Start+2P&family=JetBrains+Mono:wght@400;700&family=Noto+Sans+Symbols+2&display=swap">
+{alternates}<link rel="stylesheet" href="{fonts}">
 <link rel="icon" href="/favicon.ico" sizes="16x16 32x32 48x48">
 <link rel="icon" type="image/png" href="/icon-192.png" sizes="192x192">
 <link rel="apple-touch-icon" href="/apple-touch-icon.png">
@@ -614,6 +628,9 @@ impl Layout {
             esc(lang.download),
             episodes.len()
         );
+        // the date column only on a page that has dates (modules have none): else the names
+        // and their dots run on up to the duration
+        let dated = episodes.iter().any(|e| e.date.is_some());
         for (i, ep) in episodes.iter().enumerate() {
             let file = ep.path.rsplit('/').next().unwrap_or(&ep.path);
             let artist = ep
@@ -626,16 +643,20 @@ impl Layout {
             // size (up to 999 MB; under 1 MB in KB).
             // A missing value keeps its column blank, so the columns line up.
             let meta = [
-                format!(
-                    "{:<10}",
-                    ep.date.as_deref().map(crate::show_date).unwrap_or_default()
-                ),
+                if dated {
+                    format!(
+                        "{:<10}",
+                        ep.date.as_deref().map(crate::show_date).unwrap_or_default()
+                    )
+                } else {
+                    String::new()
+                },
                 format!("{:>7}", ep.duration_secs.map(duration).unwrap_or_default()),
                 format!(
                     "{:>4}",
                     match (&ep.audio, &ep.module) {
                         (Some(a), _) => format!("{}k", a.bitrate_kbps),
-                        (None, Some(m)) => m.format.clone(),
+                        (None, Some(m)) => format_column(m),
                         (None, None) => String::new(),
                     }
                 ),
@@ -658,7 +679,12 @@ impl Layout {
                 date = esc(&ep.date.as_deref().map(crate::show_date).unwrap_or_default()),
                 size = ep.size,
                 fmt = esc(&format_line(ep)),
-                meta = esc(&meta.join("   ")),
+                meta = esc(&meta
+                    .iter()
+                    .filter(|m| !m.is_empty())
+                    .cloned()
+                    .collect::<Vec<_>>()
+                    .join("   ")),
             );
         }
         body.push_str("</ol>");
@@ -713,10 +739,14 @@ mod tests {
                 "{}",
                 l.code
             );
-            // and the player has its help in that language (HELP in textplayer.js)
-            assert!(
-                TEXTPLAYER_JS.contains(&format!("\n    {}: {{\n      title:", l.code)),
-                "textplayer.js has no help in {}",
+            // and the player has its help in that language, the keys' and the analyzer
+            // modes' (HELP and VIZ_HELP in textplayer.js)
+            assert_eq!(
+                TEXTPLAYER_JS
+                    .matches(&format!("\n    {}: {{\n      title:", l.code))
+                    .count(),
+                2,
+                "textplayer.js lacks its help or its analyzer help in {}",
                 l.code
             );
         }

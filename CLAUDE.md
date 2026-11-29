@@ -6,13 +6,16 @@
 ## Окружение
 
 - Сервер: Radxa на Intel N100 (x86_64), Linux.
+- Окружение для разработки целиком (контейнер, медиатеки, user-юниты rclone, запуск) —
+  `docs/dev.md` / `docs/dev.ru.md`.
 - Разработка идёт в dev-контейнере (`.devcontainer/`, образ `mcr.microsoft.com/devcontainers/rust`),
   подключение из VS Code через Remote-SSH. Установка инструментов — `.devcontainer/post-create.sh`
   (Caddy из официального репозитория, Chromium, musl-цели Rust, cargo-audit/deny, GPG);
   свой Docker внутри — фича docker-in-docker (контейнер привилегированный).
-- Аудио: rclone-монтирование `crypt:music/Podcast` → `/media/podcasts`, трекерные модули —
-  второе монтирование `crypt:music/Trackers` → `/media/trackers` (на хосте — свой юнит systemd),
-  оба проброшены в контейнер **только на чтение**. Писать туда нельзя и не нужно.
+- Аудио: три rclone-монтирования (`<remote>:<путь>`, настоящие имена — только в `deploy/local/`)
+  → `/media/podcasts` (подкасты), `/media/trackers` (трекерные модули), `/media/ay` (музыка ZX
+  Spectrum); на хосте — user-юниты systemd (см. `docs/dev.md`), все проброшены в контейнер
+  **только на чтение**. Писать туда нельзя и не нужно.
 - Порты в разработке: 7070 (Gopher), 8080 (HTTP). Порты <1024 в разработке не используем, root не нужен.
 - Коммиты подписываются GPG-ключом `E1D456A80E71B7AF640F9B5A9D5A6C199F1B5404`. Секретный ключ —
   только на маке; агент пробрасывается мак → radxa (`RemoteForward` на `S.gpg-agent` и
@@ -43,7 +46,11 @@
      исполнитель — имя папки), ссылки `/modules/…`; `Episode.path` — путь на сайте с корнем
      (`media/KissFM/a.mp3`, `modules/HOFFMAN/b.mod`); в Caddy — сниппет `audio_library` для обоих
      корней (`MODULES_DIR`), в gopherd — `Root::Modules` (`--modules`, необязательный), в чарте —
-     `modules.enabled` (второй PV rclone, Secret от `media`);
+     `modules.enabled` (второй PV rclone, Secret от `media`); третья — музыка ZX Spectrum
+     (`--ay`, по умолчанию `/media/ay`, в подах `/ay`, ссылки `/ay/…`, `AY_DIR`, `Root::Ay`,
+     в чарте `ay.enabled`), так же: папка = автор; remote и путь у всех трёх томов чарта
+     обязательны (`volumeAttributes.remote`/`remotePath`, без значений по умолчанию —
+     настоящие имена только в `deploy/local/`);
    - трекерные модули (`.mod/.xm/.s3m/.it`, `podscan/src/tracker.rs`) читаются целиком через
      xmrs (модель данных плеера): название — из заголовка модуля (иначе из имени файла),
      длительность — по таймлайну первой песни, как в xmrsplayer; в `catalog.json` — `module`
@@ -56,10 +63,11 @@
      в Gopher: клиенты и плееры на Спектруме знают только `.m3u`);
    - термины: **подкаст** (`Podcast`) — шоу, например Zebra; **папка** (`Folder`) — каталог
      в `/media/podcasts`, например KissFM; **раздел** (`Section`) — файлы одного вида:
-     `mp3` (корень сайта) и `trackers` (`trackers/`: модули), список — `SECTIONS` в
+     `mp3` (корень сайта), `trackers` (`trackers/`: модули) и `zx` (`zx/`: музыка ZX Spectrum,
+     `.pt3` из любой медиатеки — `tracker::is_zx`), список — `SECTIONS` в
      `podscan/src/catalog.rs`. В `catalog.json` (формат 3): `sections`, в каждом `podcasts`,
      `folders`, `all_playlist`; у эпизода — `podcast`. Папка с MP3 и модулями — в обоих
-     разделах, плейлисты раздела — под `playlists/<путь раздела>`; у раздела трекеров
+     разделах, плейлисты раздела — под `playlists/<путь раздела>`; у разделов трекеров и ZX
      подкастов нет (`podcasts` пуст, у эпизодов `podcast` — `null`): только папки;
    - эпизоды одного подкаста приводятся к единому виду: псевдонимы исполнителей из
      `[[artist]]` в `podcasts.toml` (опечатки), неверная граница исполнитель/название
@@ -78,8 +86,8 @@
 2. **Генератор `sitegen`** (Rust) — из `catalog.json` строит `build/gopher/**/gophermap`
    и `build/www/**/index.html` (`index.html`, `podcast/<slug>/` — по подкастам,
    `dir/<slug>/` — по папкам; те же пути, что в Gopher; раздел трекеров — то же под `trackers/`:
-   баннер «TRACKER / MUSIC» вместо «KISS FM / PODCASTS», под баннером переключатель
-   разделов `MP3 | TRACKER` шрифтом заголовков (Press Start 2P), в Gopher — пункт «> Раздел …»
+   баннер «TRACKER / MUSIC» вместо «KISS FM / PODCASTS», у раздела ZX — `zx/` и «ZX / SPECTRUM»;
+   под баннером переключатель разделов `MP3 | TRACKER | ZX` шрифтом заголовков (Press Start 2P), в Gopher — пункт «> Раздел …»
    в корневом меню раздела; `look()` в `html.rs` — подпись и строки баннера). Языки: английский — основной (корень),
    русский и украинский — под `/ru/` и `/ua/`; тексты — таблица `LANGS` в `sitegen/src/html.rs`,
    переключатель `EN | UA | RU` (справа в строке «◄ all podcasts») ведёт на ту же страницу
@@ -92,15 +100,21 @@
    HTML в ретро-стиле: всё оформление — только текстовыми символами (без картинок и SVG).
    Заголовок «KISS FM / PODCASTS» — пиксельный шрифт из блоков `█` с контурами из
    box-drawing символов и радужным градиентом (в Gopher — тот же баннер без цвета).
-   Внешние CSS/JS/шрифты — только с CDN (Google Fonts, cdnjs/jsDelivr), локальных
-   статических файлов нет; свои стили и скрипты — inline в странице. Исключение — движок
+   Внешних ресурсов нет: всё отдаёт сам сайт (CDN не используем). Шрифты (Press Start 2P,
+   JetBrains Mono, Noto Sans Symbols 2; OFL) — в `sitegen/fonts/`, как их отдаёт Google Fonts
+   (по диапазонам Unicode); sitegen кладёт `fonts/<имя>.<хеш>.woff2` и `fonts/fonts.<хеш>.css`
+   (`sitegen/src/fonts.rs`, у CSS — копия `.gz`); свои стили и скрипты — inline в странице.
+   Кэш браузера: файлы с хешем в имени (`/player/*`, `/fonts/*`) — год, `immutable`; страницы
+   и плейлисты — `no-cache` (сверка по ETag, 304); аудио, иконки, robots.txt — сутки. Так же — движок
    плеера: `sitegen --engine <audiocore.wasm>` (или `$AUDIOCORE_WASM`, в образе generator задан)
    кладёт `player/audiocore.<хеш>.wasm`, `player/worklet.<хеш>.js` и `player/silence.<хеш>.wav`
    (беззвучный WAV 6 с: без играющего медиаэлемента у Web Audio нет медиасессии, и не работают
    мультимедийные клавиши; плеер регистрирует Media Session) — имя из FNV-1a
    содержимого (`sitegen/src/engine.rs`); Caddy отдаёт `/player/*` с `immutable` на год,
    страницы — с `no-cache`, так что новый модуль подхватывается сразу.
-   **audiocore** (Rust → wasm32-unknown-unknown, без wasm-bindgen, MIT): потоковый MP3 на
+   **audiocore** (Rust → wasm32-unknown-unknown, без wasm-bindgen, MIT; nanomp3, xmrs и
+   xmrsplayer — из своих копий `github.com/extoor/*` через `[patch.crates-io]` в корневом
+   `Cargo.toml`, закреплены на коммитах; синхронизация — `docs/dev.md`): потоковый MP3 на
    `nanomp3` (порт minimp3, MIT/Apache; symphonia не берём — MPL-2.0 нет в deny.toml),
    ленивое декодирование, gapless по LAME-тегу (как `nanomp3::decode_all`; хвостовые теги
    срезаются в `finish`, иначе теряется последний кадр), после перемотки — `trim_end(padding)`.
@@ -114,14 +128,37 @@
    длины; `max_loop_count` выключен — он обрывал песню на задержке паттерна EEx),
    первый subsong; `mod_*` в wasm, в worklet — поток `kind: "mod"`, перемотка внутри модуля;
    тест — `audiocore/tests/tracker.rs` (файлы через `AUDIOCORE_MODS`, через `:`).
-   Анализатор для трекеров: режимы `pattern` и `channels` (`tracker: true` в `VISUALIZERS`;
-   в `V` только пока играет модуль; у трекерной музыки свой выбор режима — cookie
-   `tp_visualizer_tracker`, по умолчанию `channels`, у MP3 — `tp_visualizer`). Паттерны —
+   Анализатор для трекеров и AY: режимы `pattern` и `channels` (`only: ["tracker", "ay"]` в
+   `VISUALIZERS`), у AY ещё `piano` и `registers` (`only: ["ay"]`, по регистрам чипов каждого
+   кадра — события `REGS`); у каждого вида музыки свой выбор режима — cookie
+   `tp_visualizer_tracker` (по умолчанию `channels`), `tp_visualizer_ay` (`piano`), у MP3 —
+   `tp_visualizer`. Паттерны AY — `audiocore/src/aypattern.rs` (как в Vortex Tracker; PT3 —
+   из потоков каналов, как их читает плеер, PT2/STC — из `rows`; kind 3 в байтах для
+   страницы). Паттерны —
    свой разбор MOD/XM с исходными кодами эффектов (`audiocore/src/pattern.rs`: xmrs хранит
    эффекты типизированными), события строк и тиков — наблюдатель xmrsplayer (`Recorder` в
    `tracker.rs`); worklet шлёт `patterns` и `rows`, страница применяет их через выходную
    задержку (`audio.tracker()`). Тест `rows_match_the_patterns` сверяет номера паттернов.
-   Дальше в ветке `trackers`: PT2/PT3 (эмуляция AY) и режим регистров AY.
+   AY-музыка: PT3 и TurboSound (`02TS`/`03TS` и вариант Vortex с байтом 98) —
+   `audiocore/src/pt3.rs` (порт C-версии Volutar плеера Бульбы, MIT, уведомление в файле;
+   сдвиг огибающей сэмпла — как в оригинале Бульбы, не по приоритетам C) и `ay.rs` (чипы —
+   `audiocore/src/psg/` — крейт psg, порт Ayumi, MIT, взят в проект и подогнан под ZXTune по
+   замерам: таблицы громкости AY/YM, стерео ABC как у ZXTune — A и C целиком на своей
+   стороне, B по 60% на обе, — и резонансный НЧ-фильтр 9,65 кГц, Q 1 на 8× частоте до
+   децимации); машина — `ay::Machine`: Pentagon (48,83 Гц, AY
+   1,75 МГц, по умолчанию) или Spectrum 128 (50 Гц, 1,7734 МГц), в плеере — опция «AY machine»
+   (cookie `tp_ay_machine`), в wasm — `ay_machine`; чип `ay::Chip` (AY-3-8910 / YM2149, опция
+   «AY chip», `tp_ay_chip`, `ay_chip`) и стерео `ay::Stereo` (ABC, ACB, моно; «AY stereo»,
+   `tp_ay_stereo`, `ay_stereo`) меняются на лету, и у играющего трека; `mod_new` пробует PT3 первым (xmrs
+   принимает почти всё за MOD). Тест `audiocore/tests/ay.rs` (`AUDIOCORE_AY`, длительности
+   zxart.ee: 12 файлов, 6 TurboSound — до сотой секунды). podscan: `.pt3`, название и
+   автор из заголовка, длительность на Pentagon, формат `PT3` / `PT3 TS`. PT2 и STC —
+   `audiocore/src/pt2.rs`, `stc.rs` на общей построчной части `rows.rs` (свои, по описаниям
+   форматов: ZXTune — LGPL, код не берём); формат — по расширению (`ay::Format`, в wasm —
+   `ay_format`, в worklet — `format` в `open`): у них нет подписи, а xmrs принимает всё за MOD;
+   длительности 16 файлов zxart — до сотой; `.ts` — тоже PT3. Медиатеки: папка без файлов, но
+   с подпапками (сборник) — каждая подпапка отдельной папкой сайта, без исполнителя.
+   Дальше в ветке `trackers`: ASC, STP, SQT и др.
    Исключение — иконки сайта: `sitegen` сам рисует «FM» шрифтом баннера с радугой и тенью
    (`sitegen/src/icon.rs`, свой PNG/ICO: построчные фильтры PNG и zlib через flate2, ~1 КБ на иконку): `favicon.ico` (16/32/48),
    `icon-192.png`, `apple-touch-icon.png` (180, с полями под скругление); CSP — `img-src 'self'`.
@@ -136,7 +173,9 @@
    ←→/пробел/Enter изменить; в строке подсказок `O:opts` вместо `Esc:exit`), H — подробная
    справка вместо строки подсказок (en/ru/uk:
    sitegen передаёт `lang` из `LANGS` — тот же код, что в `<html lang>`; тест проверяет, что у
-   плеера есть справка на каждом языке сайта; при открытой справке Esc/Backspace закрывают её),
+   плеера есть справка на каждом языке сайта; при открытой справке Esc/Backspace закрывают её; Shift+H или Shift+клик по H — на её месте
+   описание текущего режима анализатора, `VIZ_HELP`, тест — у каждого языка обе справки;
+   клик по анализатору — следующий режим, Shift+клик — тема),
    закрыть — Esc или Backspace). Это отдельный переиспользуемый модуль без зависимостей
    и без знания о сайте (см. его README); генератор встраивает его
    в страницу и вызывает `TextPlayer.attach(...)`. В файле не должно быть закрывающего
@@ -152,7 +191,7 @@
    `/media/podcasts` (под `/media/` — только `*.mp3` и модули `*.mod/*.xm/*.s3m/*.it`: в библиотеке есть чужой
    `index.html`; модулям — явный `Content-Type: application/octet-stream`, иначе тип угадывается
    по содержимому).
-   CSP разрешает inline-скрипты/стили, шрифты Google и движок плеера (`script-src 'self'
+   CSP разрешает inline-скрипты/стили, свои файлы (шрифты: `font-src 'self'`) и движок плеера (`script-src 'self'
    'wasm-unsafe-eval'`, `connect-src 'self'`); админ-API выключен.
    Реальный IP посетителя — из `X-Real-IP`/`X-Forwarded-For` только от `TRUSTED_PROXIES`
    (чарт: `web.trustedProxies`, по умолчанию `private_ranges`), в логе — `client_ip`.
@@ -293,7 +332,7 @@
        - домен — только `domain` в values (+ `extraDomains`): из него Certificate, IngressRoute,
          base URL плейлистов и `gopher.host` по умолчанию; нигде не дублируется;
        - аудио — rclone CSI-драйвер veloxpack (`rclone.csi.veloxpack.io`, проверен в кластере):
-         PV `crypt:music/Podcasts`, ReadOnlyMany, конфиг — Secret с ключом `configData` (именно
+         PV `<remote>:<путь>` (в values), ReadOnlyMany, конфиг — Secret с ключом `configData` (именно
          так, не `rclone.conf`): секции `[crypt]` и S3 под ней; fsGroup read-only тома kubelet
          драйверу не передаёт — чарт сам добавляет `allow-other`, `uid`/`gid` из podSecurityContext;
          кэш только в памяти: чарт последней опцией ставит `vfs-cache-mode=off` (на диск ноды

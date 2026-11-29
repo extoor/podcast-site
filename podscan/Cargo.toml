@@ -13,6 +13,8 @@ flate2 = { version = "1.1.11", default-features = false, features = ["rust_backe
 id3 = { version = "1.17.4", default-features = false }
 serde = { version = "1.0.229", features = ["derive"] }
 serde_json = "1.0.154"
+# AY music (PT3): the player engine itself, for a module's length as it plays
+audiocore = { path = "../audiocore" }
 # tracker modules: the player engine's data model (title, length), only the importers
 xmrs = { version = "0.15.2", default-features = false, features = ["std", "import_mod", "import_xm", "import_s3m", "import_it"] }
 toml = { version = "1.2.3", default-features = false, features = ["parse", "serde"] }
