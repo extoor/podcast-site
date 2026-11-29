@@ -21,6 +21,10 @@ The Helm chart `deploy/helm/podcast-site` deploys everything:
   claim with `media.type: existingClaim`. `helm install`/`upgrade` stops if the Secret or its
   `configData` key is missing. Nothing is cached on the node's disk: the chart pins
   `vfs-cache-mode=off`, so rclone keeps only directory listings and read buffers in memory;
+- the tracker modules (MOD, XM, S3M, IT) can come from a second library, laid out the same
+  way (a folder each, e.g. by artist): `modules.enabled: true` mounts it read-only at
+  `/modules` in every pod (default `crypt:music/Trackers`, the same Secret as `media`); the
+  site serves it under `/modules/…` and its files make the "trackers" section;
 - `gopherd` gets its own address through Multus (`gopher.network`) and listens on
   port 70 without root (the pod sysctl `net.ipv4.ip_unprivileged_port_start=0`); menus
   point to `gopher.host` (default: `domain`, the same name as the web);

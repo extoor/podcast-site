@@ -37,12 +37,15 @@ async fn start(name: &str, max_conns: usize) -> Fixture {
     );
     write(&playlists.join("all.m3u8"), "#EXTM3U\n");
     write(&media.join("Show/ep 1.mp3"), "MP3DATA");
+    let modules = dir.join("modules");
+    write(&modules.join("Artist/song.mod"), "MODDATA");
     write(&dir.join("secret.txt"), "SECRET");
     #[cfg(unix)]
     {
         use std::os::unix::fs::symlink;
         symlink(dir.join("secret.txt"), media.join("Show/link.mp3")).unwrap();
         symlink(&dir, media.join("escape")).unwrap();
+        symlink(&dir, modules.join("escape")).unwrap();
         symlink(dir.join("secret.txt"), menus.join("podcast/x/evil")).unwrap();
         std::fs::create_dir_all(menus.join("podcast/y")).unwrap();
         symlink(dir.join("secret.txt"), menus.join("podcast/y/gophermap")).unwrap();
@@ -52,6 +55,7 @@ async fn start(name: &str, max_conns: usize) -> Fixture {
         menus,
         playlists,
         media,
+        modules: Some(modules),
         max_conns,
         read_timeout: Duration::from_millis(300),
         io_timeout: Duration::from_secs(2),
@@ -112,6 +116,21 @@ async fn serves_menus_playlists_media() {
     assert_eq!(get(&f, b"/media/Show/ep 1.mp3\r\n").await, "MP3DATA");
     // Gopher+ marker after a tab is ignored
     assert_eq!(get(&f, b"/media/Show/ep 1.mp3\t+\r\n").await, "MP3DATA");
+    assert_eq!(get(&f, b"/modules/Artist/song.mod\r\n").await, "MODDATA");
+}
+
+#[tokio::test]
+async fn modules_stay_in_their_root() {
+    let f = start("mods", 8).await;
+    for req in [
+        &b"/modules/escape/secret.txt\r\n"[..],
+        b"/modules/../secret.txt\r\n",
+        b"/modules/Artist/../../secret.txt\r\n",
+        b"/modules/Show/ep 1.mp3\r\n",
+    ] {
+        let got = get(&f, req).await;
+        assert!(got == BAD || got == NOT_FOUND, "{req:?} → {got:?}");
+    }
 }
 
 #[tokio::test]

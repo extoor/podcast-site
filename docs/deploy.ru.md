@@ -21,6 +21,10 @@
   `media.type: existingClaim`. `helm install`/`upgrade` останавливается, если Secret нет или в
   нём нет ключа `configData`. На диск ноды ничего не кэшируется: чарт задаёт
   `vfs-cache-mode=off`, в памяти остаются только списки каталогов и буферы чтения;
+- трекерные модули (MOD, XM, S3M, IT) могут лежать во второй медиатеке с тем же устройством
+  (по папке, например, на автора): `modules.enabled: true` монтирует её только на чтение в
+  `/modules` во всех подах (по умолчанию `crypt:music/Trackers`, тот же Secret, что у `media`);
+  сайт отдаёт её под `/modules/…`, а её файлы попадают в раздел трекеров;
 - `gopherd` получает свой адрес через Multus (`gopher.network`) и слушает порт 70
   без root (sysctl пода `net.ipv4.ip_unprivileged_port_start=0`); меню ссылаются на
   `gopher.host` (по умолчанию `domain` — то же имя, что у веба);

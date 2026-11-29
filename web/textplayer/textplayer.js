@@ -15,7 +15,7 @@
 
   // Semantic version of this module, its only copy: the title and TextPlayer.version
   // show it. Bump it with every change and add a CHANGELOG.md entry (CI checks).
-  const VERSION = "0.5.0";
+  const VERSION = "0.6.0";
 
   const DEFAULTS = {
     links: "a[data-tp]",                 // CSS selector or an array of <a> elements
@@ -32,6 +32,8 @@
     spectrumThemeCookie: "tp_spectrum_theme", // cookie that keeps the T key choice (theme id)
     visualizer: "spectrum",              // the analyzer's mode: an id from TextPlayer.visualizers
     visualizerCookie: "tp_visualizer",   // cookie that keeps the V key choice (mode id)
+    trackerVisualizer: "channels",       // the same for tracker music, chosen apart from MP3
+    trackerVisualizerCookie: "tp_visualizer_tracker",
     engine: null,                        // { wasm, worklet, silence }: URLs of the WebAssembly engine
     gapless: true,                       // with the engine: the next track follows without a gap
     gaplessCookie: "tp_gapless",         // cookie that keeps the choice in the options (O key)
@@ -51,12 +53,12 @@
         ["S", "pause / resume"],
         ["+ -", "volume up / down"],
         ["A", "show / hide the analyzer"],
-        ["V  Shift+V", "next / previous analyzer mode: spectrum, bars, scope, VU meter, stars"],
-        ["T  Shift+T", "next / previous color theme of the analyzer"],
+        ["V  Shift+V", "next / previous analyzer mode: spectrum, bars, scope, VU meter, stars; for tracker music also the pattern and the channels; or a click on the analyzer (with Shift: back)"],
+        ["T  Shift+T", "next / previous color theme of the analyzer; or Ctrl+click (Cmd+click) on it"],
         ["O", "options: gapless playback, the analyzer and its theme; O or Esc closes them"],
         ["H", "this help; H or Esc closes it"],
         ["Esc  Bksp", "close the player"],
-        ["Mouse", "click or drag the progress and volume bars; a click outside the window closes it"],
+        ["Mouse", "click or drag the progress and volume bars; the key hints below are buttons; a click on the analyzer changes its mode (Ctrl+click: its theme); a click on a panel's title closes it, on an option changes it; a click outside the window closes it"],
       ],
     },
     ru: {
@@ -69,12 +71,12 @@
         ["S", "пауза / продолжить"],
         ["+ -", "громче / тише"],
         ["A", "показать / спрятать анализатор"],
-        ["V  Shift+V", "следующий / предыдущий режим анализатора: спектр, столбики, осциллограф, VU-метр, звёзды"],
-        ["T  Shift+T", "следующая / предыдущая цветовая тема анализатора"],
+        ["V  Shift+V", "следующий / предыдущий режим анализатора: спектр, столбики, осциллограф, VU-метр, звёзды; у трекерной музыки ещё паттерн и каналы; или клик по анализатору (с Shift — назад)"],
+        ["T  Shift+T", "следующая / предыдущая цветовая тема анализатора; или Ctrl+клик (Cmd+клик) по нему"],
         ["O", "настройки: бесшовное воспроизведение, анализатор и его тема; закрыть — O или Esc"],
         ["H", "эта справка; закрыть — H или Esc"],
         ["Esc  Bksp", "закрыть плеер"],
-        ["Мышь", "клик и перетаскивание по полосам прогресса и громкости; клик мимо окна закрывает его"],
+        ["Мышь", "клик и перетаскивание по полосам прогресса и громкости; подсказки внизу — кнопки; клик по анализатору меняет режим (Ctrl+клик — тему); клик по заголовку панели закрывает её, по опции — меняет её; клик мимо окна закрывает его"],
       ],
     },
     uk: {
@@ -87,12 +89,12 @@
         ["S", "пауза / продовжити"],
         ["+ -", "гучніше / тихіше"],
         ["A", "показати / сховати аналізатор"],
-        ["V  Shift+V", "наступний / попередній режим аналізатора: спектр, стовпчики, осцилограф, VU-метр, зорі"],
-        ["T  Shift+T", "наступна / попередня кольорова тема аналізатора"],
+        ["V  Shift+V", "наступний / попередній режим аналізатора: спектр, стовпчики, осцилограф, VU-метр, зорі; у трекерної музики ще патерн і канали; або клік по аналізатору (із Shift — назад)"],
+        ["T  Shift+T", "наступна / попередня кольорова тема аналізатора; або Ctrl+клік (Cmd+клік) по ньому"],
         ["O", "налаштування: безшовне відтворення, аналізатор і його тема; закрити — O або Esc"],
         ["H", "ця довідка; закрити — H або Esc"],
         ["Esc  Bksp", "закрити плеєр"],
-        ["Миша", "клік і перетягування по смугах прогресу та гучності; клік поза вікном закриває його"],
+        ["Миша", "клік і перетягування по смугах прогресу та гучності; підказки внизу — кнопки; клік по аналізатору змінює режим (Ctrl+клік — тему); клік по заголовку панелі закриває її, по опції — змінює її; клік поза вікном закриває його"],
       ],
     },
   };
@@ -129,6 +131,10 @@
     { id: "scope", name: "Scope", rows: 8 },
     { id: "vu", name: "VU", rows: 8 },
     { id: "stars", name: "Stars", rows: 8 },
+    // tracker music only (a module playing through the engine): what it plays, as a
+    // tracker shows it
+    { id: "pattern", name: "Pattern", rows: 8, tracker: true },
+    { id: "channels", name: "Channels", rows: 8, tracker: true },
   ];
 
   // Color themes of the spectrum analyzer, switched with T (Shift+T back). A theme
@@ -168,6 +174,10 @@
 .tp-win .tp-ttl { background: var(--tp-title-bg, #fff); color: var(--tp-title, #555); }
 .tp-win .tp-va { color: var(--tp-value, #ff5); }
 .tp-win .tp-help { color: var(--tp-help, #000); }
+/* the key hints and the panels' titles and rows are buttons as well */
+.tp-win [data-key], .tp-win [data-opt] { cursor: pointer; }
+/* under the mouse a hint's key (not its label) is lit as the picked option is */
+.tp-win [data-key]:hover .tp-k { background: var(--tp-title-bg, #fff); color: var(--tp-title, #555); }
 .tp-win .tp-slider { cursor: pointer; touch-action: none; }
 /* the state glyph may come from a fallback font with a taller line (Menlo lacks
    some of these): keep it out of the line height, or the window jumps on pause */
@@ -185,6 +195,16 @@
 /* a filled cell of the bars: a box exactly one line high, so neighbouring lines neither
    overlap nor leave seams, as glyphs taller than these lines did */
 .tp-win .tp-px { display: inline-block; vertical-align: top; height: 1lh; }
+/* channel bars: a line's share of each bar laid over it at its own height */
+.tp-win .tp-cb { display: inline-block; vertical-align: top; position: relative; height: 1lh; }
+.tp-win .tp-cb > span { position: absolute; left: 0; }
+/* the track of a channel bar: the VU meter's dots */
+.tp-win .tp-cbt { background-image: radial-gradient(rgb(255 255 255 / .6) 40%, transparent 45%);
+  background-size: .25em .25em; }
+/* the labels beside them, each centred on its bar (smaller with thin bars) */
+.tp-win .tp-cl { display: inline-block; vertical-align: top; position: relative; height: 1lh; }
+.tp-win .tp-cl > span { position: absolute; left: 0; transform: translateY(-50%); white-space: pre;
+  line-height: 1; }
 /* VU bars: a dotted track (like ░) 1.35 lines high, centered on its line, level with the
    labels beside it (the negative margins keep its line one line high: it reaches into
    the blank lines around); the level and the held peak laid over it. The track itself
@@ -219,9 +239,13 @@
   // --- text helpers -----------------------------------------------------------
   const esc = (s) => String(s).replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" })[c]);
   const fit = (s, n) => { s = String(s ?? ""); return s.length > n ? s.slice(0, n - 1) + "…" : s; };
-  // A segment of a row: text, CSS class, extra attributes.
-  const seg = (t, cls = "", attrs = "") => ({ t: String(t), cls, attrs });
-  const html = (s) => (s.cls || s.attrs ? `<span class="${s.cls}" ${s.attrs}>${esc(s.t)}</span>` : esc(s.t));
+  // A segment of a row: text, CSS class, extra attributes, and its HTML when it is more
+  // than the text (the text still gives its width).
+  const seg = (t, cls = "", attrs = "", inner = null) => ({ t: String(t), cls, attrs, inner });
+  const html = (s) => {
+    const body = s.inner ?? esc(s.t);
+    return s.cls || s.attrs ? `<span class="${s.cls}" ${s.attrs}>${body}</span>` : body;
+  };
   const width = (segs) => segs.reduce((n, s) => n + [...s.t].length, 0);
   const bar = (frac, n) => {
     const k = Math.round(Math.min(1, Math.max(0, frac || 0)) * n);
@@ -274,6 +298,9 @@
   // properties, methods and events the player uses.
   const PACE = 120;                     // seconds of compressed audio kept ahead
   const CHUNK = 512 * 1024;             // bytes per range request: about 20 s at 192 kbps
+  // tracker modules: small, downloaded whole, rendered by the engine (no <audio> fallback)
+  const TRACKER = /\.(mod|xm|s3m|it)$/i;
+  const pathOf = (url) => { try { return new URL(url, global.location.href).pathname; } catch { return ""; } };
   function wasmAudio(cfg) {             // cfg: { wasm, worklet, silence, gapless, next(), fail() }
     const ev = new EventTarget();
     const fire = (type) => ev.dispatchEvent(new Event(type));
@@ -320,9 +347,10 @@
 
     function track(url, base, from) {
       const t = { id: ++seq, url, base, frames: 0, pending: 0, received: 0, done: false,
-        rate: 0, total: -1, bitrate: 0, start: 0, padding: 0, size: 0, ctrl: null };
+        rate: 0, total: -1, bitrate: 0, start: 0, padding: 0, size: 0, ctrl: null,
+        kind: TRACKER.test(pathOf(url)) ? "mod" : "mp3", file: null, seeking: false, view: null };
       if (from) Object.assign(t, { rate: from.rate, total: from.total, bitrate: from.bitrate,
-        start: from.start, padding: from.padding, size: from.size });
+        start: from.start, padding: from.padding, size: from.size, file: from.file });
       return t;
     }
     function stop(t) {
@@ -348,7 +376,25 @@
         if (t === cur) fire("progress");
         return n;
       };
-      while (!ctrl.signal.aborted) {
+      // a module: the whole file at once (kept, so a replay needs no new download)
+      while (t.kind === "mod" && !ctrl.signal.aborted) {
+        try {
+          if (!t.file) {
+            const res = await fetch(t.url, { signal: ctrl.signal });
+            if (!res.ok) throw new Error(`HTTP ${res.status}`);
+            t.file = await res.arrayBuffer();
+            t.size = t.file.byteLength;
+          }
+          give(t.file.slice(0));
+          break;
+        } catch (e) {
+          if (ctrl.signal.aborted) return;
+          global.console.warn(`textplayer: ${t.url}: ${e.message}; trying again`);
+          if (t === cur) fire("waiting");
+          await new Promise((r) => global.setTimeout(r, Math.min(15000, 1000 * 2 ** tries++)));
+        }
+      }
+      while (t.kind !== "mod" && !ctrl.signal.aborted) {
         while (ahead(t) > (t.bitrate ? PACE : 1) && !ctrl.signal.aborted) await tick();
         if (ctrl.signal.aborted) return;
         try {
@@ -385,11 +431,90 @@
       const url = cfg.next();
       if (!url) return;
       next = track(url, 0);
-      post({ t: "open", id: next.id, trim: 0 });
+      post({ t: "open", id: next.id, trim: 0, kind: next.kind });
       post({ t: "next", id: next.id });
       pump(next, 0);
     }
+    // --- tracker views: what a module plays, row by row ---
+    // The worklet sends a module's patterns once and, as it renders, its rows and ticks
+    // (audiocore's event words); they are applied as the sound leaves the speakers, the
+    // output latency later, so the views keep time with what is heard.
+    const ROW = 1, CHANNELS = 2;              // event word tags (the top 4 bits)
+    const viewOf = (t) => t.view || (t.view = {
+      pat: null,                              // the patterns (MOD, XM), see patterns()
+      pattern: -1, row: -1,                   // where the song is
+      order: -1,                              // its position in the order list (a guess)
+      channels: 0, vols: [], hits: [],        // per channel: volume 0..1, when (re)struck (ms)
+      notes: [], instrs: [],                  // per channel: the last note and instrument
+      queue: [],                              // [when (ms), words] not applied yet
+    });
+    // The byte form of audiocore's pattern::Patterns: kind, channels, count (u16), the
+    // order list (u16 length, a byte each), then per pattern its rows (u16) and 5 bytes a
+    // cell: note, instrument, volume, effect, parameter.
+    function patterns(buf) {
+      const b = new Uint8Array(buf), count = b[2] | (b[3] << 8), ch = b[1];
+      const norders = b[4] | (b[5] << 8), orders = Array.from(b.subarray(6, 6 + norders));
+      const rows = [], off = [];
+      let at = 6 + norders;
+      for (let p = 0; p < count && at + 2 <= b.length; p++) {
+        const r = b[at] | (b[at + 1] << 8);
+        rows.push(r);
+        off.push(at + 2);
+        at += 2 + r * ch * 5;
+      }
+      return {
+        kind: b[0] === 2 ? "xm" : "mod", channels: ch, rows, orders,
+        cell: (p, r, c) => { const i = off[p] + (r * ch + c) * 5; return b.subarray(i, i + 5); },
+      };
+    }
+    // applies the events that are due: the row and the channels' volumes
+    function applyRows(v, now) {
+      while (v.queue.length && v.queue[0][0] <= now) {
+        const ev = v.queue.shift()[1];
+        for (let i = 0; i < ev.length;) {
+          const w = ev[i], tag = w >>> 28;
+          if (tag === ROW) {
+            const pattern = (w >>> 10) & 0x3ffff, row = w & 0x3ff;
+            // a new pattern (or the same one again): its place in the order list, the next
+            // one where it fits, else its first (jumps make this a guess)
+            if (v.pat && (pattern !== v.pattern || row < v.row)) {
+              const o = v.pat.orders;
+              v.order = o[v.order + 1] === pattern ? v.order + 1
+                : o.indexOf(pattern, v.order + 1) >= 0 ? o.indexOf(pattern, v.order + 1) : o.indexOf(pattern);
+            }
+            v.pattern = pattern;
+            v.row = row;
+            const p = v.pat;
+            if (p && v.pattern < p.rows.length && v.row < p.rows[v.pattern]) {
+              for (let c = 0; c < p.channels; c++) {
+                const cell = p.cell(v.pattern, v.row, c);
+                if (cell[0]) v.notes[c] = cell[0];
+                if (cell[1]) v.instrs[c] = cell[1];
+              }
+            }
+            i++;
+          } else if (tag === CHANNELS) {
+            const n = w & 0xffff;
+            v.channels = n;
+            for (let c = 0; c < n; c++) {
+              const x = (ev[i + 1 + (c >> 2)] >>> (8 * (c & 3))) & 0xff;
+              v.vols[c] = (x & 0x7f) / 127;      // the channel's peak, -48..0 dB
+              if (x & 0x80) v.hits[c] = now;
+            }
+            i += 1 + Math.ceil(n / 4);
+          } else break;                        // unknown: the rest can't be read
+        }
+      }
+    }
     function start(url, at) {
+      if (!ended && at && cur && cur.url === url && cur.kind === "mod") {
+        // a module seeks within its stream; the worklet says where it landed (a row start)
+        if (cur.view) cur.view.queue = [];
+        post({ t: "seek", id: cur.id, at });
+        Object.assign(cur, { base: at, frames: 0, seeking: true });
+        fire("timeupdate");
+        return;
+      }
       ended = false;
       if (!at && next && next.url === url) {           // already on its way: just switch
         stop(cur);
@@ -404,9 +529,16 @@
         cur = track(url, at, from);
         // a seek: the byte for that time (constant bitrate), and the end cut kept exact
         const offset = at && from ? Math.floor(from.start + (at / duration(from)) * (from.size - from.start)) : 0;
-        post({ t: "open", id: cur.id, trim: offset ? from.padding : 0 });
-        post({ t: "play", id: cur.id });
-        pump(cur, offset);
+        if (cur.kind === "mod") {
+          post({ t: "open", id: cur.id, kind: "mod" });
+          if (at) { post({ t: "seek", id: cur.id, at }); cur.seeking = true; }
+          post({ t: "play", id: cur.id });
+          pump(cur, 0);
+        } else {
+          post({ t: "open", id: cur.id, trim: offset ? from.padding : 0 });
+          post({ t: "play", id: cur.id });
+          pump(cur, offset);
+        }
       }
       fire("durationchange");
       fire("timeupdate");
@@ -422,7 +554,8 @@
           break;
         }
         case "time":
-          if (cur && m.id === cur.id) { cur.frames = m.frames; cur.pending = m.pending; }
+          // during a module's seek, reports from before it are stale
+          if (cur && m.id === cur.id && !cur.seeking) { cur.frames = m.frames; cur.pending = m.pending; }
           if (next && m.nextId === next.id) next.pending = m.nextPending;
           ticks.splice(0).forEach((r) => r());
           fire("timeupdate");
@@ -430,6 +563,27 @@
         case "waiting":
           fire("waiting");
           break;
+        case "patterns": {
+          const t = byId(m.id);
+          if (t) viewOf(t).pat = patterns(m.buf);
+          break;
+        }
+        case "rows": {
+          const t = byId(m.id);
+          // heard the output latency after it was rendered
+          const late = (ctx.outputLatency || ctx.baseLatency || 0.02) * 1000;
+          if (t) viewOf(t).queue.push([global.performance.now() + late, m.ev]);
+          break;
+        }
+        case "seeked":
+          if (cur && m.id === cur.id) { Object.assign(cur, { base: m.at, frames: 0, seeking: false }); fire("timeupdate"); }
+          break;
+        case "error": {
+          // a file the engine can't play: it ends at once (the next track follows)
+          const t = byId(m.id);
+          if (t) global.console.warn(`textplayer: ${t.url}: not a module the engine can play`);
+          break;
+        }
         case "ended":
           if (!cur || m.id !== cur.id) break;
           if (m.next !== null && next && m.next === next.id) {
@@ -467,7 +621,7 @@
         return { length: t ? 1 : 0, start: () => (t ? t.base : 0), end: () => end || 0 };
       },
       get networkState() { return cur && !cur.done ? 2 : 1; },
-      get readyState() { return cur && cur.pending > 0 ? 4 : 0; },
+      get readyState() { return cur && (cur.kind === "mod" ? cur.done : cur.pending > 0) ? 4 : 0; },
       get gapless() { return cfg.gapless; },
       set gapless(on) {
         cfg.gapless = !!on;
@@ -490,6 +644,12 @@
       },
       // the analyser listens to the worklet's output (before the volume)
       tap(an) { if (node) node.connect(an); else taps.push(an); },
+      // what the module playing is at, for the tracker views; null for MP3
+      tracker() {
+        if (!cur || cur.kind !== "mod" || !cur.view) return null;
+        applyRows(cur.view, global.performance.now());
+        return cur.view;
+      },
       destroy() {
         dead = true;
         if (keep) { keep.pause(); keep.removeAttribute("src"); }
@@ -527,7 +687,8 @@
     // The WebAssembly engine when it is given and can run; else an <audio> element. If the
     // engine fails to load (old browser, blocked file), the element takes over.
     const canEngine = o.engine && o.engine.wasm && o.engine.worklet && sameOrigin
-      && global.AudioWorkletNode && global.WebAssembly && links.every((a) => /\.mp3$/i.test(new URL(a.href, global.location.href).pathname));
+      && global.AudioWorkletNode && global.WebAssembly
+      && links.every((a) => /\.mp3$/i.test(pathOf(a.href)) || TRACKER.test(pathOf(a.href)));
     let audio = canEngine ? wasmAudio({
       // the visitor's choice from the options (cookie) over the page's default
       wasm: o.engine.wasm, worklet: o.engine.worklet, silence: o.engine.silence,
@@ -572,7 +733,7 @@
     // A separator with labels: `center` in the middle (the open panel's title), `right`
     // near the right end (a theme's name): ╟──── Options ──────── Fire ─╢. Without
     // room for both, the right one is left out.
-    const sepWith = (center, right) => {
+    const sepWith = (center, right, centerKey = "") => {
       const parts = [];
       if (center) parts.push([Math.floor((W - center.length - 2) / 2), center]);
       if (right) {
@@ -581,16 +742,25 @@
       }
       let out = `<span class="tp-fr">╟`, x = 0;
       for (const [at, text] of parts) {
-        out += `${"─".repeat(at - x)} </span><span class="tp-help">${esc(text)}</span><span class="tp-fr"> `;
+        // the panel's title closes it on a click, as its key does
+        const key = text === center && centerKey ? ` data-key="${centerKey}" title="${esc(centerKey.replace("Key", ""))}"` : "";
+        const body = key ? `<span class="tp-k">${esc(text)}</span>` : esc(text);
+        out += `${"─".repeat(at - x)} </span><span class="tp-help"${key}>${body}</span><span class="tp-fr"> `;
         x = at + text.length + 2;
       }
       return `${out}${"─".repeat(W - x)}╢</span>`;
     };
     const L = (s) => seg(s, "tp-lb"), V = (s) => seg(s, "tp-va");
-    // Key help is plain text: keyboard only, the mouse does nothing here.
+    // Key help: [keys, label, code] items, each a button doing what its key does (`code`, a
+    // KeyboardEvent.code); with a list of codes each key glyph is a button of its own
+    // ("←→↑↓": four ways to seek).
     // "tp-st": arrow glyphs may come from a fallback font; keep them out of the line height
-    const keys = (...pairs) => pairs.map(([k, label]) => seg(`${k}:${label}`, "tp-help tp-st"))
-      .flatMap((s, i) => (i ? [seg(" | ", "tp-fr"), s] : [s]));   // separators in the frame color
+    // (`.tp-k`: the key, lit under the mouse)
+    const kk = (t) => `<span class="tp-k">${esc(t)}</span>`;
+    const keys = (...items) => items.map(([k, label, code]) => (Array.isArray(code)
+      ? [...[...k].map((ch, i) => seg(ch, "tp-help tp-st", `data-key="${code[i]}"`, kk(ch))), seg(`:${label}`, "tp-help tp-st")]
+      : [seg(`${k}:${label}`, "tp-help tp-st", `data-key="${code}"`, kk(k) + esc(`:${label}`))]))
+      .flatMap((s, i) => (i ? [seg(" | ", "tp-fr"), ...s] : s));   // separators in the frame color
     const itemOf = (a) => (o.item && a.closest(o.item)) || a;
 
     function render() {
@@ -630,7 +800,7 @@
         row(L("Artist:  "), V(fit(a.artist, W - 11))),
         row(L("Podcast: "), V(fit(a.podcast, W - 11))),
         row(L("Date:    "), V((a.date || "").padEnd(14)), L("Track: "), V(`${cur + 1}/${links.length}`.padEnd(10)),
-            L("Size: "), V(size > 0 ? `${Math.round(size / 1e6)} MB` : "")),
+            L("Size: "), V(size >= 1e6 ? `${Math.round(size / 1e6)} MB` : size > 0 ? `${Math.max(1, Math.round(size / 1e3))} KB` : "")),
         sep(),
         // stream info from the page (e.g. parsed from the MPEG header); else an estimate
         row(L("Codec:   "), V(fit(a.format || (kbps ? `${kbps} kbps` : ""), W - 11))),
@@ -653,10 +823,11 @@
           `<span class="tp-fr">║</span> <span class="tp-spec">${l}</span> <span class="tp-fr">║</span>`).join("\n")}</span>\n${gapLine(gaps()[1])}</span>`] : []),
         // above the help or the options their title; for a second after T, the theme's name
         sepWith(helpShown ? help.title : optsShown ? optsText.title : "",
-          spec.on && spec.shown && spec.named ? spec.flash : ""),
+          spec.on && spec.shown && spec.named ? spec.flash : "", helpShown ? "KeyH" : optsShown ? "KeyO" : ""),
         // Esc is in the help: the line has no room left for it next to O
-        ...(helpShown ? helpRows() : optsShown ? optsRows() : [row(...keys(["Spc", "next"], ["P", "prev"],
-          ["←→↑↓", "seek"], ["S", "pause"], ["+-", "vol"], ["O", "opts"], ["H", "help"]))]),
+        ...(helpShown ? helpRows() : optsShown ? optsRows() : [row(...keys(["Spc", "next", "Space"], ["P", "prev", "KeyP"],
+          ["←→↑↓", "seek", ["ArrowLeft", "ArrowRight", "ArrowUp", "ArrowDown"]], ["S", "pause", "KeyS"],
+          ["+-", "vol", ["Equal", "Minus"]], ["O", "opts", "KeyO"], ["H", "help", "KeyH"]))]),
         `<span class="tp-fr">╚${"═".repeat(W)}╝</span>`,
       ].join("\n");
     }
@@ -676,8 +847,11 @@
       // the T key: the remembered theme, else the option's, else the first one
       theme: [readCookie(o.spectrumThemeCookie), o.spectrumTheme]
         .map((id) => THEMES.findIndex((t) => t.id === id)).find((i) => i >= 0) ?? 0,
-      // the V key: the remembered mode, else the option's, else the spectrum
+      // the V key: the remembered mode, else the option's, else the spectrum; tracker
+      // music has a choice of its own (the channels by default)
       mode: [readCookie(o.visualizerCookie), o.visualizer]
+        .map((id) => VISUALIZERS.findIndex((v) => v.id === id)).find((i) => i >= 0) ?? 0,
+      trackerMode: [readCookie(o.trackerVisualizerCookie), o.trackerVisualizer]
         .map((id) => VISUALIZERS.findIndex((v) => v.id === id)).find((i) => i >= 0) ?? 0,
       rows: o.spectrumRows,
       // a bar is 2 columns, bars 1 apart: as many as fit the inner width (23 at 70),
@@ -693,7 +867,12 @@
       dt: 0,                                // seconds since the last frame (0 before the first)
       ctx: null, an: null, anL: null, anR: null, data: null, wave: null, waveL: null, waveR: null,
       raf: 0, last: 0,
-      get viz() { return VISUALIZERS[this.mode]; },
+      // the module's choice while one plays; a tracker mode never shows for MP3
+      get viz() {
+        if (moduleOn()) return VISUALIZERS[this.trackerMode];
+        const v = VISUALIZERS[this.mode];
+        return v.tracker ? VISUALIZERS[0] : v;
+      },
       lines() { return this.viz.rows || this.rows; },
       // every mode fills the height of the spectrum's thin lines
       lineHeight() { return this.viz.rows ? (this.rows * 0.42) / this.viz.rows : 0.42; },
@@ -740,6 +919,20 @@
       }
       return out;
     }
+    // a module is playing through the engine: the tracker modes have something to show
+    const moduleOn = () => !!audio.tracker && cur >= 0 && TRACKER.test(pathOf(links[cur].href));
+    // A cell as its tracker shows it: note (C-0 is 1; 255 a key-off), instrument, the XM
+    // volume column, the effect with its code.
+    const NOTE = ["C-", "C#", "D-", "D#", "E-", "F-", "F#", "G-", "G#", "A-", "A#", "B-"];
+    const hex2 = (x) => x.toString(16).toUpperCase().padStart(2, "0");
+    const fmtNote = (n) => (!n ? "···" : n === 255 ? "===" : NOTE[(n - 1) % 12] + Math.floor((n - 1) / 12));
+    const fmtInstr = (i) => (i ? hex2(i) : "··");
+    const fmtVol = (v) => (!v ? "··" : v >= 0x10 && v <= 0x50 ? hex2(v - 0x10)
+      : "······-+▼▲SVP◄►M"[v >> 4] + (v & 15).toString(16).toUpperCase());
+    const fmtFx = (f, p) => (!f && !p ? "···" : (f < 10 ? String(f) : String.fromCharCode(55 + f)) + hex2(p));
+    // the dim parts (empty cells, separators, row numbers) in the frame's color
+    const dim = (t) => `<span class="tp-fr">${esc(t)}</span>`;
+    const blankLines = (n) => Array.from({ length: n }, () => " ".repeat(COLS));
     const DRAW = {
       // LED bars of "▂▂" segments with peak hold
       spectrum(s, n) {
@@ -836,6 +1029,112 @@
         const top = Math.ceil((n - lines.length) / 2);
         return Array.from({ length: n }, (_, r) => lines[r - top] ?? blank);
       },
+      // the pattern playing, as a tracker shows it: the current row in the middle,
+      // channels side by side, as many columns of each cell as fit (note, instrument,
+      // the XM volume, the effect); a format without patterns (S3M, IT) shows its channels
+      pattern(s, n) {
+        const v = audio.tracker();
+        if (!v || !v.pat) return DRAW.channels(s, n);
+        const p = v.pat, ch = p.channels, at = v.pattern, now = v.row;
+        if (at < 0 || at >= p.rows.length) return blankLines(n);
+        const rows = p.rows[at], rn = rows > 100 ? 3 : 2, xm = p.kind === "xm";
+        const parts = [
+          (c) => [fmtNote(c[0]), fmtInstr(c[1]), ...(xm ? [fmtVol(c[2])] : []), fmtFx(c[3], c[4])],
+          (c) => [fmtNote(c[0]), fmtInstr(c[1]), fmtFx(c[3], c[4])],
+          (c) => [fmtNote(c[0]), fmtInstr(c[1])],
+          (c) => [fmtNote(c[0])],
+        ];
+        const width = (f) => f(new Uint8Array(5)).join(" ").length;
+        // the richest form that fits every channel (each with a separator) in a font
+        // made smaller as far as MIN_SCALE (8 channels of MOD keep their effects), or the
+        // notes of as many as fit
+        const MIN_SCALE = 0.6;
+        const need = (f, k = ch) => rn + 1 + k * (width(f) + 1);
+        const form = parts.find((f) => need(f) * MIN_SCALE <= COLS) || parts[3];
+        // all channels, or (too many even for the notes) as many as fit at full size
+        const shown = need(form) * MIN_SCALE <= COLS ? ch : Math.max(1, Math.floor((COLS - rn - 1) / (width(form) + 1)));
+        const scale = Math.min(1, COLS / need(form, shown));
+        const mid = Math.floor((n - 1) / 2);
+        // around the pattern its neighbours in the order list, dimmed, as trackers show
+        // them: the end of the one before, the start of the one after
+        const o = p.orders, valid = (q) => q !== undefined && q < p.rows.length;
+        const before = v.order > 0 && valid(o[v.order - 1]) ? o[v.order - 1] : -1;
+        const after = v.order >= 0 && valid(o[v.order + 1]) ? o[v.order + 1] : -1;
+        const out = [];
+        for (let l = 0; l < n; l++) {
+          let r = now + l - mid, q = at;
+          if (r < 0 && before >= 0) { q = before; r += p.rows[before]; }
+          else if (r >= rows && after >= 0) { r -= rows; q = after; }
+          if (r < 0 || r >= p.rows[q]) { out.push(" ".repeat(COLS)); continue; }
+          const cur = q === at && r === now, near = q !== at;
+          // the playing row bright in the theme's top color, the others in its middle,
+          // the neighbours' rows dimmed
+          const color = s.color(cur ? 1 : 0.5);
+          const paint = (t) => (near || /^[·]+$/.test(t) ? dim(t) : span(color, t));
+          let html = cur ? span(color, String(r).padStart(rn, "0") + "►") : dim(String(r).padStart(rn, "0") + " ");
+          for (let c = 0; c < shown; c++) {
+            html += dim("│") + form(p.cell(q, r, c)).map(paint).join(" ");
+          }
+          // the line in its font size, centred in the box's width
+          out.push(scale < 1
+            ? `<span style="display:inline-block;width:${COLS}ch;text-align:center;white-space:pre"><span style="font-size:${(scale * 100).toFixed(1)}%">${html}</span></span>`
+            : center(html, need(form, shown)));
+        }
+        return out;
+      },
+      // a bar per channel, like the VU meter's: the dotted track, the level (the
+      // channel's peak, falling back smoothly) in one gradient of the theme, the held
+      // peak; the bars share the box's height evenly, thinner the more channels there
+      // are, with the channel, its last note and instrument beside each (smaller with
+      // thin bars, only the number with very thin ones)
+      channels(s, n) {
+        const v = audio.tracker();
+        if (!v || !v.channels) return blankLines(n);
+        const ch = v.channels, fx = s.fx, t = global.performance.now();
+        if (!fx.chv || fx.chv.length !== ch) {
+          fx.chv = new Array(ch).fill(0);
+          fx.chp = new Array(ch).fill(0);
+          fx.cht = new Array(ch).fill(0);
+        }
+        for (let c = 0; c < ch; c++) {
+          fx.chv[c] = Math.max(v.vols[c] || 0, fx.chv[c] - s.dt * 2.5);
+          // the peak held for a while, then falling, as on the VU meter
+          if (fx.chv[c] >= fx.chp[c]) { fx.chp[c] = fx.chv[c]; fx.cht[c] = t; }
+          else if (t - fx.cht[c] > SPEC.HOLD * 1000) fx.chp[c] = Math.max(fx.chv[c], fx.chp[c] - s.dt * 0.5);
+        }
+        const struck = (c) => t - (v.hits[c] || -1e9) < 120;
+        const h = n / ch, gap = Math.min(0.35, h * 0.25);   // lines per channel, between bars
+        // labels as big as the bars allow: whole ones from a line, the number alone when thin
+        const scale = Math.min(1, h / 0.9), full = scale >= 0.75, label = full ? 10 : 3, bw = COLS - label;
+        const grad = `linear-gradient(to right, ${Array.from({ length: 9 }, (_, i) => s.color(i / 8)).join(", ")})`;
+        return Array.from({ length: n }, (_, l) => {
+          let labels = "", bars = "";
+          for (let c = 0; c < ch; c++) {
+            const y0 = c * h + gap / 2, y1 = (c + 1) * h - gap / 2, mid = (y0 + y1) / 2;
+            // the label on the line with the middle of its bar, centred on it
+            if (Math.floor(mid) === l && scale >= 0.35) {
+              const head = `${String(c + 1).padStart(2, "0")}`;
+              const text = full ? `${head} ${v.notes[c] ? fmtNote(v.notes[c]) : "···"} ${fmtInstr(v.instrs[c] || 0)}` : head;
+              // a silent channel (its last note played out) shows that note dimmed
+              const quiet = fx.chv[c] < 0.02;
+              const html = full
+                ? (struck(c) ? span(s.color(1), head) : dim(head)) + (quiet ? dim(text.slice(2)) : span(s.color(0.6), text.slice(2)))
+                : struck(c) ? span(s.color(1), text) : dim(text);
+              labels += `<span style="top:${((mid - l) * 100).toFixed(1)}%;font-size:${(scale * 100).toFixed(0)}%">${html}</span>`;
+            }
+            // this line's share of the bar, as parts of the line
+            const top = Math.max(0, y0 - l), bottom = Math.min(1, y1 - l);
+            if (bottom <= top) continue;
+            const box = `top:${(top * 100).toFixed(1)}%;height:${((bottom - top) * 100).toFixed(1)}%;`;
+            // the dots keep their places across the lines a bar spans
+            bars += `<span class="tp-cbt" style="${box}width:${bw}ch;background-position:0 ${(y0 - l - top).toFixed(3)}lh"></span>`;
+            const fill = fx.chv[c] * bw, pk = Math.min(bw, fx.chp[c] * bw);
+            if (fill > 0.02) bars += `<span style="${box}width:${fill.toFixed(2)}ch;background:${grad};background-size:${bw}ch 100%"></span>`;
+            if (pk > fill + 0.5) bars += `<span style="${box}left:${(pk - 0.5).toFixed(2)}ch;width:.5ch;background:${s.color(pk / bw)}"></span>`;
+          }
+          return `<span class="tp-cl" style="width:${label}ch">${labels}</span><span class="tp-cb" style="width:${bw}ch">${bars}</span>`;
+        });
+      },
       // a starfield driven by the music: faster when louder, kicked by the bass
       stars(s, n) {
         const fx = s.fx, count = 140;
@@ -878,11 +1177,16 @@
       writeCookie(o.spectrumThemeCookie, THEMES[spec.theme].id);
       specFlash(THEMES[spec.theme].name);
     }
-    // V / Shift+V: the next / previous visualizer, remembered in a cookie for a year.
+    // V / Shift+V: the next / previous visualizer, remembered in a cookie for a year; for
+    // tracker music apart (its own cookie), with the tracker modes only there.
     function specMode(back) {
       if (!spec.on) return;
-      spec.mode = (spec.mode + (back ? VISUALIZERS.length - 1 : 1)) % VISUALIZERS.length;
-      writeCookie(o.visualizerCookie, spec.viz.id);
+      const n = VISUALIZERS.length, mod = moduleOn();
+      let m = VISUALIZERS.indexOf(spec.viz);
+      do m = (m + (back ? n - 1 : 1)) % n; while (VISUALIZERS[m].tracker && !mod);
+      if (mod) spec.trackerMode = m;
+      else spec.mode = m;
+      writeCookie(mod ? o.trackerVisualizerCookie : o.visualizerCookie, spec.viz.id);
       specFlash(spec.viz.name);
     }
     function specStart() {
@@ -947,7 +1251,7 @@
       const id = spec.viz.id;
       spec.dt = dt;
       // the bands feed the spectrum, the bars and the starfield
-      if (!["scope", "vu"].includes(id)) {
+      if (!["scope", "vu", "pattern", "channels"].includes(id)) {
         specBands(now, dt);
         const lv = spec.levels.map((l) => l / spec.rows), low = lv.slice(0, 4);
         spec.bass += (low.reduce((a, b) => a + b, 0) / low.length - spec.bass) * Math.min(1, dt * 12);
@@ -1055,8 +1359,10 @@
       list.forEach((x, i) => {
         // the picked row: a marker and the label highlighted; the value three columns on
         const mark = i === optsAt ? "► " : "  ";
-        lines.push(row(seg(mark, "tp-va"), seg(fit(x.label, lw), i === optsAt ? "tp-ttl" : "tp-lb"),
-          seg(" ".repeat(lw - Math.min(lw, x.label.length) + 3)), V(x.can() ? x.value() : optsText.na)));
+        // a click on the row picks it and changes its value
+        const at = `data-opt="${i}"`;
+        lines.push(row(seg(mark, "tp-va", at), seg(fit(x.label, lw), i === optsAt ? "tp-ttl" : "tp-lb", at),
+          seg(" ".repeat(lw - Math.min(lw, x.label.length) + 3), "", at), seg(x.can() ? x.value() : optsText.na, "tp-va", at)));
       });
       lines.push(row(seg("")), row(seg(optsText.keys, "tp-help")));   // the keys, a line apart
       return lines;
@@ -1156,7 +1462,8 @@
       on("seekto", (d) => { if (isFinite(audio.duration)) audio.currentTime = d.seekTime; });
     }
 
-    // The mouse works only on the two sliders (progress and volume).
+    // The mouse: the two sliders (progress and volume), the key hints (each does what its
+    // key does), the panels' titles (close them) and the options' rows (change them).
     // The window is redrawn several times a second, so a "click" (down and up on the
     // same element) often never fires: act on pointerdown and keep dragging with the
     // slider geometry captured at that moment.
@@ -1171,8 +1478,33 @@
     };
     overlay.addEventListener("pointerdown", (e) => {
       if (e.target === overlay) return close();
+      if (e.button !== 0) return;
+      const k = e.target.closest("[data-key]"), op = e.target.closest("[data-opt]");
+      if (k || op) {
+        e.preventDefault();
+        if (k) action(k.dataset.key, e.shiftKey)?.();
+        else {
+          const x = optsList()[optsAt = Number(op.dataset.opt)];
+          if (x && x.can()) x.change(e.shiftKey);
+          render();
+        }
+        return;
+      }
       const t = e.target.closest("[data-act]");
-      if (!t || e.button !== 0) return;
+      // the analyzer (it lets the pointer through to the progress bar under its edge, so
+      // it is found by place): a click is the next mode, Ctrl/Cmd+click the next theme,
+      // with Shift the previous one
+      const box = !t && win.querySelector(".tp-specbox");
+      if (box) {
+        const r = box.getBoundingClientRect();
+        if (e.clientX >= r.left && e.clientX < r.right && e.clientY >= r.top && e.clientY < r.bottom) {
+          e.preventDefault();
+          if (e.ctrlKey || e.metaKey) specTheme(e.shiftKey);
+          else specMode(e.shiftKey);
+          return;
+        }
+      }
+      if (!t) return;
       e.preventDefault();
       const r = t.getBoundingClientRect();
       drag = { act: t.dataset.act, left: r.left, width: r.width };
@@ -1180,23 +1512,32 @@
       applyDrag(e.clientX);
     });
     overlay.addEventListener("pointermove", (e) => { if (drag) applyDrag(e.clientX); });
+    // Ctrl+click on a Mac is the context menu: not over the analyzer, where it is the theme
+    overlay.addEventListener("contextmenu", (e) => {
+      const box = win.querySelector(".tp-specbox"), r = box && box.getBoundingClientRect();
+      if (r && e.clientX >= r.left && e.clientX < r.right && e.clientY >= r.top && e.clientY < r.bottom) e.preventDefault();
+    });
     const endDrag = () => { drag = null; };
     overlay.addEventListener("pointerup", endDrag);
     overlay.addEventListener("pointercancel", endDrag);
 
-    doc.addEventListener("keydown", (e) => {
-      if (overlay.hidden || e.ctrlKey || e.metaKey || e.altKey) return;
-      // e.code, so the keys work in any keyboard layout
-      if (optsShown && optsKey(e.code, e.shiftKey)) { e.preventDefault(); return; }
+    // What a key does (KeyboardEvent.code); the key hints run the same.
+    function action(code, shift) {
       // Esc / Backspace close an open panel (help, options) first, then the player
       const back = () => (helpShown ? helpToggle(false) : optsShown ? optsToggle(false) : close());
-      const act = {
-        Space: () => open(cur + 1), KeyP: () => open(cur - 1), KeyS: toggle, KeyA: specToggle, KeyT: () => specTheme(e.shiftKey), KeyV: () => specMode(e.shiftKey), KeyH: () => helpToggle(),
+      return {
+        Space: () => open(cur + 1), KeyP: () => open(cur - 1), KeyS: toggle, KeyA: specToggle, KeyT: () => specTheme(shift), KeyV: () => specMode(shift), KeyH: () => helpToggle(),
         KeyO: () => optsToggle(), Escape: back, Backspace: back,
         Comma: () => seekBy(-10), Period: () => seekBy(10), ArrowLeft: () => seekBy(-10), ArrowRight: () => seekBy(10),
         ArrowUp: () => seekBy(60), ArrowDown: () => seekBy(-60),   // bigger steps, as in mpv
         Equal: () => volBy(1 / 16), NumpadAdd: () => volBy(1 / 16), Minus: () => volBy(-1 / 16), NumpadSubtract: () => volBy(-1 / 16),
-      }[e.code];
+      }[code];
+    }
+    doc.addEventListener("keydown", (e) => {
+      if (overlay.hidden || e.ctrlKey || e.metaKey || e.altKey) return;
+      // e.code, so the keys work in any keyboard layout
+      if (optsShown && optsKey(e.code, e.shiftKey)) { e.preventDefault(); return; }
+      const act = action(e.code, e.shiftKey);
       if (act) { e.preventDefault(); act(); }
     });
 

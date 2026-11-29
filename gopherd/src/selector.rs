@@ -19,6 +19,8 @@ pub enum Root {
     Playlists,
     /// `/media/…` → the audio library.
     Media,
+    /// `/modules/…` → the tracker module library.
+    Modules,
 }
 
 /// A validated request: a root and a relative path made of plain segments.
@@ -73,6 +75,7 @@ pub fn route(sel: &[u8]) -> Result<Route, Reject> {
     }
     let root = match segments.first().copied() {
         Some("media") => Root::Media,
+        Some("modules") => Root::Modules,
         Some("playlists") => Root::Playlists,
         _ => Root::Menus,
     };
@@ -112,6 +115,10 @@ mod tests {
             ok("/media/KissFM/a b-ø.mp3"),
             (Root::Media, "KissFM/a b-ø.mp3".into())
         );
+        assert_eq!(
+            ok("/modules/HOFFMAN/coast.mod"),
+            (Root::Modules, "HOFFMAN/coast.mod".into())
+        );
     }
 
     #[test]
@@ -129,6 +136,9 @@ mod tests {
             "etc/passwd",
             "/media",
             "/media/",
+            "/modules",
+            "/modules/",
+            "/modules/../media/x.mp3",
             "/playlists/",
             "/a\\..\\b",
             "/a\0b",

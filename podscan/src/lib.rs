@@ -12,3 +12,4 @@ pub mod mpeg;
 pub mod podcasts;
 pub mod scan;
 pub mod text;
+pub mod tracker;

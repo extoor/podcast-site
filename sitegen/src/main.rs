@@ -20,6 +20,8 @@ const USAGE: &str = "\
   --scan                сначала просканировать медиатеку (как podscan): плейлисты
                         и catalog.json пишутся в каталог сборки
   --media <ПАПКА>       с --scan: корень медиа (по умолчанию /media/podcasts)
+  --modules <ПАПКА>     с --scan: медиатека трекерных модулей, ссылки /modules/…
+                        (по умолчанию /media/trackers; нет папки — пропускается)
   --rules <ФАЙЛ>        с --scan: правила подкастов (по умолчанию podcasts.toml)
   --base-url <URL>      с --scan: базовый URL сайта для плейлистов
                         (по умолчанию $PODCAST_BASE_URL или http://localhost:8080)
@@ -47,6 +49,7 @@ fn parse_args() -> Result<Option<Args>> {
     let mut port = std::env::var("GOPHER_PORT").unwrap_or_else(|_| "7070".into());
     let mut scan = false;
     let mut media = PathBuf::from("/media/podcasts");
+    let mut modules = PathBuf::from("/media/trackers");
     let mut rules = PathBuf::from("podcasts.toml");
     let mut base_url = std::env::var("PODCAST_BASE_URL").ok();
     let mut engine = std::env::var_os("AUDIOCORE_WASM").map(PathBuf::from);
@@ -60,6 +63,7 @@ fn parse_args() -> Result<Option<Args>> {
             "--gopher-port" => port = value("--gopher-port")?,
             "--scan" => scan = true,
             "--media" => media = value("--media")?.into(),
+            "--modules" => modules = value("--modules")?.into(),
             "--rules" => rules = value("--rules")?.into(),
             "--base-url" => base_url = Some(value("--base-url")?),
             "--engine" => engine = Some(value("--engine")?.into()),
@@ -86,6 +90,7 @@ fn parse_args() -> Result<Option<Args>> {
         });
         Some(Options {
             media,
+            modules: Some(modules),
             out: build.clone(),
             rules,
             base_url: build::base_url(&base_url)?,

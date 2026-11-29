@@ -3,8 +3,8 @@
 # Dev (from the repository root):
 #   caddy run --config caddy/Caddyfile --adapter caddyfile
 # Kubernetes: the `web` image (docker/Dockerfile) sets SITE_ADDRESS=:8080 (plain HTTP,
-# TLS is done by the Ingress), BUILD_DIR=/site and MEDIA_DIR=/media. Without an Ingress,
-# SITE_ADDRESS set to a domain makes Caddy get a certificate itself.
+# TLS is done by the Ingress), BUILD_DIR=/site, MEDIA_DIR=/media and MODULES_DIR=/modules.
+# Without an Ingress, SITE_ADDRESS set to a domain makes Caddy get a certificate itself.
 #
 # Range requests (seeking in players) are supported by file_server out of the box.
 {
@@ -61,6 +61,22 @@
 	respond 404
 }
 
+# An audio library at {args[0]} (read-only mount). Only audio: a library may hold other
+# files (there is an index.html), and HTML served from our origin could run scripts.
+# MP3 and tracker modules (MOD, XM, S3M, IT; path matching ignores case).
+(audio_library) {
+	@not_audio not path *.mp3 *.mod *.xm *.s3m *.it
+	respond @not_audio 404
+	# no built-in type for modules: without one the type would be sniffed from the
+	# contents, and a "module" holding HTML would become a page of this site
+	@module path *.mod *.xm *.s3m *.it
+	header @module Content-Type application/octet-stream
+	root * {args[0]}
+	file_server {
+		hide .*
+	}
+}
+
 {$SITE_ADDRESS::8080} {
 	import access_log
 
@@ -79,15 +95,13 @@
 		-Server
 	}
 
-	# Audio library (read-only mount). Only audio: the library may hold other files
-	# (there is an index.html), and HTML served from our origin could run scripts.
+	# Audio libraries (read-only mounts): podcasts under /media/, tracker modules under
+	# /modules/ (each of them may hold either kind).
 	handle_path /media/* {
-		@not_audio not path *.mp3 *.MP3
-		respond @not_audio 404
-		root * {$MEDIA_DIR:/media/podcasts}
-		file_server {
-			hide .*
-		}
+		import audio_library {$MEDIA_DIR:/media/podcasts}
+	}
+	handle_path /modules/* {
+		import audio_library {$MODULES_DIR:/media/trackers}
 	}
 
 	# Playlists: as attachments, otherwise Chrome and Safari open .m3u8 in their

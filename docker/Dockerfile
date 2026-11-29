@@ -72,7 +72,8 @@ RUN --mount=type=cache,target=/usr/local/cargo/registry,sharing=locked \
  && cp target/wasm32-unknown-unknown/release/audiocore.wasm /out/
 
 # --- generator: CronJob ----------------------------------------------------------------
-# Needs: /media (read-only), /site (writable). Settings by environment:
+# Needs: /media (read-only), /site (writable); /modules (read-only), the tracker module
+# library, if there is one. Settings by environment:
 #   PODCAST_BASE_URL  site URL for the playlists, e.g. https://podcasts.example.org
 #   GOPHER_HOST, GOPHER_PORT  where the Gopher menus point (the public name and port)
 FROM gcr.io/distroless/static-debian12:nonroot AS generator
@@ -86,10 +87,11 @@ COPY --from=build --chown=65532:65532 /out/site /site
 COPY podcasts.toml /etc/podcast-site/podcasts.toml
 USER 65532:65532
 ENTRYPOINT ["/usr/local/bin/sitegen", "--scan"]
-CMD ["--media", "/media", "--build", "/site", "--rules", "/etc/podcast-site/podcasts.toml"]
+CMD ["--media", "/media", "--modules", "/modules", "--build", "/site", "--rules", "/etc/podcast-site/podcasts.toml"]
 
 # --- gopherd: Deployment ---------------------------------------------------------------
-# Needs: /media and /site (both read-only). Listens on 7070 by default; to listen on 70
+# Needs: /media and /site (both read-only), /modules if there is a module library.
+# Listens on 7070 by default; to listen on 70
 # without root, give the pod the sysctl net.ipv4.ip_unprivileged_port_start=0.
 FROM gcr.io/distroless/static-debian12:nonroot AS gopherd
 COPY --from=build /out/gopherd /usr/local/bin/gopherd
@@ -97,12 +99,13 @@ COPY --from=build --chown=65532:65532 /out/site /site
 USER 65532:65532
 EXPOSE 7070
 ENTRYPOINT ["/usr/local/bin/gopherd"]
-CMD ["--listen", "0.0.0.0:7070", "--build", "/site", "--media", "/media"]
+CMD ["--listen", "0.0.0.0:7070", "--build", "/site", "--media", "/media", "--modules", "/modules"]
 HEALTHCHECK --interval=30s --timeout=5s \
   CMD ["/usr/local/bin/gopherd", "--check", "127.0.0.1:7070"]
 
 # --- web: Deployment -------------------------------------------------------------------
-# Caddy on 8080 (plain HTTP: TLS is the Ingress's job), BUILD_DIR=/site, MEDIA_DIR=/media.
+# Caddy on 8080 (plain HTTP: TLS is the Ingress's job), BUILD_DIR=/site, MEDIA_DIR=/media,
+# MODULES_DIR=/modules.
 # The official binary is replaced with ours (with the log plugin). It has no file
 # capabilities, unlike the official one with cap_net_bind_service (see XCADDY_SETCAP
 # above): with all capabilities dropped (Pod Security "restricted") such a binary cannot
@@ -114,6 +117,7 @@ RUN caddy version \
 COPY caddy/Caddyfile /etc/caddy/Caddyfile
 COPY --from=build --chown=65532:65532 /out/site /site
 ENV SITE_ADDRESS=:8080 HEALTH_ADDRESS=:8081 BUILD_DIR=/site MEDIA_DIR=/media \
+    MODULES_DIR=/modules \
     XDG_DATA_HOME=/tmp/caddy-data XDG_CONFIG_HOME=/tmp/caddy-config
 USER 65532:65532
 EXPOSE 8080

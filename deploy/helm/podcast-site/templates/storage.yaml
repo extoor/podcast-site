@@ -13,66 +13,7 @@ spec:
   resources:
     requests:
       storage: {{ .Values.site.size }}
-{{- if eq .Values.media.type "csi" }}
----
-# The audio library through a CSI driver (veloxpack csi-driver-rclone by default), read-only. The rclone
-# configuration with the crypt keys is in a Secret made outside this chart.
-apiVersion: v1
-kind: PersistentVolume
-metadata:
-  name: {{ include "ps.fullname" . }}-media-{{ .Release.Namespace }}
-  labels:
-    {{- include "ps.labels" . | nindent 4 }}
-spec:
-  accessModes: [ReadOnlyMany]
-  capacity:
-    storage: {{ .Values.media.size }}
-  persistentVolumeReclaimPolicy: Retain
-  storageClassName: ""
-  claimRef:
-    namespace: {{ .Release.Namespace }}
-    name: {{ include "ps.fullname" . }}-media
-  # FUSE is visible only to the mounting user (root on the node) without allow-other; the
-  # kubelet does not hand the fsGroup of a read-only volume to the driver, so set the
-  # owner here from the pods' security context.
-  {{- $psc := .Values.podSecurityContext }}
-  mountOptions:
-    - allow-other
-    - uid={{ $psc.runAsUser }}
-    - gid={{ default $psc.runAsGroup $psc.fsGroup }}
-    {{- with .Values.media.csi.mountOptions }}
-    {{- toYaml . | nindent 4 }}
-    {{- end }}
-    # no file data on the node's disk: reads stream through RAM buffers only (last, so
-    # mountOptions can't turn the VFS cache on)
-    - vfs-cache-mode=off
-  csi:
-    driver: {{ .Values.media.csi.driver }}
-    volumeHandle: {{ .Values.media.csi.volumeHandle }}
-    readOnly: true
-    {{- with .Values.media.csi.volumeAttributes }}
-    volumeAttributes:
-      {{- toYaml . | nindent 6 }}
-    {{- end }}
-    {{- with .Values.media.csi.nodePublishSecretRef }}
-    nodePublishSecretRef:
-      name: {{ required "values.media.csi.nodePublishSecretRef.name is required" .name }}
-      namespace: {{ default $.Release.Namespace .namespace }}
-    {{- end }}
----
-apiVersion: v1
-kind: PersistentVolumeClaim
-metadata:
-  name: {{ include "ps.fullname" . }}-media
-  labels:
-    {{- include "ps.labels" . | nindent 4 }}
-spec:
-  accessModes: [ReadOnlyMany]
-  storageClassName: ""
-  volumeName: {{ include "ps.fullname" . }}-media-{{ .Release.Namespace }}
-  resources:
-    requests:
-      storage: {{ .Values.media.size }}
-{{- else if ne .Values.media.type "existingClaim" }}
-{{- fail (printf "values.media.type: %q, expected csi or existingClaim" .Values.media.type) }}
+{{- include "ps.library" (list . "media" .Values.media) }}
+{{- if .Values.modules.enabled }}
+{{- include "ps.library" (list . "modules" .Values.modules) }}
 {{- end }}

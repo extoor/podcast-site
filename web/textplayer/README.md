@@ -83,6 +83,8 @@ beforehand (in podcast-site this is done by `podscan`, module `mpeg.rs`).
 | `spectrumThemeCookie` | `"tp_spectrum_theme"` | cookie that keeps the `T` key choice for a year (the theme id) |
 | `visualizer`   | `"spectrum"`            | the analyzer's mode until the visitor picks one with `V`: `spectrum`, `bars`, `scope`, `vu`, `stars` |
 | `visualizerCookie` | `"tp_visualizer"`   | cookie that keeps the `V` key choice for a year (the mode id) |
+| `trackerVisualizer` | `"channels"`       | the same for tracker music (with the engine), chosen apart from MP3: any mode, `pattern` and `channels` too |
+| `trackerVisualizerCookie` | `"tp_visualizer_tracker"` | cookie that keeps the `V` key choice made while a module plays |
 | `engine`       | `null`                  | `{ wasm, worklet, silence }`: URLs of `audiocore.wasm`, `worklet.js` and a silent audio file of at least 5 s — the WebAssembly engine (see below) |
 | `gapless`      | `true`                  | with the engine: the next track follows the current one without a gap |
 | `gaplessCookie` | `"tp_gapless"`         | cookie that keeps the choice made in the options (`O`) for a year; it wins over `gapless` |
@@ -135,6 +137,16 @@ bit-exact with minimp3. What it adds:
 - seeking is a new range request from the byte for that time (constant bitrate), and the
   end of the track stays exact after it.
 
+The engine also plays **tracker modules** — MOD, XM, S3M, IT (xmrsplayer inside audiocore):
+a module is downloaded whole in one request and rendered at the audio context's rate; a
+seek lands on a row start within the module, without a new download; gapless works as
+with MP3. `<audio>` can't play modules, so they need the engine.
+
+For tracker music the analyzer has two more modes (`V`), only while a module plays: the
+**pattern** as its tracker shows it (note, instrument, the XM volume column, the effect
+with its original code; MOD and XM) and the **channels** (a bar per channel with its
+volume, last note and instrument). The engine gives their data through `audio.tracker()`.
+
 While the engine plays, the `Decoder:` field reads `audiocore`; with `<audio>` it names the
 browser.
 
@@ -143,7 +155,8 @@ Media Session API in both modes. Web Audio alone has no media session, so with t
 the player loops `engine.silence` beside it; serve it from the page's own site (sitegen
 writes a 6-second silent WAV as `player/silence.<hash>.wav`).
 
-The engine is used only when the links are on the page's own site and end in `.mp3`, and
+The engine is used only when the links are on the page's own site and end in `.mp3` (or
+`.mod`, `.xm`, `.s3m`, `.it`), and
 the browser has AudioWorklet and WebAssembly; if it fails to load, the player falls back
 to `<audio>` and goes on with the same track. Serve both files with a name that changes
 with their contents (sitegen: `player/audiocore.<hash>.wasm`) and a long cache; the
@@ -161,7 +174,10 @@ Content-Security-Policy needs `script-src 'self' 'wasm-unsafe-eval'` and `connec
   Backspace — close (with the help open: close the help). Keys are matched by `e.code`, so they
   work in any keyboard layout.
 - Mouse: click or drag on the progress and volume bars; a click outside the window closes it.
-  The key help line is plain text and does not react to the mouse.
+  The key hints in the bottom line are buttons that do what their keys do (in `←→↑↓` and
+  `+-` each sign is a button of its own); a click on the title of the help or the options
+  closes them, a click on an option changes it. A click on the analyzer is its next mode
+  (`V`), Ctrl+click (Cmd+click) its next theme (`T`); with Shift the previous one.
 
 **Seeking requires the server to support Range requests (status 206).** Without them the
 browser cannot jump to a position in the file.
