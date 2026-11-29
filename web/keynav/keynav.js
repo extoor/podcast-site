@@ -20,14 +20,15 @@
    *   items  — CSS selector of the links to move through (in document order);
    *   back   — URL to open on Backspace (omit on the top-level page);
    *   paused — function: true while another widget owns the keyboard
-   *            (default: a visible textplayer window).
+   *            (default: a visible textplayer window, or one detached).
    */
   function attach(options) {
     const doc = global.document;
     const o = Object.assign({
       items: "a",
       back: null,
-      paused: () => !!doc.querySelector(".tp-overlay:not([hidden])"),
+      // a textplayer window open on the page, or detached into its own window
+      paused: () => !!doc.querySelector(".tp-overlay:not([hidden])") || doc.documentElement.hasAttribute("data-tp-detached"),
     }, options);
     // the items shown (not in a closed part of a tree)
     const items = () => [...doc.querySelectorAll(o.items)].filter((a) => a.getClientRects().length);
@@ -88,5 +89,5 @@
     });
   }
 
-  global.KeyNav = { attach, version: "0.2.0" };
+  global.KeyNav = { attach, version: "0.3.0" };
 })(typeof window !== "undefined" ? window : globalThis);

@@ -30,6 +30,18 @@ CI checks that every change to the file bumps it and that this file has an entry
   again on the new machine at the same place in the song. "AY chip": the AY-3-8910 or
   the YM2149 (`tp_ay_chip`; `ayChip`, `ayChipCookie`), "AY stereo": ABC, ACB or mono (`tp_ay_stereo`; `ayStereo`, `ayStereoCookie`), both at once as it
   plays.
+- `D` (or `[↗]` on the right of the top border, shown where the browser can): the
+  player detached into a small window over all others (Document Picture-in-Picture,
+  Chrome and Edge 116+). The same window is moved there with the page's styles and
+  fonts, at its size on the page: the window opens just that size (not the size it
+  last had: `preferInitialWindowPlacement`, Chrome 130+), follows the player as it grows
+  or shrinks (options, help, the analyzer), and after its user resized it is put back
+  at the next key or click in it (a page may resize such a window only then); the player
+  is never zoomed, only shrunk while the window is smaller than it; the keys work there,
+  the analyzer draws on that window's frames (timed by the page's clock: that window's
+  own starts at zero); the sound stays with the page. `D`, `[↙]`
+  or closing that window brings the player back. While it is detached the page has
+  `data-tp-detached` on `<html>` (keynav waits).
 - Local files: a link may be a `blob:` URL with the file's name after `#` (its kind comes
   from the name); such a file is read by slices (`getBytes`), not by Range requests.
   `setLinks(links)` on the controller gives the player another list (web/localfiles).

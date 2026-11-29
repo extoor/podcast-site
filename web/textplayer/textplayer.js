@@ -65,6 +65,7 @@
         ["T  Shift+T", "next / previous color theme of the analyzer; or Shift+click on it"],
         ["O", "options: gapless playback, the analyzer and its theme; O or Esc closes them"],
         ["H", "this help; H or Esc closes it"],
+        ["D", "detach the player into a small window over all others (Chrome, Edge), or [↗] in the top border; D, [↙] or closing that window brings it back"],
         ["Shift+H", "a description of the analyzer's current mode; Shift+H or Esc closes it"],
         ["Esc  Bksp", "close the player"],
         ["Mouse", "click or drag the progress and volume bars; the key hints below are buttons; a click on the analyzer changes its mode (Shift+click: its theme); Shift+click on H: the mode's description; a click on a panel's title closes it, on an option changes it; a click outside the window closes it"],
@@ -84,6 +85,7 @@
         ["T  Shift+T", "следующая / предыдущая цветовая тема анализатора; или Shift+клик по нему"],
         ["O", "настройки: бесшовное воспроизведение, анализатор и его тема; закрыть — O или Esc"],
         ["H", "эта справка; закрыть — H или Esc"],
+        ["D", "открепить плеер в маленькое окно поверх всех окон (Chrome, Edge), или [↗] в верхней рамке; вернуть — D, [↙] или закрыть это окно"],
         ["Shift+H", "описание текущего режима анализатора; закрыть — Shift+H или Esc"],
         ["Esc  Bksp", "закрыть плеер"],
         ["Мышь", "клик и перетаскивание по полосам прогресса и громкости; подсказки внизу — кнопки; клик по анализатору меняет режим (Shift+клик — тему); Shift+клик по H — описание режима; клик по заголовку панели закрывает её, по опции — меняет её; клик мимо окна закрывает его"],
@@ -103,6 +105,7 @@
         ["T  Shift+T", "наступна / попередня кольорова тема аналізатора; або Shift+клік по ньому"],
         ["O", "налаштування: безшовне відтворення, аналізатор і його тема; закрити — O або Esc"],
         ["H", "ця довідка; закрити — H або Esc"],
+        ["D", "відкріпити плеєр у маленьке вікно поверх усіх вікон (Chrome, Edge), або [↗] у верхній рамці; повернути — D, [↙] або закрити це вікно"],
         ["Shift+H", "опис поточного режиму аналізатора; закрити — Shift+H або Esc"],
         ["Esc  Bksp", "закрити плеєр"],
         ["Миша", "клік і перетягування по смугах прогресу та гучності; підказки внизу — кнопки; клік по аналізатору змінює режим (Shift+клік — тему); Shift+клік по H — опис режиму; клік по заголовку панелі закриває її, по опції — змінює її; клік поза вікном закриває його"],
@@ -222,6 +225,18 @@
   justify-content: center; align-items: center; padding: 1rem; background: var(--tp-backdrop, rgb(0 0 0 / .55)); }
 /* author display:flex would otherwise override the hidden attribute */
 .tp-overlay[hidden] { display: none; }
+/* detached (D): the window alone fills its own small window, the font fitted to it */
+.tp-overlay.tp-pip { position: fixed; padding: 0; background: var(--tp-bg, #aaa); }
+.tp-win .tp-pipbtn { cursor: pointer; }
+.tp-win .tp-cell { display: inline-block; width: 1ch; text-align: center; overflow: hidden; vertical-align: top; height: 1lh; }
+/* the detach button: three one-column cells, each glyph centred on the line (as the
+   border's double line is); the arrow bold and larger (the scale doesn't move the line) */
+.tp-win .tp-pipbtn { display: inline-flex; vertical-align: top; height: 1lh; }
+.tp-win .tp-pipbtn > span { display: inline-flex; align-items: center; justify-content: center; width: 1ch; height: 1lh; line-height: 1; }
+.tp-win .tp-pipbtn > .tp-arrow { font-weight: bold; transform: scale(1.1); }
+/* a bracket's middle sits a little above the line's: down to the double line */
+.tp-win .tp-pipbtn > span:not(.tp-arrow) { transform: translateY(.13em); }
+.tp-win .tp-pipbtn:hover { background: var(--tp-title-bg, #fff); color: var(--tp-title, #555); }
 .tp-win { margin: 0; padding: .5lh 1ch; background: var(--tp-bg, #aaa); color: var(--tp-label, #00a);
   user-select: none; font: bold var(--tp-font-size, min(16px, calc((100vw - 2rem) / 46))) / normal
   var(--tp-font, "DejaVu Sans Mono", Menlo, Consolas, "Liberation Mono", monospace); }
@@ -843,6 +858,13 @@
     let optsShown = false, optsAt = 0;     // the O key: the options instead of it, the row picked
     const BROWSER = browserName();
     let cur = -1;
+    // detached (D): the Picture-in-Picture window the player is in, or null; the frames
+    // of the analyzer come from the window it is shown in (a page in the background gets
+    // none)
+    const canDetach = !!global.documentPictureInPicture && global.isSecureContext !== false;
+    // the player's font size there: its size on the page (base), and the one shown
+    let pip = null, pipBase = 16, pipFont = 16;
+    const frame = (f) => (pip || global).requestAnimationFrame(f);
     // Audio from another origin (without CORS) can't be fetched, nor read by Web Audio.
     const sameOrigin = links.every((a) => {
       try { return new URL(a.href, global.location.href).origin === global.location.origin; }
@@ -960,7 +982,13 @@
 
       win.innerHTML = [
         `<span class="tp-fr">╔${"═".repeat(left)}</span><span class="tp-ttl">${esc(title)}</span>` +
-          `<span class="tp-fr">${"═".repeat(W - left - title.length)}╗</span>`,
+          // D: on the right of the top border, where the browser can detach the player
+          (canDetach
+            // "[↗]═╗" in place of the last four "═" and the corner: three cells of one
+            // column each (the arrow may come from a fallback font of another width), their
+            // glyphs centred on the line, level with the double line of the border
+            ? `<span class="tp-fr">${"═".repeat(W - left - title.length - 4)}</span><span class="tp-fr tp-pipbtn" data-key="KeyD" title="D"><span>[</span><span class="tp-arrow">${pip ? "↙" : "↗"}</span><span>]</span></span><span class="tp-fr">═╗</span>`
+            : `<span class="tp-fr">${"═".repeat(W - left - title.length)}╗</span>`),
         row(L("File:    "), V(fit(a.file || fileName(link.href), W - 11))),
         sep(),
         row(L("Title:   "), V(fit(a.title || link.textContent.trim(), W - 11))),
@@ -997,6 +1025,7 @@
           ["+-", "vol", ["Equal", "Minus"]], ["O", "opts", "KeyO"], ["H", "help", "KeyH"]))]),
         `<span class="tp-fr">╚${"═".repeat(W)}╝</span>`,
       ].join("\n");
+      if (pip) pipFollow();
     }
 
     // --- analyzer (visualizers) -----------------------------------------------------
@@ -1624,7 +1653,7 @@
         }
       }
       if (spec.ctx.state === "suspended") spec.ctx.resume().catch(() => {});
-      if (!spec.raf) spec.raf = global.requestAnimationFrame(specTick);
+      if (!spec.raf) spec.raf = frame(specTick);
     }
     // Analyzer tuning. Levels are average band power in dB with a tilt of +4.5 dB per
     // octave around 1 kHz (music loses energy towards the highs; without the tilt the
@@ -1639,11 +1668,14 @@
       VU_RISE: 0.06, VU_FALL: 0.3,  // VU time constants, s (a quick rise, a slower fall)
       VU_PEAK_FALL: 12,           // dB per second, after HOLD
     };
-    function specTick(now) {
+    function specTick() {
       spec.raf = 0;
       if (overlay.hidden || !spec.an || !spec.shown) { spec.last = 0; return; }
+      // the page's clock, not the frame's time: a detached window (D) counts its own time
+      // from when it opened, and the levels would rise instead of falling
+      const now = global.performance.now();
       // time-based ballistics: the same on 60 and 120 Hz screens
-      const dt = spec.last ? Math.min(0.1, (now - spec.last) / 1000) : 0;
+      const dt = spec.last ? Math.min(0.1, Math.max(0, (now - spec.last) / 1000)) : 0;
       spec.last = now;
       const id = spec.viz.id;
       spec.dt = dt;
@@ -1662,7 +1694,7 @@
       if (id === "vu") specVu(now, dt);
       const html = spec.draw();
       win.querySelectorAll(".tp-spec").forEach((el, r) => { el.innerHTML = html[r] ?? ""; });
-      spec.raf = global.requestAnimationFrame(specTick);
+      spec.raf = frame(specTick);
     }
     // the spectrum bands (and their peaks) from the analyser
     function specBands(now, dt) {
@@ -1723,6 +1755,7 @@
       const lines = [];                                       // the title is in the separator
       for (const [k, text] of help.rows) {
         if (!spec.on && /^[ATV]\b/.test(k)) continue;
+        if (!canDetach && /^D\b/.test(k)) continue;
         wrap(text, tw).forEach((t, i) => lines.push(row(V((i ? "" : k).padEnd(kw)), seg(t, "tp-help"))));
       }
       return lines;
@@ -1808,6 +1841,7 @@
       optsShown = false;
       audio.pause();
       overlay.hidden = true;
+      if (pip) pip.close();                 // the player comes back into the page, closed
       if (cur >= 0) {
         itemOf(links[cur]).classList.remove(o.playingClass);
         links[cur].focus();
@@ -1953,19 +1987,96 @@
       const back = () => (helpShown ? helpToggle(false) : optsShown ? optsToggle(false) : close());
       return {
         Space: () => open(cur + 1), KeyP: () => open(cur - 1), KeyS: toggle, KeyA: specToggle, KeyT: () => specTheme(shift), KeyV: () => specMode(shift), KeyH: () => (shift ? spec.on && helpToggle(helpShown === "viz" ? false : "viz") : helpToggle(helpShown !== true)),
-        KeyO: () => optsToggle(), Escape: back, Backspace: back,
+        KeyO: () => optsToggle(), KeyD: () => detachToggle(), Escape: back, Backspace: back,
         Comma: () => seekBy(-10), Period: () => seekBy(10), ArrowLeft: () => seekBy(-10), ArrowRight: () => seekBy(10),
         ArrowUp: () => seekBy(60), ArrowDown: () => seekBy(-60),   // bigger steps, as in mpv
         Equal: () => volBy(1 / 16), NumpadAdd: () => volBy(1 / 16), Minus: () => volBy(-1 / 16), NumpadSubtract: () => volBy(-1 / 16),
       }[code];
     }
-    doc.addEventListener("keydown", (e) => {
+    const onKey = (e) => {
       if (overlay.hidden || e.ctrlKey || e.metaKey || e.altKey) return;
       // e.code, so the keys work in any keyboard layout
       if (optsShown && optsKey(e.code, e.shiftKey)) { e.preventDefault(); return; }
       const act = action(e.code, e.shiftKey);
       if (act) { e.preventDefault(); act(); }
-    });
+    };
+    doc.addEventListener("keydown", onKey);
+
+    // D: the player detached into a window over all others (Document Picture-in-Picture,
+    // Chrome and Edge 116+): the same window moved there with the page's styles and
+    // fonts, its font fitted to that window; the sound stays with the page. D, the [↙]
+    // or closing that window brings it back.
+    async function detachToggle() {
+      if (!canDetach) return;
+      if (pip) { pip.close(); return; }
+      // the window just the player's size, not the size it last had (Chrome 130+)
+      const r = win.getBoundingClientRect();
+      pipBase = pipFont = parseFloat(global.getComputedStyle(win).fontSize) || 16;
+      let w;
+      try {
+        w = await global.documentPictureInPicture.requestWindow({
+          width: Math.ceil(r.width), height: Math.ceil(r.height), preferInitialWindowPlacement: true,
+        });
+      } catch { return; }
+      const d = w.document;
+      for (const el of doc.head.querySelectorAll('style, link[rel="stylesheet"]')) d.head.append(el.cloneNode(true));
+      injectStyle(d);
+      d.documentElement.style.background = d.body.style.background = getComputedStyle(win).backgroundColor;
+      d.body.style.margin = "0";
+      pip = w;
+      doc.documentElement.setAttribute("data-tp-detached", "");
+      overlay.classList.add("tp-pip");
+      d.body.append(overlay);
+      d.addEventListener("keydown", onKey);
+      // any key or click in it, after what it did: the moment the window may be put back
+      // to the player's size
+      d.addEventListener("keydown", () => pipFollow(true));
+      d.addEventListener("pointerdown", () => pipFollow(true));
+      // a resize the player asked for keeps the font; one by the window's user scales
+      // the player to the new size
+      w.addEventListener("resize", () => {
+        const want = pipWant;
+        pipWant = null;
+        if (want && Math.abs(w.innerWidth - want.w) <= 3 && Math.abs(w.innerHeight - want.h) <= 3) return;
+        pipFollow();                        // resized by its user: no zoom, put back later
+      });
+      w.addEventListener("pagehide", () => {
+        // back into the page, as it was
+        pip = null;
+        doc.documentElement.removeAttribute("data-tp-detached");
+        overlay.classList.remove("tp-pip");
+        win.style.fontSize = "";
+        doc.body.append(overlay);
+        spec.raf = 0;
+        if (!overlay.hidden) { render(); specStart(); }
+      });
+      spec.raf = 0;
+      render();
+      specStart();
+      win.focus({ preventScroll: true });
+    }
+    // The window is the player's size, at the player's size on the page: when the player
+    // grows or shrinks (options, help, the analyzer), and after its user resized it, at
+    // the next key or click in it (a browser lets a page resize such a window only then).
+    // Until then a window smaller than the player shrinks it, so nothing is cut off; the
+    // player is never zoomed up.
+    let pipWant = null;                     // the window size asked for
+    function pipFollow(input) {
+      if (!pip) return;
+      // a resize uses up the key's or click's leave: once, after what they did
+      const ua = input === true && pip.navigator.userActivation;
+      win.style.fontSize = `${pipBase}px`;
+      const w = win.offsetWidth, h = win.offsetHeight;
+      const dw = w - pip.innerWidth, dh = h - pip.innerHeight;
+      if (Math.abs(dw) < 2 && Math.abs(dh) < 2) { pipFont = pipBase; return; }
+      if (ua && ua.isActive) {
+        pipFont = pipBase;
+        pipWant = { w, h };
+        try { pip.resizeBy(dw, dh); return; } catch { /* not allowed after all */ }
+      }
+      pipFont = Math.min(pipBase, Math.floor(pipBase * Math.min(pip.innerWidth / w, pip.innerHeight / h) * 100) / 100);
+      win.style.fontSize = `${pipFont}px`;
+    }
 
     return { open, close, audio, setLinks };
   }
