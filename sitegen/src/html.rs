@@ -862,14 +862,14 @@ mod tests {
                 "{}",
                 l.code
             );
-            // and the player has its help in that language, the keys' and the analyzer
-            // modes' (HELP and VIZ_HELP in textplayer.js)
+            // and the player has its help in that language: the keys', About and the
+            // analyzer modes' (HELP, ABOUT and VIZ_HELP in textplayer.js)
             assert_eq!(
                 TEXTPLAYER_JS
                     .matches(&format!("\n    {}: {{\n      title:", l.code))
                     .count(),
-                2,
-                "textplayer.js lacks its help or its analyzer help in {}",
+                3,
+                "textplayer.js lacks its help, About or its analyzer help in {}",
                 l.code
             );
         }
