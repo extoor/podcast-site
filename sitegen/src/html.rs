@@ -17,6 +17,14 @@ use std::fmt::Write;
 
 const TEXTPLAYER_JS: &str = include_str!("../../web/textplayer/textplayer.js");
 const KEYNAV_JS: &str = include_str!("../../web/keynav/keynav.js");
+const LOCALFILES_JS: &str = include_str!("../../web/localfiles/localfiles.js");
+
+/// The section of the visitor's own music (`local/`): a folder of their computer played
+/// in the browser (web/localfiles). Not in the catalog, and not in Gopher.
+pub const LOCAL: Sec<'static> = Sec {
+    id: "local",
+    path: "local/",
+};
 
 /// A section of the site as the pages show it (see `podscan::catalog::SECTIONS`).
 #[derive(Debug, Clone, Copy)]
@@ -38,6 +46,7 @@ pub fn look(id: &str) -> (&'static str, [&'static str; 2]) {
     match id {
         "trackers" => ("TRACKER", ["TRACKER", "MUSIC"]),
         "zx" => ("ZX", ["ZX", "SPECTRUM"]),
+        "local" => ("LOCAL", ["LOCAL", "MUSIC"]),
         _ => ("MP3", ["KISS FM", "PODCASTS"]),
     }
 }
@@ -93,6 +102,16 @@ a { color: var(--link); text-decoration: none; overflow: hidden; text-overflow: 
 a:hover, a:focus-visible { background: var(--link); color: var(--bg); outline: none; }
 a.m3u { color: var(--dim); margin-left: 1ch; flex: none; }
 a.m3u:hover { color: var(--bg); background: var(--dim); }
+/* the local section: buttons as links, the subfolders' headings, the drop target */
+.lf-btn { font: inherit; color: var(--link); background: none; border: 0; padding: 0; cursor: pointer; }
+.lf-btn:hover, .lf-btn:focus-visible { background: var(--link); color: var(--bg); outline: none; }
+.lf-note { color: var(--dim); margin: 0 0 1rem; white-space: normal; }
+.lf-note + ol { margin-top: 1.5rem; }
+ol.episodes li.dir { display: block; }
+ol.episodes ol { padding-left: 2ch; }
+a.lf-dir { color: var(--hi); }
+a.lf-dir:hover, a.lf-dir:focus-visible { background: var(--hi); color: var(--bg); }
+.lf-drop body { outline: 2px dashed var(--link); outline-offset: -8px; }
 .nav { color: var(--dim); margin: 0 0 1rem; }
 .navrow { display: flex; justify-content: space-between; align-items: baseline; gap: 2ch; margin: 0 0 1rem; }
 .navrow .nav, .navrow .lead { margin: 0; }
@@ -231,6 +250,26 @@ pub struct Lang {
     players: &'static str,
     /// Before the catalog's build time in the footer.
     built: &'static str,
+    /// The local section (`local/`): its heading, the note under it, the buttons (`{name}`:
+    /// the folder), the progress (`{n}` of `{of}`), the count, nothing found, no access.
+    local: LocalText,
+}
+
+/// The texts of the local section in a language (see `Lang::local`).
+pub struct LocalText {
+    title: &'static str,
+    note: &'static str,
+    /// The formats it plays, under the note.
+    formats: &'static str,
+    open: &'static str,
+    reopen: &'static str,
+    other: &'static str,
+    /// Closes the folder (and forgets it).
+    close: &'static str,
+    reading: &'static str,
+    found: &'static str,
+    none: &'static str,
+    denied: &'static str,
 }
 
 /// English is the main language (the site root); Ukrainian and Russian under /ua, /ru.
@@ -250,6 +289,19 @@ pub const LANGS: [Lang; 3] = [
         gopher: "also over Gopher",
         players: "M3U playlists open in VLC, foobar2000, mpv",
         built: "catalog built",
+        local: LocalText {
+            title: "YOUR MUSIC",
+            note: "A folder of your computer, played right here: the files stay on it, nothing is uploaded. Pick a folder or drop it on the page; Chrome and Edge remember it for the next visit.",
+            formats: "Formats: MP3 (.mp3); tracker modules MOD, XM, S3M, IT (.mod, .xm, .s3m, .it); ZX Spectrum AY music: Pro Tracker 3 with TurboSound (.pt3, .ts), Pro Tracker 2 (.pt2), Sound Tracker (.stc).",
+            open: "[ Open a folder ]",
+            reopen: "[ Open {name} ]",
+            other: "[ Another folder ]",
+            close: "[ Close the folder ]",
+            reading: "reading {n} of {of}…",
+            found: "{n} tracks",
+            none: "No music in this folder (MP3, MOD, XM, S3M, IT, PT3, PT2, STC).",
+            denied: "The browser did not let the page read the folder.",
+        },
     },
     Lang {
         code: "uk", // ISO 639-1 for Ukrainian (UA is the country)
@@ -265,6 +317,19 @@ pub const LANGS: [Lang; 3] = [
         gopher: "також через Gopher",
         players: "плейлисти M3U відкриваються у VLC, foobar2000, mpv",
         built: "каталог зібрано",
+        local: LocalText {
+            title: "ВАША МУЗИКА",
+            note: "Тека вашого комп'ютера грає просто тут: файли лишаються на ньому, нічого не завантажується. Виберіть теку або перетягніть її на сторінку; Chrome і Edge запам'ятовують її до наступного візиту.",
+            formats: "Формати: MP3 (.mp3); трекерні модулі MOD, XM, S3M, IT (.mod, .xm, .s3m, .it); AY-музика ZX Spectrum: Pro Tracker 3 з TurboSound (.pt3, .ts), Pro Tracker 2 (.pt2), Sound Tracker (.stc).",
+            open: "[ Відкрити теку ]",
+            reopen: "[ Відкрити {name} ]",
+            other: "[ Інша тека ]",
+            close: "[ Закрити теку ]",
+            reading: "читаю {n} з {of}…",
+            found: "треків: {n}",
+            none: "У цій теці немає музики (MP3, MOD, XM, S3M, IT, PT3, PT2, STC).",
+            denied: "Браузер не дав сторінці прочитати теку.",
+        },
     },
     Lang {
         code: "ru",
@@ -280,6 +345,19 @@ pub const LANGS: [Lang; 3] = [
         gopher: "также по Gopher",
         players: "плейлисты M3U открываются в VLC, foobar2000, mpv",
         built: "каталог собран",
+        local: LocalText {
+            title: "ВАША МУЗЫКА",
+            note: "Папка вашего компьютера играет прямо здесь: файлы остаются на нём, ничего не загружается. Выберите папку или перетащите её на страницу; Chrome и Edge запоминают её до следующего визита.",
+            formats: "Форматы: MP3 (.mp3); трекерные модули MOD, XM, S3M, IT (.mod, .xm, .s3m, .it); AY-музыка ZX Spectrum: Pro Tracker 3 с TurboSound (.pt3, .ts), Pro Tracker 2 (.pt2), Sound Tracker (.stc).",
+            open: "[ Открыть папку ]",
+            reopen: "[ Открыть {name} ]",
+            other: "[ Другая папка ]",
+            close: "[ Закрыть папку ]",
+            reading: "читаю {n} из {of}…",
+            found: "треков: {n}",
+            none: "В этой папке нет музыки (MP3, MOD, XM, S3M, IT, PT3, PT2, STC).",
+            denied: "Браузер не дал странице прочитать папку.",
+        },
     },
 ];
 
@@ -305,6 +383,7 @@ pub fn pages(catalog: &Catalog, gopher: &Server, engine: Option<&Engine>) -> Res
         .sections
         .iter()
         .map(|s| (s.id.clone(), s.path.clone()))
+        .chain([(LOCAL.id.to_owned(), LOCAL.path.to_owned())])
         .collect();
 
     let mut files = Vec::new();
@@ -375,6 +454,10 @@ pub fn pages(catalog: &Catalog, gopher: &Server, engine: Option<&Engine>) -> Res
                 files.push((format!("{dir}{path}index.html"), page));
             }
         }
+        files.push((
+            format!("{dir}{}index.html", LOCAL.path),
+            layout.local_page(lang)?,
+        ));
     }
     Ok(files)
 }
@@ -440,6 +523,7 @@ struct Layout {
     gopher: String,
     textplayer: String,
     keynav: String,
+    localfiles: String,
     /// When the catalog was built (`built_time`), after the version in the footer.
     built: String,
     /// The engine option of `TextPlayer.attach` (`, engine: {...}`), or nothing.
@@ -450,7 +534,9 @@ impl Layout {
     fn new(gopher: &Server) -> Result<Self> {
         let banners = podscan::catalog::SECTIONS
             .iter()
-            .map(|&(id, _)| Self::banner(id).map(|b| (id, b)))
+            .map(|&(id, _)| id)
+            .chain([LOCAL.id])
+            .map(|id| Self::banner(id).map(|b| (id, b)))
             .collect::<Result<_>>()?;
         Ok(Self {
             banners,
@@ -462,6 +548,7 @@ impl Layout {
             },
             textplayer: inline_script(TEXTPLAYER_JS)?,
             keynav: inline_script(KEYNAV_JS)?,
+            localfiles: inline_script(LOCALFILES_JS)?,
             built: String::new(),
             engine: String::new(),
         })
@@ -607,6 +694,42 @@ impl Layout {
         )
     }
 
+    /// The local section: a folder of the visitor's computer, listed and played in the
+    /// browser (web/localfiles); the list is built there.
+    fn local_page(&self, lang: &Lang) -> Result<String> {
+        let t = &lang.local;
+        let text = serde_json::json!({
+            "open": t.open, "reopen": t.reopen, "other": t.other, "reading": t.reading,
+            "found": t.found, "none": t.none, "denied": t.denied,
+        });
+        let mut body = format!(
+            r#"<div class="navrow"><p class="lead">♫ <button type="button" id="lf-pick" class="lf-btn">{}</button> <button type="button" id="lf-other" class="lf-btn" hidden>{}</button> <button type="button" id="lf-close" class="lf-btn" hidden>{}</button> <span class="meta" id="lf-status"></span></p><!--nav--></div><h2>{}</h2><p class="lf-note">{}</p><p class="lf-note">{}</p><ol class="episodes"></ol>"#,
+            esc(t.open),
+            esc(t.other),
+            esc(t.close),
+            esc(t.title),
+            esc(t.note),
+            esc(t.formats),
+        );
+        body.push_str(&self.textplayer);
+        body.push_str(&self.localfiles);
+        // the texts as JSON, inside a script: a "<" never closes it
+        let text = serde_json::to_string(&text)?.replace('<', "\\u003c");
+        let _ = write!(
+            body,
+            r##"<script>LocalFiles.attach({{ list: "ol.episodes", pick: "#lf-pick", other: "#lf-other", close: "#lf-close", hints: ".lf-note", status: "#lf-status", text: {text}, player: {{ lang: "{}", artwork: "/icon-192.png"{} }} }});</script>"##,
+            lang.code, self.engine
+        );
+        body.push_str(&self.keynav);
+        let _ = write!(
+            body,
+            // the tracks and the folders' headers (keynav opens and closes those: → ←)
+            r#"<script>KeyNav.attach({{ items: "ol.episodes a[data-file], ol.episodes a.lf-dir", back: "{}" }});</script>"#,
+            esc(&format!("{}/", lang.prefix))
+        );
+        Ok(self.page(lang, LOCAL, LOCAL.path, &site_title(LOCAL.id), &body))
+    }
+
     /// A list of episodes played by the text-mode player.
     fn episode_page(
         &self,
@@ -750,6 +873,42 @@ mod tests {
                 l.code
             );
         }
+    }
+
+    #[test]
+    fn local_page() {
+        let mut layout = Layout::new(&Server {
+            host: "example.org".into(),
+            port: 70,
+        })
+        .unwrap();
+        layout.sections = vec![
+            ("mp3".into(), String::new()),
+            (LOCAL.id.into(), LOCAL.path.into()),
+        ];
+        for l in &LANGS {
+            let page = layout.local_page(l).unwrap();
+            // its banner, the switcher showing it, the list built by LocalFiles
+            assert!(
+                page.contains(r#"<h1 class="sr">LOCAL MUSIC</h1>"#),
+                "{}",
+                l.code
+            );
+            assert!(page.contains(r#"<span class="cur" aria-current="true">LOCAL</span>"#));
+            assert!(page.contains(r#"<ol class="episodes"></ol>"#));
+            assert!(page.contains("LocalFiles.attach({ list:"));
+            assert!(page.contains(&format!(r#"lang: "{}""#, l.code)));
+            assert!(page.contains(&esc(l.local.open)));
+            assert!(page.contains(".pt3, .ts"), "the formats, {}", l.code);
+            // the scripts inline: nothing closes them early
+            assert_eq!(
+                page.matches("<script>").count(),
+                page.matches("</script>").count()
+            );
+        }
+        // the language switcher of /ru/local/ points at the same page in the others
+        let page = layout.local_page(&LANGS[2]).unwrap();
+        assert!(page.contains(r#"href="/ua/local/""#) || page.contains(r#"href="/local/""#));
     }
 
     #[test]

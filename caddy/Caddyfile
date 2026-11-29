@@ -101,8 +101,11 @@
 		# Pages carry their own inline styles and scripts; everything else is the site's own,
 		# the fonts too (/fonts/: no CDN). The player's WebAssembly engine: its worklet is a
 		# script of ours ('self'), the module needs 'wasm-unsafe-eval', and it fetches the
-		# module and the audio (connect-src).
-		Content-Security-Policy "default-src 'none'; script-src 'unsafe-inline' 'self' 'wasm-unsafe-eval'; connect-src 'self'; style-src 'unsafe-inline' 'self'; font-src 'self'; img-src 'self'; media-src 'self'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'"
+		# module and the audio (connect-src). blob: is the visitor's own files on the local
+		# page (read in the browser, never sent anywhere): the engine reads them (connect-src),
+		# <audio> plays them without the engine (media-src); their tags are read in a worker
+		# the page makes from its own code (worker-src blob:).
+		Content-Security-Policy "default-src 'none'; script-src 'unsafe-inline' 'self' 'wasm-unsafe-eval'; connect-src 'self' blob:; style-src 'unsafe-inline' 'self'; font-src 'self'; img-src 'self'; media-src 'self' blob:; worker-src blob:; base-uri 'none'; form-action 'none'; frame-ancestors 'none'"
 		-Server
 	}
 
