@@ -15,7 +15,7 @@
 
   // Semantic version of this module, its only copy: the title and TextPlayer.version
   // show it. Bump it with every change and add a CHANGELOG.md entry (CI checks).
-  const VERSION = "0.11.0";
+  const VERSION = "0.11.1";
 
   const DEFAULTS = {
     links: "a[data-tp]",                 // CSS selector or an array of <a> elements
@@ -320,6 +320,11 @@
    lines, not padding). The gaps differ: the separator below draws its line in the
    middle of its own line, so the space under the drawing looks larger than its gap. */
 .tp-win .tp-specin { display: inline-block; vertical-align: top; }
+/* a pattern line in a smaller font (many channels): exactly a line high, as every other
+   line of the analyzer (the small text on the line's baseline would make it taller and
+   the window grow by a line over eight) */
+.tp-win .tp-shrunk { display: inline-block; vertical-align: top; height: 1lh; overflow: hidden;
+  text-align: center; white-space: pre; }
 /* a filled cell of the bars: a box exactly one line high, so neighbouring lines neither
    overlap nor leave seams, as glyphs taller than these lines did */
 .tp-win .tp-px { display: inline-block; vertical-align: top; height: 1lh; }
@@ -1322,7 +1327,7 @@
           for (let c = 3 * chip; c < 3 * chip + 3; c++) html += dim("│") + form(p.cell(q, r, c)).map(paint).join(" ");
         }
         out.push(scale < 1
-          ? `<span style="display:inline-block;width:${COLS}ch;text-align:center;white-space:pre"><span style="font-size:${(scale * 100).toFixed(1)}%">${html}</span></span>`
+          ? `<span class="tp-shrunk" style="width:${COLS}ch"><span style="font-size:${(scale * 100).toFixed(1)}%">${html}</span></span>`
           : center(html, need(form)));
       }
       return out;
@@ -1494,7 +1499,7 @@
           }
           // the line in its font size, centred in the box's width
           out.push(scale < 1
-            ? `<span style="display:inline-block;width:${COLS}ch;text-align:center;white-space:pre"><span style="font-size:${(scale * 100).toFixed(1)}%">${html}</span></span>`
+            ? `<span class="tp-shrunk" style="width:${COLS}ch"><span style="font-size:${(scale * 100).toFixed(1)}%">${html}</span></span>`
             : center(html, need(form, shown)));
         }
         return out;
