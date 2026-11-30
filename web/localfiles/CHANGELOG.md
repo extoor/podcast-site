@@ -5,6 +5,14 @@ Versions follow [Semantic Versioning](https://semver.org/). The version lives in
 place, `VERSION` in `localfiles.js`; CI checks that every change to the file raises it
 and that this file starts with it.
 
+## 0.3.0
+
+- A row's columns (date, length, bitrate or format, size) each a span of its own
+  (`m-date`, `m-dur`, `m-col`, `m-size`), as on the site's pages: a phone shows the last two.
+- The columns unpadded, each as wide as its longest value so far (`--w-date`, `--w-dur`,
+  `--w-col`, `--w-size` on the list, as the site's pages set them): one space apart on a
+  phone. A row keeps a blank column's place.
+
 ## 0.2.0
 
 - Each file is given to the player itself (`TextPlayer.files`), to read it straight from

@@ -87,7 +87,7 @@ beforehand (in podcast-site this is done by `podscan`, module `mpeg.rs`).
 | `trackerVisualizerCookie` | `"tp_visualizer_tracker"` | cookie that keeps the `V` key choice made while a module plays |
 | `ayVisualizer`      | `"piano"`          | the same for AY music (with the engine), chosen apart: any mode, `piano` and `registers` too |
 | `ayVisualizerCookie` | `"tp_visualizer_ay"` | cookie that keeps the `V` key choice made while AY music plays |
-| `ayMachine` | `"pentagon"` | with the engine: the machine AY music plays as, `pentagon` or `spectrum128` |
+| `ayMachine` | `"spectrum128"` | with the engine: the machine AY music plays as, `pentagon` or `spectrum128` |
 | `ayMachineCookie` | `"tp_ay_machine"` | cookie that keeps the choice made in the options (`O`) |
 | `ayChip` | `"ay"` | with the engine: the chip AY music plays on, `ay` (AY-3-8910) or `ym` (YM2149: a 32-step envelope) |
 | `ayChipCookie` | `"tp_ay_chip"` | cookie that keeps the choice made in the options |
@@ -97,6 +97,8 @@ beforehand (in podcast-site this is done by `podscan`, module `mpeg.rs`).
 | `gapless`      | `true`                  | with the engine: the next track follows the current one without a gap |
 | `gaplessCookie` | `"tp_gapless"`         | cookie that keeps the choice made in the options (`O`) for a year; it wins over `gapless` |
 | `artwork`      | `""`                    | image URL shown with the track in the system's "now playing" |
+| `fullscreen`   | `true`                  | on a touch screen (phone, tablet): the first track opens the player full screen, turned sideways where the browser can |
+| `fullscreenCookie` | `"tp_fullscreen"`   | cookie that keeps the choice made in the options; it wins over `fullscreen` |
 
 `attach` returns `{ open(index), close(), audio, setLinks(links) }`, or `null` if there are
 no links. `setLinks` gives the player another list (a selector or an array of links; a page
@@ -158,7 +160,7 @@ with MP3. `<audio>` can't play modules, so they need the engine.
 And **AY music** of the ZX Spectrum: Pro Tracker 3 modules (`.pt3`, `.ts`), TurboSound
 (two AY chips) too, Pro Tracker 2 (`.pt2`) and Sound Tracker (`.stc`), on emulated AY-3-8910s with ABC stereo, played the same way. A module does
 not say which machine it was written for: the option "AY machine" (`O`) picks the
-Pentagon (48.83 Hz, AY at 1.75 MHz; the default) or the Spectrum 128 (50 Hz, 1.7734 MHz),
+Pentagon (48.83 Hz, AY at 1.75 MHz) or the Spectrum 128 (50 Hz, 1.7734 MHz; the default),
 which changes the tempo by 2.4 % and the pitch by a quarter of a semitone. "AY chip"
 picks the AY-3-8910 or the YM2149 (its envelope has 32 steps: smoother), "AY stereo" the
 channels' places (ABC, ACB, mono); both change as it plays.
@@ -205,7 +207,10 @@ libraries, the license, `D` — detach the
 player into a small window over all others (Chrome, Edge 116+: Document Picture-in-Picture;
 also `[↗]` on the right of the top border, shown only where the browser can; `D`, `[↙]` or
 closing that window brings it back; the window is always the player's size: it opens so,
-follows the player, and is put back at the next key or click after a resize by hand), `Shift+H` — in the same
+follows the player, and is put back at the next key or click after a resize by hand), `F` — full
+screen and back (where the browser can put an element full screen: not on an iPhone; on a
+touch screen the `[↗]` in the top border is this button, as a phone can't detach; leaving it
+keeps the player open), `Shift+H` — in the same
 place, what the analyzer's current mode shows (its own text for each mode; it follows a
 change of mode), `O` — the options in its
   place: gapless playback, the analyzer and its theme (`↑↓` pick, `←→` / Space / Enter
@@ -213,6 +218,9 @@ change of mode), `O` — the options in its
   Backspace — close (with the help open: close the help). Keys are matched by `e.code`, so they
   work in any keyboard layout.
 - Mouse: click or drag on the progress and volume bars; a click outside the window closes it.
+- Touch screens (phones, tablets): taps are clicks; the window's font is fitted to the
+  screen, and the first track opens it full screen, sideways (Android; an iPhone has no
+  full screen for a page, the window fills the screen instead), off in the options.
   The key hints in the bottom line are buttons that do what their keys do (in `←→↑↓` and
   `+-` each sign is a button of its own); a click on the title of the help or the options
   closes them, a click on an option changes it; Shift+click on `H` is `Shift+H`. A click
@@ -234,6 +242,7 @@ Colors and font are set with CSS variables on `:root` or `.tp-overlay`:
 | `--tp-title-bg`, `--tp-title` | `#fff`, `#555` | title |
 | `--tp-help`       | `#000`       | key help |
 | `--tp-backdrop`   | `rgb(0 0 0 / .55)` | page dimming |
+| `--tp-screen`     | `#000`              | around the window full screen and on a touch screen |
 | `--tp-font`       | `"DejaVu Sans Mono", Menlo, Consolas, "Liberation Mono", monospace` | font |
 | `--tp-font-size`  | `min(16px, calc((100vw - 2rem) / 44))` | font size: the window fits a phone screen |
 | `--tp-z`          | `1000`       | z-index |

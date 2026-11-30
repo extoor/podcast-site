@@ -1,0 +1,37 @@
+<!doctype html>
+<!-- Dev only: the site in a phone-sized frame, through dev/preview/Caddyfile (:8090). -->
+<html lang="ru"><head><meta charset="utf-8"><title>Phone preview</title>
+<style>
+  :root { color-scheme: dark; }
+  body { margin: 0; padding: 12px; background: #222; color: #ccc; font: 13px/1.4 system-ui, sans-serif; }
+  .bar { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; margin-bottom: 12px; }
+  .bar button, .bar input { font: inherit; background: #333; color: #eee; border: 1px solid #555; border-radius: 4px; padding: 3px 8px; }
+  .bar input { width: 16em; }
+  .bar .on { background: #4a6; border-color: #4a6; color: #000; }
+  .phone { display: inline-block; padding: 14px; background: #000; border: 2px solid #555; border-radius: 26px; }
+  iframe { display: block; border: 0; background: #000; }
+</style></head><body>
+<div class="bar">
+  <button data-p="/">MP3</button><button data-p="/dir/kissfm/">KissFM</button><button data-p="/trackers/">TRACKER</button>
+  <button data-p="/zx/">ZX</button><button data-p="/local/">LOCAL</button>
+  <input id="path" value="/" title="путь на сайте"> <button id="go">Открыть</button>
+  <button id="rot">⟲ Повернуть</button>
+  <button data-s="360x640">360×640</button><button data-s="390x844">390×844</button><button data-s="412x915">412×915</button>
+  <button id="reload">↻</button>
+</div>
+<div class="phone"><iframe id="f"></iframe></div>
+<script>
+  const f = document.getElementById("f"), path = document.getElementById("path");
+  let w = 360, h = 640;
+  const size = () => { f.width = w; f.height = h;
+    document.querySelectorAll("[data-s]").forEach((b) => b.classList.toggle("on", b.dataset.s === `${Math.min(w, h)}x${Math.max(w, h)}`)); };
+  const open = (p) => { path.value = p; f.src = p; };
+  document.querySelectorAll("[data-p]").forEach((b) => b.onclick = () => open(b.dataset.p));
+  document.querySelectorAll("[data-s]").forEach((b) => b.onclick = () => { const [a, c] = b.dataset.s.split("x").map(Number); [w, h] = w > h ? [c, a] : [a, c]; size(); });
+  document.getElementById("go").onclick = () => open(path.value);
+  path.onkeydown = (e) => { if (e.key === "Enter") open(path.value); };
+  document.getElementById("rot").onclick = () => { [w, h] = [h, w]; size(); };
+  document.getElementById("reload").onclick = () => f.contentWindow.location.reload();
+  f.onload = () => { try { path.value = f.contentWindow.location.pathname; } catch {} };
+  size(); open("/");
+</script></body></html>
