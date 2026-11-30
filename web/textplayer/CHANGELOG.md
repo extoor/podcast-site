@@ -5,6 +5,19 @@ MAJOR for incompatible changes to options, the API or the CSS variables, MINOR f
 features, PATCH for fixes. The version lives in one place, `VERSION` in `textplayer.js`;
 CI checks that every change to the file bumps it and that this file has an entry for it.
 
+## 0.11.0
+
+- Phones and tablets: on a touch screen the window's font is fitted to the screen (and
+  again when it turns or the window grows), and the first track opens the player full
+  screen, turned sideways (Fullscreen API, where a page's element can be: Android, not an
+  iPhone); the option "Full screen on open" (cookie `tp_fullscreen`, the `fullscreen`
+  option) turns it off. `F` puts the window full screen and back anywhere; where the
+  player can't detach, the `[↗]` in the top border is that button.
+- Full screen and on a touch screen the window stands on black (`--tp-screen`); the
+  browser's own text enlarging (`text-size-adjust`) is off in the window.
+- AY music plays as on the Spectrum 128 by default (the `ayMachine` option; the
+  Pentagon in the options, a choice kept in `tp_ay_machine` stays).
+
 ## 0.10.0
 
 - FLAC streams as MP3 does (audiocore 0.6.0): downloaded in chunks as it plays, a few

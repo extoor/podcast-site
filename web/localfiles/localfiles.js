@@ -18,7 +18,7 @@
   "use strict";
 
   // the module's version (semver); every change raises it, see CHANGELOG.md
-  const VERSION = "0.2.0";
+  const VERSION = "0.3.0";
 
   // what the player plays
   const PLAYABLE = /\.(mp3|flac|mod|xm|s3m|it|pt3|ts|pt2|stc)$/i;
@@ -340,7 +340,7 @@ self.onmessage = async (e) => {
   // --- the page ----------------------------------------------------------------------
   const esc = (s) => String(s).replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", "\"": "&quot;" })[c]);
   const hms = (s) => `${Math.floor(s / 3600)}:${String(Math.floor(s / 60) % 60).padStart(2, "0")}:${String(s % 60).padStart(2, "0")}`;
-  const sizeOf = (n) => (n < 1e6 ? `${String(Math.min(999, Math.max(1, Math.round(n / 1000)))).padStart(3)} KB` : `${String(Math.round(n / 1e6)).padStart(3)} MB`);
+  const sizeOf = (n) => (n < 1e6 ? `${Math.min(999, Math.max(1, Math.round(n / 1000)))} KB` : `${Math.round(n / 1e6)} MB`);
   const showDate = (d) => { const m = /^(\d{4})-(\d\d)-(\d\d)/.exec(d || ""); return m ? `${m[3]}.${m[2]}.${m[1]}` : d || ""; };
 
   /**
@@ -420,6 +420,14 @@ self.onmessage = async (e) => {
         }
       });
       list.textContent = "";
+      // each column as wide as its longest value so far (--w-*, as on the site's pages)
+      const widths = {};
+      const widen = (c, x) => {
+        if (x.length <= (widths[c] || 0)) return;
+        widths[c] = x.length;
+        list.style.setProperty(`--w-${c}`, `${x.length}ch`);
+      };
+      for (const c of ["date", "dur", "col", "size"]) list.style.removeProperty(`--w-${c}`);
       if (!files.length) { say(t.none); return; }
       const width = String(files.length).length, links = [];
       // the folders, each a closed header (▸ NAME (count)) over its own list
@@ -457,7 +465,8 @@ self.onmessage = async (e) => {
         a.title = f.path;
         Object.assign(a.dataset, { file: name, title: name.replace(/\.[^.]*$/, ""), artist: "", podcast: "", date: "", size: f.file.size, format: "" });
         a.textContent = a.dataset.title;
-        li.querySelector(".meta").textContent = sizeOf(f.file.size);
+        li.querySelector(".meta").innerHTML = `<span class="m-size">${sizeOf(f.file.size)}</span>`;
+        widen("size", sizeOf(f.file.size));
         folder(dir).append(li);
         links.push(a);
         f.link = a;
@@ -469,12 +478,14 @@ self.onmessage = async (e) => {
       // in batches, a few times a second, so neither the page nor the player waits.
       const infos = new Array(files.length);
       let dated = false, done = 0, queued = [], timer = 0;
+      // a span per column, unpadded, as the site's pages have them (a phone shows the
+      // last two); a blank one keeps its place
       const meta = (f, i) => [
-        dated ? showDate(i.date).padEnd(10) : "",
-        (i.secs != null ? hms(i.secs) : "").padStart(7),
-        (i.column || "").padStart(4),
-        sizeOf(f.file.size),
-      ].filter((x) => x.trim()).join("   ");
+        ...(dated ? [["date", showDate(i.date)]] : []),
+        ["dur", i.secs != null ? hms(i.secs) : ""],
+        ["col", i.column || ""],
+        ["size", sizeOf(f.file.size)],
+      ].map(([c, x]) => { widen(c, x); return `<span class="m-${c}">${esc(x)}</span>`; }).join("");
       const apply = (k, info) => {
         const f = files[k], a = f.link, d = a.dataset;
         infos[k] = info;
@@ -487,9 +498,9 @@ self.onmessage = async (e) => {
         // the first date: every row read so far gets the date column
         if (info.date && !dated) {
           dated = true;
-          infos.forEach((x, j) => { if (x && j !== k) files[j].link.parentNode.querySelector(".meta").textContent = meta(files[j], x); });
+          infos.forEach((x, j) => { if (x && j !== k) files[j].link.parentNode.querySelector(".meta").innerHTML = meta(files[j], x); });
         }
-        a.parentNode.querySelector(".meta").textContent = meta(f, info);
+        a.parentNode.querySelector(".meta").innerHTML = meta(f, info);
       };
       const flush = () => {
         timer = 0;

@@ -1,5 +1,38 @@
 /* Google Fonts, served by the site itself: each source names a file of this
    directory (<name>.woff2), sitegen puts its hashed path in. */
+/* DejaVu Sans Mono's space, zero (the width of `ch`), thin box drawing and full block:
+   the banner's characters (Bitstream Vera license, LICENSE-dejavu.txt), the block made
+   smaller than its cell on the right and at the bottom, so the banner's letters are laid
+   of bricks in every browser (rendered whole, they meet or not as the browser places
+   them) */
+@font-face {
+font-family: 'DejaVu Sans Mono Banner';
+font-style: normal;
+font-weight: 400;
+font-display: swap;
+src: url(dejavu-sans-mono-banner) format('truetype');
+unicode-range: U+0020, U+0030, U+2500, U+2502, U+250C, U+2510, U+2514, U+2518, U+2588;
+}
+/* JetBrains Mono's arrows, box drawing, blocks and shapes (U+2190-21FF, U+2500-25FF:
+   Google Fonts' `text=` subset; its ranges above leave them out), as a family of its own
+   at the end of the monospace stacks: where the system has none of the fonts before it
+   (Android), the banner's blocks and the player's frame are as wide as the letters. */
+@font-face {
+font-family: 'JetBrains Mono Box';
+font-style: normal;
+font-weight: 400;
+font-display: swap;
+src: url(jetbrains-mono-box) format('woff2');
+unicode-range: U+2190-21FF, U+2500-25FF;
+}
+@font-face {
+font-family: 'JetBrains Mono Box';
+font-style: normal;
+font-weight: 700;
+font-display: swap;
+src: url(jetbrains-mono-box) format('woff2');
+unicode-range: U+2190-21FF, U+2500-25FF;
+}
 /* cyrillic-ext */
 @font-face {
 font-family: 'JetBrains Mono';
