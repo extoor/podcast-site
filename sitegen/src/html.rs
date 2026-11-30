@@ -60,10 +60,14 @@ const CSS: &str = r#"
   --bg: #000; --fg: #c8c8c8; --dim: #5a5a5a; --link: #6ef0ff; --hi: #fff35c;
   --rainbow: linear-gradient(90deg, #ff3b30, #ff9a3c, #fff35c, #8dff5c, #5cffc8, #5cd8ff, #3b6bff, #1a2cff);
   color-scheme: dark;
+  /* the player's font: the system's monospace, else ours (Android has none of the first) */
+  --tp-font: "DejaVu Sans Mono", Menlo, Consolas, "Liberation Mono", "JetBrains Mono", "JetBrains Mono Box", monospace;
+  /* a phone's browser enlarges no text of its own (the banner and lists are drawn in columns) */
+  -webkit-text-size-adjust: 100%; text-size-adjust: 100%;
 }
 * { box-sizing: border-box; }
 body { margin: 0; background: var(--bg); color: var(--fg);
-  font: 15px/1.6 "JetBrains Mono", "DejaVu Sans Mono", Menlo, Consolas, monospace; }
+  font: 15px/1.6 "JetBrains Mono", "DejaVu Sans Mono", Menlo, Consolas, "JetBrains Mono Box", monospace; }
 main { max-width: 52rem; margin: 0 auto; padding: 2rem 1rem 4rem; }
 .sr { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
 
@@ -72,13 +76,16 @@ main { max-width: 52rem; margin: 0 auto; padding: 2rem 1rem 4rem; }
   font-size: min(10px, calc((100vw - 2rem) / 80)); }
 .banner { position: relative; width: calc(var(--w) * 1ch + 1ch); }
 .banner pre { margin: 0; font: inherit; line-height: normal;
-  font-family: "DejaVu Sans Mono", Menlo, Consolas, "Liberation Mono", monospace;
+  font-family: "DejaVu Sans Mono Banner", "DejaVu Sans Mono", Menlo, Consolas, "Liberation Mono", "JetBrains Mono Box", monospace;
   background: var(--rainbow); background-size: calc(126ch) 100%;
   -webkit-background-clip: text; background-clip: text; color: transparent; }
 .banner .ol { position: absolute; left: 0; top: 0; }
 .banner .ol1 { transform: translate(-.15ch, -.2lh); opacity: .9; }
 .banner .ol2 { transform: translate(.25ch, .15lh); opacity: .55; }
 .banner .fill { position: relative; }
+/* a computer: lines a little taller than the blocks, a seam between the rows of bricks
+   too (a phone's lines, rounded up at its small size, leave one already) */
+@media (min-width: 40.01rem) { .banner pre { line-height: 1.2; } }
 /* the section switcher under the banner, in the headings' pixel font */
 .sections { font: 12px/1.6 "Press Start 2P", monospace; text-align: center; color: var(--dim);
   margin: -1rem 0 2rem; }
@@ -95,8 +102,19 @@ li:hover::before, li:hover .num, li:focus-within::before, li:focus-within .num {
 .num { color: var(--dim); white-space: pre; }
 .dots { color: var(--dim); overflow: hidden; flex: 1; min-width: 1ch; padding: 0 .5ch; }
 .dots::before { content: "................................................................................................................................................"; }
-.n { color: var(--fg); white-space: pre; }
+/* a folder's count of files: unpadded, three columns wide to the right (a phone: one
+   space after the dots, as before an episode's columns) */
+.n { color: var(--fg); white-space: pre; display: inline-block; min-width: 3ch; text-align: right; }
 .meta { color: var(--dim); white-space: pre; padding-left: 1ch; }
+/* the columns of an episode's line, three apart (a phone: one) */
+/* each as wide as its longest value on the page (--w-*, set on the list), on a computer
+   at least as wide as always (10, 7, 4, 6): the date to the left, the rest to the right */
+.meta > span + span { margin-left: 3ch; }
+.meta > span { display: inline-block; text-align: right; }
+.meta > .m-date { min-width: max(var(--w-date, 0ch), 10ch); text-align: left; }
+.meta > .m-dur { min-width: max(var(--w-dur, 0ch), 7ch); }
+.meta > .m-col { min-width: max(var(--w-col, 0ch), 4ch); }
+.meta > .m-size { min-width: max(var(--w-size, 0ch), 6ch); }
 .artist { color: var(--fg); }
 a { color: var(--link); text-decoration: none; overflow: hidden; text-overflow: ellipsis; }
 a:hover, a:focus-visible { background: var(--link); color: var(--bg); outline: none; }
@@ -128,6 +146,23 @@ footer { margin-top: 3rem; color: var(--dim); font-size: 13px; }
 @keyframes blink { 50% { opacity: 0; } }
 li.tp-playing .num { color: var(--hi); }
 li.tp-playing a { background: var(--link); color: var(--bg); }
+/* a phone: an episode on one line, of its columns only the bitrate (a module: its
+   format) and the size, one apart; the language switcher under the back link if need be */
+@media (max-width: 40rem) {
+  body { font-size: 13px; }
+  main { padding-top: 1.5rem; }
+  .navrow { flex-wrap: wrap; row-gap: .5rem; }
+  .meta > .m-date, .meta > .m-dur { display: none; }
+  /* the first shown column: no gap of its own (the date and duration before it are
+     hidden), just the one space after the dots, as before a folder's count */
+  .meta > .m-col { min-width: var(--w-col, 0ch); text-align: left; margin-left: 0; }
+  .meta > .m-size { min-width: var(--w-size, 0ch); }
+  .meta > span + span { margin-left: 1ch; }
+  /* one space between the dots and the columns */
+  /* the dots end on a whole dot at the column (cut at the name's end instead) */
+  ol.episodes .dots, ul .dots { padding: 0; margin-left: 1ch; direction: rtl; }
+  .n { min-width: 0; padding-left: 1ch; }
+}
 "#;
 
 /// Escapes text for HTML content and attribute values.
@@ -466,7 +501,7 @@ pub fn pages(catalog: &Catalog, gopher: &Server, engine: Option<&Engine>) -> Res
 fn list_row(out: &mut String, href: &str, name: &str, n: usize, playlist: &str) {
     let _ = write!(
         out,
-        r#"<li><a href="{}">{}</a><span class="dots"></span><span class="n">{n:>3}</span><a class="m3u" href="/{}" download>[m3u]</a></li>"#,
+        r#"<li><a href="{}">{}</a><span class="dots"></span><span class="n">{n}</span><a class="m3u" href="/{}" download>[m3u]</a></li>"#,
         esc(href),
         esc(name),
         esc(playlist)
@@ -742,8 +777,59 @@ impl Layout {
     ) -> String {
         let width = episodes.len().to_string().len();
         let home = format!("{}/{}", lang.prefix, sec.path);
+        // the date column only on a page that has dates (modules have none): else the names
+        // and their dots run on up to the duration
+        let dated = episodes.iter().any(|e| e.date.is_some());
+        // Each episode's columns, unpadded: date, duration (up to 9:59:59), bitrate (`192k`;
+        // for VBR the average; a module: its format), size (up to 999 MB; under 1 MB in
+        // KB). Each is a span of its own (`m-date`, `m-dur`, `m-col`, `m-size`), as wide as
+        // the column's longest value on the page (`--w-*`, below): a missing value keeps
+        // its column blank, so the columns line up; a phone shows only the last two.
+        let metas: Vec<Vec<(&str, String)>> = episodes
+            .iter()
+            .map(|ep| {
+                let mut m = Vec::with_capacity(4);
+                if dated {
+                    m.push((
+                        "date",
+                        ep.date.as_deref().map(crate::show_date).unwrap_or_default(),
+                    ));
+                }
+                m.push(("dur", ep.duration_secs.map(duration).unwrap_or_default()));
+                m.push((
+                    "col",
+                    match (&ep.audio, &ep.module) {
+                        (Some(a), _) => format!("{}k", a.bitrate_kbps),
+                        (None, Some(m)) => format_column(m),
+                        (None, None) => String::new(),
+                    },
+                ));
+                m.push((
+                    "size",
+                    if ep.size < 1_000_000 {
+                        format!("{} KB", ((ep.size + 500) / 1000).clamp(1, 999))
+                    } else {
+                        format!("{} MB", (ep.size + 500_000) / 1_000_000)
+                    },
+                ));
+                m
+            })
+            .collect();
+        let widths = ["date", "dur", "col", "size"]
+            .iter()
+            .map(|c| {
+                let w = metas
+                    .iter()
+                    .flatten()
+                    .filter(|(k, _)| k == c)
+                    .map(|(_, v)| v.chars().count())
+                    .max()
+                    .unwrap_or(0);
+                format!("--w-{c}:{w}ch;")
+            })
+            .collect::<String>();
         let mut body = format!(
-            r#"<div class="navrow"><p class="nav"><a href="{}">{}</a></p><!--nav--></div><h2>{}</h2><p class="lead">♫ <a href="/{}" download>{}</a> <span class="meta">({})</span></p><ol class="episodes">"#,
+            r#"<div class="navrow"><p class="nav"><a href="{}">{}</a></p><!--nav--></div><h2>{}</h2><p class="lead">♫ <a href="/{}" download>{}</a> <span class="meta">({})</span></p><ol class="episodes" style="{widths}">"#,
             esc(&home),
             esc(lang.back),
             esc(&title.to_uppercase()),
@@ -751,44 +837,13 @@ impl Layout {
             esc(lang.download),
             episodes.len()
         );
-        // the date column only on a page that has dates (modules have none): else the names
-        // and their dots run on up to the duration
-        let dated = episodes.iter().any(|e| e.date.is_some());
-        for (i, ep) in episodes.iter().enumerate() {
+        for (i, (ep, meta)) in episodes.iter().zip(&metas).enumerate() {
             let file = ep.path.rsplit('/').next().unwrap_or(&ep.path);
             let artist = ep
                 .artist
                 .as_deref()
                 .map(|a| format!(r#"<span class="artist">{} — </span>"#, esc(a)))
                 .unwrap_or_default();
-            // Fixed-width columns with equal gaps: date (10), duration (7, up to
-            // 9:59:59), bitrate (`192k`; for VBR the average; a module: its format),
-            // size (up to 999 MB; under 1 MB in KB).
-            // A missing value keeps its column blank, so the columns line up.
-            let meta = [
-                if dated {
-                    format!(
-                        "{:<10}",
-                        ep.date.as_deref().map(crate::show_date).unwrap_or_default()
-                    )
-                } else {
-                    String::new()
-                },
-                format!("{:>7}", ep.duration_secs.map(duration).unwrap_or_default()),
-                format!(
-                    "{:>4}",
-                    match (&ep.audio, &ep.module) {
-                        (Some(a), _) => format!("{}k", a.bitrate_kbps),
-                        (None, Some(m)) => format_column(m),
-                        (None, None) => String::new(),
-                    }
-                ),
-                if ep.size < 1_000_000 {
-                    format!("{:>3} KB", ((ep.size + 500) / 1000).clamp(1, 999))
-                } else {
-                    format!("{:>3} MB", (ep.size + 500_000) / 1_000_000)
-                },
-            ];
             let _ = write!(
                 body,
                 r#"<li><span class="num">{num:0width$}. </span><a href="{href}" title="{path}" data-file="{file}" data-title="{t}" data-artist="{a}" data-podcast="{prog}" data-date="{date}" data-size="{size}" data-format="{fmt}">{artist}{t}</a><span class="dots"></span><span class="meta">{meta}</span></li>"#,
@@ -802,12 +857,10 @@ impl Layout {
                 date = esc(&ep.date.as_deref().map(crate::show_date).unwrap_or_default()),
                 size = ep.size,
                 fmt = esc(&format_line(ep)),
-                meta = esc(&meta
+                meta = meta
                     .iter()
-                    .filter(|m| !m.is_empty())
-                    .cloned()
-                    .collect::<Vec<_>>()
-                    .join("   ")),
+                    .map(|(c, m)| format!(r#"<span class="m-{c}">{}</span>"#, esc(m)))
+                    .collect::<String>(),
             );
         }
         body.push_str("</ol>");

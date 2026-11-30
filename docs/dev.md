@@ -162,6 +162,20 @@ builds the site into `build/`; `--engine` puts the player's WebAssembly engine o
 whenever `audiocore` or the worklet changes. gopherd and Caddy take the same defaults
 (`/media/podcasts`, `/media/trackers`, `/media/ay`).
 
+### The phone-sized preview
+
+```sh
+caddy run --config dev/preview/Caddyfile --adapter caddyfile
+```
+
+On port 8090 (forwarded by VS Code): `http://localhost:8090/phone.html` shows the site
+in a phone-sized frame (360×640, 390×844, 412×915, turned sideways), with buttons for
+the sections and a path to open; open it in a browser on your computer, or in VS Code
+(Cmd/Ctrl+Shift+P → "Simple Browser: Show", or the globe on the port in the Ports view).
+The rest of port 8090 is the dev site on 8080 without its frame ban
+(`X-Frame-Options`, CSP `frame-ancestors`): the site itself, and production, keep it.
+The layout is the phone's (the frame is as narrow); touch and full screen are not.
+
 ## Tests with real files
 
 The repository has no audio; the engine's tests take your own files:

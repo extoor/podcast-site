@@ -15,7 +15,7 @@
 
   // Semantic version of this module, its only copy: the title and TextPlayer.version
   // show it. Bump it with every change and add a CHANGELOG.md entry (CI checks).
-  const VERSION = "0.10.0";
+  const VERSION = "0.11.0";
 
   const DEFAULTS = {
     links: "a[data-tp]",                 // CSS selector or an array of <a> elements
@@ -39,13 +39,15 @@
     engine: null,                        // { wasm, worklet, silence }: URLs of the WebAssembly engine
     gapless: true,                       // with the engine: the next track follows without a gap
     gaplessCookie: "tp_gapless",         // cookie that keeps the choice in the options (O key)
-    ayMachine: "pentagon",               // with the engine: AY music (PT3) as on "pentagon" or "spectrum128"
+    ayMachine: "spectrum128",            // with the engine: AY music (PT3) as on "spectrum128" or "pentagon"
     ayMachineCookie: "tp_ay_machine",    // cookie that keeps the choice in the options
     ayChip: "ay",                        // with the engine: AY music on the "ay" (AY-3-8910) or "ym" (YM2149)
     ayChipCookie: "tp_ay_chip",
     ayStereo: "abc",                     // its stereo: abc, acb or mono
     ayStereoCookie: "tp_ay_stereo",
     artwork: "",                         // image URL for the system's "now playing" (media session)
+    fullscreen: true,                    // on a touch screen (phone, tablet): open full screen
+    fullscreenCookie: "tp_fullscreen",   // cookie that keeps the choice in the options
   };
 
   // The H key help, in the page's language. Each row: the keys, what they do (wrapped
@@ -67,6 +69,7 @@
         ["H", "this help; H or Esc closes it"],
         ["Ctrl+A", "about the player: its version, engine, libraries, license; or a click on the window's title"],
         ["D", "detach the player into a small window over all others (Chrome, Edge), or [↗] in the top border; D, [↙] or closing that window brings it back"],
+        ["F", "full screen and back; on a phone or a tablet the player opens full screen (see the options), the button in the top border is [↗]"],
         ["Shift+H", "a description of the analyzer's current mode; Shift+H or Esc closes it"],
         ["Esc  Bksp", "close the player"],
         ["Mouse", "click or drag the progress and volume bars; the key hints below are buttons; a click on the analyzer changes its mode (Shift+click: its theme); Shift+click on H: the mode's description; a click on the window's title: about the player; a click on a panel's title closes it, on an option changes it; a click outside the window closes it"],
@@ -88,6 +91,7 @@
         ["H", "эта справка; закрыть — H или Esc"],
         ["Ctrl+A", "о плеере: версия, движок, библиотеки, лицензия; или клик по заголовку окна"],
         ["D", "открепить плеер в маленькое окно поверх всех окон (Chrome, Edge), или [↗] в верхней рамке; вернуть — D, [↙] или закрыть это окно"],
+        ["F", "полный экран и обратно; на телефоне и планшете плеер открывается на весь экран (см. настройки), кнопка в верхней рамке — [↗]"],
         ["Shift+H", "описание текущего режима анализатора; закрыть — Shift+H или Esc"],
         ["Esc  Bksp", "закрыть плеер"],
         ["Мышь", "клик и перетаскивание по полосам прогресса и громкости; подсказки внизу — кнопки; клик по анализатору меняет режим (Shift+клик — тему); Shift+клик по H — описание режима; клик по заголовку окна — о плеере; клик по заголовку панели закрывает её, по опции — меняет её; клик мимо окна закрывает его"],
@@ -109,6 +113,7 @@
         ["H", "ця довідка; закрити — H або Esc"],
         ["Ctrl+A", "про плеєр: версія, рушій, бібліотеки, ліцензія; або клік по заголовку вікна"],
         ["D", "відкріпити плеєр у маленьке вікно поверх усіх вікон (Chrome, Edge), або [↗] у верхній рамці; повернути — D, [↙] або закрити це вікно"],
+        ["F", "повний екран і назад; на телефоні й планшеті плеєр відкривається на весь екран (див. налаштування), кнопка у верхній рамці — [↗]"],
         ["Shift+H", "опис поточного режиму аналізатора; закрити — Shift+H або Esc"],
         ["Esc  Bksp", "закрити плеєр"],
         ["Миша", "клік і перетягування по смугах прогресу та гучності; підказки внизу — кнопки; клік по аналізатору змінює режим (Shift+клік — тему); Shift+клік по H — опис режиму; клік по заголовку вікна — про плеєр; клік по заголовку панелі закриває її, по опції — змінює її; клік поза вікном закриває його"],
@@ -200,13 +205,13 @@
   HELP.ua = HELP.uk;                    // the country code is a common mistake for the language
   // The O key options, in the page's language.
   const OPTIONS = {
-    en: { title: "Options", machine: "AY machine", chip: "AY chip", stereo: "AY stereo", gapless: "Gapless playback", spectrum: "Analyzer", mode: "Analyzer mode", theme: "Analyzer theme",
+    en: { title: "Options", machine: "AY machine", chip: "AY chip", stereo: "AY stereo", gapless: "Gapless playback", spectrum: "Analyzer", mode: "Analyzer mode", theme: "Analyzer theme", fullscreen: "Full screen on open",
       on: "on", off: "off", shown: "shown", hidden: "hidden", na: "not available",
       keys: "↑↓ select   ←→ Space change   O Esc close" },
-    ru: { title: "Настройки", machine: "Машина для AY", chip: "Чип AY", stereo: "Стерео AY", gapless: "Бесшовное воспроизведение", spectrum: "Анализатор", mode: "Режим анализатора", theme: "Тема анализатора",
+    ru: { title: "Настройки", machine: "Машина для AY", chip: "Чип AY", stereo: "Стерео AY", gapless: "Бесшовное воспроизведение", spectrum: "Анализатор", mode: "Режим анализатора", theme: "Тема анализатора", fullscreen: "Открывать на весь экран",
       on: "вкл", off: "выкл", shown: "показан", hidden: "скрыт", na: "недоступно",
       keys: "↑↓ выбор   ←→ пробел изменить   O Esc закрыть" },
-    uk: { title: "Налаштування", machine: "Машина для AY", chip: "Чип AY", stereo: "Стерео AY", gapless: "Безшовне відтворення", spectrum: "Аналізатор", mode: "Режим аналізатора", theme: "Тема аналізатора",
+    uk: { title: "Налаштування", machine: "Машина для AY", chip: "Чип AY", stereo: "Стерео AY", gapless: "Безшовне відтворення", spectrum: "Аналізатор", mode: "Режим аналізатора", theme: "Тема аналізатора", fullscreen: "Відкривати на весь екран",
       on: "увімк", off: "вимк", shown: "показано", hidden: "приховано", na: "недоступно",
       keys: "↑↓ вибір   ←→ пробіл змінити   O Esc закрити" },
   };
@@ -267,9 +272,16 @@
   // (--tp-*) on :root or on .tp-overlay, without touching this file.
   const CSS = `
 .tp-overlay { position: fixed; inset: 0; z-index: var(--tp-z, 1000); display: flex;
-  justify-content: center; align-items: center; padding: 1rem; background: var(--tp-backdrop, rgb(0 0 0 / .55)); }
+  justify-content: center; align-items: center; padding: 1rem; background: var(--tp-backdrop, rgb(0 0 0 / .55));
+  -webkit-text-size-adjust: 100%; text-size-adjust: 100%; }
 /* author display:flex would otherwise override the hidden attribute */
 .tp-overlay[hidden] { display: none; }
+/* a touch screen: the window alone on a black screen, its font fitted to it; no
+   double-tap zoom */
+.tp-overlay.tp-touch { padding: .5rem; touch-action: manipulation; background: var(--tp-screen, #000); }
+/* full screen (F): the window on black, clear of a notch */
+.tp-overlay:fullscreen { padding: max(.5rem, env(safe-area-inset-top, 0)) max(.5rem, env(safe-area-inset-right, 0))
+  max(.5rem, env(safe-area-inset-bottom, 0)) max(.5rem, env(safe-area-inset-left, 0)); background: var(--tp-screen, #000); }
 /* detached (D): the window alone fills its own small window, the font fitted to it */
 .tp-overlay.tp-pip { position: fixed; padding: 0; background: var(--tp-bg, #aaa); }
 .tp-win .tp-pipbtn { cursor: pointer; }
@@ -954,6 +966,11 @@
     const canDetach = !!global.documentPictureInPicture && global.isSecureContext !== false;
     // the player's font size there: its size on the page (base), and the one shown
     let pip = null, pipBase = 16, pipFont = 16;
+    // F: the window full screen (where an element can be: not on an iPhone); on a touch
+    // screen it opens so (the options), and there its font always fills the screen
+    const touch = !!global.matchMedia && global.matchMedia("(pointer: coarse)").matches;
+    const canFull = !!(doc.documentElement.requestFullscreen || doc.documentElement.webkitRequestFullscreen);
+    let autoFull = readCookie(o.fullscreenCookie) ? readCookie(o.fullscreenCookie) === "1" : !!o.fullscreen;
     const frame = (f) => (pip || global).requestAnimationFrame(f);
     // Audio from another origin (without CORS) can't be fetched, nor read by Web Audio.
     const sameOrigin = links.every((a) => {
@@ -983,7 +1000,7 @@
     audio.preload = "auto";
 
     const overlay = doc.createElement("div");
-    overlay.className = "tp-overlay";
+    overlay.className = touch ? "tp-overlay tp-touch" : "tp-overlay";
     overlay.hidden = true;
     overlay.innerHTML = '<pre class="tp-win" role="dialog" aria-modal="true" aria-label="Audio player"></pre>';
     doc.body.append(overlay);
@@ -1070,15 +1087,15 @@
       const ct = time(audio.currentTime), dt = time(dur);
       const pw = W - 2 - 2 - ct.length - 1 - 1 - dt.length;   // "► " time " " bar " " time
 
-      win.innerHTML = [
+      const html = [
         // the title: a button for About (Ctrl+A)
         `<span class="tp-fr">╔${"═".repeat(left)}</span><span class="tp-ttl" data-key="About" title="Ctrl+A">${esc(title)}</span>` +
           // D: on the right of the top border, where the browser can detach the player
-          (canDetach
+          (canDetach || canFull
             // "[↗]═╗" in place of the last four "═" and the corner: three cells of one
             // column each (the arrow may come from a fallback font of another width), their
             // glyphs centred on the line, level with the double line of the border
-            ? `<span class="tp-fr">${"═".repeat(W - left - title.length - 4)}</span><span class="tp-fr tp-pipbtn" data-key="KeyD" title="D"><span>[</span><span class="tp-arrow">${pip ? "↙" : "↗"}</span><span>]</span></span><span class="tp-fr">═╗</span>`
+            ? `<span class="tp-fr">${"═".repeat(W - left - title.length - 4)}</span><span class="tp-fr tp-pipbtn" data-key="${canDetach ? "KeyD" : "KeyF"}" title="${canDetach ? "D" : "F"}"><span>[</span><span class="tp-arrow">${pip || isFull() ? "↙" : "↗"}</span><span>]</span></span><span class="tp-fr">═╗</span>`
             : `<span class="tp-fr">${"═".repeat(W - left - title.length)}╗</span>`),
         row(L("File:    "), V(fit(a.file || fileName(link.href), W - 11))),
         sep(),
@@ -1116,7 +1133,11 @@
           ["+-", "vol", ["Equal", "Minus"]], ["O", "opts", "KeyO"], ["H", "help", "KeyH"]))]),
         `<span class="tp-fr">╚${"═".repeat(W)}╝</span>`,
       ].join("\n");
+      win.innerHTML = html;
+      lines = html.split("\n").length;
       if (pip) pipFollow();
+      // a window of more or fewer lines: the font fitted again
+      else if (fitting() && lines !== fitShape) fitFont();
     }
 
     // --- analyzer (visualizers) -----------------------------------------------------
@@ -1830,12 +1851,15 @@
       audio.src = links[cur].href;
       audio.play().catch(() => {});
       nowPlaying();
+      // the first track from a tap on a touch screen: full screen (the tap allows it)
+      if (overlay.hidden && touch && autoFull && !pip) fullscreen(true);
       overlay.hidden = false;
       specStart();                          // a click or a key: Web Audio may start now
       // Otherwise the clicked link keeps focus and, after the first key press, its
       // :focus-visible highlight looks like a second playing track.
       win.focus({ preventScroll: true });
       render();
+      fitFont();
     }
     // The help: a title line, then each key and what it does, the description wrapped
     // under itself. Without an analyzer its keys are left out.
@@ -1865,6 +1889,12 @@
     // picked with ↑↓. Every change is kept in a cookie, like the A and T keys.
     const optsText = OPTIONS[lang] || OPTIONS.en;
     const optsList = () => [
+      ...(touch && canFull ? [{ label: optsText.fullscreen, can: () => true,
+        value: () => (autoFull ? `[■] ${optsText.on}` : `[ ] ${optsText.off}`),
+        change: () => {
+          autoFull = !autoFull;
+          writeCookie(o.fullscreenCookie, autoFull ? "1" : "0");
+        } }] : []),
       { label: optsText.gapless, can: () => "gapless" in audio,
         value: () => (audio.gapless ? `[■] ${optsText.on}` : `[ ] ${optsText.off}`),
         change: () => {
@@ -1935,6 +1965,7 @@
       helpShown = false;
       optsShown = false;
       audio.pause();
+      fullscreen(false);
       overlay.hidden = true;
       if (pip) pip.close();                 // the player comes back into the page, closed
       if (cur >= 0) {
@@ -2082,7 +2113,7 @@
       const back = () => (helpShown ? helpToggle(false) : optsShown ? optsToggle(false) : close());
       return {
         Space: () => open(cur + 1), KeyP: () => open(cur - 1), KeyS: toggle, KeyA: specToggle, KeyT: () => specTheme(shift), KeyV: () => specMode(shift), KeyH: () => (shift ? spec.on && helpToggle(helpShown === "viz" ? false : "viz") : helpToggle(helpShown !== true)),
-        KeyO: () => optsToggle(), KeyD: () => detachToggle(), Escape: back, Backspace: back,
+        KeyO: () => optsToggle(), KeyD: () => detachToggle(), KeyF: () => fullscreen(!isFull()), Escape: back, Backspace: back,
         About: () => helpToggle(helpShown === "about" ? false : "about"),
         Comma: () => seekBy(-10), Period: () => seekBy(10), ArrowLeft: () => seekBy(-10), ArrowRight: () => seekBy(10),
         ArrowUp: () => seekBy(60), ArrowDown: () => seekBy(-60),   // bigger steps, as in mpv
@@ -2149,6 +2180,7 @@
         overlay.classList.remove("tp-pip");
         win.style.fontSize = "";
         doc.body.append(overlay);
+        fitFont();
         spec.raf = 0;
         if (!overlay.hidden) { render(); specStart(); }
       });
@@ -2179,6 +2211,44 @@
       pipFont = Math.min(pipBase, Math.floor(pipBase * Math.min(pip.innerWidth / w, pip.innerHeight / h) * 100) / 100);
       win.style.fontSize = `${pipFont}px`;
     }
+
+    // F: the window full screen, on a phone turned sideways (it is wider than high);
+    // leaving it (F, the button, the system's back) keeps the player open
+    function isFull() {
+      return (doc.fullscreenElement || doc.webkitFullscreenElement) === overlay;
+    }
+    function fullscreen(on) {
+      if (pip || on === isFull()) return;
+      try {
+        if (on) {
+          const req = overlay.requestFullscreen || overlay.webkitRequestFullscreen;
+          if (!req) return;
+          Promise.resolve(req.call(overlay, { navigationUI: "hide" })).then(() => {
+            const so = global.screen && global.screen.orientation;
+            if (touch && so && so.lock) so.lock("landscape").catch(() => {});
+          }).catch(() => {});
+        } else {
+          Promise.resolve((doc.exitFullscreen || doc.webkitExitFullscreen).call(doc)).catch(() => {});
+        }
+      } catch { /* not allowed: the player stays as it is */ }
+    }
+    // The font that fills the screen (full screen, or any on a touch screen): measured
+    // at 16px, scaled to the space there is, at most twice that.
+    const fitting = () => !pip && !overlay.hidden && (touch || isFull());
+    let lines = 0, fitShape = -1;           // the window's lines: now, and when last fitted
+    function fitFont() {
+      if (pip) return;
+      if (!fitting()) { win.style.fontSize = ""; fitShape = -1; return; }
+      win.style.fontSize = "16px";
+      const cs = global.getComputedStyle(overlay);
+      const ow = overlay.clientWidth - parseFloat(cs.paddingLeft) - parseFloat(cs.paddingRight);
+      const oh = overlay.clientHeight - parseFloat(cs.paddingTop) - parseFloat(cs.paddingBottom);
+      const k = Math.min(ow / win.offsetWidth, oh / win.offsetHeight, 2);
+      win.style.fontSize = `${Math.floor(16 * k * 100) / 100}px`;
+      fitShape = lines;
+    }
+    for (const t of ["fullscreenchange", "webkitfullscreenchange"]) doc.addEventListener(t, () => { if (!overlay.hidden) { render(); fitFont(); } });
+    global.addEventListener("resize", () => { if (!overlay.hidden) fitFont(); });
 
     return { open, close, audio, setLinks };
   }

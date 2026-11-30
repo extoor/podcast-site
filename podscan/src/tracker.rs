@@ -88,7 +88,7 @@ pub fn probe(bytes: &[u8], name: &str) -> Option<Probe> {
 }
 
 /// AY music: a PT3 module (two in one with TurboSound), its length as the player plays
-/// it on its default machine (the Pentagon).
+/// it on its default machine (the Spectrum 128).
 fn pt3(bytes: &[u8]) -> Option<Probe> {
     use audiocore::ay::Machine;
     let pt3 = audiocore::pt3::Pt3::parse(bytes)?;

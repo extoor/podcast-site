@@ -1,0 +1,21 @@
+# Dev only: the dev site (Caddy on :8080) without its frame ban (X-Frame-Options, CSP
+# frame-ancestors), and a page with the site in a phone-sized frame:
+# http://localhost:8090/phone.html. Run from the repository's root:
+#   caddy run --config dev/preview/Caddyfile --adapter caddyfile
+{
+	admin off
+}
+
+:8090 {
+	redir /_phone.html /phone.html
+	handle /phone.html {
+		root * dev/preview
+		file_server
+	}
+	handle {
+		reverse_proxy localhost:8080 {
+			header_down -X-Frame-Options
+			header_down -Content-Security-Policy
+		}
+	}
+}

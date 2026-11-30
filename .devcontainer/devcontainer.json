@@ -35,13 +35,14 @@
     "CLAUDE_CONFIG_DIR": "/home/vscode/.claude"
   },
 
-  "forwardPorts": [7070, 8080],
+  "forwardPorts": [7070, 8080, 8090],
   // Gopher and HTTP are also published on the radxa host itself, for clients in
   // the LAN (forwardPorts only reach the machine running VS Code).
   "appPort": ["7070:7070", "8080:8080"],
   "portsAttributes": {
     "7070": { "label": "Gopher (dev)" },
-    "8080": { "label": "HTTP (dev)" }
+    "8080": { "label": "HTTP (dev)" },
+    "8090": { "label": "Phone preview (dev)" }
   },
 
   "postCreateCommand": "sh .devcontainer/post-create.sh",
