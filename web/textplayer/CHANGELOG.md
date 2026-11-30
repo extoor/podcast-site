@@ -5,6 +5,12 @@ MAJOR for incompatible changes to options, the API or the CSS variables, MINOR f
 features, PATCH for fixes. The version lives in one place, `VERSION` in `textplayer.js`;
 CI checks that every change to the file bumps it and that this file has an entry for it.
 
+## 0.11.1
+
+- The pattern view of many channels (TurboSound's six, a module's many), drawn in a
+  smaller font, is as high as the other modes: each shrunk line exactly a line high (it
+  was a little taller, and the window grew by a line on switching to it).
+
 ## 0.11.0
 
 - Phones and tablets: on a touch screen the window's font is fitted to the screen (and
