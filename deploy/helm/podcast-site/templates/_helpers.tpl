@@ -98,11 +98,20 @@ spec:
     - allow-other
     - uid={{ $psc.runAsUser }}
     - gid={{ default $psc.runAsGroup $psc.fsGroup }}
+    # read-ahead per open file (rclone default 16M): every mount of a node lives in the
+    # driver's single rclone process, and the buffers of concurrent streams and of the
+    # generator's scan once got it OOM-killed. The player fetches ahead itself and the
+    # scan reads only the file headers, so a small buffer is enough (mountOptions can
+    # override it: they come later)
+    - buffer-size=1M
     {{- with $v.csi.mountOptions }}
     {{- toYaml . | nindent 4 }}
     {{- end }}
-    # no file data on the node's disk: reads stream through RAM buffers only (last, so
-    # mountOptions can't turn the VFS cache on)
+    # last, so mountOptions can't override them:
+    # the driver adds read-only only when the kubelet passes the readonly flag; pin it
+    # so nothing can be written to the libraries whatever the volume's spec says
+    - read-only
+    # no file data on the node's disk: reads stream through RAM buffers only
     - vfs-cache-mode=off
   csi:
     driver: {{ $v.csi.driver }}

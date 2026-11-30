@@ -19,8 +19,12 @@ The Helm chart `deploy/helm/podcast-site` deploys everything:
   `<remote>:<path>`, both set in your values); its configuration (key `configData`, the whole `rclone.conf`) is
   a Secret made outside the chart (`media.csi.nodePublishSecretRef`), or use your own
   claim with `media.type: existingClaim`. `helm install`/`upgrade` stops if the Secret or its
-  `configData` key is missing. Nothing is cached on the node's disk: the chart pins
-  `vfs-cache-mode=off`, so rclone keeps only directory listings and read buffers in memory;
+  `configData` key is missing. The chart pins rclone's `read-only` (not left to the
+  driver) and nothing is cached on the node's disk: `vfs-cache-mode=off`, so rclone keeps
+  only directory listings and read buffers in memory;
+  the read buffer is cut to `buffer-size=1M` per open file (rclone's default is 16M; all
+  mounts of a node share one rclone process in the driver, so large buffers add up —
+  override it in `mountOptions`);
 - the tracker modules (MOD, XM, S3M, IT) can come from a second library, laid out the same
   way (a folder each, e.g. by artist): `modules.enabled: true` mounts it read-only at
   `/modules` in every pod (`<remote>:<path>` of its own, the same Secret as `media`); the

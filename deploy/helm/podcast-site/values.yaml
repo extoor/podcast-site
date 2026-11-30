@@ -122,8 +122,9 @@ media:
       remote: ""
       remotePath: ""
     # more rclone mount flags without "--", e.g. [dir-cache-time=1h, buffer-size=8M];
-    # read-only is added by the driver itself, vfs-cache-mode=off by the chart (nothing is
-    # cached on disk; directory listings and read buffers stay in memory)
+    # the chart adds buffer-size=1M (overridable here), read-only and vfs-cache-mode=off
+    # (always: nothing is written or cached on disk; directory listings and read buffers
+    # stay in memory)
     mountOptions: []
     # the Secret with the key configData: the whole rclone.conf (the crypt section and the
     # remote under it, with the keys); created separately, never in git
