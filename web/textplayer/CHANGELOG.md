@@ -5,6 +5,15 @@ MAJOR for incompatible changes to options, the API or the CSS variables, MINOR f
 features, PATCH for fixes. The version lives in one place, `VERSION` in `textplayer.js`;
 CI checks that every change to the file bumps it and that this file has an entry for it.
 
+## 0.10.0
+
+- FLAC streams as MP3 does (audiocore 0.6.0): downloaded in chunks as it plays, a few
+  minutes ahead, playing from the first chunk, the next file fetched ahead (gapless: it
+  starts on the very next sample). A seek asks for the bytes from the last seek point
+  before the time (its SEEKTABLE) after the file's head, the samples between dropped:
+  to the sample, without downloading the rest; without a seek table the byte is guessed
+  and the worklet says where the next frame starts.
+
 ## 0.9.0
 
 - About (`Ctrl+A`, or a click on the window's title): the player's version, the engine

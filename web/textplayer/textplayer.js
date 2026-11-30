@@ -15,7 +15,7 @@
 
   // Semantic version of this module, its only copy: the title and TextPlayer.version
   // show it. Bump it with every change and add a CHANGELOG.md entry (CI checks).
-  const VERSION = "0.9.0";
+  const VERSION = "0.10.0";
 
   const DEFAULTS = {
     links: "a[data-tp]",                 // CSS selector or an array of <a> elements
@@ -417,10 +417,9 @@
   // tracker modules: small, downloaded whole, rendered by the engine (no <audio> fallback)
   const TRACKER = /\.(mod|xm|s3m|it|pt3|ts|pt2|stc)$/i;
   const AY = /\.(pt3|ts|pt2|stc)$/i;
-  // FLAC: the engine decodes it too, the whole file loaded as a module's (its views are
-  // the ones of MP3)
+  // FLAC: the engine decodes it as it downloads, as MP3 (its views are the ones of MP3)
   const FLAC = /\.flac$/i;
-  const whole = (url) => TRACKER.test(pathOf(url)) || FLAC.test(pathOf(url));
+  const whole = (url) => TRACKER.test(pathOf(url));
   // the format the engine is told for AY music whose file doesn't say it (audiocore's ay::Format)
   const ayFormat = (url) => (/\.pt2$/i.test(pathOf(url)) ? 1 : /\.stc$/i.test(pathOf(url)) ? 2 : 0);                 // AY music: it depends on the machine it plays as
   // the machines AY music plays as (audiocore's ay::Machine, in its order)
@@ -507,9 +506,10 @@
     function track(url, base, from) {
       const t = { id: ++seq, url, base, frames: 0, pending: 0, received: 0, done: false,
         rate: 0, total: -1, bitrate: 0, start: 0, padding: 0, size: 0, ctrl: null,
-        kind: whole(url) ? "mod" : "mp3", file: null, seeking: false, view: null };
+        kind: whole(url) ? "mod" : FLAC.test(pathOf(url)) ? "flac" : "mp3", file: null, seeking: false, view: null,
+        seek: null, head: 0 };
       if (from) Object.assign(t, { rate: from.rate, total: from.total, bitrate: from.bitrate,
-        start: from.start, padding: from.padding, size: from.size, file: from.file });
+        start: from.start, padding: from.padding, size: from.size, file: from.file, seek: from.seek });
       return t;
     }
     function stop(t) {
@@ -535,6 +535,21 @@
         if (t === cur) fire("progress");
         return n;
       };
+      // FLAC from the middle (a seek): the file's head first, the bytes from `offset` on
+      // after it (not counted: the download goes on from `offset`)
+      while (t.kind === "flac" && t.head && !ctrl.signal.aborted) {
+        try {
+          const res = await getBytes(t.url, 0, t.head - 1, ctrl.signal);
+          if (!res.ok) throw new Error(`HTTP ${res.status}`);
+          const buf = await res.arrayBuffer();
+          post({ t: "data", id: t.id, buf }, [buf]);
+          break;
+        } catch (e) {
+          if (ctrl.signal.aborted) return;
+          global.console.warn(`textplayer: ${t.url}: its head: ${e.message}; trying again`);
+          await new Promise((r) => global.setTimeout(r, Math.min(15000, 1000 * 2 ** tries++)));
+        }
+      }
       // a module: the whole file at once (kept, so a replay needs no new download)
       while (t.kind === "mod" && !ctrl.signal.aborted) {
         try {
@@ -732,8 +747,23 @@
         next = null;
         cur = track(url, at, from);
         // a seek: the byte for that time (constant bitrate), and the end cut kept exact
-        const offset = at && from ? Math.floor(from.start + (at / duration(from)) * (from.size - from.start)) : 0;
-        if (cur.kind === "mod") {
+        let offset = at && from ? Math.floor(from.start + (at / duration(from)) * (from.size - from.start)) : 0;
+        if (cur.kind === "flac") {
+          // FLAC: its head first, then the bytes from the last seek point before the time
+          // (SEEKTABLE), the samples between dropped; without one, the byte guessed, and
+          // the worklet says where the next frame really starts
+          let skip = 0;
+          if (offset && from.start > 0) {
+            const target = Math.floor(at * from.rate);
+            const p = (from.seek || []).filter(([s]) => s <= target).pop();
+            if (p) { offset = from.start + p[1]; skip = target - p[0]; }
+            cur.head = from.start;
+            cur.seeking = true;
+          } else offset = 0;
+          post({ t: "open", id: cur.id, kind: "flac", skip, seek: !!offset });
+          post({ t: "play", id: cur.id });
+          pump(cur, offset);
+        } else if (cur.kind === "mod") {
           post({ t: "open", id: cur.id, kind: "mod", machine: cfg.machine, format: ayFormat(cur.url) });
           if (at) { post({ t: "seek", id: cur.id, at }); cur.seeking = true; }
           post({ t: "play", id: cur.id });
@@ -755,7 +785,7 @@
         case "format": {
           const t = byId(m.id);
           if (t && !t.rate) {
-            Object.assign(t, { rate: m.rate, total: m.total, bitrate: m.bitrate, start: m.start, padding: m.padding });
+            Object.assign(t, { rate: m.rate, total: m.total, bitrate: m.bitrate, start: m.start, padding: m.padding, seek: m.seek || null });
             if (t === cur) { fire("durationchange"); fire("loadedmetadata"); }
           }
           break;
@@ -934,7 +964,7 @@
     // engine fails to load (old browser, blocked file), the element takes over.
     const canEngine = o.engine && o.engine.wasm && o.engine.worklet && sameOrigin
       && global.AudioWorkletNode && global.WebAssembly
-      && links.every((a) => /\.mp3$/i.test(pathOf(a.href)) || whole(a.href));
+      && links.every((a) => /\.mp3$/i.test(pathOf(a.href)) || FLAC.test(pathOf(a.href)) || whole(a.href));
     let audio = canEngine ? wasmAudio({
       // the visitor's choice from the options (cookie) over the page's default
       wasm: o.engine.wasm, worklet: o.engine.worklet, silence: o.engine.silence,

@@ -50,13 +50,18 @@ class TextPlayerProcessor extends AudioWorkletProcessor {
     const w = this.w, st = this.streams.get(m.id);
     switch (m.t) {
       case "open": {
-        const mod = m.kind === "mod";
-        // a module gets its handle once all of it is in (h -1 until then)
-        const h = mod ? -1 : w.mp3_new();
-        if (!mod && m.trim) w.mp3_trim_end(h, m.trim);
+        const mod = m.kind === "mod", flac = m.kind === "flac" && !!w.flac_new;
+        // a module gets its handle once all of it is in (h -1 until then); MP3 and FLAC
+        // stream as they download
+        const h = mod ? -1 : flac ? w.flac_new() : w.mp3_new();
+        if (!mod && !flac && m.trim) w.mp3_trim_end(h, m.trim);
+        // FLAC after a seek: the samples from the seek point to the target are dropped,
+        // and the page is told where it landed once the first frame is decoded
+        if (flac && m.skip) w.flac_skip(h, m.skip);
         // frames: output frames played (context rate); pos/prev: the resampler
-        this.streams.set(m.id, { id: m.id, mod, h, frames: 0, rate: 0, told: false, pos: 0, prev: [0, 0], cur: [0, 0],
-          parts: [], size: 0, failed: false, seekTo: -1, machine: m.machine | 0, format: m.format | 0 });
+        this.streams.set(m.id, { id: m.id, mod, flac, h, frames: 0, rate: 0, told: false, pos: 0, prev: [0, 0], cur: [0, 0],
+          parts: [], size: 0, failed: false, seekTo: -1, machine: m.machine | 0, format: m.format | 0,
+          seek: !!m.seek, skip: m.skip || 0 });
         break;
       }
       case "data":
@@ -65,11 +70,13 @@ class TextPlayerProcessor extends AudioWorkletProcessor {
           st.size += m.buf.byteLength;
         } else if (st) {
           this.input(new Uint8Array(m.buf));
-          w.mp3_push(st.h, m.buf.byteLength);
+          if (st.flac) w.flac_push(st.h, m.buf.byteLength);
+          else w.mp3_push(st.h, m.buf.byteLength);
         }
         break;
       case "end":
         if (st && st.mod) this.load(st);
+        else if (st && st.flac) w.flac_finish(st.h);
         else if (st) w.mp3_finish(st.h);
         break;
       case "seek":
@@ -150,17 +157,20 @@ class TextPlayerProcessor extends AudioWorkletProcessor {
   // the stream has played out (or can't play at all)
   ended(st) {
     if (st.mod) return st.failed || (st.h >= 0 && !!this.w.mod_ended(st.h));
+    if (st.flac) return !!this.w.flac_ended(st.h);
     return !!this.w.mp3_ended(st.h);
   }
 
   // compressed bytes not decoded yet (a module: none once loaded)
   pending(st) {
     if (st.mod) return st.h >= 0 ? 0 : st.size;
+    if (st.flac) return this.w.flac_pending_bytes(st.h);
     return this.w.mp3_pending_bytes(st.h);
   }
 
   drop(st) {
-    if (!st.mod) this.w.mp3_free(st.h);
+    if (st.flac) this.w.flac_free(st.h);
+    else if (!st.mod) this.w.mp3_free(st.h);
     else if (st.h >= 0) this.w.mod_free(st.h);
     this.streams.delete(st.id);
     if (this.cur === st) this.cur = null;
@@ -181,6 +191,25 @@ class TextPlayerProcessor extends AudioWorkletProcessor {
         this.port.postMessage({ t: "rows", id: st.id, ev }, [ev.buffer]);
       }
       // the output buffer's address again: mod_events may have grown the memory
+      return [new Float32Array(w.memory.buffer, w.output_buffer(n), got * 2), got];
+    }
+    if (st.flac) {
+      const got = w.flac_read(st.h, n);
+      if (!st.told && got) {
+        st.told = true;
+        st.rate = w.flac_sample_rate(st.h);
+        // the seek points (SEEKTABLE): sample, offset from the first frame
+        const seek = [];
+        for (let i = 0, k = w.flac_seek_count(st.h); i < k; i++) seek.push([w.flac_seek_sample(st.h, i), w.flac_seek_offset(st.h, i)]);
+        this.port.postMessage({
+          t: "format", id: st.id, rate: st.rate, total: w.flac_total_frames(st.h),
+          bitrate: w.flac_bitrate(st.h), start: w.flac_audio_start(st.h), padding: 0, seek,
+        });
+        // after a seek: where it landed (a seek point and the skip: the target; else the
+        // frame found after the byte guessed)
+        const first = w.flac_first_sample(st.h);
+        if (st.seek && first >= 0) this.port.postMessage({ t: "seeked", id: st.id, at: (first + st.skip) / st.rate });
+      }
       return [new Float32Array(w.memory.buffer, w.output_buffer(n), got * 2), got];
     }
     const got = w.mp3_read(st.h, n);
