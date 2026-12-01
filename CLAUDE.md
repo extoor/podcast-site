@@ -239,6 +239,10 @@
    пишется, кроме ошибок; `--log-probes` (`gopher.logProbes: true`) пишет и их. Свои сообщения Caddy
    (старт, ошибки) — встроенный `format console` с `level_format upper` (без ANSI-цветов).
    Обязательно поддержка Range-запросов (перемотка в плеерах).
+   Ошибки (404 и пр., в том числе не-аудио в медиатеке — `error`, не `respond`) — через
+   `handle_errors` с `Cache-Control: no-store` и теми же защитными заголовками (сниппет
+   `security_headers`): иначе ошибка получала срок файла (аудио — сутки, `/player/`, `/fonts/`
+   — год) и могла застрять в браузере (01.12.2026: модуль не играл в одном профиле Chrome).
    Сжатие заранее: sitegen и podscan кладут рядом со страницами, файлами плеера и плейлистами
    копии `.gz` (`podscan/src/gz.rs`, flate2 на чистом Rust; PNG и аудио не сжимаются), Caddy
    отдаёт их через `file_server { precompressed gzip }`; `encode zstd gzip` — для остального.

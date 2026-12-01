@@ -151,6 +151,11 @@ kubectl -n podcasts exec deploy/podcast-site-web -- wget -qO- http://127.0.0.1:8
 - Первое поле строки лога Caddy — адрес посетителя. Если там адрес Traefik или маршрутизатора:
   поды Traefik не входят в `web.trustedProxies`, либо Traefik сам не видит адрес
   (`externalTrafficPolicy: Local`, без SNAT перед ним).
+- Файл играет везде (в окне инкогнито, в другом браузере, на бете), кроме одного браузера, а в
+  логе ошибок по нему нет: этот браузер хранит старую ошибку на этот файл. Ошибки отдаются с
+  `Cache-Control: no-store` (`handle_errors` в Caddyfile), но полученная до этого могла
+  остаться на срок самого файла (аудио — сутки, `/player/` и `/fonts/` — год). Помогает
+  DevTools → Network → «Disable cache» и перезагрузка или очистка данных сайта.
 
 ## Gopher
 
