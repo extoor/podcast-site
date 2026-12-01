@@ -152,6 +152,12 @@ The last one is the readiness check: `ok` once the site is built, an error (503)
 - The first field of a Caddy log line is the visitor's address. If it shows Traefik or the router
   instead: Traefik's pods aren't in `web.trustedProxies`, or Traefik itself doesn't see the
   address (`externalTrafficPolicy: Local`, no SNAT in front of it).
+- A file plays everywhere (a private window, another browser, beta) but not in one browser, and
+  the log shows no error for it: that browser keeps an old error for the file. Errors are sent
+  with `Cache-Control: no-store` (`handle_errors` in the Caddyfile), but one from before that
+  could be kept as long as the file's own lifetime (audio a day, `/player/` and `/fonts/` a
+  year). DevTools → Network → "Disable cache" and a reload, or clearing the site's data, gets
+  rid of it.
 
 ## Gopher
 

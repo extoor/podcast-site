@@ -66,30 +66,8 @@
 	respond 404
 }
 
-# An audio library at {args[0]} (read-only mount). Only audio: a library may hold other
-# files (there is an index.html), and HTML served from our origin could run scripts.
-# MP3, tracker modules (MOD, XM, S3M, IT) and AY music (PT3, PT2, STC); path matching
-# ignores case.
-(audio_library) {
-	@not_audio not path *.mp3 *.mod *.xm *.s3m *.it *.pt3 *.ts *.pt2 *.stc
-	respond @not_audio 404
-	# no built-in type for modules: without one the type would be sniffed from the
-	# contents, and a "module" holding HTML would become a page of this site
-	@module path *.mod *.xm *.s3m *.it *.pt3 *.ts *.pt2 *.stc
-	header @module Content-Type application/octet-stream
-	# Audio hardly ever changes under its name: kept a day without asking, then checked
-	# against its ETag (a reload checks at once); an explicit lifetime, or browsers guess
-	# one from the file's age (months for old files)
-	header Cache-Control "public, max-age=86400"
-	root * {args[0]}
-	file_server {
-		hide .*
-	}
-}
-
-{$SITE_ADDRESS::8080} {
-	import access_log
-
+# The headers of every answer of the site, errors too.
+(security_headers) {
 	header {
 		X-Content-Type-Options nosniff
 		# same-origin: keyboard navigation uses the referrer to select the podcast you
@@ -108,6 +86,33 @@
 		Content-Security-Policy "default-src 'none'; script-src 'unsafe-inline' 'self' 'wasm-unsafe-eval'; connect-src 'self' blob:; style-src 'unsafe-inline' 'self'; font-src 'self'; img-src 'self'; media-src 'self' blob:; worker-src blob:; base-uri 'none'; form-action 'none'; frame-ancestors 'none'"
 		-Server
 	}
+}
+
+# An audio library at {args[0]} (read-only mount). Only audio: a library may hold other
+# files (there is an index.html), and HTML served from our origin could run scripts.
+# MP3, tracker modules (MOD, XM, S3M, IT) and AY music (PT3, PT2, STC); path matching
+# ignores case.
+(audio_library) {
+	@not_audio not path *.mp3 *.mod *.xm *.s3m *.it *.pt3 *.ts *.pt2 *.stc
+	error @not_audio 404
+	# no built-in type for modules: without one the type would be sniffed from the
+	# contents, and a "module" holding HTML would become a page of this site
+	@module path *.mod *.xm *.s3m *.it *.pt3 *.ts *.pt2 *.stc
+	header @module Content-Type application/octet-stream
+	# Audio hardly ever changes under its name: kept a day without asking, then checked
+	# against its ETag (a reload checks at once); an explicit lifetime, or browsers guess
+	# one from the file's age (months for old files)
+	header Cache-Control "public, max-age=86400"
+	root * {args[0]}
+	file_server {
+		hide .*
+	}
+}
+
+{$SITE_ADDRESS::8080} {
+	import access_log
+
+	import security_headers
 
 	# Audio libraries (read-only mounts): podcasts under /media/, tracker modules under
 	# /modules/, ZX Spectrum (AY) music under /ay/ (each of them may hold any kind).
@@ -160,5 +165,15 @@
 			hide .*
 			precompressed gzip
 		}
+	}
+
+	# An error is never kept: the headers above give whatever answers a path a long life
+	# (audio a day, hashed files a year, immutable), and a browser keeping an error that
+	# long (a file missed while a mount or a deploy was down) would go on failing after
+	# the cause is gone, while every other browser plays the file.
+	handle_errors {
+		import security_headers
+		header Cache-Control no-store
+		respond "{err.status_code} {err.status_text}" {err.status_code}
 	}
 }
