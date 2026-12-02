@@ -18,10 +18,10 @@
   "use strict";
 
   // the module's version (semver); every change raises it, see CHANGELOG.md
-  const VERSION = "0.3.0";
+  const VERSION = "0.4.0";
 
   // what the player plays
-  const PLAYABLE = /\.(mp3|flac|mod|xm|s3m|it|pt3|ts|pt2|stc)$/i;
+  const PLAYABLE = /\.(mp3|flac|wav|mod|xm|s3m|it|pt3|ts|pt2|stc)$/i;
 
   // --- the remembered folder (IndexedDB keeps a directory handle) -------------------
   const DB = "localfiles", STORE = "folders", KEY = "folder";
@@ -308,11 +308,59 @@
       info.column = "FLAC";
       return info;
     }
+    // WAV: the chunks walked by their headers (the samples skipped, not read): `fmt `
+    // (format, rate, channels, bits), `data` (the length), LIST INFO and an `id3 ` tag
+    async function readWav(file) {
+      const get = async (at, len) => new Uint8Array(await file.slice(at, at + len).arrayBuffer());
+      const head = await get(0, 12);
+      if (ascii(head, 0, 4) !== "RIFF" || ascii(head, 8, 12) !== "WAVE") return {};
+      const info = { column: "WAV" };
+      let at = 12, fmt = null, data = 0;
+      for (let k = 0; k < 64 && at + 8 <= file.size; k++) {
+        const h = await get(at, 8), id = ascii(h, 0, 4);
+        const len = (h[4] | (h[5] << 8) | (h[6] << 16)) + h[7] * 2 ** 24;
+        if (id === "fmt " && len >= 16) {
+          const b = await get(at + 8, Math.min(len, 40));
+          let tag = b[0] | (b[1] << 8);
+          if (tag === 0xfffe && b.length >= 26) tag = b[24] | (b[25] << 8);
+          fmt = { tag, channels: b[2] | (b[3] << 8), rate: (b[4] | (b[5] << 8) | (b[6] << 16)) + b[7] * 2 ** 24,
+            block: b[12] | (b[13] << 8), bits: b[14] | (b[15] << 8) };
+        } else if (id === "data") {
+          // 0 or 0xFFFFFFFF: written as it streamed, the data runs to the file's end
+          data = len && len !== 0xffffffff ? Math.min(len, file.size - at - 8) : file.size - at - 8;
+        } else if (id === "LIST" && len < (1 << 20)) {
+          const b = await get(at + 8, len);
+          if (ascii(b, 0, 4) === "INFO") {
+            const want = { INAM: "title", IART: "artist", IPRD: "album", ICRD: "date" };
+            for (let p = 4; p + 8 <= b.length;) {
+              const key = want[ascii(b, p, p + 4)], l = b[p + 4] | (b[p + 5] << 8) | (b[p + 6] << 16);
+              const v = text8(b, p + 8, p + 8 + l).split("\u0000")[0];
+              if (key && v && !info[key]) info[key] = v;
+              p += 8 + l + (l & 1);
+            }
+          }
+        } else if ((id === "id3 " || id === "ID3 ") && len < (16 << 20)) {
+          const tag = id3v2(await get(at + 8, len));
+          if (tag) for (const [key, v] of Object.entries(tag.tags)) if (!info[key]) info[key] = v;
+        }
+        at += 8 + len + (len & 1);
+      }
+      if (fmt && fmt.rate && fmt.block) {
+        const kbps = Math.round(fmt.rate * fmt.block * 8 / 1000);
+        info.secs = Math.floor(data / fmt.block / fmt.rate);
+        const ch = fmt.channels === 1 ? "Mono" : fmt.channels === 2 ? "Stereo" : `${fmt.channels} channels`;
+        info.format = `WAV  ${fmt.tag === 3 ? "float" : "PCM"} ${fmt.bits} bit  ${fmt.rate / 1000} kHz  ${ch}  ${kbps} kbps`;
+      }
+      // a title tag without an artist is no title (as MP3): the file's name tells
+      if (info.title && !info.artist) delete info.title;
+      return info;
+    }
     let length = null;
     // A file's tags, length and format; `wasm`: the engine's URL (module lengths).
     async function read(file, wasm) {
       if (wasm && !length) length = engineLength({ wasm });
       if (/\.flac$/i.test(file.name)) return readFlac(file);
+      if (/\.wav$/i.test(file.name)) return readWav(file);
       return MODULE.test(file.name) || AY.test(file.name) ? readModule(file, length) : readMp3(file);
     }
     return { read };

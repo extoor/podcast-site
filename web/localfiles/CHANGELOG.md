@@ -5,6 +5,12 @@ Versions follow [Semantic Versioning](https://semver.org/). The version lives in
 place, `VERSION` in `localfiles.js`; CI checks that every change to the file raises it
 and that this file starts with it.
 
+## 0.4.0
+
+- WAV (`.wav`): in the list, played by the engine; its format, rate, bits, channels and
+  length from the `fmt ` and `data` chunks (the samples not read), its tags from LIST
+  INFO or an `id3 ` chunk.
+
 ## 0.3.0
 
 - A row's columns (date, length, bitrate or format, size) each a span of its own

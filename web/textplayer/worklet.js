@@ -5,7 +5,9 @@
  * Loaded with audioContext.audioWorklet.addModule(); the compiled audiocore module comes
  * in processorOptions. Streams are fed with bytes by the page (see textplayer.js) and
  * played one after another; with `gapless` the next one starts on the very next sample.
- * A stream is MP3 (decoded as the bytes come) or a tracker module, `kind: "mod"` (MOD,
+ * A stream is MP3, FLAC (`kind: "flac"`) or WAV (`kind: "wav"`; after a seek `first`,
+ * the frame the bytes after its head start at), decoded as the bytes come, or a tracker
+ * module, `kind: "mod"` (MOD,
  * XM, S3M, IT, and AY music: PT3, TurboSound too, PT2 and STC (`format` 1, 2, from the
  * file's name), as on the machine `machine`, 0
  * Pentagon or 1 Spectrum 128; loaded once the whole file is in, rendered at the
@@ -16,7 +18,8 @@
  * { t: "seek", id, at } (modules), { t: "pause" }, { t: "resume" }, { t: "gapless", on },
  * { t: "ay", chip, stereo } (AY music: 0 AY / 1 YM; 0 ABC, 1 ACB, 2 mono;
  * at once, also for what is playing).
- * To the page: { t: "format", id, rate, total, bitrate, start, padding },
+ * To the page: { t: "format", id, rate, total, bitrate, start, padding } (FLAC and WAV
+ * also `seek`, `block`),
  * { t: "time", id, frames, pending, nextId, nextPending }, { t: "waiting", id },
  * { t: "seeked", id, at }, { t: "error", id }, { t: "ended", id, next };
  * for a module's tracker views { t: "patterns", id, buf } once (MOD, XM: the patterns as
@@ -27,6 +30,11 @@
 
 // how often the position goes to the page, in render quanta of 128 frames (~0.1 s)
 const REPORT_EVERY = 32;
+// Declicking: where the sound breaks off (a switch, a seek, a pause, the network), the
+// last sample goes down to zero over this many frames, and the sound that follows comes
+// up from zero over as many (~5 ms): a jump from the middle of a wave to silence, or to
+// another wave, is a click. A gapless change of tracks is no break.
+const FADE = 256;
 
 class TextPlayerProcessor extends AudioWorkletProcessor {
   constructor(options) {
@@ -40,6 +48,11 @@ class TextPlayerProcessor extends AudioWorkletProcessor {
     this.paused = false;
     this.quanta = 0;
     this.waiting = false;
+    this.last = [0, 0];                // the last frame sent out, while the sound goes on
+    this.sounding = false;
+    this.held = [0, 0, 0];             // the frame fading out, frames left of it
+    this.ramp = 0;                     // frames left of the fade-in
+    this.cut = false;                  // a break asked for (a switch, a seek)
     this.port.onmessage = (e) => this.message(e.data);
     // the engine's version, for the player's About (major << 16 | minor << 8 | patch)
     const v = this.w.audiocore_version ? this.w.audiocore_version() : 0;
@@ -50,10 +63,12 @@ class TextPlayerProcessor extends AudioWorkletProcessor {
     const w = this.w, st = this.streams.get(m.id);
     switch (m.t) {
       case "open": {
-        const mod = m.kind === "mod", flac = m.kind === "flac" && !!w.flac_new;
-        // a module gets its handle once all of it is in (h -1 until then); MP3 and FLAC
-        // stream as they download
-        const h = mod ? -1 : flac ? w.flac_new() : w.mp3_new();
+        const mod = m.kind === "mod", wav = m.kind === "wav" && !!w.wav_new;
+        // FLAC and WAV: streams the flac_* functions play
+        const flac = wav || (m.kind === "flac" && !!w.flac_new);
+        // a module gets its handle once all of it is in (h -1 until then); MP3, FLAC and
+        // WAV stream as they download
+        const h = mod ? -1 : wav ? w.wav_new(m.first || 0) : flac ? w.flac_new() : w.mp3_new();
         if (!mod && !flac && m.trim) w.mp3_trim_end(h, m.trim);
         // FLAC after a seek: the samples from the seek point to the target are dropped,
         // and the page is told where it landed once the first frame is decoded
@@ -87,6 +102,7 @@ class TextPlayerProcessor extends AudioWorkletProcessor {
         break;
       case "play":
         if (this.cur && this.cur !== st) this.drop(this.cur);
+        this.cut = true;
         if (this.next === st) this.next = null;
         this.cur = st || null;
         break;
@@ -145,6 +161,7 @@ class TextPlayerProcessor extends AudioWorkletProcessor {
   }
 
   seek(st, at) {
+    this.cut = true;
     const landed = this.w.mod_seek(st.h, at);
     st.frames = 0;
     // the resampler starts afresh at the new place (FLAC at another rate)
@@ -204,9 +221,10 @@ class TextPlayerProcessor extends AudioWorkletProcessor {
         this.port.postMessage({
           t: "format", id: st.id, rate: st.rate, total: w.flac_total_frames(st.h),
           bitrate: w.flac_bitrate(st.h), start: w.flac_audio_start(st.h), padding: 0, seek,
+          block: w.wav_block ? w.wav_block(st.h) : 0,   // WAV: bytes per frame (its seeks)
         });
         // after a seek: where it landed (a seek point and the skip: the target; else the
-        // frame found after the byte guessed)
+        // frame found after the byte guessed; WAV: the frame it was opened at)
         const first = w.flac_first_sample(st.h);
         if (st.seek && first >= 0) this.port.postMessage({ t: "seeked", id: st.id, at: (first + st.skip) / st.rate });
       }
@@ -281,6 +299,7 @@ class TextPlayerProcessor extends AudioWorkletProcessor {
     }
     L.fill(0, off);
     if (R !== L) R.fill(0, off);
+    this.declick(L, R, off);
     if (this.cur && ++this.quanta >= REPORT_EVERY) {
       this.quanta = 0;
       const next = this.next;
@@ -292,5 +311,48 @@ class TextPlayerProcessor extends AudioWorkletProcessor {
     return true;
   }
 }
+
+// `off` frames of sound were written into L/R this quantum, the rest is silence.
+TextPlayerProcessor.prototype.declick = function (L, R, off) {
+  const n = L.length, two = R !== L;
+  // the level heard last: a fade going on goes on from where it is; silence (a pause
+  // already faded) has nothing to fade
+  const level = (fallback) => {
+    const [hl, hr, hk] = this.held;
+    return hk > 0 ? [hl * hk / FADE, hr * hk / FADE] : fallback;
+  };
+  let at = 0;
+  // a cut (a switch, a seek): what is in L/R from frame 0 is the new sound
+  if (this.cut) {
+    const [l, r] = level(this.sounding ? this.last : [0, 0]);
+    this.held = [l, r, FADE];
+    this.ramp = FADE;
+    this.cut = false;
+  }
+  // the sound after a break comes up from zero
+  for (let i = 0; i < off && this.ramp > 0; i++) {
+    const g = 1 - this.ramp / FADE;
+    L[i] *= g;
+    if (two) R[i] *= g;
+    this.ramp--;
+  }
+  // the sound ran out at `off` (a pause, the end, the network): its last frame fades
+  // from there, and what comes next comes up from zero
+  if (this.sounding && off < n && this.held[2] === 0) {
+    const [l, r] = off ? [L[off - 1], R[off - 1]] : this.last;
+    this.held = [l, r, FADE];
+    this.ramp = FADE;
+    at = off;
+  }
+  // the broken-off level goes down to zero, added to what follows
+  for (let i = at; i < n && this.held[2] > 0; i++) {
+    const g = this.held[2] / FADE;
+    L[i] += this.held[0] * g;
+    if (two) R[i] += this.held[1] * g;
+    this.held[2]--;
+  }
+  if (off === n) this.last = [L[n - 1], R[n - 1]];
+  this.sounding = off === n;
+};
 
 registerProcessor("textplayer", TextPlayerProcessor);

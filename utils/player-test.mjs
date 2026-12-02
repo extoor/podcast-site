@@ -1,0 +1,114 @@
+#!/usr/bin/env node
+// A test page of the text player for development: every file of a folder in a list, the
+// ones the player plays as links, played through the engine (audiocore) as on the site.
+// Builds the engine (cargo, wasm32), serves the player straight from web/textplayer, so
+// a change shows on reload; Range requests as Caddy answers them. The site's fonts come
+// from sitegen/fonts (the player brings none: without them the analyzer's Braille is the
+// system's, hollow dots on a Mac). Not for production.
+//
+//   node utils/player-test.mjs [folder] [--port 8088]
+
+import http from "node:http";
+import fs from "node:fs";
+import path from "node:path";
+import { spawnSync } from "node:child_process";
+import { fileURLToPath } from "node:url";
+
+const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
+const args = process.argv.slice(2);
+const portAt = args.indexOf("--port");
+const port = portAt >= 0 ? Number(args.splice(portAt, 2)[1]) : 8088;
+const dir = path.resolve(args[0] || path.join(root, "build/test-media"));
+if (!fs.existsSync(dir)) {
+  console.error(`Нет папки ${dir}: укажите папку с файлами первым аргументом.`);
+  process.exit(1);
+}
+
+console.log("Сборка движка (audiocore, wasm32)...");
+const built = spawnSync("cargo", ["build", "--release", "-p", "audiocore", "--target", "wasm32-unknown-unknown"],
+  { cwd: root, stdio: "inherit" });
+if (built.status !== 0) process.exit(built.status || 1);
+const wasm = path.join(root, "target/wasm32-unknown-unknown/release/audiocore.wasm");
+
+// what the player plays (textplayer.js: MP3, FLAC, WAV and the engine's modules)
+const PLAYABLE = /\.(mp3|flac|wav|mod|xm|s3m|it|pt3|ts|pt2|stc)$/i;
+const TYPES = { html: "text/html; charset=utf-8", js: "text/javascript", wasm: "application/wasm", mp3: "audio/mpeg",
+  css: "text/css", woff2: "font/woff2", ttf: "font/ttf" };
+const fontsDir = path.join(root, "sitegen/fonts");
+// sitegen's stylesheet: `url(<name>)` is a file of sitegen/fonts (.woff2, or .ttf)
+const fontsCss = () => fs.readFileSync(path.join(fontsDir, "fonts.css"), "utf8").replace(/url\(([\w-]+)\)/g,
+  (_, n) => `url(/fonts/${fs.existsSync(path.join(fontsDir, `${n}.woff2`)) ? `${n}.woff2` : `${n}.ttf`})`);
+
+const esc = (s) => s.replace(/[&<>"]/g, (c) => `&#${c.charCodeAt(0)};`);
+const size = (n) => (n >= 1 << 20 ? `${(n / (1 << 20)).toFixed(1)} MB` : `${Math.ceil(n / 1024)} KB`);
+
+function page() {
+  const names = fs.readdirSync(dir).filter((n) => fs.statSync(path.join(dir, n)).isFile()).sort();
+  const rows = names.map((n) => {
+    const s = size(fs.statSync(path.join(dir, n)).size).padStart(9);
+    return PLAYABLE.test(n)
+      ? `<li><a href="/files/${encodeURIComponent(n)}">${esc(n)}</a>${s}`
+      : `<li class="no">${esc(n)}${s}  (not played yet)`;
+  }).join("\n");
+  return `<!doctype html><meta charset="utf-8"><meta name="viewport" content="width=device-width">
+<title>player test</title>
+<link rel="stylesheet" href="/fonts.css">
+<style>
+  /* the player's font, as on the site */
+  :root { --tp-font: "DejaVu Sans Mono", Menlo, Consolas, "Liberation Mono", "JetBrains Mono", "JetBrains Mono Box", monospace; }
+  body { background: #000; color: #bbb; font: 16px/1.5 monospace; margin: 2rem; }
+  a { color: #5cf; } li.no { color: #666; } li.playing a { color: #ff5; }
+  ul { list-style: none; padding: 0; white-space: pre; }
+</style>
+<h1>player test</h1>
+<p>${esc(dir)} · textplayer from web/textplayer · audiocore built just now</p>
+<ul>
+${rows}
+</ul>
+<script src="/textplayer.js"></script>
+<script>
+  TextPlayer.attach({ links: "li a", engine: { wasm: "/audiocore.wasm", worklet: "/worklet.js" } });
+</script>`;
+}
+
+function send(req, res, file, type) {
+  const total = fs.statSync(file).size;
+  const head = { "Content-Type": type || "application/octet-stream", "Accept-Ranges": "bytes", "Cache-Control": "no-store" };
+  const m = /^bytes=(\d+)-(\d*)$/.exec(req.headers.range || "");
+  if (!m) {
+    res.writeHead(200, { ...head, "Content-Length": total });
+    fs.createReadStream(file).pipe(res);
+    return;
+  }
+  const from = Number(m[1]), to = Math.min(total - 1, m[2] ? Number(m[2]) : total - 1);
+  if (from >= total) {
+    res.writeHead(416, { "Content-Range": `bytes */${total}` });
+    res.end();
+    return;
+  }
+  res.writeHead(206, { ...head, "Content-Range": `bytes ${from}-${to}/${total}`, "Content-Length": to - from + 1 });
+  fs.createReadStream(file, { start: from, end: to }).pipe(res);
+}
+
+http.createServer((req, res) => {
+  const p = decodeURIComponent(new URL(req.url, "http://x").pathname);
+  if (p === "/") {
+    res.writeHead(200, { "Content-Type": TYPES.html, "Cache-Control": "no-store" });
+    res.end(page());
+  } else if (p === "/fonts.css") {
+    res.writeHead(200, { "Content-Type": TYPES.css, "Cache-Control": "no-store" });
+    res.end(fontsCss());
+  } else if (/^\/fonts\/[\w-]+\.(woff2|ttf)$/.test(p) && fs.existsSync(path.join(fontsDir, p.slice(7)))) {
+    send(req, res, path.join(fontsDir, p.slice(7)), TYPES[p.split(".").pop()]);
+  } else if (p === "/textplayer.js" || p === "/worklet.js") {
+    send(req, res, path.join(root, "web/textplayer", p), TYPES.js);
+  } else if (p === "/audiocore.wasm") {
+    send(req, res, wasm, TYPES.wasm);
+  } else if (p.startsWith("/files/") && !p.slice(7).includes("/") && fs.existsSync(path.join(dir, p.slice(7)))) {
+    const name = p.slice(7);
+    send(req, res, path.join(dir, name), TYPES[name.split(".").pop().toLowerCase()]);
+  } else {
+    res.writeHead(404);
+    res.end();
+  }
+}).listen(port, () => console.log(`Тестовая страница плеера: http://localhost:${port}/ (папка ${dir})`));

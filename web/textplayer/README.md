@@ -54,16 +54,22 @@ Taken from the link's `data-*` attributes. All of them are optional.
 | attribute      | window line  | if missing                    |
 |----------------|--------------|-------------------------------|
 | `data-file`    | File         | file name from `href`         |
-| `data-title`   | Title        | link text                     |
-| `data-artist`  | Artist       | empty                         |
-| `data-podcast` | Podcast      | empty                         |
-| `data-date`    | Date         | empty                         |
+| `data-title`   | Title        | the file's tag, else link text |
+| `data-artist`  | Artist       | the file's tag, else empty    |
+| `data-podcast` | Podcast      | the file's album tag, else empty |
+| `data-date`    | Date         | the file's tag, else empty    |
 | `data-size`    | Size (bytes) | empty                         |
-| `data-format`  | Codec        | bitrate estimated from size and duration |
+| `data-format`  | Codec        | read from the file, else bitrate estimated from size and duration |
 
-`data-format` is a ready-made string such as `MPEG-1 Layer III  192 kbps CBR  44.1 kHz  Stereo`.
-Browsers do not expose stream parameters, so they have to be extracted on the server
-beforehand (in podcast-site this is done by `podscan`, module `mpeg.rs`).
+`data-format` is a ready-made string such as `MPEG-1 Layer III  192 kbps CBR  44.1 kHz  Stereo`
+(in podcast-site `podscan` makes it, module `mpeg.rs`).
+
+What the page leaves out the player reads from the file itself, from the first bytes it
+downloads anyway (a module: the whole file), and sets on the link: ID3v2 and the first
+MPEG frame of MP3, STREAMINFO and the Vorbis comment of FLAC, `fmt ` and LIST INFO (or
+an `id3 ` chunk) of WAV, the header of a module or an AY piece. The page's attributes
+always win. Behind `<audio>` (no engine) the player asks for the file's first 64 KB
+itself, same origin only.
 
 ## `attach` options
 

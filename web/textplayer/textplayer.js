@@ -15,7 +15,7 @@
 
   // Semantic version of this module, its only copy: the title and TextPlayer.version
   // show it. Bump it with every change and add a CHANGELOG.md entry (CI checks).
-  const VERSION = "0.11.1";
+  const VERSION = "0.12.0";
 
   const DEFAULTS = {
     links: "a[data-tp]",                 // CSS selector or an array of <a> elements
@@ -130,7 +130,7 @@
       lines: (engine, browser) => [
         `Browser Player ${VERSION}: a text-mode (DOS-style) audio player for web pages, with no dependencies.`,
         engine
-          ? `Engine: audiocore ${engine} (Rust, WebAssembly): MP3 (gapless), FLAC, tracker modules MOD, XM, S3M, IT, ZX Spectrum AY music PT3 (TurboSound too), PT2, STC.`
+          ? `Engine: audiocore ${engine} (Rust, WebAssembly): MP3 (gapless), FLAC, WAV, tracker modules MOD, XM, S3M, IT, ZX Spectrum AY music PT3 (TurboSound too), PT2, STC.`
           : `Engine: the browser's own <audio> (${browser}).`,
         "Inside: nanomp3 (minimp3), xmrs and xmrsplayer, claxon, psg (Ayumi by Peter Sovietov), the PT3 player after Sergey Bulba (Volutar's C version).",
         `License: MIT. Source: ${HOME}`,
@@ -142,7 +142,7 @@
       lines: (engine, browser) => [
         `Browser Player ${VERSION}: текстовый аудиоплеер в стиле DOS для веб-страниц, без зависимостей.`,
         engine
-          ? `Движок: audiocore ${engine} (Rust, WebAssembly): MP3 (бесшовно), FLAC, трекерные модули MOD, XM, S3M, IT, AY-музыка ZX Spectrum PT3 (в том числе TurboSound), PT2, STC.`
+          ? `Движок: audiocore ${engine} (Rust, WebAssembly): MP3 (бесшовно), FLAC, WAV, трекерные модули MOD, XM, S3M, IT, AY-музыка ZX Spectrum PT3 (в том числе TurboSound), PT2, STC.`
           : `Движок: встроенный <audio> браузера (${browser}).`,
         "Внутри: nanomp3 (minimp3), xmrs и xmrsplayer, claxon, psg (Ayumi Петра Советова), плеер PT3 по Сергею Бульбе (C-версия Volutar).",
         `Лицензия: MIT. Исходники: ${HOME}`,
@@ -154,7 +154,7 @@
       lines: (engine, browser) => [
         `Browser Player ${VERSION}: текстовий аудіоплеєр у стилі DOS для вебсторінок, без залежностей.`,
         engine
-          ? `Рушій: audiocore ${engine} (Rust, WebAssembly): MP3 (безшовно), FLAC, трекерні модулі MOD, XM, S3M, IT, AY-музика ZX Spectrum PT3 (зокрема TurboSound), PT2, STC.`
+          ? `Рушій: audiocore ${engine} (Rust, WebAssembly): MP3 (безшовно), FLAC, WAV, трекерні модулі MOD, XM, S3M, IT, AY-музика ZX Spectrum PT3 (зокрема TurboSound), PT2, STC.`
           : `Рушій: вбудований <audio> браузера (${browser}).`,
         "Усередині: nanomp3 (minimp3), xmrs і xmrsplayer, claxon, psg (Ayumi Петра Совєтова), плеєр PT3 за Сергієм Бульбою (C-версія Volutar).",
         `Ліцензія: MIT. Сирці: ${HOME}`,
@@ -395,6 +395,179 @@
     catch { return href; }
   };
 
+  // --- tags from the file itself --------------------------------------------------------
+  // When a link doesn't say a track's title, artist, album, date or format (data-*), the
+  // player reads them from the file's first bytes, the ones it downloads anyway (a module:
+  // the whole file): ID3v2 and the first MPEG frame, FLAC's STREAMINFO and Vorbis
+  // comment, WAV's `fmt ` and LIST INFO (or an `id3 ` chunk), a module's or AY piece's
+  // header. The page's data always wins: only what is missing is filled in.
+  const ascii = (b, from, to) => {
+    let s = "";
+    for (let i = from; i < Math.min(to, b.length); i++) s += String.fromCharCode(b[i] || 32);
+    return s;
+  };
+  // 8-bit text: tags here are mostly Windows-1251 when not Unicode
+  const cp1251 = (() => { try { return new TextDecoder("windows-1251"); } catch { return new TextDecoder(); } })();
+  const clean = (s) => s.replace(/[\u0000-\u001f]+/g, " ").replace(/\s+/g, " ").trim();
+  const text8 = (b, from, to) => clean(cp1251.decode(b.subarray(from, Math.min(to, b.length))).split("\u0000")[0]);
+  const le32 = (b, i) => (b[i] | (b[i + 1] << 8) | (b[i + 2] << 16)) + b[i + 3] * 2 ** 24;
+  const channelsName = (n) => (n === 1 ? "Mono" : n === 2 ? "Stereo" : `${n} channels`);
+  function id3v2(b) {
+    if (ascii(b, 0, 3) !== "ID3") return null;
+    const v = b[3], size = ((b[6] & 127) << 21) | ((b[7] & 127) << 14) | ((b[8] & 127) << 7) | (b[9] & 127);
+    const end = Math.min(b.length, 10 + size), tags = {};
+    const want = v === 2 ? { TT2: "title", TP1: "artist", TAL: "podcast", TYE: "date" }
+      : { TIT2: "title", TPE1: "artist", TALB: "podcast", TDRC: "date", TYER: "date" };
+    let at = 10;
+    if (v > 2 && b[5] & 0x40) at += v === 4 ? (((b[10] & 127) << 21) | ((b[11] & 127) << 14) | ((b[12] & 127) << 7) | (b[13] & 127)) : 4 + ((b[10] << 24) | (b[11] << 16) | (b[12] << 8) | b[13]);
+    while (at + (v === 2 ? 6 : 10) <= end) {
+      const id = ascii(b, at, at + (v === 2 ? 3 : 4));
+      if (!/^[A-Z0-9]+$/.test(id)) break;
+      const len = v === 2 ? (b[at + 3] << 16) | (b[at + 4] << 8) | b[at + 5]
+        : v === 4 ? ((b[at + 4] & 127) << 21) | ((b[at + 5] & 127) << 14) | ((b[at + 6] & 127) << 7) | (b[at + 7] & 127)
+        : (b[at + 4] << 24) | (b[at + 5] << 16) | (b[at + 6] << 8) | b[at + 7];
+      const body = at + (v === 2 ? 6 : 10);
+      if (want[id] && len > 1 && body + len <= end) {
+        const enc = b[body], data = b.subarray(body + 1, body + len);
+        const bom = data[0] === 0xfe || data[0] === 0xff;
+        const t = enc === 1 || enc === 2
+          ? new TextDecoder(enc === 2 || data[0] === 0xfe ? "utf-16be" : "utf-16le").decode(bom ? data.subarray(2) : data)
+          : enc === 3 ? new TextDecoder().decode(data) : cp1251.decode(data);
+        const value = clean(t.split("\u0000")[0]);
+        if (value && !tags[want[id]]) tags[want[id]] = value;
+      }
+      at = body + len;
+    }
+    return { tags, end: 10 + size + (b[5] & 0x10 ? 10 : 0) };
+  }
+  // the first MPEG frame after `from` (confirmed by the next one): the format line
+  const MPEG_RATES = {
+    "1,1": [0, 32, 64, 96, 128, 160, 192, 224, 256, 288, 320, 352, 384, 416, 448],
+    "1,2": [0, 32, 48, 56, 64, 80, 96, 112, 128, 160, 192, 224, 256, 320, 384],
+    "1,3": [0, 32, 40, 48, 56, 64, 80, 96, 112, 128, 160, 192, 224, 256, 320],
+    "2,1": [0, 32, 48, 56, 64, 80, 96, 112, 128, 144, 160, 176, 192, 224, 256],
+    "2,x": [0, 8, 16, 24, 32, 40, 48, 56, 64, 80, 96, 112, 128, 144, 160],
+  };
+  function mpegHeader(b, i) {
+    if (b[i] !== 0xff || (b[i + 1] & 0xe0) !== 0xe0) return null;
+    const ver = [2.5, 0, 2, 1][(b[i + 1] >> 3) & 3], layer = [0, 3, 2, 1][(b[i + 1] >> 1) & 3];
+    if (!ver || !layer) return null;
+    const table = ver === 1 ? MPEG_RATES[`1,${layer}`] : layer === 1 ? MPEG_RATES["2,1"] : MPEG_RATES["2,x"];
+    const kbps = table[b[i + 2] >> 4], base = [44100, 48000, 32000][(b[i + 2] >> 2) & 3];
+    if (!kbps || !base) return null;
+    const rate = ver === 1 ? base : ver === 2 ? base / 2 : base / 4, pad = (b[i + 2] >> 1) & 1, mode = b[i + 3] >> 6;
+    const len = layer === 1 ? (Math.floor(12 * kbps * 1000 / rate) + pad) * 4
+      : layer === 3 && ver !== 1 ? Math.floor(72 * kbps * 1000 / rate) + pad : Math.floor(144 * kbps * 1000 / rate) + pad;
+    return { ver, layer, kbps, rate, mode, len };
+  }
+  function mpegFormat(b, from) {
+    for (let i = from; i + 4 < b.length; i++) {
+      const h = mpegHeader(b, i);
+      if (!h) continue;
+      const n = mpegHeader(b, i + h.len);
+      if (!(n && n.ver === h.ver && n.layer === h.layer && n.rate === h.rate) && i + h.len + 4 <= b.length) continue;
+      const xo = i + (h.ver === 1 ? (h.mode === 3 ? 21 : 36) : (h.mode === 3 ? 13 : 21));
+      const vbr = ascii(b, xo, xo + 4) === "Xing" || ascii(b, i + 36, i + 40) === "VBRI";
+      const ver = h.ver === 1 ? "MPEG-1" : h.ver === 2 ? "MPEG-2" : "MPEG-2.5";
+      return `${ver} Layer ${["", "I", "II", "III"][h.layer]}  ${vbr ? "VBR" : `${h.kbps} kbps CBR`}  ${h.rate / 1000} kHz  ${["Stereo", "Joint Stereo", "Dual Channel", "Mono"][h.mode]}`;
+    }
+    return "";
+  }
+  function flacTags(b) {
+    const info = {};
+    for (let at = 4, k = 0; k < 64 && at + 4 <= b.length; k++) {
+      const last = b[at] & 0x80, kind = b[at] & 0x7f, len = (b[at + 1] << 16) | (b[at + 2] << 8) | b[at + 3];
+      const body = b.subarray(at + 4, at + 4 + len);
+      if (kind === 0 && body.length >= 18) {
+        const rate = (body[10] << 12) | (body[11] << 4) | (body[12] >> 4);
+        const channels = ((body[12] >> 1) & 7) + 1, bits = (((body[12] & 1) << 4) | (body[13] >> 4)) + 1;
+        if (rate) info.format = `FLAC  ${bits} bit  ${rate / 1000} kHz  ${channelsName(channels)}`;
+      } else if (kind === 4 && body.length === len) {
+        // little-endian lengths: the vendor, the count, then "KEY=value" in UTF-8
+        const want = { TITLE: "title", ARTIST: "artist", ALBUM: "podcast", DATE: "date" }, utf8 = new TextDecoder();
+        let p = 4 + le32(body, 0);
+        const n = le32(body, p);
+        p += 4;
+        for (let i = 0; i < n && p + 4 <= body.length; i++) {
+          const l = le32(body, p), c = utf8.decode(body.subarray(p + 4, p + 4 + l));
+          p += 4 + l;
+          const eq = c.indexOf("="), key = want[c.slice(0, eq).toUpperCase()];
+          if (key && !info[key]) info[key] = clean(c.slice(eq + 1));
+        }
+      }
+      at += 4 + len;
+      if (last) break;
+    }
+    return info;
+  }
+  function wavTags(b) {
+    const info = {};
+    for (let at = 12, k = 0; k < 64 && at + 8 <= b.length; k++) {
+      const id = ascii(b, at, at + 4), len = le32(b, at + 4), body = b.subarray(at + 8, at + 8 + len);
+      if (id === "fmt " && body.length >= 16) {
+        let tag = body[0] | (body[1] << 8);
+        if (tag === 0xfffe && body.length >= 26) tag = body[24] | (body[25] << 8);
+        const channels = body[2] | (body[3] << 8), rate = le32(body, 4), bits = body[14] | (body[15] << 8);
+        info.format = `WAV  ${tag === 3 ? "float" : tag === 1 ? "PCM" : `format ${tag}`} ${bits} bit  ${rate / 1000} kHz  ${channelsName(channels)}`;
+      } else if (id === "LIST" && ascii(body, 0, 4) === "INFO") {
+        const want = { INAM: "title", IART: "artist", IPRD: "podcast", ICRD: "date" };
+        for (let p = 4; p + 8 <= body.length;) {
+          const key = want[ascii(body, p, p + 4)], l = le32(body, p + 4), v = text8(body, p + 8, p + 8 + l);
+          if (key && v && !info[key]) info[key] = v;
+          p += 8 + l + (l & 1);
+        }
+      } else if (id === "id3 " || id === "ID3 ") {
+        const t = id3v2(body);
+        if (t) for (const [key, v] of Object.entries(t.tags)) if (!info[key]) info[key] = v;
+      } else if (id === "data") break;            // tags after the samples are not read
+      at += 8 + len + (len & 1);
+    }
+    return info;
+  }
+  // a module's (or AY piece's) title, author and channels from its header
+  function moduleTags(b, name) {
+    const ext = name.split(".").pop().toLowerCase();
+    let m;
+    if (ascii(b, 0, 17) === "Extended Module: ") m = { title: text8(b, 17, 37), format: "XM", channels: b[68] | (b[69] << 8) };
+    else if (ascii(b, 44, 48) === "SCRM") {
+      let ch = 0;
+      for (let i = 0; i < 32; i++) if (b[64 + i] < 16) ch++;
+      m = { title: text8(b, 0, 28), format: "S3M", channels: ch };
+    } else if (ascii(b, 0, 4) === "IMPM") {
+      let ch = 0;
+      for (let i = 0; i < 64; i++) if (b[64 + i] <= 64 || b[64 + i] === 100) ch++;
+      m = { title: text8(b, 4, 30), format: "IT", channels: ch };
+    } else if (/^(ProTracker 3|Vortex Tracker II)/.test(ascii(b, 0, 18))) {
+      const ts = ascii(b, b.length - 4, b.length), turbo = ts === "02TS" || ts === "03TS" || b[98] !== 0x20;
+      const chips = ts === "03TS" ? 3 : turbo ? 2 : 1;
+      m = { title: text8(b, 0x1e, 0x3e), artist: text8(b, 0x42, 0x62), format: turbo ? "PT3 TurboSound" : "PT3", channels: 3 * chips, ay: true };
+    } else if (ext === "pt2") m = { title: text8(b, 101, 131), format: "PT2", channels: 3, ay: true };
+    else if (ext === "stc") m = { format: "STC", channels: 3, ay: true };
+    else {
+      const magic = ascii(b, 1080, 1084);
+      const ch = /^\d\dCH$/.test(magic) ? Number(magic.slice(0, 2)) : /^\dCHN$/.test(magic) ? Number(magic[0]) : 4;
+      m = { title: text8(b, 0, 20), format: "MOD", channels: ch };
+    }
+    return { title: m.title, artist: m.artist, format: `${m.format}${m.ay ? " (AY)" : " module"}  ${m.channels} channels` };
+  }
+  // The tags of a file from its first bytes (`name`: its file name, for the kind)
+  function tagsOf(b, name) {
+    let info = {};
+    try {
+      if (ascii(b, 0, 4) === "fLaC") info = flacTags(b);
+      else if (ascii(b, 0, 4) === "RIFF" && ascii(b, 8, 12) === "WAVE") info = wavTags(b);
+      else if (/\.(mod|xm|s3m|it|pt3|ts|pt2|stc)$/i.test(name)) info = moduleTags(b, name);
+      else {
+        const t = id3v2(b);
+        info = Object.assign({}, t ? t.tags : {});
+        const f = mpegFormat(b, t ? t.end : 0);
+        if (f) info.format = f;
+      }
+    } catch { /* a damaged head: what was read so far */ }
+    for (const k of Object.keys(info)) if (!info[k]) delete info[k];
+    return info;
+  }
+
   function readCookie(name) {
     try {
       const m = global.document.cookie.match(new RegExp("(?:^|; )" + name.replace(/\W/g, "") + "=([^;]*)"));
@@ -436,6 +609,8 @@
   const AY = /\.(pt3|ts|pt2|stc)$/i;
   // FLAC: the engine decodes it as it downloads, as MP3 (its views are the ones of MP3)
   const FLAC = /\.flac$/i;
+  // WAV: the same way (uncompressed: a seek asks for its head and the bytes from the frame)
+  const WAV = /\.wav$/i;
   const whole = (url) => TRACKER.test(pathOf(url));
   // the format the engine is told for AY music whose file doesn't say it (audiocore's ay::Format)
   const ayFormat = (url) => (/\.pt2$/i.test(pathOf(url)) ? 1 : /\.stc$/i.test(pathOf(url)) ? 2 : 0);                 // AY music: it depends on the machine it plays as
@@ -475,7 +650,7 @@
     }
     return global.fetch(url, to === undefined && !from ? { signal } : { signal, headers: { Range: `bytes=${from}-${to ?? ""}` } });
   }
-  function wasmAudio(cfg) {             // cfg: { wasm, worklet, silence, gapless, machine, chip, stereo, next(), fail() }
+  function wasmAudio(cfg) {             // cfg: { wasm, worklet, silence, gapless, machine, chip, stereo, next(), fail(), head(url, bytes) }
     const ev = new EventTarget();
     const fire = (type) => ev.dispatchEvent(new Event(type));
     const AC = global.AudioContext || global.webkitAudioContext;
@@ -523,10 +698,10 @@
     function track(url, base, from) {
       const t = { id: ++seq, url, base, frames: 0, pending: 0, received: 0, done: false,
         rate: 0, total: -1, bitrate: 0, start: 0, padding: 0, size: 0, ctrl: null,
-        kind: whole(url) ? "mod" : FLAC.test(pathOf(url)) ? "flac" : "mp3", file: null, seeking: false, view: null,
-        seek: null, head: 0 };
+        kind: whole(url) ? "mod" : FLAC.test(pathOf(url)) ? "flac" : WAV.test(pathOf(url)) ? "wav" : "mp3",
+        file: null, seeking: false, view: null, seek: null, block: 0, head: 0 };
       if (from) Object.assign(t, { rate: from.rate, total: from.total, bitrate: from.bitrate,
-        start: from.start, padding: from.padding, size: from.size, file: from.file, seek: from.seek });
+        start: from.start, padding: from.padding, size: from.size, file: from.file, seek: from.seek, block: from.block });
       return t;
     }
     function stop(t) {
@@ -545,6 +720,8 @@
       // hands bytes to the worklet; returns how many (the buffer is transferred: empty after)
       const give = (buf) => {
         const n = buf.byteLength;
+        // the file's first bytes: its tags, for the player (before the buffer goes)
+        if (pos === 0 && cfg.head) cfg.head(t.url, new Uint8Array(buf.slice(0, 256 << 10)));
         pos += n;
         t.received += n;
         t.pending += n;
@@ -552,9 +729,9 @@
         if (t === cur) fire("progress");
         return n;
       };
-      // FLAC from the middle (a seek): the file's head first, the bytes from `offset` on
-      // after it (not counted: the download goes on from `offset`)
-      while (t.kind === "flac" && t.head && !ctrl.signal.aborted) {
+      // FLAC or WAV from the middle (a seek): the file's head first, the bytes from
+      // `offset` on after it (not counted: the download goes on from `offset`)
+      while ((t.kind === "flac" || t.kind === "wav") && t.head && !ctrl.signal.aborted) {
         try {
           const res = await getBytes(t.url, 0, t.head - 1, ctrl.signal);
           if (!res.ok) throw new Error(`HTTP ${res.status}`);
@@ -780,6 +957,19 @@
           post({ t: "open", id: cur.id, kind: "flac", skip, seek: !!offset });
           post({ t: "play", id: cur.id });
           pump(cur, offset);
+        } else if (cur.kind === "wav") {
+          // WAV: its head first, then the bytes from the very frame (its number times the
+          // bytes per frame after the head)
+          let first = 0;
+          if (offset && from.start > 0 && from.block > 0) {
+            first = Math.floor(at * from.rate);
+            offset = from.start + first * from.block;
+            cur.head = from.start;
+            cur.seeking = true;
+          } else offset = 0;
+          post({ t: "open", id: cur.id, kind: "wav", first, seek: !!offset });
+          post({ t: "play", id: cur.id });
+          pump(cur, offset);
         } else if (cur.kind === "mod") {
           post({ t: "open", id: cur.id, kind: "mod", machine: cfg.machine, format: ayFormat(cur.url) });
           if (at) { post({ t: "seek", id: cur.id, at }); cur.seeking = true; }
@@ -802,7 +992,7 @@
         case "format": {
           const t = byId(m.id);
           if (t && !t.rate) {
-            Object.assign(t, { rate: m.rate, total: m.total, bitrate: m.bitrate, start: m.start, padding: m.padding, seek: m.seek || null });
+            Object.assign(t, { rate: m.rate, total: m.total, bitrate: m.bitrate, start: m.start, padding: m.padding, seek: m.seek || null, block: m.block || 0 });
             if (t === cur) { fire("durationchange"); fire("loadedmetadata"); }
           }
           break;
@@ -986,7 +1176,7 @@
     // engine fails to load (old browser, blocked file), the element takes over.
     const canEngine = o.engine && o.engine.wasm && o.engine.worklet && sameOrigin
       && global.AudioWorkletNode && global.WebAssembly
-      && links.every((a) => /\.mp3$/i.test(pathOf(a.href)) || FLAC.test(pathOf(a.href)) || whole(a.href));
+      && links.every((a) => /\.mp3$/i.test(pathOf(a.href)) || FLAC.test(pathOf(a.href)) || WAV.test(pathOf(a.href)) || whole(a.href));
     let audio = canEngine ? wasmAudio({
       // the visitor's choice from the options (cookie) over the page's default
       wasm: o.engine.wasm, worklet: o.engine.worklet, silence: o.engine.silence,
@@ -995,6 +1185,7 @@
       chip: Math.max(0, CHIPS.findIndex((c) => c.id === (readCookie(o.ayChipCookie) || o.ayChip))),
       stereo: Math.max(0, STEREOS.findIndex((x) => x.id === (readCookie(o.ayStereoCookie) || o.ayStereo))),
       next: () => (cur + 1 < links.length ? links[cur + 1].href : null),
+      head: (url, bytes) => learn(url, bytes),
       fail: () => {
         audio = new Audio();
         bind(audio);
@@ -1848,8 +2039,25 @@
     }
 
 
+    // What a file's own tags say, for the links that don't say it (data-*): the engine
+    // hands over the first bytes it downloads; behind <audio>, they are asked for here.
+    const TAGS = ["title", "artist", "podcast", "date", "format"];
+    const missing = (a) => TAGS.some((k) => !a.dataset[k]);
+    function learn(url, bytes) {
+      const same = links.filter((a) => a.href === url && missing(a));
+      if (!same.length) return;
+      const info = tagsOf(bytes, pathOf(url));
+      for (const a of same) for (const k of TAGS) if (info[k] && !a.dataset[k]) a.dataset[k] = info[k];
+      if (cur >= 0 && same.includes(links[cur])) { render(); nowPlaying(); }
+    }
     function open(i) {
       if (i < 0 || i >= links.length) return;
+      // without the engine: the tags from the file's first 64 KB (same origin only)
+      if (!audio.tap && sameOrigin && missing(links[i])) {
+        const url = links[i].href;
+        getBytes(url, 0, 65535).then((r) => (r.ok ? r.arrayBuffer() : null))
+          .then((b) => b && learn(url, new Uint8Array(b))).catch(() => {});
+      }
       if (cur >= 0) itemOf(links[cur]).classList.remove(o.playingClass);
       cur = i;
       itemOf(links[cur]).classList.add(o.playingClass);

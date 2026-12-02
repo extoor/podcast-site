@@ -5,6 +5,22 @@ MAJOR for incompatible changes to options, the API or the CSS variables, MINOR f
 features, PATCH for fixes. The version lives in one place, `VERSION` in `textplayer.js`;
 CI checks that every change to the file bumps it and that this file has an entry for it.
 
+## 0.12.0
+
+- WAV through the engine, the FLAC way: downloaded in chunks a few minutes ahead (never
+  the whole file at once), playing from the first one, the next file fetched ahead
+  (gapless); a seek asks for the file's head and the bytes from that very frame.
+- About: WAV in the engine's formats.
+- No click on a switch, a seek, a pause or a stall: where the sound breaks off, the
+  worklet takes its last level down to zero over 256 frames (~5 ms) and brings what
+  follows up from zero over as many. A gapless change of tracks stays sample-exact.
+- Tags from the file itself: what a link's `data-*` leaves out (title, artist, album as
+  the podcast, date, the format line) is read from the file's first bytes, the ones the
+  engine downloads anyway (a module: all of it; behind `<audio>` the first 64 KB are
+  asked for): ID3v2 and the first MPEG frame, FLAC's STREAMINFO and Vorbis comment,
+  WAV's `fmt ` and LIST INFO or `id3 ` chunk, a module's or AY piece's header. The
+  page's attributes always win.
+
 ## 0.11.1
 
 - The pattern view of many channels (TurboSound's six, a module's many), drawn in a

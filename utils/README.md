@@ -4,6 +4,24 @@
 
 Small helper scripts for the project. They are not part of the site build.
 
+## player-test.mjs: a test page of the player
+
+For development only. Serves a page with every file of a folder: the ones the player
+plays are links, played through the engine as on the site; the rest are listed greyed.
+It builds audiocore for wasm32 first and serves `web/textplayer` as it is, so a change
+to the player or the engine shows after a restart and a reload. Range requests work
+(seeking).
+
+```sh
+node utils/player-test.mjs                      # build/test-media, port 8088
+node utils/player-test.mjs path/to/folder --port 8090
+```
+
+Open `http://localhost:8088/`; in VS Code (Remote-SSH, the dev container) the port is
+forwarded to the Mac by itself (the Ports tab). The engine needs a secure context:
+`localhost` is one, a plain `http://<host>:8088` is not, and there the player falls
+back to `<audio>`.
+
 ## banner-svg.py: the site banner as SVG
 
 Draws a banner in the pixel font of the site («COSMIC / RADIO», «TRACKER / MUSIC» and
