@@ -10,6 +10,8 @@ and that this file starts with it.
 - WAV (`.wav`): in the list, played by the engine; its format, rate, bits, channels and
   length from the `fmt ` and `data` chunks (the samples not read), its tags from LIST
   INFO or an `id3 ` chunk.
+- VGM (`.vgm`, `.vgz`): in the list, played by the engine; its length and chips from the
+  header, its tags from GD3 (a `.vgz` unpacked in the worker).
 
 ## 0.3.0
 

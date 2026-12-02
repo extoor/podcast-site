@@ -5,8 +5,10 @@
  * Loaded with audioContext.audioWorklet.addModule(); the compiled audiocore module comes
  * in processorOptions. Streams are fed with bytes by the page (see textplayer.js) and
  * played one after another; with `gapless` the next one starts on the very next sample.
- * A stream is MP3, FLAC (`kind: "flac"`) or WAV (`kind: "wav"`; after a seek `first`,
- * the frame the bytes after its head start at), decoded as the bytes come, or a tracker
+ * A stream is MP3, FLAC (`kind: "flac"`), WAV (`kind: "wav"`; after a seek `first`,
+ * the frame the bytes after its head start at) or VGM (`kind: "vgm"`, the bytes from the
+ * file's start; after a seek `at`, the seconds it plays from), decoded as the bytes
+ * come, or a tracker
  * module, `kind: "mod"` (MOD,
  * XM, S3M, IT, and AY music: PT3, TurboSound too, PT2 and STC (`format` 1, 2, from the
  * file's name), as on the machine `machine`, 0
@@ -63,12 +65,12 @@ class TextPlayerProcessor extends AudioWorkletProcessor {
     const w = this.w, st = this.streams.get(m.id);
     switch (m.t) {
       case "open": {
-        const mod = m.kind === "mod", wav = m.kind === "wav" && !!w.wav_new;
-        // FLAC and WAV: streams the flac_* functions play
-        const flac = wav || (m.kind === "flac" && !!w.flac_new);
+        const mod = m.kind === "mod", wav = m.kind === "wav" && !!w.wav_new, vgm = m.kind === "vgm" && !!w.vgm_new;
+        // FLAC, WAV and VGM: streams the flac_* functions play
+        const flac = wav || vgm || (m.kind === "flac" && !!w.flac_new);
         // a module gets its handle once all of it is in (h -1 until then); MP3, FLAC and
         // WAV stream as they download
-        const h = mod ? -1 : wav ? w.wav_new(m.first || 0) : flac ? w.flac_new() : w.mp3_new();
+        const h = mod ? -1 : wav ? w.wav_new(m.first || 0) : vgm ? w.vgm_new(m.at || 0) : flac ? w.flac_new() : w.mp3_new();
         if (!mod && !flac && m.trim) w.mp3_trim_end(h, m.trim);
         // FLAC after a seek: the samples from the seek point to the target are dropped,
         // and the page is told where it landed once the first frame is decoded

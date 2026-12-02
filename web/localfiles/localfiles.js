@@ -21,7 +21,7 @@
   const VERSION = "0.4.0";
 
   // what the player plays
-  const PLAYABLE = /\.(mp3|flac|wav|mod|xm|s3m|it|pt3|ts|pt2|stc)$/i;
+  const PLAYABLE = /\.(mp3|flac|wav|mod|xm|s3m|it|pt3|ts|pt2|stc|vgm|vgz)$/i;
 
   // --- the remembered folder (IndexedDB keeps a directory handle) -------------------
   const DB = "localfiles", STORE = "folders", KEY = "folder";
@@ -355,12 +355,40 @@
       if (info.title && !info.artist) delete info.title;
       return info;
     }
+    // VGM: the length (44.1 kHz samples) and the chips from the header, the tags from GD3
+    // (UTF-16LE: track, game, system, author, each English then Japanese, then the date);
+    // a .vgz is gzipped: unpacked whole (VGM files are small)
+    const VGM_CHIPS = [[0x5c, "OPL3"], [0x50, "OPL2"], [0x54, "OPL"], [0x58, "Y8950"], [0x0c, "SN76489"],
+      [0x10, "YM2413"], [0x2c, "YM2612"], [0x30, "YM2151"], [0x44, "YM2203"], [0x48, "YM2608"], [0x74, "AY"]];
+    async function readVgm(file) {
+      if (file.size > MODULE_MAX) return {};
+      let buf = await file.arrayBuffer();
+      const z = new Uint8Array(buf, 0, Math.min(2, buf.byteLength));
+      if (z[0] === 0x1f && z[1] === 0x8b && globalThis.DecompressionStream) {
+        buf = await new Response(new Blob([buf]).stream().pipeThrough(new globalThis.DecompressionStream("gzip"))).arrayBuffer();
+      }
+      const b = new Uint8Array(buf);
+      if (b.length < 0x40 || ascii(b, 0, 4) !== "Vgm ") return {};
+      const le32 = (i) => (i + 4 <= b.length ? (b[i] | (b[i + 1] << 8) | (b[i + 2] << 16)) + b[i + 3] * 2 ** 24 : 0);
+      const ver = le32(8), start = ver >= 0x150 && le32(0x34) ? 0x34 + le32(0x34) : 0x40;
+      const chips = VGM_CHIPS.filter(([at]) => at + 4 <= start && le32(at) & 0x3fffffff).map(([, n]) => n);
+      const info = { secs: Math.floor(le32(0x18) / 44100), column: "VGM", format: `VGM  ${chips.join(" + ")}` };
+      const g = le32(0x14) ? 0x14 + le32(0x14) : 0;
+      if (g && ascii(b, g, g + 4) === "Gd3 ") {
+        const body = b.subarray(g + 12, g + 12 + le32(g + 8));
+        const s = new TextDecoder("utf-16le").decode(body.subarray(0, body.length & ~1)).split("\u0000").map(clean);
+        const pick = (i) => s[i] || s[i + 1] || "";
+        for (const [k, v] of [["title", pick(0)], ["album", pick(2)], ["artist", pick(6)], ["date", s[8]]]) if (v) info[k] = v;
+      }
+      return info;
+    }
     let length = null;
     // A file's tags, length and format; `wasm`: the engine's URL (module lengths).
     async function read(file, wasm) {
       if (wasm && !length) length = engineLength({ wasm });
       if (/\.flac$/i.test(file.name)) return readFlac(file);
       if (/\.wav$/i.test(file.name)) return readWav(file);
+      if (/\.vg[mz]$/i.test(file.name)) return readVgm(file);
       return MODULE.test(file.name) || AY.test(file.name) ? readModule(file, length) : readMp3(file);
     }
     return { read };

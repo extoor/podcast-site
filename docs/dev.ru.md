@@ -201,6 +201,12 @@ git-источники только этого аккаунта):
 | xmrs | codeberg.org/sbechet/xmrs | github.com/extoor/xmrs | `main` |
 | xmrsplayer | codeberg.org/sbechet/xmrsplayer | github.com/extoor/xmrsplayer | `podcast-site` |
 | claxon (FLAC) | github.com/ruuda/claxon (форк на GitHub) | github.com/extoor/claxon | `master` (метка `v0.4.3`) |
+| ymfm (OPL) | github.com/aaronsgiles/ymfm (форк на GitHub) | github.com/extoor/ymfm | перенесён с `81aec25` |
+
+ymfm написан на C++: это не зависимость, а перенос на Rust в `audiocore/src/fm/`
+(уведомление — в `mod.rs`); копия хранит исходник, по которому сделан перенос. Новая версия
+ymfm переносится вручную — разница между двумя коммитами, потом побитовый тест
+(`AUDIOCORE_VGM_REF`, README audiocore).
 
 xmrs и xmrsplayer живут на Codeberg, оттуда GitHub форкнуть не умеет: их копии — обычные
 репозитории с историей исходных. `podcast-site` в xmrsplayer — его `main` и ещё один

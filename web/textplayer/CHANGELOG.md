@@ -10,7 +10,12 @@ CI checks that every change to the file bumps it and that this file has an entry
 - WAV through the engine, the FLAC way: downloaded in chunks a few minutes ahead (never
   the whole file at once), playing from the first one, the next file fetched ahead
   (gapless); a seek asks for the file's head and the bytes from that very frame.
-- About: WAV in the engine's formats.
+- VGM of the OPL chips (`.vgm`, `.vgz`) through the engine, as it downloads (in chunks,
+  paced as FLAC); a `.vgz` unpacked on the way by the browser (`DecompressionStream`). A
+  seek downloads the file again from its start: the engine runs the commands before the
+  time without sound (the files are small). Its tags from GD3
+  (track, author, game as the podcast, date), the chips in the format line.
+- About: WAV and VGM in the engine's formats, ymfm inside.
 - No click on a switch, a seek, a pause or a stall: where the sound breaks off, the
   worklet takes its last level down to zero over 256 frames (~5 ms) and brings what
   follows up from zero over as many. A gapless change of tracks stays sample-exact.

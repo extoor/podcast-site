@@ -130,9 +130,9 @@
       lines: (engine, browser) => [
         `Browser Player ${VERSION}: a text-mode (DOS-style) audio player for web pages, with no dependencies.`,
         engine
-          ? `Engine: audiocore ${engine} (Rust, WebAssembly): MP3 (gapless), FLAC, WAV, tracker modules MOD, XM, S3M, IT, ZX Spectrum AY music PT3 (TurboSound too), PT2, STC.`
+          ? `Engine: audiocore ${engine} (Rust, WebAssembly): MP3 (gapless), FLAC, WAV, tracker modules MOD, XM, S3M, IT, ZX Spectrum AY music PT3 (TurboSound too), PT2, STC, VGM of the OPL chips (OPL3, OPL2, OPL).`
           : `Engine: the browser's own <audio> (${browser}).`,
-        "Inside: nanomp3 (minimp3), xmrs and xmrsplayer, claxon, psg (Ayumi by Peter Sovietov), the PT3 player after Sergey Bulba (Volutar's C version).",
+        "Inside: nanomp3 (minimp3), xmrs and xmrsplayer, claxon, psg (Ayumi by Peter Sovietov), the PT3 player after Sergey Bulba (Volutar's C version), ymfm by Aaron Giles (the FM chips, BSD-3-Clause).",
         `License: MIT. Source: ${HOME}`,
         "Ctrl+A or a click on the title opens and closes this; Esc closes it.",
       ],
@@ -142,9 +142,9 @@
       lines: (engine, browser) => [
         `Browser Player ${VERSION}: текстовый аудиоплеер в стиле DOS для веб-страниц, без зависимостей.`,
         engine
-          ? `Движок: audiocore ${engine} (Rust, WebAssembly): MP3 (бесшовно), FLAC, WAV, трекерные модули MOD, XM, S3M, IT, AY-музыка ZX Spectrum PT3 (в том числе TurboSound), PT2, STC.`
+          ? `Движок: audiocore ${engine} (Rust, WebAssembly): MP3 (бесшовно), FLAC, WAV, трекерные модули MOD, XM, S3M, IT, AY-музыка ZX Spectrum PT3 (в том числе TurboSound), PT2, STC, VGM для чипов OPL (OPL3, OPL2, OPL).`
           : `Движок: встроенный <audio> браузера (${browser}).`,
-        "Внутри: nanomp3 (minimp3), xmrs и xmrsplayer, claxon, psg (Ayumi Петра Советова), плеер PT3 по Сергею Бульбе (C-версия Volutar).",
+        "Внутри: nanomp3 (minimp3), xmrs и xmrsplayer, claxon, psg (Ayumi Петра Советова), плеер PT3 по Сергею Бульбе (C-версия Volutar), ymfm Аарона Джайлса (FM-чипы, BSD-3-Clause).",
         `Лицензия: MIT. Исходники: ${HOME}`,
         "Ctrl+A или клик по заголовку открывают и закрывают это окно; Esc закрывает.",
       ],
@@ -154,9 +154,9 @@
       lines: (engine, browser) => [
         `Browser Player ${VERSION}: текстовий аудіоплеєр у стилі DOS для вебсторінок, без залежностей.`,
         engine
-          ? `Рушій: audiocore ${engine} (Rust, WebAssembly): MP3 (безшовно), FLAC, WAV, трекерні модулі MOD, XM, S3M, IT, AY-музика ZX Spectrum PT3 (зокрема TurboSound), PT2, STC.`
+          ? `Рушій: audiocore ${engine} (Rust, WebAssembly): MP3 (безшовно), FLAC, WAV, трекерні модулі MOD, XM, S3M, IT, AY-музика ZX Spectrum PT3 (зокрема TurboSound), PT2, STC, VGM для чипів OPL (OPL3, OPL2, OPL).`
           : `Рушій: вбудований <audio> браузера (${browser}).`,
-        "Усередині: nanomp3 (minimp3), xmrs і xmrsplayer, claxon, psg (Ayumi Петра Совєтова), плеєр PT3 за Сергієм Бульбою (C-версія Volutar).",
+        "Усередині: nanomp3 (minimp3), xmrs і xmrsplayer, claxon, psg (Ayumi Петра Совєтова), плеєр PT3 за Сергієм Бульбою (C-версія Volutar), ymfm Аарона Джайлса (FM-чипи, BSD-3-Clause).",
         `Ліцензія: MIT. Сирці: ${HOME}`,
         "Ctrl+A або клік по заголовку відкривають і закривають це вікно; Esc закриває.",
       ],
@@ -550,12 +550,33 @@
     }
     return { title: m.title, artist: m.artist, format: `${m.format}${m.ay ? " (AY)" : " module"}  ${m.channels} channels` };
   }
+  // VGM: the chips from the header, the GD3 tag (UTF-16LE strings: track, game, system,
+  // author, each English then Japanese, then the date)
+  const VGM_CHIPS = [[0x5c, "YMF262 (OPL3)"], [0x50, "YM3812 (OPL2)"], [0x54, "YM3526 (OPL)"], [0x58, "Y8950"],
+    [0x0c, "SN76489"], [0x10, "YM2413"], [0x2c, "YM2612"], [0x30, "YM2151"], [0x44, "YM2203"], [0x48, "YM2608"], [0x74, "AY-3-8910"]];
+  function vgmTags(b) {
+    const ver = le32(b, 8), start = ver >= 0x150 && le32(b, 0x34) ? 0x34 + le32(b, 0x34) : 0x40, info = {};
+    const chips = VGM_CHIPS.filter(([at]) => at + 4 <= start && le32(b, at) & 0x3fffffff)
+      .map(([at, name]) => `${name} ${((le32(b, at) & 0x3fffffff) / 1e6).toFixed(2)} MHz`);
+    info.format = `VGM ${(ver >> 8).toString(16)}.${(ver & 0xff).toString(16).padStart(2, "0")}  ${chips.join(" + ")}`;
+    const g = le32(b, 0x14) ? 0x14 + le32(b, 0x14) : 0;
+    return Object.assign(info, g ? gd3Tags(b.subarray(g)) : {});
+  }
+  // The GD3 tag (`b` from its start): track, author, game as the podcast, date
+  function gd3Tags(b) {
+    if (b.length < 12 || ascii(b, 0, 4) !== "Gd3 ") return {};
+    const body = b.subarray(12, 12 + le32(b, 8));
+    const s = new TextDecoder("utf-16le").decode(body.subarray(0, body.length & ~1)).split("\u0000").map(clean);
+    const pick = (i) => s[i] || s[i + 1] || "";
+    return { title: pick(0), podcast: pick(2), artist: pick(6), date: s[8] || "" };
+  }
   // The tags of a file from its first bytes (`name`: its file name, for the kind)
   function tagsOf(b, name) {
     let info = {};
     try {
       if (ascii(b, 0, 4) === "fLaC") info = flacTags(b);
       else if (ascii(b, 0, 4) === "RIFF" && ascii(b, 8, 12) === "WAVE") info = wavTags(b);
+      else if (ascii(b, 0, 4) === "Vgm ") info = vgmTags(b);
       else if (/\.(mod|xm|s3m|it|pt3|ts|pt2|stc)$/i.test(name)) info = moduleTags(b, name);
       else {
         const t = id3v2(b);
@@ -611,6 +632,10 @@
   const FLAC = /\.flac$/i;
   // WAV: the same way (uncompressed: a seek asks for its head and the bytes from the frame)
   const WAV = /\.wav$/i;
+  // VGM (OPL chips): a log of register writes, played as it downloads; a .vgz unpacked on
+  // the way (DecompressionStream). A seek downloads it again from the start: the chips'
+  // state at a time is what the commands before it made (the files are small)
+  const VGM = /\.vg[mz]$/i;
   const whole = (url) => TRACKER.test(pathOf(url));
   // the format the engine is told for AY music whose file doesn't say it (audiocore's ay::Format)
   const ayFormat = (url) => (/\.pt2$/i.test(pathOf(url)) ? 1 : /\.stc$/i.test(pathOf(url)) ? 2 : 0);                 // AY music: it depends on the machine it plays as
@@ -649,6 +674,25 @@
       });
     }
     return global.fetch(url, to === undefined && !from ? { signal } : { signal, headers: { Range: `bytes=${from}-${to ?? ""}` } });
+  }
+  // gzip unpacked as the pieces come: write() them, each unpacked piece goes to `out`;
+  // close() once all are written, resolved when the last is out
+  function inflater(out) {
+    const ds = new global.DecompressionStream("gzip"), w = ds.writable.getWriter(), r = ds.readable.getReader();
+    const reading = (async () => {
+      try {
+        for (;;) {
+          const { done, value } = await r.read();
+          if (done) break;
+          out(value.buffer.byteLength === value.byteLength ? value.buffer : value.slice().buffer);
+        }
+      } catch (e) { global.console.warn(`textplayer: gzip: ${e.message}`); }
+    })();
+    return {
+      write: (buf) => { w.write(new Uint8Array(buf)).catch(() => {}); },
+      close: () => { w.close().catch(() => {}); return reading; },
+      abort: () => { w.abort().catch(() => {}); },
+    };
   }
   function wasmAudio(cfg) {             // cfg: { wasm, worklet, silence, gapless, machine, chip, stereo, next(), fail(), head(url, bytes) }
     const ev = new EventTarget();
@@ -698,7 +742,8 @@
     function track(url, base, from) {
       const t = { id: ++seq, url, base, frames: 0, pending: 0, received: 0, done: false,
         rate: 0, total: -1, bitrate: 0, start: 0, padding: 0, size: 0, ctrl: null,
-        kind: whole(url) ? "mod" : FLAC.test(pathOf(url)) ? "flac" : WAV.test(pathOf(url)) ? "wav" : "mp3",
+        kind: whole(url) ? "mod" : FLAC.test(pathOf(url)) ? "flac" : WAV.test(pathOf(url)) ? "wav"
+          : VGM.test(pathOf(url)) ? "vgm" : "mp3",
         file: null, seeking: false, view: null, seek: null, block: 0, head: 0 };
       if (from) Object.assign(t, { rate: from.rate, total: from.total, bitrate: from.bitrate,
         start: from.start, padding: from.padding, size: from.size, file: from.file, seek: from.seek, block: from.block });
@@ -716,16 +761,38 @@
     // is still wanted.
     async function pump(t, offset) {
       const ctrl = t.ctrl = new AbortController();
-      let pos = offset, tries = 0;
-      // hands bytes to the worklet; returns how many (the buffer is transferred: empty after)
+      let pos = offset, tries = 0, out = offset, gz = null;
+      // VGM: its GD3 tag is at the end; kept as the bytes pass (where: from the header)
+      let gd3At = -1, gd3 = [];
+      // to the worklet (the buffer is transferred: empty after); the file's first bytes
+      // are its tags, for the player
+      const deliver = (buf) => {
+        if (out === 0 && cfg.head) cfg.head(t.url, new Uint8Array(buf.slice(0, 256 << 10)));
+        if (t.kind === "vgm" && cfg.tags) {
+          const b = new Uint8Array(buf);
+          if (out === 0 && b.length >= 0x18 && le32(b, 0x14)) gd3At = 0x14 + le32(b, 0x14);
+          const from = Math.max(0, gd3At - out), to = Math.min(b.length, gd3At + (64 << 10) - out);
+          if (gd3At >= 0 && from < to) gd3.push(b.slice(from, to));
+        }
+        out += buf.byteLength;
+        t.pending += buf.byteLength;
+        post({ t: "data", id: t.id, buf }, [buf]);
+      };
+      // hands bytes on; returns how many came (a gzipped VGM: unpacked on the way, the
+      // pace counted in the unpacked bytes the worklet holds)
       const give = (buf) => {
         const n = buf.byteLength;
-        // the file's first bytes: its tags, for the player (before the buffer goes)
-        if (pos === 0 && cfg.head) cfg.head(t.url, new Uint8Array(buf.slice(0, 256 << 10)));
+        if (pos === 0 && t.kind === "vgm" && global.DecompressionStream) {
+          const b = new Uint8Array(buf, 0, Math.min(2, n));
+          if (b[0] === 0x1f && b[1] === 0x8b) {
+            const z = gz = inflater(deliver);
+            ctrl.signal.addEventListener("abort", () => z.abort());
+          }
+        }
         pos += n;
         t.received += n;
-        t.pending += n;
-        post({ t: "data", id: t.id, buf }, [buf]);
+        if (gz) gz.write(buf);
+        else deliver(buf);
         if (t === cur) fire("progress");
         return n;
       };
@@ -787,6 +854,11 @@
           if (t === cur) fire("waiting");
           await new Promise((r) => global.setTimeout(r, Math.min(15000, 1000 * 2 ** tries++)));
         }
+      }
+      if (gz) await gz.close();
+      if (gd3.length && !ctrl.signal.aborted) {
+        const b = new Uint8Array(await new Blob(gd3).arrayBuffer());
+        cfg.tags(t.url, gd3Tags(b));
       }
       if (ctrl.signal.aborted) return;
       t.done = true;
@@ -970,6 +1042,12 @@
           post({ t: "open", id: cur.id, kind: "wav", first, seek: !!offset });
           post({ t: "play", id: cur.id });
           pump(cur, offset);
+        } else if (cur.kind === "vgm") {
+          // VGM: from the file's start again, the commands before the time run silently
+          post({ t: "open", id: cur.id, kind: "vgm", at: at || 0, seek: !!at });
+          if (at) cur.seeking = true;
+          post({ t: "play", id: cur.id });
+          pump(cur, 0);
         } else if (cur.kind === "mod") {
           post({ t: "open", id: cur.id, kind: "mod", machine: cfg.machine, format: ayFormat(cur.url) });
           if (at) { post({ t: "seek", id: cur.id, at }); cur.seeking = true; }
@@ -1176,7 +1254,7 @@
     // engine fails to load (old browser, blocked file), the element takes over.
     const canEngine = o.engine && o.engine.wasm && o.engine.worklet && sameOrigin
       && global.AudioWorkletNode && global.WebAssembly
-      && links.every((a) => /\.mp3$/i.test(pathOf(a.href)) || FLAC.test(pathOf(a.href)) || WAV.test(pathOf(a.href)) || whole(a.href));
+      && links.every((a) => /\.mp3$/i.test(pathOf(a.href)) || FLAC.test(pathOf(a.href)) || WAV.test(pathOf(a.href)) || VGM.test(pathOf(a.href)) || whole(a.href));
     let audio = canEngine ? wasmAudio({
       // the visitor's choice from the options (cookie) over the page's default
       wasm: o.engine.wasm, worklet: o.engine.worklet, silence: o.engine.silence,
@@ -1186,6 +1264,7 @@
       stereo: Math.max(0, STEREOS.findIndex((x) => x.id === (readCookie(o.ayStereoCookie) || o.ayStereo))),
       next: () => (cur + 1 < links.length ? links[cur + 1].href : null),
       head: (url, bytes) => learn(url, bytes),
+      tags: (url, info) => learn(url, null, info),
       fail: () => {
         audio = new Audio();
         bind(audio);
@@ -2043,10 +2122,10 @@
     // hands over the first bytes it downloads; behind <audio>, they are asked for here.
     const TAGS = ["title", "artist", "podcast", "date", "format"];
     const missing = (a) => TAGS.some((k) => !a.dataset[k]);
-    function learn(url, bytes) {
+    function learn(url, bytes, tags) {
       const same = links.filter((a) => a.href === url && missing(a));
       if (!same.length) return;
-      const info = tagsOf(bytes, pathOf(url));
+      const info = tags || tagsOf(bytes, pathOf(url));
       for (const a of same) for (const k of TAGS) if (info[k] && !a.dataset[k]) a.dataset[k] = info[k];
       if (cur >= 0 && same.includes(links[cur])) { render(); nowPlaying(); }
     }

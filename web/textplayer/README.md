@@ -67,7 +67,7 @@ Taken from the link's `data-*` attributes. All of them are optional.
 What the page leaves out the player reads from the file itself, from the first bytes it
 downloads anyway (a module: the whole file), and sets on the link: ID3v2 and the first
 MPEG frame of MP3, STREAMINFO and the Vorbis comment of FLAC, `fmt ` and LIST INFO (or
-an `id3 ` chunk) of WAV, the header of a module or an AY piece. The page's attributes
+an `id3 ` chunk) of WAV, the GD3 tag of VGM, the header of a module or an AY piece. The page's attributes
 always win. Behind `<audio>` (no engine) the player asks for the file's first 64 KB
 itself, same origin only.
 
@@ -170,6 +170,11 @@ Pentagon (48.83 Hz, AY at 1.75 MHz) or the Spectrum 128 (50 Hz, 1.7734 MHz; the 
 which changes the tempo by 2.4 % and the pitch by a quarter of a semitone. "AY chip"
 picks the AY-3-8910 or the YM2149 (its envelope has 32 steps: smoother), "AY stereo" the
 channels' places (ABC, ACB, mono); both change as it plays.
+
+And **VGM** of the OPL chips (`.vgm`, `.vgz`): YMF262 (OPL3), YM3812 (OPL2), YM3526
+(OPL), on audiocore's port of ymfm, played as it downloads, in chunks like FLAC (a `.vgz`
+unpacked on the way by the browser's `DecompressionStream`). A seek downloads the file
+again from its start: the chips' state at a time is what the commands before it made.
 
 For tracker modules the analyzer has two more modes (`V`), only while a module plays: the
 **pattern** as its tracker shows it (note, instrument, the XM volume column, the effect

@@ -200,6 +200,12 @@ allows git sources of this account only):
 | xmrs | codeberg.org/sbechet/xmrs | github.com/extoor/xmrs | `main` |
 | xmrsplayer | codeberg.org/sbechet/xmrsplayer | github.com/extoor/xmrsplayer | `podcast-site` |
 | claxon (FLAC) | github.com/ruuda/claxon (a GitHub fork) | github.com/extoor/claxon | `master` (the tag `v0.4.3`) |
+| ymfm (OPL) | github.com/aaronsgiles/ymfm (a GitHub fork) | github.com/extoor/ymfm | ported from `81aec25` |
+
+ymfm is C++: not a dependency but ported to Rust in `audiocore/src/fm/` (its notice in
+`mod.rs`); the copy keeps the source the port follows. A newer ymfm is brought in by
+hand, the change between the two commits, then the bit-for-bit test
+(`AUDIOCORE_VGM_REF`, audiocore's README).
 
 xmrs and xmrsplayer live on Codeberg, which GitHub can't fork from: their copies are
 plain repositories holding the upstream history. `podcast-site` in xmrsplayer is its

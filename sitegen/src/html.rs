@@ -327,7 +327,7 @@ pub const LANGS: [Lang; 3] = [
         local: LocalText {
             title: "YOUR MUSIC",
             note: "A folder of your computer, played right here: the files stay on it, nothing is uploaded. Pick a folder or drop it on the page; Chrome and Edge remember it for the next visit.",
-            formats: "Formats: MP3 (.mp3), FLAC (.flac), WAV (.wav); tracker modules MOD, XM, S3M, IT (.mod, .xm, .s3m, .it); ZX Spectrum AY music: Pro Tracker 3 with TurboSound (.pt3, .ts), Pro Tracker 2 (.pt2), Sound Tracker (.stc).",
+            formats: "Formats: MP3 (.mp3), FLAC (.flac), WAV (.wav); tracker modules MOD, XM, S3M, IT (.mod, .xm, .s3m, .it); ZX Spectrum AY music: Pro Tracker 3 with TurboSound (.pt3, .ts), Pro Tracker 2 (.pt2), Sound Tracker (.stc); VGM for the OPL chips: OPL, OPL2, OPL3 (.vgm, .vgz).",
             open: "[ Open a folder ]",
             reopen: "[ Open {name} ]",
             other: "[ Another folder ]",
@@ -355,7 +355,7 @@ pub const LANGS: [Lang; 3] = [
         local: LocalText {
             title: "ВАША МУЗИКА",
             note: "Тека вашого комп'ютера грає просто тут: файли лишаються на ньому, нічого не завантажується. Виберіть теку або перетягніть її на сторінку; Chrome і Edge запам'ятовують її до наступного візиту.",
-            formats: "Формати: MP3 (.mp3), FLAC (.flac), WAV (.wav); трекерні модулі MOD, XM, S3M, IT (.mod, .xm, .s3m, .it); AY-музика ZX Spectrum: Pro Tracker 3 з TurboSound (.pt3, .ts), Pro Tracker 2 (.pt2), Sound Tracker (.stc).",
+            formats: "Формати: MP3 (.mp3), FLAC (.flac), WAV (.wav); трекерні модулі MOD, XM, S3M, IT (.mod, .xm, .s3m, .it); AY-музика ZX Spectrum: Pro Tracker 3 з TurboSound (.pt3, .ts), Pro Tracker 2 (.pt2), Sound Tracker (.stc); VGM для чипів OPL: OPL, OPL2, OPL3 (.vgm, .vgz).",
             open: "[ Відкрити теку ]",
             reopen: "[ Відкрити {name} ]",
             other: "[ Інша тека ]",
@@ -383,7 +383,7 @@ pub const LANGS: [Lang; 3] = [
         local: LocalText {
             title: "ВАША МУЗЫКА",
             note: "Папка вашего компьютера играет прямо здесь: файлы остаются на нём, ничего не загружается. Выберите папку или перетащите её на страницу; Chrome и Edge запоминают её до следующего визита.",
-            formats: "Форматы: MP3 (.mp3), FLAC (.flac), WAV (.wav); трекерные модули MOD, XM, S3M, IT (.mod, .xm, .s3m, .it); AY-музыка ZX Spectrum: Pro Tracker 3 с TurboSound (.pt3, .ts), Pro Tracker 2 (.pt2), Sound Tracker (.stc).",
+            formats: "Форматы: MP3 (.mp3), FLAC (.flac), WAV (.wav); трекерные модули MOD, XM, S3M, IT (.mod, .xm, .s3m, .it); AY-музыка ZX Spectrum: Pro Tracker 3 с TurboSound (.pt3, .ts), Pro Tracker 2 (.pt2), Sound Tracker (.stc); VGM для чипов OPL: OPL, OPL2, OPL3 (.vgm, .vgz).",
             open: "[ Открыть папку ]",
             reopen: "[ Открыть {name} ]",
             other: "[ Другая папка ]",
