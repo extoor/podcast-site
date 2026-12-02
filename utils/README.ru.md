@@ -55,6 +55,10 @@ utils/banner-svg.py --help
 тёмном всё хорошо, а на белом жёлтые и светло-зелёные буквы бледные. `width` меняет
 размер без потери качества.
 
+В README проекта — прозрачный баннер, а чёрный подставляется только для светлой темы
+(`<source media="(prefers-color-scheme: light)">`): Forgejo выбрасывает `<source>` из
+страницы и показывает то, что в `<img>`.
+
 Посмотреть результат в PNG (нужен `librsvg`: `apt install librsvg2-bin`,
 `brew install librsvg`):
 

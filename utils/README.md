@@ -56,6 +56,10 @@ same in the light and the dark GitHub theme. With `--transparent` it takes the p
 background: fine on a dark one, but on a white one the yellow and light-green letters
 are pale. `width` scales it without any loss of quality.
 
+The project READMEs show the transparent banner and switch to the black one only for
+the light theme (`<source media="(prefers-color-scheme: light)">`): Forgejo drops
+`<source>` from the page, so whatever is in `<img>` is what it shows.
+
 To look at the result as a PNG (needs `librsvg`: `apt install librsvg2-bin`,
 `brew install librsvg`):
 

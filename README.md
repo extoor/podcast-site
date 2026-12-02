@@ -3,8 +3,8 @@
 **English** | [Русский](README.ru.md)
 
 <p align="center"><picture>
-  <source media="(prefers-color-scheme: dark)" srcset="docs/banner-transparent.svg">
-  <img src="docs/banner.svg" alt="COSMIC RADIO" width="600">
+  <source media="(prefers-color-scheme: light)" srcset="docs/banner.svg">
+  <img src="docs/banner-transparent.svg" alt="COSMIC RADIO" width="900">
 </picture></p>
 
 <p align="center">
