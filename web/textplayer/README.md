@@ -99,7 +99,9 @@ itself, same origin only.
 | `ayChipCookie` | `"tp_ay_chip"` | cookie that keeps the choice made in the options |
 | `ayStereo` | `"abc"` | the channels' places, left / middle / right: `abc`, `acb`, or `mono` |
 | `ayStereoCookie` | `"tp_ay_stereo"` | cookie that keeps the choice made in the options |
-| `engine`       | `null`                  | `{ wasm, worklet, silence }`: URLs of `audiocore.wasm`, `worklet.js` and a silent audio file of at least 5 s — the WebAssembly engine (see below) |
+| `engine`       | `null`                  | `{ wasm, worklet, silence, soundfonts }`: URLs of `audiocore.wasm`, `worklet.js` and a silent audio file of at least 5 s — the WebAssembly engine (see below); `soundfonts`: `[{ id, name, url }]`, the SoundFonts MIDI may play on (the server must answer Range requests) |
+| `soundfont` | `""` | with the engine: the SoundFont MIDI plays on, an `id` of `engine.soundfonts` (`""`: the first) |
+| `soundfontCookie` | `"tp_soundfont"` | cookie that keeps the choice made in the options |
 | `gapless`      | `true`                  | with the engine: the next track follows the current one without a gap |
 | `gaplessCookie` | `"tp_gapless"`         | cookie that keeps the choice made in the options (`O`) for a year; it wins over `gapless` |
 | `artwork`      | `""`                    | image URL shown with the track in the system's "now playing" |
@@ -170,6 +172,11 @@ Pentagon (48.83 Hz, AY at 1.75 MHz) or the Spectrum 128 (50 Hz, 1.7734 MHz; the 
 which changes the tempo by 2.4 % and the pitch by a quarter of a semitone. "AY chip"
 picks the AY-3-8910 or the YM2149 (its envelope has 32 steps: smoother), "AY stereo" the
 channels' places (ABC, ACB, mono); both change as it plays.
+
+And **MIDI** (`.mid`, `.midi`, `.kar`) on a SoundFont the visitor picks in the options:
+the file is downloaded whole (it is small), and of the SoundFont (tens or hundreds of MB)
+only the parts its notes need — the head, the preset tables, then the samples — by
+Range, kept for the next pieces. Without `engine.soundfonts` a MIDI file is skipped.
 
 And **VGM** of the OPL chips (`.vgm`, `.vgz`): YMF262 (OPL3), YM3812 (OPL2), YM3526
 (OPL), on audiocore's port of ymfm, played as it downloads, in chunks like FLAC (a `.vgz`

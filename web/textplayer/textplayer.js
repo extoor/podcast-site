@@ -36,7 +36,10 @@
     trackerVisualizerCookie: "tp_visualizer_tracker",
     ayVisualizer: "piano",               // and for AY music
     ayVisualizerCookie: "tp_visualizer_ay",
-    engine: null,                        // { wasm, worklet, silence }: URLs of the WebAssembly engine
+    engine: null,                        // { wasm, worklet, silence, soundfonts }: URLs of the WebAssembly engine;
+                                         // soundfonts: [{ id, name, url }] for MIDI, the visitor picks one
+    soundfont: "",                       // with the engine: the SoundFont MIDI plays on (an id; "" the first)
+    soundfontCookie: "tp_soundfont",
     gapless: true,                       // with the engine: the next track follows without a gap
     gaplessCookie: "tp_gapless",         // cookie that keeps the choice in the options (O key)
     ayMachine: "spectrum128",            // with the engine: AY music (PT3) as on "spectrum128" or "pentagon"
@@ -130,9 +133,9 @@
       lines: (engine, browser) => [
         `Browser Player ${VERSION}: a text-mode (DOS-style) audio player for web pages, with no dependencies.`,
         engine
-          ? `Engine: audiocore ${engine} (Rust, WebAssembly): MP3 (gapless), FLAC, WAV, tracker modules MOD, XM, S3M, IT, ZX Spectrum AY music PT3 (TurboSound too), PT2, STC, VGM of the OPL chips (OPL3, OPL2, OPL).`
+          ? `Engine: audiocore ${engine} (Rust, WebAssembly): MP3 (gapless), FLAC, WAV, tracker modules MOD, XM, S3M, IT, ZX Spectrum AY music PT3 (TurboSound too), PT2, STC, VGM of the OPL chips (OPL3, OPL2, OPL), MIDI on a SoundFont.`
           : `Engine: the browser's own <audio> (${browser}).`,
-        "Inside: nanomp3 (minimp3), xmrs and xmrsplayer, claxon, psg (Ayumi by Peter Sovietov), the PT3 player after Sergey Bulba (Volutar's C version), ymfm by Aaron Giles (the FM chips, BSD-3-Clause).",
+        "Inside: nanomp3 (minimp3), xmrs and xmrsplayer, claxon, psg (Ayumi by Peter Sovietov), the PT3 player after Sergey Bulba (Volutar's C version), ymfm by Aaron Giles (the FM chips, BSD-3-Clause), rustysynth by Nobuaki Tanaka (MIDI). SoundFonts: GeneralUser GS by S. Christian Collins, FluidR3 GM by Frank Wen (MIT).",
         `License: MIT. Source: ${HOME}`,
         "Ctrl+A or a click on the title opens and closes this; Esc closes it.",
       ],
@@ -142,9 +145,9 @@
       lines: (engine, browser) => [
         `Browser Player ${VERSION}: текстовый аудиоплеер в стиле DOS для веб-страниц, без зависимостей.`,
         engine
-          ? `Движок: audiocore ${engine} (Rust, WebAssembly): MP3 (бесшовно), FLAC, WAV, трекерные модули MOD, XM, S3M, IT, AY-музыка ZX Spectrum PT3 (в том числе TurboSound), PT2, STC, VGM для чипов OPL (OPL3, OPL2, OPL).`
+          ? `Движок: audiocore ${engine} (Rust, WebAssembly): MP3 (бесшовно), FLAC, WAV, трекерные модули MOD, XM, S3M, IT, AY-музыка ZX Spectrum PT3 (в том числе TurboSound), PT2, STC, VGM для чипов OPL (OPL3, OPL2, OPL), MIDI на SoundFont.`
           : `Движок: встроенный <audio> браузера (${browser}).`,
-        "Внутри: nanomp3 (minimp3), xmrs и xmrsplayer, claxon, psg (Ayumi Петра Советова), плеер PT3 по Сергею Бульбе (C-версия Volutar), ymfm Аарона Джайлса (FM-чипы, BSD-3-Clause).",
+        "Внутри: nanomp3 (minimp3), xmrs и xmrsplayer, claxon, psg (Ayumi Петра Советова), плеер PT3 по Сергею Бульбе (C-версия Volutar), ymfm Аарона Джайлса (FM-чипы, BSD-3-Clause), rustysynth Нобуаки Танаки (MIDI). SoundFont: GeneralUser GS С. Кристиана Коллинза, FluidR3 GM Фрэнка Вена (MIT).",
         `Лицензия: MIT. Исходники: ${HOME}`,
         "Ctrl+A или клик по заголовку открывают и закрывают это окно; Esc закрывает.",
       ],
@@ -154,9 +157,9 @@
       lines: (engine, browser) => [
         `Browser Player ${VERSION}: текстовий аудіоплеєр у стилі DOS для вебсторінок, без залежностей.`,
         engine
-          ? `Рушій: audiocore ${engine} (Rust, WebAssembly): MP3 (безшовно), FLAC, WAV, трекерні модулі MOD, XM, S3M, IT, AY-музика ZX Spectrum PT3 (зокрема TurboSound), PT2, STC, VGM для чипів OPL (OPL3, OPL2, OPL).`
+          ? `Рушій: audiocore ${engine} (Rust, WebAssembly): MP3 (безшовно), FLAC, WAV, трекерні модулі MOD, XM, S3M, IT, AY-музика ZX Spectrum PT3 (зокрема TurboSound), PT2, STC, VGM для чипів OPL (OPL3, OPL2, OPL), MIDI на SoundFont.`
           : `Рушій: вбудований <audio> браузера (${browser}).`,
-        "Усередині: nanomp3 (minimp3), xmrs і xmrsplayer, claxon, psg (Ayumi Петра Совєтова), плеєр PT3 за Сергієм Бульбою (C-версія Volutar), ymfm Аарона Джайлса (FM-чипи, BSD-3-Clause).",
+        "Усередині: nanomp3 (minimp3), xmrs і xmrsplayer, claxon, psg (Ayumi Петра Совєтова), плеєр PT3 за Сергієм Бульбою (C-версія Volutar), ymfm Аарона Джайлса (FM-чипи, BSD-3-Clause), rustysynth Нобуакі Танаки (MIDI). SoundFont: GeneralUser GS С. Крістіана Коллінза, FluidR3 GM Френка Вена (MIT).",
         `Ліцензія: MIT. Сирці: ${HOME}`,
         "Ctrl+A або клік по заголовку відкривають і закривають це вікно; Esc закриває.",
       ],
@@ -205,13 +208,13 @@
   HELP.ua = HELP.uk;                    // the country code is a common mistake for the language
   // The O key options, in the page's language.
   const OPTIONS = {
-    en: { title: "Options", machine: "AY machine", chip: "AY chip", stereo: "AY stereo", gapless: "Gapless playback", spectrum: "Analyzer", mode: "Analyzer mode", theme: "Analyzer theme", fullscreen: "Full screen on open",
+    en: { title: "Options", font: "MIDI SoundFont", machine: "AY machine", chip: "AY chip", stereo: "AY stereo", gapless: "Gapless playback", spectrum: "Analyzer", mode: "Analyzer mode", theme: "Analyzer theme", fullscreen: "Full screen on open",
       on: "on", off: "off", shown: "shown", hidden: "hidden", na: "not available",
       keys: "↑↓ select   ←→ Space change   O Esc close" },
-    ru: { title: "Настройки", machine: "Машина для AY", chip: "Чип AY", stereo: "Стерео AY", gapless: "Бесшовное воспроизведение", spectrum: "Анализатор", mode: "Режим анализатора", theme: "Тема анализатора", fullscreen: "Открывать на весь экран",
+    ru: { title: "Настройки", font: "SoundFont для MIDI", machine: "Машина для AY", chip: "Чип AY", stereo: "Стерео AY", gapless: "Бесшовное воспроизведение", spectrum: "Анализатор", mode: "Режим анализатора", theme: "Тема анализатора", fullscreen: "Открывать на весь экран",
       on: "вкл", off: "выкл", shown: "показан", hidden: "скрыт", na: "недоступно",
       keys: "↑↓ выбор   ←→ пробел изменить   O Esc закрыть" },
-    uk: { title: "Налаштування", machine: "Машина для AY", chip: "Чип AY", stereo: "Стерео AY", gapless: "Безшовне відтворення", spectrum: "Аналізатор", mode: "Режим аналізатора", theme: "Тема аналізатора", fullscreen: "Відкривати на весь екран",
+    uk: { title: "Налаштування", font: "SoundFont для MIDI", machine: "Машина для AY", chip: "Чип AY", stereo: "Стерео AY", gapless: "Безшовне відтворення", spectrum: "Аналізатор", mode: "Режим аналізатора", theme: "Тема аналізатора", fullscreen: "Відкривати на весь екран",
       on: "увімк", off: "вимк", shown: "показано", hidden: "приховано", na: "недоступно",
       keys: "↑↓ вибір   ←→ пробіл змінити   O Esc закрити" },
   };
@@ -562,6 +565,36 @@
     const g = le32(b, 0x14) ? 0x14 + le32(b, 0x14) : 0;
     return Object.assign(info, g ? gd3Tags(b.subarray(g)) : {});
   }
+  // MIDI: the first track's name (meta 3) the title, the copyright (meta 2) the artist
+  function midiTags(b) {
+    const be = (i, n) => { let v = 0; for (let k = 0; k < n; k++) v = v * 256 + (b[i + k] || 0); return v; };
+    const tracks = be(10, 2), info = { format: `MIDI  format ${be(8, 2)}  ${tracks} track${tracks === 1 ? "" : "s"}` };
+    let at = 8 + be(4, 4);
+    for (let t = 0; t < tracks && ascii(b, at, at + 4) === "MTrk"; t++) {
+      const end = Math.min(b.length, at + 8 + be(at + 4, 4));
+      let p = at + 8, status = 0;
+      const vlq = () => { let v = 0; for (let k = 0; k < 4 && p < end; k++) { const c = b[p++]; v = v * 128 + (c & 127); if (!(c & 128)) break; } return v; };
+      while (p < end) {
+        if (vlq() > 0 && t === 0 && info.title) break;          // the head of a track is enough
+        const c = b[p];
+        if (c === 0xff) {
+          const kind = b[p + 1]; p += 2;
+          const n = vlq(), s = text8(b, p, p + n);
+          if (kind === 3 && t === 0 && !info.title && s) info.title = s;
+          if (kind === 2 && !info.artist && s) info.artist = s;
+          p += n;
+          if (kind === 0x2f) break;
+        } else if (c === 0xf0 || c === 0xf7) { p++; p += vlq(); }
+        else {
+          if (c & 0x80) { status = c; p++; }
+          p += (status & 0xe0) === 0xc0 ? 1 : 2;
+        }
+      }
+      at = end;
+      if (t >= 1) break;                                      // names live in the first tracks
+    }
+    return info;
+  }
   // The GD3 tag (`b` from its start): track, author, game as the podcast, date
   function gd3Tags(b) {
     if (b.length < 12 || ascii(b, 0, 4) !== "Gd3 ") return {};
@@ -577,6 +610,7 @@
       if (ascii(b, 0, 4) === "fLaC") info = flacTags(b);
       else if (ascii(b, 0, 4) === "RIFF" && ascii(b, 8, 12) === "WAVE") info = wavTags(b);
       else if (ascii(b, 0, 4) === "Vgm ") info = vgmTags(b);
+      else if (ascii(b, 0, 4) === "MThd") info = midiTags(b);
       else if (/\.(mod|xm|s3m|it|pt3|ts|pt2|stc)$/i.test(name)) info = moduleTags(b, name);
       else {
         const t = id3v2(b);
@@ -636,7 +670,10 @@
   // the way (DecompressionStream). A seek downloads it again from the start: the chips'
   // state at a time is what the commands before it made (the files are small)
   const VGM = /\.vg[mz]$/i;
-  const whole = (url) => TRACKER.test(pathOf(url));
+  // MIDI: the whole file (small; a format 1 file's tracks follow each other), played on a
+  // SoundFont of which the engine asks only the parts its notes need (see wasmAudio)
+  const MIDI = /\.(mid|midi|kar)$/i;
+  const whole = (url) => TRACKER.test(pathOf(url)) || MIDI.test(pathOf(url));
   // the format the engine is told for AY music whose file doesn't say it (audiocore's ay::Format)
   const ayFormat = (url) => (/\.pt2$/i.test(pathOf(url)) ? 1 : /\.stc$/i.test(pathOf(url)) ? 2 : 0);                 // AY music: it depends on the machine it plays as
   // the machines AY music plays as (audiocore's ay::Machine, in its order)
@@ -865,13 +902,40 @@
       post({ t: "end", id: t.id });
       if (t === cur) { fire("progress"); preload(); }
     }
+    // MIDI: the SoundFont's parts a piece asks for ([offset, length] each), downloaded
+    // once and kept for the next pieces, handed to the worklet, then "fonted": it asks again
+    const parts = new Map();
+    async function fontParts(id, ranges) {
+      const font = cfg.fonts[cfg.font];
+      if (!font) { post({ t: "fail", id }); return; }       // no SoundFont: it can't play
+      for (const [at, len] of ranges) {
+        const key = `${cfg.font}:${at}:${len}`;
+        let buf = parts.get(key);
+        for (let tries = 0; !buf; tries++) {
+          try {
+            const res = await getBytes(font.url, at, at + len - 1);
+            if (!res.ok) throw new Error(`HTTP ${res.status}`);
+            buf = await res.arrayBuffer();
+            parts.set(key, buf);
+          } catch (e) {
+            if (!byId(id) || tries >= 5) return;
+            global.console.warn(`textplayer: ${font.url} from byte ${at}: ${e.message}; trying again`);
+            await new Promise((r) => global.setTimeout(r, 1000 * 2 ** tries));
+          }
+        }
+        if (!byId(id)) return;
+        const copy = buf.slice(0);
+        post({ t: "font", id, at, buf: copy }, [copy]);
+      }
+      post({ t: "fonted", id });
+    }
     // gapless: once the current file is downloaded, fetch the next one ahead
     function preload() {
       if (!cfg.gapless || next || !cur || !cur.done) return;
       const url = cfg.next();
       if (!url) return;
       next = track(url, 0);
-      post({ t: "open", id: next.id, trim: 0, kind: next.kind, machine: cfg.machine, format: ayFormat(next.url) });
+      post({ t: "open", id: next.id, trim: 0, kind: next.kind, machine: cfg.machine, format: ayFormat(next.url), font: cfg.font });
       post({ t: "next", id: next.id });
       pump(next, 0);
     }
@@ -1049,7 +1113,7 @@
           post({ t: "play", id: cur.id });
           pump(cur, 0);
         } else if (cur.kind === "mod") {
-          post({ t: "open", id: cur.id, kind: "mod", machine: cfg.machine, format: ayFormat(cur.url) });
+          post({ t: "open", id: cur.id, kind: "mod", machine: cfg.machine, format: ayFormat(cur.url), font: cfg.font });
           if (at) { post({ t: "seek", id: cur.id, at }); cur.seeking = true; }
           post({ t: "play", id: cur.id });
           pump(cur, 0);
@@ -1097,6 +1161,10 @@
           if (t) viewOf(t).queue.push([global.performance.now() + late, m.ev]);
           break;
         }
+        case "need":
+          // MIDI: parts of its SoundFont, downloaded (or from those kept) and handed over
+          if (byId(m.id)) fontParts(m.id, m.ranges);
+          break;
         case "seeked":
           if (cur && m.id === cur.id) { Object.assign(cur, { base: m.at, frames: 0, seeking: false }); fire("timeupdate"); }
           break;
@@ -1160,6 +1228,26 @@
       set ayChip(c) { cfg.chip = c; post({ t: "ay", chip: cfg.chip, stereo: cfg.stereo }); },
       get ayStereo() { return cfg.stereo; },
       set ayStereo(s) { cfg.stereo = s; post({ t: "ay", chip: cfg.chip, stereo: cfg.stereo }); },
+      // the SoundFont MIDI plays on (an index of cfg.fonts): a piece playing starts again
+      // on it at the same place, a preloaded one is loaded again
+      get fonts() { return cfg.fonts; },
+      get midiFont() { return cfg.font; },
+      set midiFont(f) {
+        cfg.font = f;
+        if (next && MIDI.test(pathOf(next.url))) { stop(next); next = null; preload(); }
+        if (cur && MIDI.test(pathOf(cur.url)) && !ended) {
+          const at = cur.base + cur.frames / ctx.sampleRate, file = cur.file;
+          stop(cur);
+          cur = track(cur.url, at);
+          cur.file = file;
+          post({ t: "open", id: cur.id, kind: "mod", font: f });
+          if (at) { post({ t: "seek", id: cur.id, at }); cur.seeking = true; }
+          post({ t: "play", id: cur.id });
+          pump(cur, 0);
+          fire("durationchange");
+          fire("timeupdate");
+        }
+      },
       get ayMachine() { return cfg.machine; },
       set ayMachine(m) {
         const old = MACHINES_RATE[cfg.machine];
@@ -1262,6 +1350,9 @@
       machine: Math.max(0, MACHINES.findIndex((m) => m.id === (readCookie(o.ayMachineCookie) || o.ayMachine))),
       chip: Math.max(0, CHIPS.findIndex((c) => c.id === (readCookie(o.ayChipCookie) || o.ayChip))),
       stereo: Math.max(0, STEREOS.findIndex((x) => x.id === (readCookie(o.ayStereoCookie) || o.ayStereo))),
+      fonts: (o.engine.soundfonts || []).filter((f) => f && f.url),
+      font: Math.max(0, (o.engine.soundfonts || []).filter((f) => f && f.url)
+        .findIndex((f) => f.id === (readCookie(o.soundfontCookie) || o.soundfont))),
       next: () => (cur + 1 < links.length ? links[cur + 1].href : null),
       head: (url, bytes) => learn(url, bytes),
       tags: (url, info) => learn(url, null, info),
@@ -2202,6 +2293,13 @@
       { label: optsText.theme, can: () => spec.on,
         value: () => `‹ ${THEMES[spec.theme].name} ›`,
         change: (back) => specTheme(back) },
+      { label: optsText.font, can: () => "midiFont" in audio && audio.fonts.length > 0,
+        value: () => `‹ ${audio.fonts[audio.midiFont].name || audio.fonts[audio.midiFont].id} ›`,
+        change: (back) => {
+          const n = audio.fonts.length;
+          audio.midiFont = (audio.midiFont + (back ? n - 1 : 1)) % n;
+          writeCookie(o.soundfontCookie, audio.fonts[audio.midiFont].id);
+        } },
       { label: optsText.machine, can: () => "ayMachine" in audio,
         value: () => `‹ ${MACHINES[audio.ayMachine].name} ›`,
         change: () => {

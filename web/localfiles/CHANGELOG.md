@@ -12,6 +12,8 @@ and that this file starts with it.
   INFO or an `id3 ` chunk.
 - VGM (`.vgm`, `.vgz`): in the list, played by the engine; its length and chips from the
   header, its tags from GD3 (a `.vgz` unpacked in the worker).
+- MIDI (`.mid`, `.midi`, `.kar`): in the list (played when the page gives SoundFonts);
+  title and copyright from the first tracks, the length from the engine.
 
 ## 0.3.0
 

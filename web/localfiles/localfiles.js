@@ -21,7 +21,7 @@
   const VERSION = "0.4.0";
 
   // what the player plays
-  const PLAYABLE = /\.(mp3|flac|wav|mod|xm|s3m|it|pt3|ts|pt2|stc|vgm|vgz)$/i;
+  const PLAYABLE = /\.(mp3|flac|wav|mod|xm|s3m|it|pt3|ts|pt2|stc|vgm|vgz|mid|midi|kar)$/i;
 
   // --- the remembered folder (IndexedDB keeps a directory handle) -------------------
   const DB = "localfiles", STORE = "folders", KEY = "folder";
@@ -382,6 +382,37 @@
       }
       return info;
     }
+    // MIDI: read whole (small); the title from the first track's name, the artist from
+    // the copyright, the length from the engine (its tempo map)
+    async function readMidi(file, length) {
+      if (file.size > MODULE_MAX) return {};
+      const b = new Uint8Array(await file.arrayBuffer());
+      if (ascii(b, 0, 4) !== "MThd") return {};
+      const be = (i, n) => { let v = 0; for (let k = 0; k < n; k++) v = v * 256 + (b[i + k] || 0); return v; };
+      const tracks = be(10, 2), info = { column: "MIDI", format: `MIDI  format ${be(8, 2)}  ${tracks} track${tracks === 1 ? "" : "s"}` };
+      let at = 8 + be(4, 4);
+      for (let t = 0; t < Math.min(tracks, 2) && ascii(b, at, at + 4) === "MTrk"; t++) {
+        const end = Math.min(b.length, at + 8 + be(at + 4, 4));
+        let p = at + 8, status = 0;
+        const vlq = () => { let v = 0; for (let k = 0; k < 4 && p < end; k++) { const c = b[p++]; v = v * 128 + (c & 127); if (!(c & 128)) break; } return v; };
+        while (p < end) {
+          vlq();
+          const c = b[p];
+          if (c === 0xff) {
+            const kind = b[p + 1]; p += 2;
+            const n = vlq(), s = text8(b, p, p + n).split("\u0000")[0];
+            if (kind === 3 && t === 0 && !info.title && s) info.title = s;
+            if (kind === 2 && !info.artist && s) info.artist = s;
+            p += n;
+            if (kind === 0x2f) break;
+          } else if (c === 0xf0 || c === 0xf7) { p++; p += vlq(); }
+          else { if (c & 0x80) { status = c; p++; } p += (status & 0xe0) === 0xc0 ? 1 : 2; }
+        }
+        at = end;
+      }
+      info.secs = length ? await length(b, file.name) : null;
+      return info;
+    }
     let length = null;
     // A file's tags, length and format; `wasm`: the engine's URL (module lengths).
     async function read(file, wasm) {
@@ -389,6 +420,7 @@
       if (/\.flac$/i.test(file.name)) return readFlac(file);
       if (/\.wav$/i.test(file.name)) return readWav(file);
       if (/\.vg[mz]$/i.test(file.name)) return readVgm(file);
+      if (/\.(mid|midi|kar)$/i.test(file.name)) return readMidi(file, length);
       return MODULE.test(file.name) || AY.test(file.name) ? readModule(file, length) : readMp3(file);
     }
     return { read };

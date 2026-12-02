@@ -98,7 +98,9 @@ STREAMINFO и Vorbis comment у FLAC, `fmt ` и LIST INFO (или чанк `id3 
 | `ayChipCookie` | `"tp_ay_chip"` | cookie, в которой запоминается выбор в настройках |
 | `ayStereo` | `"abc"` | места каналов слева / в центре / справа: `abc`, `acb` или `mono` |
 | `ayStereoCookie` | `"tp_ay_stereo"` | cookie, в которой запоминается выбор в настройках |
-| `engine`       | `null`                  | `{ wasm, worklet, silence }`: адреса `audiocore.wasm`, `worklet.js` и беззвучного аудиофайла не короче 5 с — движок на WebAssembly (см. ниже) |
+| `engine`       | `null`                  | `{ wasm, worklet, silence, soundfonts }`: адреса `audiocore.wasm`, `worklet.js` и беззвучного аудиофайла не короче 5 с — движок на WebAssembly (см. ниже); `soundfonts`: `[{ id, name, url }]` — SoundFont'ы, на которых может звучать MIDI (сервер должен отвечать на Range) |
+| `soundfont` | `""` | с движком: SoundFont для MIDI, `id` из `engine.soundfonts` (`""` — первый) |
+| `soundfontCookie` | `"tp_soundfont"` | cookie, в которой запоминается выбор в настройках |
 | `gapless`      | `true`                  | с движком: следующий трек начинается сразу за текущим, без паузы |
 | `gaplessCookie` | `"tp_gapless"`         | cookie, в которой на год запоминается выбор в настройках (`O`); важнее `gapless` |
 | `artwork`      | `""`                    | адрес картинки к треку в системном «Исполняется» |
@@ -168,6 +170,11 @@ AY на 1,75 МГц) или Spectrum 128 (50 Гц, 1,7734 МГц; по умол�
 2,4 %, высота — на четверть полутона. «Чип AY» выбирает AY-3-8910 или YM2149 (у него
 огибающая в 32 ступени — плавнее), «Стерео AY» — места каналов (ABC, ACB,
 моно); то и другое меняется прямо во время игры.
+
+И **MIDI** (`.mid`, `.midi`, `.kar`) на SoundFont, который посетитель выбирает в настройках:
+файл качается целиком (он маленький), а из SoundFont'а (десятки и сотни МБ) — только
+нужные его нотам части: заголовок, таблицы пресетов, потом сэмплы, по Range, и они
+остаются для следующих треков. Без `engine.soundfonts` MIDI-файл пропускается.
 
 И **VGM** для чипов OPL (`.vgm`, `.vgz`): YMF262 (OPL3), YM3812 (OPL2), YM3526 (OPL), на
 порте ymfm в audiocore; играет по мере загрузки, кусками, как FLAC (`.vgz` по дороге

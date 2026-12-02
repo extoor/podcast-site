@@ -21,6 +21,11 @@ node utils/player-test.mjs path/to/folder --port 8090
 пробрасывается на мак (вкладка Ports). Движку нужен защищённый контекст: `localhost` —
 такой, а простой `http://<хост>:8088` — нет, там плеер откатится на `<audio>`.
 
+MIDI нужны SoundFont'ы: файлы `.sf2` — в `build/soundfonts/` (не в git), страница
+предлагает каждый в настройках плеера. Два, что берёт сайт: GeneralUser GS
+(github.com/mrbumpy409/GeneralUser-GS, `GeneralUser-GS.sf2`) и FluidR3_GM (в
+`fluid-soundfont_3.1.orig.tar.gz` из пула Debian, `pool/main/f/fluid-soundfont/`).
+
 ## banner-svg.py: баннер сайта в SVG
 
 Рисует баннер пиксельным шрифтом сайта («COSMIC / RADIO», «TRACKER / MUSIC» и другие)

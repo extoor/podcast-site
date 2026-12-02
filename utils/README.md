@@ -22,6 +22,11 @@ forwarded to the Mac by itself (the Ports tab). The engine needs a secure contex
 `localhost` is one, a plain `http://<host>:8088` is not, and there the player falls
 back to `<audio>`.
 
+MIDI needs SoundFonts: put `.sf2` files into `build/soundfonts/` (not in git), the page
+offers each one in the player's options. The two the site uses: GeneralUser GS
+(github.com/mrbumpy409/GeneralUser-GS, `GeneralUser-GS.sf2`) and FluidR3_GM (in
+`fluid-soundfont_3.1.orig.tar.gz` from Debian's pool, `pool/main/f/fluid-soundfont/`).
+
 ## banner-svg.py: the site banner as SVG
 
 Draws a banner in the pixel font of the site («COSMIC / RADIO», «TRACKER / MUSIC» and

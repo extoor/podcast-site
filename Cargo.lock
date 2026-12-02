@@ -20,6 +20,7 @@ version = "0.8.0"
 dependencies = [
  "claxon",
  "nanomp3",
+ "rustysynth",
  "xmrs",
  "xmrsplayer",
 ]
@@ -206,9 +207,9 @@ checksum = "0df1044d4a29bc6db30e653b263b80599bcb4f15c0c0e2c61f9ac32f71d58de3"
 
 [[package]]
 name = "pin-project-lite"
-version = "0.2.18"
+version = "0.2.19"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "c938015719552d665fd0553b90d96cd7ff58e83e4c061ca99e6bb78865a72752"
+checksum = "f120c8d5021b34abd2f2ffd7ee96687cbcd6c54a3e68d86b6169f4a5cd480ffe"
 
 [[package]]
 name = "podscan"
@@ -241,6 +242,11 @@ checksum = "1fbf4db142a473a8d80c26bbf18454ed458bf8d26c8219c331daecfdbd079001"
 dependencies = [
  "proc-macro2",
 ]
+
+[[package]]
+name = "rustysynth"
+version = "1.3.8"
+source = "git+https://github.com/extoor/rustysynth?rev=8aa60afb3c14be0fd53d3ef40ef44a7ff8b72a45#8aa60afb3c14be0fd53d3ef40ef44a7ff8b72a45"
 
 [[package]]
 name = "serde"

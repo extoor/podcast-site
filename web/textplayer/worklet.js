@@ -18,12 +18,16 @@
  * Messages from the page: { t: "open", id, trim, kind, machine, format }, { t: "data", id, buf },
  * { t: "end", id }, { t: "play", id }, { t: "next", id }, { t: "drop", id },
  * { t: "seek", id, at } (modules), { t: "pause" }, { t: "resume" }, { t: "gapless", on },
+ * { t: "font", id, at, buf } and { t: "fonted", id } (MIDI: parts of its SoundFont, `font`
+ * in "open" the page's number of it, then the parts asked for are all in; { t: "fail", id }
+ * when it has none),
  * { t: "ay", chip, stereo } (AY music: 0 AY / 1 YM; 0 ABC, 1 ACB, 2 mono;
  * at once, also for what is playing).
  * To the page: { t: "format", id, rate, total, bitrate, start, padding } (FLAC and WAV
  * also `seek`, `block`),
  * { t: "time", id, frames, pending, nextId, nextPending }, { t: "waiting", id },
- * { t: "seeked", id, at }, { t: "error", id }, { t: "ended", id, next };
+ * { t: "seeked", id, at }, { t: "error", id }, { t: "ended", id, next },
+ * { t: "need", id, ranges } (MIDI: the SoundFont's parts, [offset, length] each);
  * for a module's tracker views { t: "patterns", id, buf } once (MOD, XM: the patterns as
  * audiocore's bytes) and { t: "rows", id, ev } as it plays (the rows and ticks just
  * rendered, audiocore's event words).
@@ -77,7 +81,7 @@ class TextPlayerProcessor extends AudioWorkletProcessor {
         if (flac && m.skip) w.flac_skip(h, m.skip);
         // frames: output frames played (context rate); pos/prev: the resampler
         this.streams.set(m.id, { id: m.id, mod, flac, h, frames: 0, rate: 0, told: false, pos: 0, prev: [0, 0], cur: [0, 0],
-          parts: [], size: 0, failed: false, seekTo: -1, machine: m.machine | 0, format: m.format | 0,
+          parts: [], size: 0, failed: false, seekTo: -1, machine: m.machine | 0, format: m.format | 0, font: m.font | 0,
           seek: !!m.seek, skip: m.skip || 0 });
         break;
       }
@@ -95,6 +99,19 @@ class TextPlayerProcessor extends AudioWorkletProcessor {
         if (st && st.mod) this.load(st);
         else if (st && st.flac) w.flac_finish(st.h);
         else if (st) w.mp3_finish(st.h);
+        break;
+      case "font":
+        if (st && st.mod && st.h >= 0 && this.w.midi_give) {
+          this.input(new Uint8Array(m.buf));
+          this.w.midi_give(st.h, m.at, m.buf.byteLength);
+        }
+        break;
+      case "fonted":
+        if (st && st.mod) this.need(st);
+        break;
+      case "fail":
+        // the page can't give what it needs (MIDI without a SoundFont): it ends
+        if (st) { st.failed = true; this.port.postMessage({ t: "error", id: st.id }); }
         break;
       case "seek":
         if (st && st.mod) {
@@ -139,6 +156,7 @@ class TextPlayerProcessor extends AudioWorkletProcessor {
     this.input(bytes);
     if (w.ay_machine) w.ay_machine(st.machine);     // for AY music: the machine it plays as
     if (w.ay_format) w.ay_format(st.format);        // and its format (PT2, STC: by the name)
+    if (w.midi_font) w.midi_font(st.font);          // MIDI: the SoundFont it plays on
     const h = w.mod_new(bytes.length, sampleRate);
     if ((h >>> 0) === 0xffffffff) {            // u32::MAX: not a module (an i32 in JS)
       st.failed = true;
@@ -160,6 +178,19 @@ class TextPlayerProcessor extends AudioWorkletProcessor {
       this.port.postMessage({ t: "patterns", id: st.id, buf }, [buf]);
     }
     if (st.seekTo >= 0) this.seek(st, st.seekTo);
+    this.need(st);
+  }
+
+  // MIDI: the parts of its SoundFont it still needs, asked of the page (none: it plays)
+  need(st) {
+    const w = this.w;
+    if (!w.midi_need || st.h < 0) return;
+    const n = w.midi_need(st.h);
+    if (!n) return;
+    const words = new Uint32Array(w.memory.buffer, w.words_buffer(), 2 * n);
+    const ranges = [];
+    for (let i = 0; i < n; i++) ranges.push([words[2 * i], words[2 * i + 1]]);
+    this.port.postMessage({ t: "need", id: st.id, ranges });
   }
 
   seek(st, at) {

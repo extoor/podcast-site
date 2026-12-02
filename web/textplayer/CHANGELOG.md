@@ -15,7 +15,13 @@ CI checks that every change to the file bumps it and that this file has an entry
   seek downloads the file again from its start: the engine runs the commands before the
   time without sound (the files are small). Its tags from GD3
   (track, author, game as the podcast, date), the chips in the format line.
-- About: WAV and VGM in the engine's formats, ymfm inside.
+- MIDI (`.mid`, `.midi`, `.kar`) through the engine on a SoundFont: `engine.soundfonts`
+  lists them, the option "MIDI SoundFont" (`soundfont`, cookie `tp_soundfont`) picks one,
+  and a piece playing goes on on the new one from where it was. The file whole; of the
+  SoundFont only the parts the engine asks for (head, preset tables, the samples its
+  notes sound), by Range, kept for the next pieces. Tags: the first track's name, the
+  copyright. Without a SoundFont a MIDI file is skipped.
+- About: WAV, VGM and MIDI in the engine's formats; ymfm, rustysynth and the SoundFonts.
 - No click on a switch, a seek, a pause or a stall: where the sound breaks off, the
   worklet takes its last level down to zero over 256 frames (~5 ms) and brings what
   follows up from zero over as many. A gapless change of tracks stays sample-exact.

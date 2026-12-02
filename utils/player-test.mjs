@@ -31,10 +31,15 @@ if (built.status !== 0) process.exit(built.status || 1);
 const wasm = path.join(root, "target/wasm32-unknown-unknown/release/audiocore.wasm");
 
 // what the player plays (textplayer.js: MP3, FLAC, WAV and the engine's modules)
-const PLAYABLE = /\.(mp3|flac|wav|mod|xm|s3m|it|pt3|ts|pt2|stc|vgm|vgz)$/i;
+const PLAYABLE = /\.(mp3|flac|wav|mod|xm|s3m|it|pt3|ts|pt2|stc|vgm|vgz|mid|midi|kar)$/i;
 const TYPES = { html: "text/html; charset=utf-8", js: "text/javascript", wasm: "application/wasm", mp3: "audio/mpeg",
   css: "text/css", woff2: "font/woff2", ttf: "font/ttf" };
 const fontsDir = path.join(root, "sitegen/fonts");
+// SoundFonts for MIDI: build/soundfonts/*.sf2 (not in git: see utils/README.md), the
+// player asks for their parts by Range
+const sfDir = path.join(root, "build/soundfonts");
+const soundfonts = () => (fs.existsSync(sfDir) ? fs.readdirSync(sfDir).filter((n) => /\.sf2$/i.test(n)).sort() : [])
+  .map((n) => ({ id: n.replace(/\.sf2$/i, ""), name: n.replace(/\.sf2$/i, ""), url: `/soundfonts/${encodeURIComponent(n)}` }));
 // sitegen's stylesheet: `url(<name>)` is a file of sitegen/fonts (.woff2, or .ttf)
 const fontsCss = () => fs.readFileSync(path.join(fontsDir, "fonts.css"), "utf8").replace(/url\(([\w-]+)\)/g,
   (_, n) => `url(/fonts/${fs.existsSync(path.join(fontsDir, `${n}.woff2`)) ? `${n}.woff2` : `${n}.ttf`})`);
@@ -67,7 +72,7 @@ ${rows}
 </ul>
 <script src="/textplayer.js"></script>
 <script>
-  TextPlayer.attach({ links: "li a", engine: { wasm: "/audiocore.wasm", worklet: "/worklet.js" } });
+  TextPlayer.attach({ links: "li a", engine: { wasm: "/audiocore.wasm", worklet: "/worklet.js", soundfonts: ${JSON.stringify(soundfonts())} } });
 </script>`;
 }
 
@@ -102,6 +107,8 @@ http.createServer((req, res) => {
     send(req, res, path.join(fontsDir, p.slice(7)), TYPES[p.split(".").pop()]);
   } else if (p === "/textplayer.js" || p === "/worklet.js") {
     send(req, res, path.join(root, "web/textplayer", p), TYPES.js);
+  } else if (p.startsWith("/soundfonts/") && /^[\w.-]+\.sf2$/i.test(p.slice(12)) && fs.existsSync(path.join(sfDir, p.slice(12)))) {
+    send(req, res, path.join(sfDir, p.slice(12)));
   } else if (p === "/audiocore.wasm") {
     send(req, res, wasm, TYPES.wasm);
   } else if (p.startsWith("/files/") && !p.slice(7).includes("/") && fs.existsSync(path.join(dir, p.slice(7)))) {
