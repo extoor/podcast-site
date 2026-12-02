@@ -2,6 +2,19 @@
 
 **English** | [Русский](README.ru.md)
 
+<p align="center"><picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/banner-transparent.svg">
+  <img src="docs/banner.svg" alt="COSMIC RADIO" width="600">
+</picture></p>
+
+<p align="center">
+  <a href="https://github.com/extoor/podcast-site/actions/workflows/ci.yml?query=branch%3Amain"><img src="https://github.com/extoor/podcast-site/actions/workflows/ci.yml/badge.svg?branch=main" alt="CI"></a>
+  <a href="https://github.com/extoor/podcast-site/actions/workflows/images.yml?query=branch%3Amain"><img src="https://github.com/extoor/podcast-site/actions/workflows/images.yml/badge.svg?branch=main" alt="Docker images"></a>
+  <a href="LICENSE"><img src="https://img.shields.io/badge/license-MIT-blue" alt="License: MIT"></a>
+  <img src="https://img.shields.io/badge/Rust-stable-orange?logo=rust" alt="Rust">
+  <img src="https://img.shields.io/badge/protocols-Gopher%20%7C%20HTTPS-8a2be2" alt="Gopher | HTTPS">
+</p>
+
 A small podcast catalog served over two protocols at once, **Gopher** and **HTTP(S)**.
 The catalog is built from a directory of MP3 files (and tracker modules: MOD, XM, S3M,
 IT): one scan, then static menus,
