@@ -2,6 +2,19 @@
 
 [English](README.md) | **Русский**
 
+<p align="center"><picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/banner-transparent.svg">
+  <img src="docs/banner.svg" alt="COSMIC RADIO" width="600">
+</picture></p>
+
+<p align="center">
+  <a href="https://github.com/extoor/podcast-site/actions/workflows/ci.yml?query=branch%3Amain"><img src="https://github.com/extoor/podcast-site/actions/workflows/ci.yml/badge.svg?branch=main" alt="Проверки"></a>
+  <a href="https://github.com/extoor/podcast-site/actions/workflows/images.yml?query=branch%3Amain"><img src="https://github.com/extoor/podcast-site/actions/workflows/images.yml/badge.svg?branch=main" alt="Docker-образы"></a>
+  <a href="LICENSE"><img src="https://img.shields.io/badge/license-MIT-blue" alt="Лицензия: MIT"></a>
+  <img src="https://img.shields.io/badge/Rust-stable-orange?logo=rust" alt="Rust">
+  <img src="https://img.shields.io/badge/protocols-Gopher%20%7C%20HTTPS-8a2be2" alt="Gopher | HTTPS">
+</p>
+
 Небольшой каталог подкастов, доступный сразу по двум протоколам: **Gopher** и **HTTP(S)**.
 Каталог строится из папки с MP3-файлами (и трекерными модулями: MOD, XM, S3M, IT):
 один раз сканируем, получаем готовые меню,
