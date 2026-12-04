@@ -31,6 +31,10 @@
   в `ci.yml`; Dependabot шлёт PR в `beta`). Порядок работы: рабочая ветка → слияние в `beta`
   (напрямую, это выпуск на beta) → PR `beta` → `main`: `gh pr create --base main --head beta`,
   `gh pr merge --merge --auto` (merge, не squash: иначе история `beta` и `main` разойдётся).
+  Перед PR — влить `main` в `beta` (`git fetch github`, `git merge github/main`, push `beta`):
+  каждое слияние PR оставляет в `main` merge-коммит от GitHub (committer `GitHub`, его подпись),
+  которого нет в `beta`, а ruleset требует актуальную ветку (strict) — без этого PR висит
+  в `BEHIND` и автослияние не срабатывает. Файлы такое слияние не меняет.
   В настройках репозитория «Automatically delete head branches» выключено: иначе GitHub
   удаляет `beta` после слияния PR, и Argo CD беты теряет ветку (`revision not found`).
   Коммиты — редко, связанные правки одним коммитом, и только после вопроса «сделать коммит?»;

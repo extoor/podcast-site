@@ -91,6 +91,119 @@ kubectl create namespace podcasts
 kubectl -n podcasts create secret generic podcast-site-rclone --from-file=configData=rclone.conf
 ```
 
+### A read-only S3 user for the site
+
+Don't give the Secret your own (or the storage's admin) key: the site only reads, so give it
+a user of its own that can read just the libraries it mounts. The read-only mount guards the
+pod; the policy also guards against a leaked Secret. Keep the policy and the config with that
+user's key in `deploy/local/` (ignored by git), for example `deploy/local/s3-read-policy.json`
+and `deploy/local/rclone.conf`.
+
+**1. The prefixes in the bucket.** With `crypt` and `directory_name_encryption = true` the
+names in the bucket are encrypted. Standard name encryption is deterministic, so the
+encrypted prefixes can be computed offline with the same keys:
+
+```sh
+rclone cryptdecode --reverse crypt: <path>/Podcasts <path>/Trackers <path>/AY
+# <path>/Podcasts    <enc-path>/<enc-podcasts>
+# ...
+```
+
+The S3 keys are these prefixes under the `crypt` section's `remote`
+(`remote = <s3-remote>:<bucket>` → bucket `<bucket>`; with `<s3-remote>:<bucket>/<dir>`,
+put `<dir>/` in front). Without `crypt`, take the plain paths.
+
+**2. The policy** (`deploy/local/s3-read-policy.json`): list and read only under these
+prefixes, nothing else. One pair per library (the prefix itself — rclone checks it with
+HEAD — and everything under it):
+
+```json
+{
+  "Version": "2012-10-17",
+  "Statement": [
+    { "Effect": "Allow", "Action": ["s3:GetBucketLocation"],
+      "Resource": ["arn:aws:s3:::<bucket>"] },
+    { "Effect": "Allow", "Action": ["s3:ListBucket"],
+      "Resource": ["arn:aws:s3:::<bucket>"],
+      "Condition": { "StringLike": { "s3:prefix": [
+        "<enc-path>/<enc-podcasts>", "<enc-path>/<enc-podcasts>/*",
+        "<enc-path>/<enc-trackers>", "<enc-path>/<enc-trackers>/*",
+        "<enc-path>/<enc-ay>",       "<enc-path>/<enc-ay>/*" ] } } },
+    { "Effect": "Allow", "Action": ["s3:GetObject"],
+      "Resource": [
+        "arn:aws:s3:::<bucket>/<enc-path>/<enc-podcasts>", "arn:aws:s3:::<bucket>/<enc-path>/<enc-podcasts>/*",
+        "arn:aws:s3:::<bucket>/<enc-path>/<enc-trackers>", "arn:aws:s3:::<bucket>/<enc-path>/<enc-trackers>/*",
+        "arn:aws:s3:::<bucket>/<enc-path>/<enc-ay>",       "arn:aws:s3:::<bucket>/<enc-path>/<enc-ay>/*" ] }
+  ]
+}
+```
+
+Check it parses: `python3 -m json.tool deploy/local/s3-read-policy.json`.
+
+**3. The user** (MinIO, `mc` with an admin key; `<alias>` — the storage's alias). Older
+`mc` releases (2020) spell two commands differently, shown on the right:
+
+```sh
+umask 077
+SECRET=$(openssl rand -base64 48 | tr -dc 'A-Za-z0-9' | cut -c1-40)
+mc admin policy create <alias> podcast-site-read deploy/local/s3-read-policy.json   # old: policy add
+mc admin user add <alias> podcast-site "$SECRET"
+mc admin policy attach <alias> podcast-site-read --user podcast-site               # old: policy set ... user=podcast-site
+mc admin user info <alias> podcast-site
+```
+
+Give the admin key to `mc alias set` / `mc config host add` (old) rather than an
+`MC_HOST_<alias>` URL: a secret with `+` or `/` breaks in the URL. Other S3 storages take
+the same policy JSON (AWS IAM, Ceph RGW, Garage has its own per-bucket keys).
+
+**4. The config for the Secret** (`deploy/local/rclone.conf`): your `crypt` section as is,
+and the S3 remote with the new key:
+
+```ini
+[<s3-remote>]
+type = s3
+provider = Minio
+env_auth = false
+access_key_id = podcast-site
+secret_access_key = <secret>
+endpoint = https://s3.example.org
+
+[crypt]
+type = crypt
+remote = <s3-remote>:<bucket>
+filename_encryption = standard
+directory_name_encryption = true
+password = <as in your config>
+password2 = <as in your config>
+```
+
+**5. Check it before the cluster** — reads work, everything else is denied:
+
+```sh
+R="rclone --config deploy/local/rclone.conf --retries 1 --low-level-retries 1"
+$R lsf -R --files-only crypt:<path>/Podcasts | wc -l   # the same count as with your own key
+$R lsf crypt:<path>                                     # AccessDenied
+$R lsf <s3-remote>:                                     # AccessDenied (no bucket list)
+```
+
+(In zsh a command in a variable isn't split into words: use an array, `R=(rclone --config …)`
+and `"${R[@]}"`.)
+
+**6. Replace the Secret and remount.** The driver reads the Secret only when it mounts, so
+restart the pods that use the volumes (in beta — the same with `-n podcasts-beta`, without
+gopherd):
+
+```sh
+kubectl -n podcasts create secret generic podcast-site-rclone \
+  --from-file=configData=deploy/local/rclone.conf --dry-run=client -o yaml | kubectl apply -f -
+kubectl -n podcasts rollout restart deploy/podcast-site-web deploy/podcast-site-gopherd
+kubectl -n podcasts create job --from=cronjob/podcast-site-generator podcast-site-build-now
+kubectl -n podcasts logs -f job/podcast-site-build-now
+```
+
+The scan must find as many files as before. If the site used an admin key until now, rotate
+that key afterwards: it has been in the cluster's Secrets.
+
 ## 3. Install
 
 ```sh
