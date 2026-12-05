@@ -152,7 +152,7 @@
    кадра — события `REGS`); у каждого вида музыки свой выбор режима — cookie
    `tp_visualizer_tracker` (по умолчанию `channels`), `tp_visualizer_ay` (`piano`), у MP3 —
    `tp_visualizer`. Паттерны AY — `audiocore/src/aypattern.rs` (как в Vortex Tracker; PT3 —
-   из потоков каналов, как их читает плеер, PT2/STC — из `rows`; kind 3 в байтах для
+   из потоков каналов, как их читает плеер, PT2/STC/STP — из `rows`; kind 3 в байтах для
    страницы). Паттерны —
    свой разбор MOD/XM с исходными кодами эффектов (`audiocore/src/pattern.rs`: xmrs хранит
    эффекты типизированными), события строк и тиков — наблюдатель xmrsplayer (`Recorder` в
@@ -171,11 +171,15 @@
    `tp_ay_stereo`, `ay_stereo`) меняются на лету, и у играющего трека; `mod_new` пробует PT3 первым (xmrs
    принимает почти всё за MOD). Тест `audiocore/tests/ay.rs` (`AUDIOCORE_AY`, длительности
    zxart.ee: 12 файлов, 6 TurboSound — до сотой секунды). podscan: `.pt3`, название и
-   автор из заголовка, длительность на Spectrum 128, формат `PT3` / `PT3 TS`. PT2 и STC —
-   `audiocore/src/pt2.rs`, `stc.rs` на общей построчной части `rows.rs` (свои, по описаниям
+   автор из заголовка, длительность на Spectrum 128, формат `PT3` / `PT3 TS`. PT2, STC и STP —
+   `audiocore/src/pt2.rs`, `stc.rs`, `stp.rs` на общей построчной части `rows.rs` (свои, по описаниям
    форматов: ZXTune — LGPL, код не берём); формат — по расширению (`ay::Format`, в wasm —
    `ay_format`, в worklet — `format` в `open`): у них нет подписи, а xmrs принимает всё за MOD;
-   длительности 16 файлов zxart — до сотой; `.ts` — тоже PT3. Медиатеки: папка без файлов, но
+   длительности 16 файлов zxart — до сотой; `.ts` — тоже PT3. Сверка AY-форматов — покадрово
+   по регистрам с дампами ZXTune (`zxtune123 --convert mode=psg`; тест `matches_psg_dumps`,
+   `AUDIOCORE_AY_PSG` — список или папка с `<файл>.psg` рядом; наши регистры — пример `ay_regs`):
+   STP, PT2 — все файлы медиатеки совпадают, PT3 — 447 из 452, STC — 145 из 146; новый формат готов, когда совпадает так же. STP (KSA) — по описанию формата и
+   дизассемблеру плеера KSA; как ZXTune, команда орнамента и сэмпла начинает его заново. Медиатеки: папка без файлов, но
    с подпапками (сборник) — каждая подпапка отдельной папкой сайта, без исполнителя.
    VGM для OPL/OPL2/OPL3 — `audiocore/src/vgm.rs` на `src/fm/` (перенос ymfm на Rust, BSD-3-Clause,
    копия `extoor/ymfm`; побитово как C++ ymfm — тест `matches_ymfm_bit_for_bit`,
@@ -193,7 +197,7 @@
    rustysynth), страница качает (Range) и хранит для следующих треков, `midi_give` отдаёт,
    из них собирается маленький SoundFont; опция «MIDI SoundFont» (`engine.soundfonts`,
    cookie `tp_soundfont`); сверено с FluidSynth (огибающая 0,98–0,99, октавы ~1 дБ).
-   Дальше в ветке `trackers`: ASC, STP, SQT и др.
+   Дальше в ветке `trackers`: ST3, PT1, SQT, ASC и др.
    Исключение — иконки сайта: `sitegen` сам рисует «FM» шрифтом баннера с радугой и тенью
    (`sitegen/src/icon.rs`, свой PNG/ICO: построчные фильтры PNG и zlib через flate2, ~1 КБ на иконку): `favicon.ico` (16/32/48),
    `icon-192.png`, `apple-touch-icon.png` (180, с полями под скругление); CSP — `img-src 'self'`.

@@ -7,6 +7,8 @@ CI checks that every change to the file bumps it and that this file has an entry
 
 ## 0.13.0
 
+- Sound Tracker Pro (`.stp`) through the engine, as the other AY music: the format told
+  by the name, the name of a KSA compilation from its header.
 - WAV through the engine, the FLAC way: downloaded in chunks a few minutes ahead (never
   the whole file at once), playing from the first one, the next file fetched ahead
   (gapless); a seek asks for the file's head and the bytes from that very frame.

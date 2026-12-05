@@ -10,7 +10,7 @@
  * file's start; after a seek `at`, the seconds it plays from), decoded as the bytes
  * come, or a tracker
  * module, `kind: "mod"` (MOD,
- * XM, S3M, IT, and AY music: PT3, TurboSound too, PT2 and STC (`format` 1, 2, from the
+ * XM, S3M, IT, and AY music: PT3, TurboSound too, PT2, STC and STP (`format` 1, 2, 3, from the
  * file's name), as on the machine `machine`, 0
  * Pentagon or 1 Spectrum 128; loaded once the whole file is in, rendered at the
  * context's rate, seeks within the stream).
@@ -155,7 +155,7 @@ class TextPlayerProcessor extends AudioWorkletProcessor {
     st.parts = [];
     this.input(bytes);
     if (w.ay_machine) w.ay_machine(st.machine);     // for AY music: the machine it plays as
-    if (w.ay_format) w.ay_format(st.format);        // and its format (PT2, STC: by the name)
+    if (w.ay_format) w.ay_format(st.format);        // and its format (PT2, STC, STP: by the name)
     if (w.midi_font) w.midi_font(st.font);          // MIDI: the SoundFont it plays on
     const h = w.mod_new(bytes.length, sampleRate);
     if ((h >>> 0) === 0xffffffff) {            // u32::MAX: not a module (an i32 in JS)

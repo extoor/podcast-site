@@ -13,7 +13,7 @@ the site's `local/` section. The folder is read in the browser; nothing is uploa
   forgets the folder (the next visit doesn't open it). The page's notes (`hints`) are
   hidden while a folder is open.
 - **The list**: every playable file of the folder and its subfolders (MP3, FLAC, WAV, MOD, XM,
-  S3M, IT, PT3/TS, PT2, STC, VGM/VGZ, MIDI) as a tree: at each level the folder's own files first, then
+  S3M, IT, PT3/TS, PT2, STC, STP, VGM/VGZ, MIDI) as a tree: at each level the folder's own files first, then
   its subfolders, each a closed header (`▸ NAME/ (tracks)`) that a click or Enter opens
   (`▾`), → and ← with [keynav](../keynav/keynav.js) (it moves only through what is
   shown). The tracks are numbered and played in the tree's order; a closed folder opens

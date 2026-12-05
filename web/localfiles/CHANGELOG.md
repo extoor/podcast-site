@@ -7,6 +7,8 @@ and that this file starts with it.
 
 ## 0.4.0
 
+- Sound Tracker Pro (`.stp`): in the list, played by the engine; the name of a KSA
+  compilation from its header, the length from the engine.
 - WAV (`.wav`): in the list, played by the engine; its format, rate, bits, channels and
   length from the `fmt ` and `data` chunks (the samples not read), its tags from LIST
   INFO or an `id3 ` chunk.
