@@ -9,6 +9,8 @@ The Helm chart `deploy/helm/podcast-site` deploys everything:
   through the `redirect-scheme` middleware; `websecure` has none) and the playlists' base
   URL all come from it;
 - `generator` is a CronJob (`generator.schedule`) plus a Job after every install/upgrade;
+  a finished generator Job is deleted after `generator.ttlSecondsAfterFinished` (a day by
+  default), so one failed run does not leave a failed-Job alert firing for days;
   the built site lives on a ReadWriteOnce PVC (`site.storageClass`, `openebs-hostpath` by
   default), so the chart keeps every pod of the release on one node (`podAffinity`). With a
   node-local class the site is down while that node is; with a replicated one (OpenEBS

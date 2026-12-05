@@ -89,6 +89,10 @@ generator:
   runOnInstall: true
   # podcasts.toml to use instead of the one in the image (contents, not a path).
   rules: ""
+  # Delete a finished generator Job (and its pod) this long after it ends. Without it a failed
+  # run stays until two newer ones fail (failedJobsHistoryLimit), so an alert on failed Jobs
+  # (KubeJobFailed) keeps firing for days after one bad run. 0 or empty: keep them.
+  ttlSecondsAfterFinished: 86400
   resources:
     requests: { cpu: 50m, memory: 64Mi }
     limits: { memory: 256Mi }
