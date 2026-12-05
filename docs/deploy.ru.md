@@ -8,6 +8,17 @@
   `Certificate` cert-manager, оба `IngressRoute` Traefik (`web`, порт 80, перенаправляет на
   HTTPS через middleware `redirect-scheme`; у `websecure` middleware нет) и базовый адрес
   в плейлистах;
+- `app.enabled: true` (по умолчанию выключено) заменяет генератор приложением сайта
+  `siteapp` (в образе generator): Deployment, который собирает сайт при запуске и каждые
+  `app.rescanHours` и отдаёт страницы из памяти; веб передаёт ему запросы страниц. Страницы
+  те же: это первый шаг к динамическому сайту (вход, админка);
+- с `app.auth.enabled: true` приложение пускает через Google (любой аккаунт Google) и
+  отдаёт страницы админки (`/admin`: пользователи, блокировка) адресам из `SITE_ADMINS`.
+  OAuth-клиент (Google Cloud Console, «Web application», redirect URI
+  `https://<domain>/auth/google/callback`) и администраторы — в Secret, созданном вне чарта
+  (`app.auth.secretName`, ключи `GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET`, `SITE_ADMINS`; без
+  него `helm install`/`upgrade` останавливается); приложение тогда ходит к Google по HTTPS
+  (его NetworkPolicy разрешает 443 на публичные адреса);
 - `generator` — CronJob (`generator.schedule`) и Job после каждой установки/обновления;
   законченный Job генератора удаляется через `generator.ttlSecondsAfterFinished` (по умолчанию
   сутки), чтобы одно неудачное выполнение не оставляло алерт об упавшем Job на несколько дней;

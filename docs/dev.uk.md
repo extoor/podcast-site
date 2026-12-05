@@ -163,6 +163,19 @@ MP3 грає через `<audio>`, а модулі не грають зовсі�
 зміни `audiocore` або worklet. У gopherd і Caddy ті самі типові шляхи
 (`/media/podcasts`, `/media/trackers`, `/media/ay`).
 
+Сайт як застосунок замість статичних сторінок: `cargo run --release -p siteapp -- --scan
+--base-url http://<host>:8080 --gopher-host <host> --engine <wasm>` приймає параметри sitegen
+і ще `--listen` (типово `127.0.0.1:8082`), `--health` (`127.0.0.1:8083`, `GET /health`) та
+`--rescan <години>` (6; 0 — лише під час запуску); `kill -HUP` перезбирає одразу. Caddy
+передає йому сторінки з `PAGES=app` (`APP_UPSTREAM`, типово `127.0.0.1:8082`); решту
+віддає, як і раніше.
+
+Вхід у розробці: передайте `--public-url http://localhost:8080` (Google приймає звичайний HTTP
+лише для `localhost`: відкривайте сайт через переадресацію порту, а не за іменем хоста) і
+`GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET`, `SITE_ADMINS` у змінних оточення, а
+`http://localhost:8080/auth/google/callback` додайте до redirect URI OAuth-клієнта; база —
+`build/siteapp.db` (`--db` змінює шлях). `/admin` — сторінка адмінки.
+
 ### Попередній перегляд у розмірі телефона
 
 ```sh

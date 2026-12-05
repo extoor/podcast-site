@@ -52,6 +52,70 @@ spec:
         - port: {{ .Values.gopher.port }}
           protocol: TCP
 {{- end }}
+{{- if .Values.app.enabled }}
+---
+# The site application: only web, only the pages' port.
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: {{ include "ps.fullname" . }}-app-from-web
+  labels:
+    {{- include "ps.labels" . | nindent 4 }}
+spec:
+  podSelector:
+    matchLabels:
+      {{- include "ps.selector" (list . "app") | nindent 6 }}
+  policyTypes: [Ingress]
+  ingress:
+    - from:
+        - podSelector:
+            matchLabels:
+              {{- include "ps.selector" (list . "web") | nindent 14 }}
+      ports:
+        - port: 8082
+          protocol: TCP
+---
+# web → the site application (and DNS, to find its Service).
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: {{ include "ps.fullname" . }}-web-to-app
+  labels:
+    {{- include "ps.labels" . | nindent 4 }}
+spec:
+  podSelector:
+    matchLabels:
+      {{- include "ps.selector" (list . "web") | nindent 6 }}
+  policyTypes: [Egress]
+  egress:
+    - to:
+        - podSelector:
+            matchLabels:
+              {{- include "ps.selector" (list . "app") | nindent 14 }}
+      ports:
+        - port: 8082
+          protocol: TCP
+    {{- include "ps.dnsEgress" . | nindent 4 }}
+{{- if .Values.app.auth.enabled }}
+---
+# The site application with sign-in: Google's token endpoint (DNS, HTTPS to public
+# addresses).
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: {{ include "ps.fullname" . }}-app-out
+  labels:
+    {{- include "ps.labels" . | nindent 4 }}
+spec:
+  podSelector:
+    matchLabels:
+      {{- include "ps.selector" (list . "app") | nindent 6 }}
+  policyTypes: [Egress]
+  egress:
+    {{- include "ps.dnsEgress" . | nindent 4 }}
+    {{- include "ps.publicHttpsEgress" . | nindent 4 }}
+{{- end }}
+{{- end }}
 {{- if .Values.soundfonts.enabled }}
 ---
 # The SoundFont download Job: DNS, and HTTPS to public addresses only (never to the
@@ -68,33 +132,7 @@ spec:
       {{- include "ps.selector" (list . "soundfonts") | nindent 6 }}
   policyTypes: [Egress]
   egress:
-    - to:
-        - namespaceSelector:
-            matchLabels:
-              kubernetes.io/metadata.name: {{ .Values.networkPolicy.dns.namespace }}
-          podSelector:
-            matchLabels:
-              {{- toYaml .Values.networkPolicy.dns.podLabels | nindent 14 }}
-      ports:
-        - port: 53
-          protocol: UDP
-        - port: 53
-          protocol: TCP
-    - to:
-        - ipBlock:
-            cidr: 0.0.0.0/0
-            except:
-              - 0.0.0.0/8
-              - 10.0.0.0/8
-              - 100.64.0.0/10
-              - 127.0.0.0/8
-              - 169.254.0.0/16
-              - 172.16.0.0/12
-              - 192.168.0.0/16
-              - 224.0.0.0/4
-              - 240.0.0.0/4
-      ports:
-        - port: 443
-          protocol: TCP
+    {{- include "ps.dnsEgress" . | nindent 4 }}
+    {{- include "ps.publicHttpsEgress" . | nindent 4 }}
 {{- end }}
 {{- end }}

@@ -379,6 +379,11 @@
   версия); пока правки не ушли ни туда, ни туда, они дописываются в текущую запись. CI
   проверяет верхнюю запись и подъём версии в PR. Документация модуля (`*.md`, README) — не
   правка модуля: версию не поднимает (CI её тоже не требует).
+- Время людям — всегда в часовом поясе браузера (это пояс компьютера посетителя): в HTML —
+  UTC в `<time datetime="…Z">`, без JS видно `ДД.ММ.ГГГГ ЧЧ:ММ UTC`, скрипт переводит в местное
+  время (на сайте — `built_time` в `sitegen/src/html.rs`, в приложении — `ui::time` и
+  `/admin/time.js`: свой файл, CSP без inline-скриптов). Хранится и передаётся время в UTC
+  (Unix-секунды), в логах — UTC.
 - `/target` и `/build` в `.gitignore`.
 - Размеры — как можно меньше: сжатые копии (`.gz` и др.), которые отдаёт сайт, — самым сильным
   сжатием, wasm-модуль движка — сборкой на размер (opt-level, lto, strip, wasm-opt); после такой
@@ -413,7 +418,9 @@
        (Caddy с плагином + `caddy/Caddyfile`; у нашего бинарника нет file capability, как у
        официального, — иначе не стартует при drop ALL);
        multi-arch amd64 + arm64: Rust-этап на `$BUILDPLATFORM` кросс-компилирует статический
-       musl через `rust-lld` (без Zig и C-тулчейна), рантайм `distroless/static:nonroot`.
+       musl через `cargo-zigbuild` (Zig — C-компилятор и линкер для обеих целей: у siteapp SQLite
+       и aws-lc — C; решено 05.12.2026; Zig и cargo-zigbuild — загрузки с версией и sha256 в
+       Dockerfile), рантайм `distroless/static:nonroot`.
        Все образы rootless: UID/GID 65532 числом (иначе runAsNonRoot в Kubernetes не проверит),
        без capabilities, корневая ФС только на чтение. В dev-контейнере свой Docker
        (фича docker-in-docker) для `docker buildx`. Проверка живости — `gopherd --check <адрес>`.
@@ -501,7 +508,34 @@
        или `sitegen --soundfont`), sitegen пишет `engine.soundfonts` (`engine::Soundfont`,
        имя проверяется, `<` в JSON — `\u003c`). Потом (TODO): загрузчик на Rust вместо
        shell-скрипта (HTTPS — `ureq` + `rustls`, в образе generator).
-9. [ ] Админка, авторизация и динамический сайт (план, отложен — после аудио; ничего не сделано):
+9. [ ] Админка, авторизация и динамический сайт (решено 05.12.2026: динамика — axum + SQLite,
+       HTML рисует сервер, без SPA; webauthn-rs разрешён — MPL-2.0 добавить в `deny.toml`
+       вместе с ним; работа в ветке `dynamic`, по этапам: 1 — приложение вместо статики без
+       входа, 2 — вход Google и админка разделов, 3 — passkey, 4 — закрытые/скрытые разделы
+       и подписанные ссылки, 5 — чарт: Secret, проверки, NetworkPolicy). Вход — любой
+       Google-аккаунт (решено 05.12.2026); OAuth-клиент в Google Cloud создаёт владелец.
+       Этап 1 [x]: `siteapp` (axum, в образе generator) — сборка из `sitegen::site`
+       (`Settings::parse` — общие параметры с sitegen, `build`/`render`/`write`), при запуске
+       (сначала страницы из прошлого `catalog.json`, потом скан), каждые `--rescan` часов и по
+       SIGHUP; пишет те же файлы, что sitegen (Caddy и gopherd без изменений), страницы
+       отдаёт из памяти (`siteapp::respond`: ETag FNV-1a, у gzip-копии свой `-gz`, 304, 308 на
+       слеш, 404/405/503 с `no-store`); `--listen` 8082, `--health` 8083 (`/health` — 200 со
+       страницами). Caddy: `PAGES=app` — `import pages_app` (reverse_proxy на `APP_UPSTREAM`,
+       ошибки приложения — через `handle_errors`, `Cache-Control` — от Caddy), иначе
+       `pages_static`. Чарт: `app.enabled` (по умолчанию выкл.) — Deployment `app` (Recreate,
+       один писатель тома) вместо CronJob и Job генератора, Service 8082, NetworkPolicy
+       web → app (и DNS), app ← web.
+       Этап 2 (идёт): вход Google — `siteapp/src/auth.rs` (код + PKCE, `state` ещё и в cookie
+       `__Host-login`, ID-токен прямо с token endpoint по TLS — проверяются iss, aud, exp, nonce,
+       `email_verified`; сессия — 32 случайных байта в `__Host-session`, в базе только SHA-256;
+       CSRF у сессии + проверка Origin/Referer), база — SQLite (`db.rs`, миграции по
+       `user_version`; users, sessions, logins — не больше 10 000 начатых входов), страницы —
+       `ui.rs`/`routes.rs` без скриптов (`/admin` — пользователи и блокировка; не админу —
+       404, не вошедшему — вход); админы — `SITE_ADMINS`; Caddy — CSP с `form-action 'self'`
+       только для `/auth/*`, `/admin*` (матчеры `csp_matchers`); чарт — `app.auth` (Secret
+       `podcast-site-auth`, проверка в `checks.yaml`, NetworkPolicy app → DNS и 443 наружу).
+       Дальше: разделы в админке (вместо `SECTIONS`/`look()`).
+       Исходный план (до решения):
        - вход через Google (OpenID Connect) и passkey (WebAuthn): passkey привязывается к
          учётке после первого входа и дальше заменяет Google;
        - разделы задаются в админке, а не в коде (`SECTIONS`, `look()`): администратор сам

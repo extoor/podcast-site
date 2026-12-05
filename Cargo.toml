@@ -1,6 +1,6 @@
 [workspace]
 resolver = "3"
-members = ["podscan", "sitegen", "gopherd", "audiocore"]
+members = ["podscan", "sitegen", "siteapp", "gopherd", "audiocore"]
 
 [workspace.package]
 edition = "2024"

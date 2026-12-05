@@ -15,3 +15,16 @@ Pre-flight checks against the live cluster. They run only where Helm can read it
 {{- fail (printf "\n\nВ Secret %s/%s нет ключа configData (есть: %s) — драйвер rclone читает только его.\nПересоздайте Secret:\n  kubectl -n %s delete secret %s\n  %s\n" $ns $ref.name (keys ($secret.data | default dict) | sortAlpha | join ", ") $ns $ref.name $fix) -}}
 {{- end -}}
 {{- end -}}
+
+{{- if and $online .Values.app.enabled .Values.app.auth.enabled -}}
+{{- $s := lookup "v1" "Secret" .Release.Namespace .Values.app.auth.secretName -}}
+{{- $fix := printf "kubectl -n %s create secret generic %s --from-literal=GOOGLE_CLIENT_ID=<id> --from-literal=GOOGLE_CLIENT_SECRET=<secret> --from-literal=SITE_ADMINS=<e-mail>" .Release.Namespace .Values.app.auth.secretName -}}
+{{- if not $s -}}
+{{- fail (printf "\n\nНет Secret %s/%s для входа через Google. Создайте его:\n  %s\n" .Release.Namespace .Values.app.auth.secretName $fix) -}}
+{{- end -}}
+{{- range $k := list "GOOGLE_CLIENT_ID" "GOOGLE_CLIENT_SECRET" -}}
+{{- if not (hasKey ($s.data | default dict) $k) -}}
+{{- fail (printf "\n\nВ Secret %s/%s нет ключа %s.\n" $.Release.Namespace $.Values.app.auth.secretName $k) -}}
+{{- end -}}
+{{- end -}}
+{{- end -}}

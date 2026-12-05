@@ -8,6 +8,7 @@ pub mod fonts;
 pub mod gopher;
 pub mod html;
 pub mod icon;
+pub mod site;
 
 /// The commit the generator was built from (short hash, "-dirty" for a local build with
 /// uncommitted changes, "dev" without git): the site's version. See build.rs.

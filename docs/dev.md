@@ -162,6 +162,19 @@ builds the site into `build/`; `--engine` puts the player's WebAssembly engine o
 whenever `audiocore` or the worklet changes. gopherd and Caddy take the same defaults
 (`/media/podcasts`, `/media/trackers`, `/media/ay`).
 
+The site as an application instead of the static pages: `cargo run --release -p siteapp -- --scan
+--base-url http://<host>:8080 --gopher-host <host> --engine <wasm>` takes sitegen's options
+plus `--listen` (default `127.0.0.1:8082`), `--health` (`127.0.0.1:8083`, `GET /health`)
+and `--rescan <hours>` (6; 0: only on start); `kill -HUP` rebuilds at once. Caddy hands it
+the pages with `PAGES=app` (`APP_UPSTREAM`, default `127.0.0.1:8082`); the rest is served
+as before.
+
+Sign-in in development: give it `--public-url http://localhost:8080` (Google accepts plain
+HTTP only for `localhost`: open the site through a port forward, not by the host's name)
+and `GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET`, `SITE_ADMINS` in the environment, with
+`http://localhost:8080/auth/google/callback` among the OAuth client's redirect URIs; the
+database is `build/siteapp.db` (`--db` moves it). `/admin` is the admin page.
+
 ### The phone-sized preview
 
 ```sh

@@ -43,6 +43,7 @@ never per request; the servers only read files.
 | [`podscan`](podscan/) | Scans the media library. Reads the ID3 tag and the first MPEG frame of each file (version, bitrate, CBR/VBR, sample rate, channels, duration) in one small read, without downloading the file. Without tags, artist and title are parsed from the file name. Writes `catalog.json` and the playlists. |
 | [`podcasts.toml`](podcasts.toml) | Rules that assign episodes to podcasts (shows): spellings of the album tag and file name prefixes. |
 | [`sitegen`](sitegen/) | Builds the Gopher menus and the HTML pages from `catalog.json`. |
+| [`siteapp`](siteapp/) | The site as an application (axum): builds the site as `sitegen --scan` does, again on a schedule and on SIGHUP, and serves the pages from memory (ETag, gzip); Caddy hands it the page requests (`PAGES=app`). The base of the dynamic site. |
 | [`gopherd`](gopherd/) | Read-only Gopher server (Rust, tokio). |
 | [`caddy/Caddyfile`](caddy/Caddyfile) | Web server config: pages, playlists, audio with Range requests (seeking). |
 | [`web/textplayer`](web/textplayer/) | The DOS-style audio player; a standalone module with no dependencies, usable in other projects. |
@@ -107,7 +108,7 @@ three images, each for `linux/amd64` and `linux/arm64` under one tag:
 
 | Target | What it is | Runs as |
 |--------|------------|---------|
-| `generator` | `sitegen --scan`: scan the library and build the site in one command | CronJob |
+| `generator` | `sitegen --scan`: scan the library and build the site in one command; also `siteapp`, the site as an application | CronJob; `siteapp` a Deployment (`app.enabled`) |
 | `gopherd` | the Gopher server | Deployment |
 | `web` | Caddy with `caddy/Caddyfile`, plain HTTP on 8080 (TLS at the Ingress) | Deployment |
 
@@ -123,8 +124,9 @@ the newest Caddy 2.x at build time (`caddy:2-builder-alpine` and `caddy:2-alpine
 plugin for the access log; rebuild it regularly.
 
 The Rust binaries are cross-compiled on the build machine's own architecture into static
-musl executables (linked by `rust-lld` from the Rust toolchain; every dependency is pure
-Rust), so there is no emulation and no C toolchain. Our images are
+musl executables with `cargo-zigbuild` (Zig compiles and links the C parts, siteapp's
+SQLite and TLS crypto, for both targets; Zig and cargo-zigbuild are pinned by sha256), so
+there is no emulation. Our images are
 `distroless/static:nonroot`: no shell, a non-root user, a few megabytes. The generator is
 configured by `PODCAST_BASE_URL`, `GOPHER_HOST`, `GOPHER_PORT`; `gopherd --check <addr>`
 is its health check.

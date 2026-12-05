@@ -34,6 +34,13 @@ spec:
               value: {{ join " " .Values.web.trustedProxies | quote }}
             - name: LOG_PROBES
               value: {{ .Values.web.logProbes | toString | quote }}
+            {{- if .Values.app.enabled }}
+            # the pages from the site application, not from the build folder
+            - name: PAGES
+              value: app
+            - name: APP_UPSTREAM
+              value: {{ printf "%s-app:8082" (include "ps.fullname" .) | quote }}
+            {{- end }}
           securityContext:
             {{- toYaml .Values.containerSecurityContext | nindent 12 }}
           resources:

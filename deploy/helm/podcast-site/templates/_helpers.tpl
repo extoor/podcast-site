@@ -228,6 +228,41 @@ and, when enabled, the module and ZX (AY) libraries. */}}
 {{- end }}
 {{- end -}}
 
+{{/* The build's environment: the generator and the site application share it. */}}
+{{- define "ps.buildEnv" -}}
+- name: PODCAST_BASE_URL
+  value: {{ printf "https://%s" (include "ps.domain" .) | quote }}
+- name: GOPHER_HOST
+  value: {{ include "ps.gopherHost" . | quote }}
+- name: GOPHER_PORT
+  value: {{ .Values.gopher.port | quote }}
+{{- if .Values.soundfonts.enabled }}
+# the player's SoundFont list (served by web from its own volume)
+- name: SOUNDFONTS
+  value: |
+    {{- range .Values.soundfonts.list }}
+    {{ .file }}={{ .title }}
+    {{- end }}
+{{- end }}
+{{- end -}}
+
+{{/* The build's volumes beyond the data ones: podcasts.toml from the values. */}}
+{{- define "ps.rulesMount" -}}
+{{- if .Values.generator.rules -}}
+- name: rules
+  mountPath: /etc/podcast-site
+  readOnly: true
+{{- end }}
+{{- end -}}
+
+{{- define "ps.rulesVolume" -}}
+{{- if .Values.generator.rules -}}
+- name: rules
+  configMap:
+    name: {{ include "ps.fullname" . }}-rules
+{{- end }}
+{{- end -}}
+
 {{/* The generator pod: a CronJob and the install-time Job share it. */}}
 {{- define "ps.generatorPod" -}}
 {{ include "ps.podSpec" . }}
@@ -237,38 +272,17 @@ containers:
     image: {{ include "ps.image" (list . "generator") }}
     imagePullPolicy: {{ .Values.image.pullPolicy }}
     env:
-      - name: PODCAST_BASE_URL
-        value: {{ printf "https://%s" (include "ps.domain" .) | quote }}
-      - name: GOPHER_HOST
-        value: {{ include "ps.gopherHost" . | quote }}
-      - name: GOPHER_PORT
-        value: {{ .Values.gopher.port | quote }}
-      {{- if .Values.soundfonts.enabled }}
-      # the player's SoundFont list (served by web from its own volume)
-      - name: SOUNDFONTS
-        value: |
-          {{- range .Values.soundfonts.list }}
-          {{ .file }}={{ .title }}
-          {{- end }}
-      {{- end }}
+      {{- include "ps.buildEnv" . | nindent 6 }}
     securityContext:
       {{- toYaml .Values.containerSecurityContext | nindent 6 }}
     resources:
       {{- toYaml .Values.generator.resources | nindent 6 }}
     volumeMounts:
       {{- include "ps.mounts" (list . "rw") | nindent 6 }}
-      {{- if .Values.generator.rules }}
-      - name: rules
-        mountPath: /etc/podcast-site
-        readOnly: true
-      {{- end }}
+      {{- include "ps.rulesMount" . | nindent 6 }}
 volumes:
   {{- include "ps.volumes" (list .) | nindent 2 }}
-  {{- if .Values.generator.rules }}
-  - name: rules
-    configMap:
-      name: {{ include "ps.fullname" . }}-rules
-  {{- end }}
+  {{- include "ps.rulesVolume" . | nindent 2 }}
 {{- end -}}
 
 {{/*
@@ -307,4 +321,40 @@ volume, a line of the download script's list and an entry in the pages. */}}
 {{- fail (printf "%s.title: required, one line" $at) }}
 {{- end }}
 {{- end }}
+{{- end -}}
+
+{{/* An egress rule: DNS to the cluster's DNS pods (networkPolicy.dns). */}}
+{{- define "ps.dnsEgress" -}}
+- to:
+    - namespaceSelector:
+        matchLabels:
+          kubernetes.io/metadata.name: {{ .Values.networkPolicy.dns.namespace }}
+      podSelector:
+        matchLabels:
+          {{- toYaml .Values.networkPolicy.dns.podLabels | nindent 10 }}
+  ports:
+    - port: 53
+      protocol: UDP
+    - port: 53
+      protocol: TCP
+{{- end -}}
+
+{{/* An egress rule: HTTPS to public addresses only (never the cluster or local networks). */}}
+{{- define "ps.publicHttpsEgress" -}}
+- to:
+    - ipBlock:
+        cidr: 0.0.0.0/0
+        except:
+          - 0.0.0.0/8
+          - 10.0.0.0/8
+          - 100.64.0.0/10
+          - 127.0.0.0/8
+          - 169.254.0.0/16
+          - 172.16.0.0/12
+          - 192.168.0.0/16
+          - 224.0.0.0/4
+          - 240.0.0.0/4
+  ports:
+    - port: 443
+      protocol: TCP
 {{- end -}}

@@ -43,6 +43,7 @@
 | [`podscan`](podscan/) | Сканує медіатеку. За одне невелике читання бере з кожного файлу ID3-тег і перший MPEG-фрейм (версія, бітрейт, CBR/VBR, частота, канали, тривалість) — файл повністю не завантажується. Якщо тегів немає, виконавець і назва розбираються з імені файлу. Пише `catalog.json` і плейлисти. |
 | [`podcasts.toml`](podcasts.toml) | Правила, за якими епізоди потрапляють у подкасти (шоу): варіанти написання тегу альбому й префікси імен файлів. |
 | [`sitegen`](sitegen/) | Будує з `catalog.json` меню Gopher і HTML-сторінки. |
+| [`siteapp`](siteapp/) | Сайт як застосунок (axum): збирає сайт, як `sitegen --scan`, далі за розкладом і за SIGHUP, і віддає сторінки з пам'яті (ETag, gzip); Caddy передає йому запити сторінок (`PAGES=app`). Основа динамічного сайту. |
 | [`gopherd`](gopherd/) | Gopher-сервер лише для читання (Rust, tokio). |
 | [`caddy/Caddyfile`](caddy/Caddyfile) | Конфіг вебсервера: сторінки, плейлисти, аудіо з Range-запитами (перемотування). |
 | [`web/textplayer`](web/textplayer/) | Аудіоплеєр у стилі DOS; окремий модуль без залежностей, годиться й для інших проєктів. |
@@ -106,7 +107,7 @@ caddy run --config caddy/Caddyfile --adapter caddyfile
 
 | Ціль | Що це | Як запускається |
 |------|---------|-----------------|
-| `generator` | `sitegen --scan`: просканувати медіатеку й зібрати сайт однією командою | CronJob |
+| `generator` | `sitegen --scan`: просканувати медіатеку й зібрати сайт однією командою; також `siteapp`, сайт як застосунок | CronJob; `siteapp` — Deployment (`app.enabled`) |
 | `gopherd` | Gopher-сервер | Deployment |
 | `web` | Caddy з `caddy/Caddyfile`, звичайний HTTP на 8080 (TLS — на Ingress) | Deployment |
 
@@ -122,8 +123,8 @@ Caddy 2.x на момент збирання (`caddy:2-builder-alpine` і `caddy
 доступу, — його треба регулярно перезбирати.
 
 Бінарники Rust крос-компілюються на рідній архітектурі машини збирання в статичні
-musl-файли (лінкує `rust-lld` з тулчейну Rust; усі залежності на чистому Rust) — без
-емуляції й без C-тулчейну. Наші образи — `distroless/static:nonroot`: без shell, не від root,
+musl-файли через `cargo-zigbuild` (Zig компілює й лінкує C-частини — SQLite і криптографію TLS
+у siteapp — для обох цілей; Zig і cargo-zigbuild закріплені за sha256) — без емуляції. Наші образи — `distroless/static:nonroot`: без shell, не від root,
 кілька мегабайтів. Генератор налаштовується змінними `PODCAST_BASE_URL`, `GOPHER_HOST`,
 `GOPHER_PORT`; `gopherd --check <адреса>` — перевірка живості.
 

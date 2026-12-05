@@ -1,0 +1,268 @@
+//! The whole site in one call, for the `sitegen` CLI and the site application alike:
+//! the shared options, the build (an optional scan, then menus, pages and the site's own
+//! files) and writing it out.
+
+use crate::engine::{Engine, Soundfont};
+use crate::gopher::{self, Server};
+use crate::html;
+use anyhow::{Context, Result, bail};
+use podscan::build::{self, Options};
+use podscan::catalog::{Catalog, FORMAT_VERSION};
+use std::fs;
+use std::path::{Path, PathBuf};
+
+/// The options both programs take, for their `--help`.
+pub const OPTIONS_HELP: &str = "\
+  --build <ПАПКА>       каталог сборки с catalog.json (по умолчанию build)
+  --scan                сначала просканировать медиатеку (как podscan): плейлисты
+                        и catalog.json пишутся в каталог сборки
+  --media <ПАПКА>       с --scan: корень медиа (по умолчанию /media/podcasts)
+  --ay <ПАПКА>          с --scan: медиатека музыки ZX Spectrum (AY), ссылки /ay/…
+                        (по умолчанию /media/ay; нет папки — пропускается)
+  --modules <ПАПКА>     с --scan: медиатека трекерных модулей, ссылки /modules/…
+                        (по умолчанию /media/trackers; нет папки — пропускается)
+  --rules <ФАЙЛ>        с --scan: правила подкастов (по умолчанию podcasts.toml)
+  --base-url <URL>      с --scan: базовый URL сайта для плейлистов
+                        (по умолчанию $PODCAST_BASE_URL или http://localhost:8080)
+  --gopher-host <ИМЯ>   имя Gopher-сервера в меню
+                        (по умолчанию $GOPHER_HOST или localhost)
+  --gopher-port <ПОРТ>  порт Gopher-сервера в меню
+                        (по умолчанию $GOPHER_PORT или 7070)
+  --engine <ФАЙЛ>       audiocore.wasm — движок плеера на WebAssembly (бесшовное
+                        воспроизведение); без него плеер играет через <audio>
+                        (по умолчанию $AUDIOCORE_WASM)
+  --soundfont <ФАЙЛ=НАЗВАНИЕ>
+                        SoundFont для MIDI на выбор посетителя: файл в /soundfonts/
+                        на сайте (его отдаёт веб-сервер) и название в плеере; можно
+                        несколько раз, первый — по умолчанию (по умолчанию —
+                        строки ФАЙЛ=НАЗВАНИЕ из $SOUNDFONTS)";
+
+/// What to build and where.
+pub struct Settings {
+    pub build: PathBuf,
+    pub server: Server,
+    /// `--scan`: scan the library first (else read the existing `catalog.json`).
+    pub scan: Option<Options>,
+    /// `--engine`: audiocore.wasm, the player's WebAssembly engine.
+    pub engine: Option<PathBuf>,
+    /// `--soundfont`: SoundFonts for MIDI under `/soundfonts/`.
+    pub soundfonts: Vec<Soundfont>,
+}
+
+/// One parameter the shared ones don't know, given to the program's own parser with a
+/// way to take its value; it says whether it knew the parameter.
+pub type Extra<'a> = dyn FnMut(&str, &mut dyn FnMut() -> Result<String>) -> Result<bool> + 'a;
+
+impl Settings {
+    /// From the command line (without the program name). `None`: `--help` was asked for
+    /// (`usage` printed). Parameters other than the shared ones go to `extra`.
+    pub fn parse(
+        args: impl IntoIterator<Item = String>,
+        usage: &str,
+        extra: &mut Extra,
+    ) -> Result<Option<Self>> {
+        let mut build = PathBuf::from("build");
+        let mut host = std::env::var("GOPHER_HOST").unwrap_or_else(|_| "localhost".into());
+        let mut port = std::env::var("GOPHER_PORT").unwrap_or_else(|_| "7070".into());
+        let mut scan = false;
+        let mut media = PathBuf::from("/media/podcasts");
+        let mut modules = PathBuf::from("/media/trackers");
+        let mut ay = PathBuf::from("/media/ay");
+        let mut rules = PathBuf::from("podcasts.toml");
+        let mut base_url = std::env::var("PODCAST_BASE_URL").ok();
+        let mut engine = std::env::var_os("AUDIOCORE_WASM").map(PathBuf::from);
+        let mut soundfonts = Vec::new();
+
+        let mut it = args.into_iter();
+        while let Some(arg) = it.next() {
+            let mut value = || it.next().with_context(|| format!("{arg}: нужно значение"));
+            match arg.as_str() {
+                "--build" => build = value()?.into(),
+                "--gopher-host" => host = value()?,
+                "--gopher-port" => port = value()?,
+                "--scan" => scan = true,
+                "--media" => media = value()?.into(),
+                "--modules" => modules = value()?.into(),
+                "--ay" => ay = value()?.into(),
+                "--rules" => rules = value()?.into(),
+                "--base-url" => base_url = Some(value()?),
+                "--engine" => engine = Some(value()?.into()),
+                "--soundfont" => {
+                    let v = value()?;
+                    soundfonts.push(
+                        Soundfont::parse(&v)
+                            .with_context(|| format!("некорректный --soundfont: {v:?}"))?,
+                    );
+                }
+                "-h" | "--help" => {
+                    println!("{usage}");
+                    return Ok(None);
+                }
+                other => {
+                    if !extra(other, &mut value)? {
+                        bail!("неизвестный параметр: {other}\n\n{usage}");
+                    }
+                }
+            }
+        }
+        if soundfonts.is_empty()
+            && let Ok(list) = std::env::var("SOUNDFONTS")
+        {
+            soundfonts = Soundfont::parse_list(&list)
+                .map_err(|l| anyhow::anyhow!("некорректная строка в $SOUNDFONTS: {l:?}"))?;
+        }
+        // The host goes into every menu line: it must not break the line format.
+        if host.is_empty() || host.chars().any(|c| c.is_whitespace() || c.is_control()) {
+            bail!("некорректный --gopher-host: {host:?}");
+        }
+        let port: u16 = port
+            .parse()
+            .ok()
+            .filter(|&p| p > 0)
+            .with_context(|| format!("некорректный --gopher-port: {port:?}"))?;
+        let scan = if scan {
+            let base_url = base_url.unwrap_or_else(|| {
+                eprintln!(
+                    "предупреждение: --base-url не задан, используется http://localhost:8080"
+                );
+                "http://localhost:8080".to_owned()
+            });
+            Some(Options {
+                media,
+                modules: Some(modules),
+                ay: Some(ay),
+                out: build.clone(),
+                rules,
+                base_url: build::base_url(&base_url)?,
+            })
+        } else {
+            None
+        };
+        Ok(Some(Self {
+            build,
+            server: Server { host, port },
+            scan,
+            engine,
+            soundfonts,
+        }))
+    }
+}
+
+/// A built site, in memory.
+pub struct Site {
+    pub catalog: Catalog,
+    /// Gopher menus (and robots.txt): path under `gopher/` → text.
+    pub menus: Vec<(String, String)>,
+    /// HTML pages: path under `www/` → text (also in `www`).
+    pub pages: Vec<(String, String)>,
+    /// Everything under `www/`: the pages, icons, fonts, the player's engine, robots.txt,
+    /// with gzip copies.
+    pub www: Vec<(String, Vec<u8>)>,
+}
+
+/// Builds the site: scans first with `--scan` (writing `catalog.json` and the playlists,
+/// as podscan does), else reads the catalog of the last scan.
+pub fn build(s: &Settings) -> Result<Site> {
+    let catalog = match &s.scan {
+        Some(o) => {
+            let catalog = build::run(o)?;
+            println!("Скан: {}", build::summary(&catalog));
+            catalog
+        }
+        None => read_catalog(&s.build.join("catalog.json"))?,
+    };
+    render(catalog, s)
+}
+
+/// Menus, pages and the site's own files from a catalog.
+pub fn render(catalog: Catalog, s: &Settings) -> Result<Site> {
+    let mut menus = gopher::menus(&catalog, &s.server)?;
+    menus.push(("robots.txt".to_owned(), crate::ROBOTS_TXT.to_owned()));
+    let engine = match &s.engine {
+        Some(path) => {
+            let mut e = Engine::new(fs::read(path).with_context(|| {
+                format!("не удалось прочитать движок плеера {}", path.display())
+            })?);
+            e.soundfonts = s.soundfonts.clone();
+            Some(e)
+        }
+        None => None,
+    };
+    let pages = html::pages(&catalog, &s.server, engine.as_ref())?;
+    let mut www: Vec<(String, Vec<u8>)> = pages
+        .iter()
+        .map(|(p, t)| (p.clone(), t.clone().into_bytes()))
+        .collect();
+    www.extend(crate::icon::files()?);
+    www.extend(crate::fonts::files());
+    if let Some(e) = engine {
+        www.extend(e.files);
+    }
+    www.push((
+        "robots.txt".to_owned(),
+        crate::ROBOTS_TXT.as_bytes().to_vec(),
+    ));
+    // gzip copies next to the pages and the player's files: Caddy sends them as they are
+    let www = podscan::gz::with_copies(www);
+    Ok(Site {
+        catalog,
+        menus,
+        pages,
+        www,
+    })
+}
+
+/// Writes the menus to `<build>/gopher` and the web files to `<build>/www`, each folder
+/// swapped in whole.
+pub fn write(s: &Settings, site: &Site) -> Result<()> {
+    replace_dir(&s.build.join("gopher"), &site.menus)?;
+    replace_dir(&s.build.join("www"), &site.www)?;
+    Ok(())
+}
+
+/// `catalog.json` of the last scan, in the format this build understands.
+pub fn read_catalog(path: &Path) -> Result<Catalog> {
+    let text = fs::read_to_string(path)
+        .with_context(|| format!("не удалось прочитать {}", path.display()))?;
+    let catalog: Catalog =
+        serde_json::from_str(&text).with_context(|| format!("ошибка в {}", path.display()))?;
+    if catalog.format_version != FORMAT_VERSION {
+        bail!(
+            "{}: версия формата {}, ожидается {FORMAT_VERSION} — перезапустите podscan",
+            path.display(),
+            catalog.format_version
+        );
+    }
+    Ok(catalog)
+}
+
+/// Writes `files` into a fresh directory next to `dir` and swaps it in, so a running
+/// server sees either the old or the new set of files, not a half-written one.
+pub fn replace_dir<T: AsRef<[u8]>>(dir: &Path, files: &[(String, T)]) -> Result<()> {
+    let new = dir.with_extension("new");
+    let old = dir.with_extension("old");
+    for d in [&new, &old] {
+        if d.exists() {
+            fs::remove_dir_all(d).with_context(|| format!("не удалось удалить {}", d.display()))?;
+        }
+    }
+    for (rel, text) in files {
+        let path = new.join(rel);
+        if let Some(parent) = path.parent() {
+            fs::create_dir_all(parent)
+                .with_context(|| format!("не удалось создать {}", parent.display()))?;
+        }
+        fs::write(&path, text)
+            .with_context(|| format!("не удалось записать {}", path.display()))?;
+    }
+    if dir.exists() {
+        fs::rename(dir, &old)
+            .with_context(|| format!("не удалось переименовать {}", dir.display()))?;
+    }
+    fs::rename(&new, dir).with_context(|| format!("не удалось переименовать {}", new.display()))?;
+    if old.exists() {
+        fs::remove_dir_all(&old)
+            .with_context(|| format!("не удалось удалить {}", old.display()))?;
+    }
+    Ok(())
+}

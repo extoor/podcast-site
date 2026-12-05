@@ -1,0 +1,25 @@
+[package]
+name = "siteapp"
+version = "0.1.0"
+edition.workspace = true
+license.workspace = true
+publish.workspace = true
+description = "The site as an application: pages from memory, the library rescanned in the background"
+
+[dependencies]
+anyhow = "1.0.105"
+axum = { version = "0.8.9", default-features = false, features = ["http1", "tokio", "query", "form"] }
+base64 = "0.22"
+getrandom = "0.3"
+podscan = { path = "../podscan" }
+# SQLite built in (C, compiled with the Zig toolchain in docker/Dockerfile)
+rusqlite = { version = "0.41", features = ["bundled"] }
+serde = { version = "1.0.229", features = ["derive"] }
+serde_json = "1.0.154"
+sha2 = "0.10"
+sitegen = { path = "../sitegen" }
+# HTTPS to Google's token endpoint (rustls); webpki roots built in: no CA files needed in
+# the distroless image
+ureq = { version = "3", default-features = false, features = ["rustls", "json"] }
+tokio = { version = "1.54.1", default-features = false, features = ["rt-multi-thread", "net", "time", "sync", "macros", "signal"] }
+

@@ -97,6 +97,30 @@ generator:
     requests: { cpu: 50m, memory: 64Mi }
     limits: { memory: 256Mi }
 
+# --- app: the site as an application ---------------------------------------------------
+# The first step to the dynamic site: siteapp (in the generator image) builds the site
+# in a Deployment instead of the generator CronJob and serves the pages from memory;
+# web hands it the page requests and serves everything else as before. The pages are the
+# same; generator.rules applies to it too.
+app:
+  enabled: false
+  # rebuild (rescan the libraries) every this many hours; 0: only on start
+  rescanHours: 6
+  # Sign-in with Google and the admin pages (/admin). The OAuth client (Google Cloud
+  # Console, type "Web application", redirect URI https://<domain>/auth/google/callback)
+  # and the administrators live in a Secret made outside the chart, never in git:
+  #   kubectl -n <ns> create secret generic podcast-site-auth \
+  #     --from-literal=GOOGLE_CLIENT_ID=<id> --from-literal=GOOGLE_CLIENT_SECRET=<secret> \
+  #     --from-literal=SITE_ADMINS=<e-mail>[,<e-mail>…]
+  # The application then reaches Google over HTTPS (networkPolicy: 443 to public
+  # addresses); its database (users, sessions) is /site/siteapp.db on the site volume.
+  auth:
+    enabled: false
+    secretName: podcast-site-auth
+  resources:
+    requests: { cpu: 20m, memory: 64Mi }
+    limits: { memory: 256Mi }
+
 # --- storage ---------------------------------------------------------------------------
 # The built site: written by the generator, read by gopherd and Caddy. ReadWriteOnce is
 # "one node": the chart keeps all pods of the release on one node (podAffinity). With a
@@ -224,6 +248,7 @@ affinity: {}
 # Deny by default: no pod of the release takes or opens any connection except
 #   web       ← Traefik (traefikNamespace), port 8080;
 #   gopherd   ← anyone, the Gopher port (a public service);
+#   app       ← web, port 8082 (with app.enabled; web → app and DNS to find it);
 #   the SoundFont download Job → DNS (dns below) and HTTPS (443) to public addresses
 #             only (private, link-local and loopback ranges excepted).
 # The kubelet's probes come from the node itself and are not subject to the policy

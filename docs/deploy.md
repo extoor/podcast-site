@@ -8,6 +8,17 @@ The Helm chart `deploy/helm/podcast-site` deploys everything:
   `Certificate`, both Traefik `IngressRoute`s (`web`, port 80, redirects to HTTPS
   through the `redirect-scheme` middleware; `websecure` has none) and the playlists' base
   URL all come from it;
+- `app.enabled: true` (off by default) replaces the generator with the site application
+  `siteapp` (in the generator image): a Deployment that builds the site on start and every
+  `app.rescanHours`, and serves the pages from memory; web hands it the page requests. The
+  pages are the same: the first step towards the dynamic site (sign-in, the admin pages);
+- with `app.auth.enabled: true` the application signs people in with Google (any Google
+  account) and serves the admin pages (`/admin`: the users, blocking) to the e-mails in
+  `SITE_ADMINS`. The OAuth client (Google Cloud Console, "Web application", redirect URI
+  `https://<domain>/auth/google/callback`) and the administrators are in a Secret made
+  outside the chart (`app.auth.secretName`, keys `GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET`,
+  `SITE_ADMINS`; `helm install`/`upgrade` stops without it); the application then reaches
+  Google over HTTPS (its NetworkPolicy allows 443 to public addresses);
 - `generator` is a CronJob (`generator.schedule`) plus a Job after every install/upgrade;
   a finished generator Job is deleted after `generator.ttlSecondsAfterFinished` (a day by
   default), so one failed run does not leave a failed-Job alert firing for days;

@@ -1,4 +1,6 @@
-# The generator: scans the library and builds the site into the site volume.
+{{- if not .Values.app.enabled }}
+# The generator: scans the library and builds the site into the site volume (with
+# app.enabled the site application does it instead, see app.yaml).
 apiVersion: batch/v1
 kind: CronJob
 metadata:
@@ -55,6 +57,7 @@ spec:
         {{- include "ps.selector" (list . "generator") | nindent 8 }}
     spec:
       {{- include "ps.generatorPod" . | nindent 6 }}
+{{- end }}
 {{- end }}
 {{- if .Values.generator.rules }}
 ---

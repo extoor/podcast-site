@@ -83,9 +83,19 @@
 		# page (read in the browser, never sent anywhere): the engine reads them (connect-src),
 		# <audio> plays them without the engine (media-src); their tags are read in a worker
 		# the page makes from its own code (worker-src blob:).
-		Content-Security-Policy "default-src 'none'; script-src 'unsafe-inline' 'self' 'wasm-unsafe-eval'; connect-src 'self' blob:; style-src 'unsafe-inline' 'self'; font-src 'self'; img-src 'self'; media-src 'self' blob:; worker-src blob:; base-uri 'none'; form-action 'none'; frame-ancestors 'none'"
 		-Server
 	}
+	# The site's pages: no forms at all (the matchers: csp_matchers)
+	header @csp_site Content-Security-Policy "default-src 'none'; script-src 'unsafe-inline' 'self' 'wasm-unsafe-eval'; connect-src 'self' blob:; style-src 'unsafe-inline' 'self'; font-src 'self'; img-src 'self'; media-src 'self' blob:; worker-src blob:; base-uri 'none'; form-action 'none'; frame-ancestors 'none'"
+	# The site application's own pages (sign-in, the admin pages, PAGES=app): only their
+	# own script files (local time), no inline scripts; forms post back to the site only
+	header @csp_own Content-Security-Policy "default-src 'none'; script-src 'self'; style-src 'unsafe-inline' 'self'; font-src 'self'; img-src 'self'; base-uri 'none'; form-action 'self'; frame-ancestors 'none'"
+}
+
+# The paths of the two CSPs above; once per site block (handle_errors shares its matchers).
+(csp_matchers) {
+	@csp_site not path /auth/* /admin /admin/*
+	@csp_own path /auth/* /admin /admin/*
 }
 
 # An audio library at {args[0]} (read-only mount). Only audio: a library may hold other
@@ -110,9 +120,41 @@
 	}
 }
 
+# The pages as files of the build folder.
+(pages_static) {
+	file_server {
+		hide .*
+		precompressed gzip
+	}
+}
+
+# The pages from the site application; the icons and robots.txt stay files. Its errors
+# (404, 503 before the first build) become ours, with handle_errors' headers.
+# Its own pages (sign-in, the admin pages) are its own: they are never cached (no-store,
+# from the application) and their messages stay as they are; their CSP is in
+# security_headers.
+(pages_app) {
+	@files path /favicon.ico /icon-192.png /apple-touch-icon.png /robots.txt
+	@own path /auth/* /admin /admin/*
+	@app not path /favicon.ico /icon-192.png /apple-touch-icon.png /robots.txt /auth/* /admin /admin/*
+	file_server @files {
+		precompressed gzip
+	}
+	reverse_proxy @own {$APP_UPSTREAM:127.0.0.1:8082}
+	reverse_proxy @app {$APP_UPSTREAM:127.0.0.1:8082} {
+		# Cache-Control is ours (the handle above), not sent twice
+		header_down -Cache-Control
+		@error status 4xx 5xx
+		handle_response @error {
+			error "{rp.status_text}" {rp.status_code}
+		}
+	}
+}
+
 {$SITE_ADDRESS::8080} {
 	import access_log
 
+	import csp_matchers
 	import security_headers
 
 	# Audio libraries (read-only mounts): podcasts under /media/, tracker modules under
@@ -169,17 +211,16 @@
 	# Generated pages. no-cache: revalidated on every visit (cheap with the ETag), so a
 	# rebuilt page and the new engine and font names it points at are seen at once. The
 	# icons and robots.txt keep their names and hardly change: a day.
+	# PAGES=static (the default): the pages are files of the build folder; PAGES=app: they
+	# come from the site application (siteapp, APP_UPSTREAM), the rest still from here.
 	handle {
 		@daily path /favicon.ico /icon-192.png /apple-touch-icon.png /robots.txt
-		@pages not path /favicon.ico /icon-192.png /apple-touch-icon.png /robots.txt
+		@pages not path /favicon.ico /icon-192.png /apple-touch-icon.png /robots.txt /auth/* /admin /admin/*
 		header @daily Cache-Control "public, max-age=86400"
 		header @pages Cache-Control no-cache
 		root * {$BUILD_DIR:build}/www
 		encode zstd gzip
-		file_server {
-			hide .*
-			precompressed gzip
-		}
+		import pages_{$PAGES:static}
 	}
 
 	# An error is never kept: the headers above give whatever answers a path a long life

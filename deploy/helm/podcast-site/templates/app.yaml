@@ -1,0 +1,101 @@
+{{- if .Values.app.enabled }}
+# The site as an application (siteapp, from the generator image): builds the site on
+# start, every app.rescanHours and on SIGHUP, as the generator CronJob did, and serves
+# the pages from memory; web hands it the page requests (PAGES=app). One replica: it
+# writes the site volume.
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: {{ include "ps.fullname" . }}-app
+  labels:
+    {{- include "ps.labels" . | nindent 4 }}
+    app.kubernetes.io/component: app
+spec:
+  replicas: 1
+  # never two writers of the site volume
+  strategy:
+    type: Recreate
+  selector:
+    matchLabels:
+      {{- include "ps.selector" (list . "app") | nindent 6 }}
+  template:
+    metadata:
+      labels:
+        {{- include "ps.selector" (list . "app") | nindent 8 }}
+      annotations:
+        {{- include "ps.storageChecksum" . | nindent 8 }}
+    spec:
+      {{- include "ps.podSpec" . | nindent 6 }}
+      containers:
+        - name: app
+          image: {{ include "ps.image" (list . "generator") }}
+          imagePullPolicy: {{ .Values.image.pullPolicy }}
+          command: [/usr/local/bin/siteapp]
+          args:
+            - --scan
+            - --media
+            - /media
+            - --modules
+            - /modules
+            - --ay
+            - /ay
+            - --build
+            - /site
+            - --rules
+            - /etc/podcast-site/podcasts.toml
+            - --listen
+            - 0.0.0.0:8082
+            - --health
+            - 0.0.0.0:8083
+            - --rescan
+            - {{ .Values.app.rescanHours | quote }}
+          env:
+            {{- include "ps.buildEnv" . | nindent 12 }}
+            {{- if .Values.app.auth.enabled }}
+            - name: SITE_PUBLIC_URL
+              value: {{ printf "https://%s" (include "ps.domain" .) | quote }}
+          # GOOGLE_CLIENT_ID, GOOGLE_CLIENT_SECRET, SITE_ADMINS
+          envFrom:
+            - secretRef:
+                name: {{ .Values.app.auth.secretName }}
+            {{- end }}
+          ports:
+            - name: http
+              containerPort: 8082
+            # health checks only: not in the Service, so only the kubelet reaches it
+            - name: health
+              containerPort: 8083
+          securityContext:
+            {{- toYaml .Values.containerSecurityContext | nindent 12 }}
+          resources:
+            {{- toYaml .Values.app.resources | nindent 12 }}
+          # ready = the pages are built (from the last scan's catalog in a moment, a full
+          # scan takes longer); alive = listening
+          readinessProbe:
+            httpGet: { path: /health, port: health }
+            periodSeconds: 10
+          livenessProbe:
+            tcpSocket: { port: health }
+            periodSeconds: 30
+          volumeMounts:
+            {{- include "ps.mounts" (list . "rw") | nindent 12 }}
+            {{- include "ps.rulesMount" . | nindent 12 }}
+      volumes:
+        {{- include "ps.volumes" (list .) | nindent 8 }}
+        {{- include "ps.rulesVolume" . | nindent 8 }}
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: {{ include "ps.fullname" . }}-app
+  labels:
+    {{- include "ps.labels" . | nindent 4 }}
+    app.kubernetes.io/component: app
+spec:
+  selector:
+    {{- include "ps.selector" (list . "app") | nindent 4 }}
+  ports:
+    - name: http
+      port: 8082
+      targetPort: http
+{{- end }}
