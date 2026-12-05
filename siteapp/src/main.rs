@@ -1,6 +1,7 @@
-//! siteapp: serves the site's pages from memory and rebuilds the site in the background
-//! (on start, every `--rescan` and on SIGHUP), writing the same files sitegen writes
-//! (catalog, playlists, Gopher menus, the web's own files) for Caddy and gopherd. With a
+//! siteapp: builds the site in the background (on start, every `--rescan`, on SIGHUP and
+//! from the admin pages) with the sections of its database, writing the same files sitegen
+//! writes (catalog, playlists, Gopher menus, pages, the web's own files) for Caddy and
+//! gopherd. With a
 //! Google OAuth client it also signs people in and serves the admin pages.
 
 #![forbid(unsafe_code)]
@@ -10,7 +11,9 @@ use axum::Router;
 use axum::extract::State as Shared;
 use axum::http::StatusCode;
 use axum::response::{IntoResponse, Response};
-use siteapp::Pages;
+use podscan::build;
+use podscan::catalog::{Folder, KINDS, SectionDef};
+use siteapp::Published;
 use siteapp::auth::{Auth, Google};
 use siteapp::db::Db;
 use siteapp::routes::{self, App as AppState};
@@ -46,8 +49,8 @@ struct App {
 fn parse() -> Result<Option<(Settings, App)>> {
     let usage = format!(
         "Использование: siteapp [ПАРАМЕТРЫ]\n\n\
-         Сайт как приложение: страницы из памяти, медиатека пересканируется фоном\n\
-         (при запуске, по расписанию и по SIGHUP). Файлы сборки — как у sitegen.\n\n\
+         Сайт как приложение: разделы из базы и админки, медиатека пересканируется\n\
+         фоном (при запуске, по расписанию, по SIGHUP и из админки). Файлы сборки — как у sitegen.\n\n\
          Параметры:\n{APP_HELP}\n\nПараметры сборки (как у sitegen):\n{}\n  -h, --help            эта справка",
         site::OPTIONS_HELP
     );
@@ -101,11 +104,14 @@ async fn main() -> Result<()> {
     };
     let auth = sign_in(&app, &settings)?;
     let settings = Arc::new(settings);
+    let rebuild = Arc::new(Notify::new());
     let shared = Arc::new(AppState {
         pages: Default::default(),
         auth,
+        rescan: rebuild.clone(),
+        resplit: Arc::new(Notify::new()),
+        library: Default::default(),
     });
-    let rebuild = Arc::new(Notify::new());
 
     let pages = TcpListener::bind(app.listen)
         .await
@@ -143,7 +149,7 @@ async fn main() -> Result<()> {
 
 async fn ready(Shared(app): Shared<Arc<AppState>>) -> Response {
     match app.pages.get() {
-        Some(p) if !p.is_empty() => (StatusCode::OK, "ok").into_response(),
+        Some(p) if p.pages > 0 => (StatusCode::OK, "ok").into_response(),
         _ => (StatusCode::SERVICE_UNAVAILABLE, "нет страниц").into_response(),
     }
 }
@@ -203,9 +209,66 @@ fn origin(url: &str) -> Result<String> {
     Ok(u.to_ascii_lowercase())
 }
 
-/// Builds the site now, then again every `every` and whenever asked (SIGHUP). With
-/// `--scan`, the first round renders the last scan's catalog first (if there is one), so
-/// the pages are up in a moment rather than after the whole scan.
+/// The site's sections: from the database (an administrator may have changed them),
+/// else the presets.
+fn section_defs(app: &AppState) -> Vec<SectionDef> {
+    match &app.auth {
+        Some(auth) => auth.db.sections().unwrap_or_else(|e| {
+            eprintln!("разделы из базы: {e:#}; взяты исходные");
+            podscan::catalog::presets()
+        }),
+        None => podscan::catalog::presets(),
+    }
+}
+
+/// Puts the site of a catalog in place: the Gopher menus, the pages and the site's own
+/// files in the build folder.
+fn publish(
+    settings: &Settings,
+    app: &AppState,
+    catalog: podscan::catalog::Catalog,
+) -> Result<usize> {
+    let built = site::render(catalog, settings)?;
+    site::write(settings, &built)?;
+    let fonts_css = built
+        .www
+        .iter()
+        .map(|(p, _)| p)
+        .find(|p| p.starts_with("fonts/") && p.ends_with(".css"))
+        .cloned();
+    let pages = built.pages.len();
+    app.pages.set(Published { pages, fonts_css });
+    Ok(pages)
+}
+
+/// What the admin pages show of a scan: the folders and their files by kind.
+fn library_of(folders: &[Folder]) -> Vec<(String, String, [usize; 3])> {
+    folders
+        .iter()
+        .map(|f| {
+            let lib = f
+                .episodes
+                .first()
+                .and_then(|e| e.path.split('/').next())
+                .unwrap_or_default();
+            let mut kinds = [0; 3];
+            for e in &f.episodes {
+                if let Some(i) = podscan::catalog::kind_of(&e.path)
+                    .and_then(|k| KINDS.iter().position(|x| *x == k))
+                {
+                    kinds[i] += 1;
+                }
+            }
+            (format!("{lib}/{}", f.dir), f.title.clone(), kinds)
+        })
+        .collect()
+}
+
+/// Builds the site now, then again every `every` and whenever asked: a scan of the
+/// libraries on start, on schedule, on SIGHUP and from the admin pages (`rebuild`); a new
+/// split into sections when they change (`resplit`), from the folders of the last scan,
+/// without reading a file. With `--scan`, the first round puts up the last scan's catalog
+/// first (if there is one), so the pages are up in a moment rather than after the scan.
 async fn builder(
     settings: Arc<Settings>,
     app: Arc<AppState>,
@@ -213,46 +276,86 @@ async fn builder(
     every: Option<Duration>,
 ) {
     if settings.scan.is_some() {
-        let s = settings.clone();
+        let (s, a) = (settings.clone(), app.clone());
         let quick = tokio::task::spawn_blocking(move || {
             let catalog = site::read_catalog(&s.build.join("catalog.json"))?;
-            site::render(catalog, &s)
+            publish(&s, &a, catalog)
         })
         .await;
-        if let Ok(Ok(built)) = quick {
-            app.pages.set(Pages::new(&built));
-            println!("Страницы из прошлого скана: {}", built.pages.len());
+        if let Ok(Ok(n)) = quick {
+            println!("Страницы из прошлого скана: {n}");
         }
     }
+    // the folders of the last scan (none yet: a change of sections scans)
+    let mut folders: Option<Arc<Vec<Folder>>> = None;
+    let mut scan = true;
     loop {
-        let s = settings.clone();
+        let (s, a, known) = (settings.clone(), app.clone(), folders.clone());
+        let full = scan || known.is_none();
+        if full {
+            a.library
+                .write()
+                .unwrap_or_else(|e| e.into_inner())
+                .scanning = true;
+        }
         let result = tokio::task::spawn_blocking(move || -> Result<_> {
-            let built = site::build(&s)?;
-            site::write(&s, &built)?;
-            Ok(built)
+            let Some(o) = &s.scan else {
+                // no scan: the catalog as it is
+                let catalog = site::read_catalog(&s.build.join("catalog.json"))?;
+                let n = publish(&s, &a, catalog)?;
+                return Ok((None, n));
+            };
+            let mut o = o.clone();
+            o.sections = section_defs(&a);
+            let scanned = match known {
+                Some(f) if !full => f,
+                _ => Arc::new(build::scan_folders(&o)?),
+            };
+            let catalog = build::assemble(&o, scanned.as_ref().clone())?;
+            if full {
+                println!("Скан: {}", build::summary(&catalog));
+            }
+            let n = publish(&s, &a, catalog)?;
+            Ok((Some(scanned), n))
         })
         .await;
+        {
+            let mut lib = app.library.write().unwrap_or_else(|e| e.into_inner());
+            lib.scanning = false;
+            match &result {
+                Ok(Ok((Some(f), _))) if full => {
+                    lib.folders = library_of(f);
+                    lib.scanned = siteapp::auth::now();
+                }
+                _ => {}
+            }
+        }
         match result {
-            Ok(Ok(built)) => {
-                app.pages.set(Pages::new(&built));
-                println!(
-                    "Готово: меню Gopher {}, страниц HTML {}",
-                    built.menus.len(),
-                    built.pages.len()
-                );
+            Ok(Ok((scanned, n))) => {
+                if scanned.is_some() {
+                    folders = scanned;
+                }
+                println!("Готово: страниц HTML {n}");
             }
             Ok(Err(e)) => eprintln!("ошибка сборки: {e:#}"),
             Err(e) => eprintln!("ошибка сборки: {e}"),
         }
-        match every {
+        let resplit = app.resplit.clone();
+        scan = match every {
             Some(d) => {
                 tokio::select! {
-                    _ = tokio::time::sleep(d) => {}
-                    _ = rebuild.notified() => {}
+                    _ = tokio::time::sleep(d) => true,
+                    _ = rebuild.notified() => true,
+                    _ = resplit.notified() => false,
                 }
             }
-            None => rebuild.notified().await,
-        }
+            None => {
+                tokio::select! {
+                    _ = rebuild.notified() => true,
+                    _ = resplit.notified() => false,
+                }
+            }
+        };
     }
 }
 

@@ -2,6 +2,7 @@
 
 #![forbid(unsafe_code)]
 
+pub mod assets;
 pub mod banner;
 pub mod engine;
 pub mod fonts;

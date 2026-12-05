@@ -15,7 +15,7 @@
 
   // Semantic version of this module, its only copy: the title and TextPlayer.version
   // show it. Bump it with every change and add a CHANGELOG.md entry (CI checks).
-  const VERSION = "0.13.0";
+  const VERSION = "0.13.1";
 
   const DEFAULTS = {
     links: "a[data-tp]",                 // CSS selector or an array of <a> elements
@@ -223,16 +223,16 @@
   const LOOKS = [
     { id: "grey", name: "Grey" },
     { id: "synthwave", name: "Synthwave", tint: "linear-gradient(135deg, rgb(255 43 214 / .14), rgb(123 43 255 / .14))",
-      base: "8 0 20", alpha: .44, glow: "rgb(255 43 214 / .45)", edge: "255 43 214", edgeAlpha: .6 },
+      base: "8 0 20", alpha: .54, glow: "rgb(255 43 214 / .45)", edge: "255 43 214", edgeAlpha: .6 },
     { id: "cyberpunk", name: "Cyberpunk", tint: "linear-gradient(135deg, rgb(0 240 255 / .12), rgb(0 102 255 / .12))",
-      base: "0 6 14", alpha: .46, glow: "rgb(0 240 255 / .45)", edge: "0 240 255", edgeAlpha: .6 },
+      base: "0 6 14", alpha: .56, glow: "rgb(0 240 255 / .45)", edge: "0 240 255", edgeAlpha: .6 },
     { id: "acid", name: "Acid", tint: "linear-gradient(rgb(57 255 20 / .08), rgb(57 255 20 / .08))",
-      base: "0 10 4", alpha: .48, glow: "rgb(57 255 20 / .4)", edge: "57 255 20", edgeAlpha: .55 },
+      base: "0 10 4", alpha: .58, glow: "rgb(57 255 20 / .4)", edge: "57 255 20", edgeAlpha: .55 },
     { id: "sunset", name: "Sunset", tint: "linear-gradient(135deg, rgb(255 46 136 / .14), rgb(255 140 40 / .1))",
-      base: "14 0 8", alpha: .46, glow: "rgb(255 94 58 / .45)", edge: "255 94 58", edgeAlpha: .6 },
+      base: "14 0 8", alpha: .56, glow: "rgb(255 94 58 / .45)", edge: "255 94 58", edgeAlpha: .6 },
     { id: "midnight", name: "Midnight", tint: "radial-gradient(circle at 50% 50%, rgb(140 60 255 / .18), transparent 70%)",
-      base: "4 0 12", alpha: .52, glow: "rgb(140 60 255 / .35)", edge: "140 60 255", edgeAlpha: .5 },
-    { id: "edge", name: "Black edge", tint: "", base: "0 0 0", alpha: .56,
+      base: "4 0 12", alpha: .62, glow: "rgb(140 60 255 / .35)", edge: "140 60 255", edgeAlpha: .5 },
+    { id: "edge", name: "Black edge", tint: "", base: "0 0 0", alpha: .66,
       glow: "rgb(255 43 214 / .5)", edge: "255 43 214", edgeAlpha: .7 },
   ];
   // the look that was "night" before the neon ones (a kept cookie or option)

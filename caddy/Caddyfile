@@ -128,30 +128,31 @@
 	}
 }
 
-# The pages from the site application; the icons and robots.txt stay files. Its errors
-# (404, 503 before the first build) become ours, with handle_errors' headers.
-# Its own pages (sign-in, the admin pages) are its own: they are never cached (no-store,
-# from the application) and their messages stay as they are; their CSP is in
-# security_headers.
+# With the site application (PAGES=app): the pages are still files of the build folder
+# (siteapp writes them there); its own pages (sign-in, the admin pages, the profile) come
+# from it. They are never cached (no-store, from the application), their messages stay as
+# they are; their CSP is in security_headers.
 (pages_app) {
-	@files path /favicon.ico /icon-192.png /apple-touch-icon.png /robots.txt
 	@own path /auth/* /admin /admin/* /account /account/*
-	@app not path /favicon.ico /icon-192.png /apple-touch-icon.png /robots.txt /auth/* /admin /admin/* /account /account/*
-	file_server @files {
-		precompressed gzip
-	}
 	reverse_proxy @own {$APP_UPSTREAM:127.0.0.1:8082} {
 		# the visitor's address for the sign-in log: client_ip (trusted proxies already
 		# applied); set here, so a client's own X-Real-IP never gets through
 		header_up X-Real-IP {client_ip}
-	}
-	reverse_proxy @app {$APP_UPSTREAM:127.0.0.1:8082} {
-		# Cache-Control is ours (the handle above), not sent twice
-		header_down -Cache-Control
-		@error status 4xx 5xx
-		handle_response @error {
+		# its 404 (the admin pages to a non-admin, a path it does not have) becomes ours:
+		# the same error page as for any missing page, nothing tells them apart
+		@not_found status 404
+		handle_response @not_found {
+			error 404
+		}
+		# an error it wants shown as the site's page (a blocked account's sign-in: 403)
+		@error_page header X-Error-Page 1
+		handle_response @error_page {
 			error "{rp.status_text}" {rp.status_code}
 		}
+	}
+	file_server {
+		hide .*
+		precompressed gzip
 	}
 }
 
@@ -215,8 +216,8 @@
 	# Generated pages. no-cache: revalidated on every visit (cheap with the ETag), so a
 	# rebuilt page and the new engine and font names it points at are seen at once. The
 	# icons and robots.txt keep their names and hardly change: a day.
-	# PAGES=static (the default): the pages are files of the build folder; PAGES=app: they
-	# come from the site application (siteapp, APP_UPSTREAM), the rest still from here.
+	# The pages are files of the build folder; PAGES=app: the site application's own pages
+	# (siteapp, APP_UPSTREAM) as well.
 	handle {
 		@daily path /favicon.ico /icon-192.png /apple-touch-icon.png /robots.txt
 		@pages not path /favicon.ico /icon-192.png /apple-touch-icon.png /robots.txt /auth/* /admin /admin/* /account /account/*
@@ -231,9 +232,32 @@
 	# (audio a day, hashed files a year, immutable), and a browser keeping an error that
 	# long (a file missed while a mount or a deploy was down) would go on failing after
 	# the cause is gone, while every other browser plays the file.
+	# The page of the error in the site's style (sitegen: errors/<lang>/<code>.html), in the
+	# language of the path (/ua/, /ru/), else of the language cookie, else English; a code
+	# without a page (or no build yet): a line of text.
 	handle_errors {
 		import security_headers
 		header Cache-Control no-store
-		respond "{err.status_code} {err.status_text}" {err.status_code}
+		vars err_lang en
+		@cookie_uk header_regexp Cookie (^|;\s*)lang=uk(;|$)
+		@cookie_ru header_regexp Cookie (^|;\s*)lang=ru(;|$)
+		@path_uk path /ua /ua/*
+		@path_ru path /ru /ru/*
+		vars @cookie_uk err_lang uk
+		vars @cookie_ru err_lang ru
+		vars @path_uk err_lang uk
+		vars @path_ru err_lang ru
+		root * {$BUILD_DIR:build}/www
+		@page file /errors/{vars.err_lang}/{err.status_code}.html
+		handle @page {
+			rewrite * /errors/{vars.err_lang}/{err.status_code}.html
+			file_server {
+				status {err.status_code}
+				precompressed gzip
+			}
+		}
+		handle {
+			respond "{err.status_code} {err.status_text}" {err.status_code}
+		}
 	}
 }

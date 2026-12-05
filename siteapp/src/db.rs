@@ -2,6 +2,7 @@
 //! One connection behind a mutex: every query is small and local.
 
 use anyhow::{Context, Result};
+use podscan::catalog::SectionDef;
 use rusqlite::{Connection, OptionalExtension, params};
 use std::path::Path;
 use std::sync::Mutex;
@@ -52,6 +53,14 @@ ALTER TABLE users ADD COLUMN nick TEXT NOT NULL DEFAULT '';
 -- the nickname in lower case (Unicode, by the application: NOCASE folds ASCII only)
 ALTER TABLE users ADD COLUMN nick_key TEXT NOT NULL DEFAULT '';
 CREATE UNIQUE INDEX users_nick ON users(nick_key) WHERE nick_key <> '';
+",
+    "
+-- the site's sections, in the switcher's order: each one's definition as JSON
+-- (podscan::catalog::SectionDef); empty: the presets
+CREATE TABLE sections (
+    pos         INTEGER PRIMARY KEY,
+    def         TEXT NOT NULL
+);
 ",
 ];
 
@@ -355,6 +364,39 @@ impl Db {
         })
     }
 
+    /// The site's sections, in order; the presets until an administrator saves a list.
+    pub fn sections(&self) -> Result<Vec<SectionDef>> {
+        let defs: Vec<String> = self.with(|c| {
+            let mut q = c.prepare("SELECT def FROM sections ORDER BY pos")?;
+            q.query_map([], |r| r.get(0))?.collect()
+        })?;
+        if defs.is_empty() {
+            return Ok(podscan::catalog::presets());
+        }
+        defs.iter()
+            .map(|d| serde_json::from_str(d).context("раздел в базе не читается"))
+            .collect()
+    }
+
+    /// Replaces the list of sections (checked by the caller: `check_sections`).
+    pub fn set_sections(&self, defs: &[SectionDef]) -> Result<()> {
+        let rows: Vec<String> = defs
+            .iter()
+            .map(serde_json::to_string)
+            .collect::<std::result::Result<_, _>>()?;
+        let mut conn = self.conn.lock().unwrap_or_else(|e| e.into_inner());
+        let tx = conn.transaction()?;
+        tx.execute("DELETE FROM sections", [])?;
+        for (i, def) in rows.iter().enumerate() {
+            tx.execute(
+                "INSERT INTO sections (pos, def) VALUES (?1, ?2)",
+                params![i as i64, def],
+            )?;
+        }
+        tx.commit()?;
+        Ok(())
+    }
+
     pub fn users(&self) -> Result<Vec<User>> {
         self.with(|c| {
             let mut q = c.prepare(
@@ -511,6 +553,13 @@ mod tests {
             "B"
         );
         assert_eq!(db.users().unwrap().len(), 2);
+
+        assert_eq!(db.sections().unwrap(), podscan::catalog::presets());
+        let mut defs = podscan::catalog::presets();
+        defs.swap(1, 2);
+        defs[3].visible = false;
+        db.set_sections(&defs).unwrap();
+        assert_eq!(db.sections().unwrap(), defs);
 
         let entry = |time, user_id, event| LogEntry {
             id: 0,

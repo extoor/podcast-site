@@ -1,13 +1,13 @@
-//! The application's routes: the pages (everything else), and with sign-in configured
-//! `/auth/…` and the admin pages `/admin…`.
+//! The application's routes: with sign-in configured `/auth/…`, the admin pages `/admin…`
+//! and the profile `/account…`; anything else is 404 (the site's pages are files).
 
+use crate::State;
 use crate::auth::{self, Auth, Client};
 use crate::db::{Event, LOG_DAYS, LogEntry, NickError, Session};
 use crate::ui::{self, Page, Tab, Text, esc};
-use crate::{Pages, State};
 use axum::Router;
 use axum::extract::{Form, Query, State as Shared};
-use axum::http::{HeaderMap, HeaderValue, Method, StatusCode, Uri, header};
+use axum::http::{HeaderMap, HeaderValue, StatusCode, header};
 use axum::response::{IntoResponse, Response};
 use axum::routing::{get, post};
 use serde::Deserialize;
@@ -18,6 +18,23 @@ pub struct App {
     pub pages: State,
     /// Sign-in, if configured (the OAuth client and the public origin are known).
     pub auth: Option<Arc<Auth>>,
+    /// Asks the builder to scan the libraries again (the admin pages' button).
+    pub rescan: Arc<tokio::sync::Notify>,
+    /// Tells the builder the sections changed: split the scanned folders again.
+    pub resplit: Arc<tokio::sync::Notify>,
+    /// What the last scan found, for the admin pages.
+    pub library: std::sync::RwLock<Library>,
+}
+
+/// The libraries as the last scan found them.
+#[derive(Debug, Clone, Default)]
+pub struct Library {
+    /// Folders: `<library>/<directory>`, its name, its files by kind (`KINDS` order).
+    pub folders: Vec<(String, String, [usize; 3])>,
+    /// When the last scan finished (Unix seconds; 0: none yet).
+    pub scanned: i64,
+    /// A scan is under way.
+    pub scanning: bool,
 }
 
 pub fn router(app: Arc<App>) -> Router {
@@ -33,24 +50,38 @@ pub fn router(app: Arc<App>) -> Router {
             .route("/admin/admin.js", get(admin_js))
             .route("/admin/users/block", post(block))
             .route("/admin/users/nick", post(admin_nick))
+            .route("/admin/sections", get(crate::sections::page))
+            .route("/admin/sections/save", post(crate::sections::save))
+            .route("/admin/sections/move", post(crate::sections::move_one))
+            .route("/admin/sections/delete", post(crate::sections::delete))
+            .route("/admin/rescan", post(crate::sections::rescan))
             .route("/account", get(account))
             .route("/account/nick", post(account_nick));
     }
-    r.fallback(page).with_state(app)
+    r.fallback(nothing).with_state(app)
 }
 
-async fn page(
-    Shared(app): Shared<Arc<App>>,
-    method: Method,
-    uri: Uri,
-    headers: HeaderMap,
-) -> Response {
-    crate::respond(&app.pages, &method, &uri, &headers)
+/// An error answered with the site's error page of its code: Caddy puts it in place of
+/// this answer (`X-Error-Page`; a 404 always).
+pub(crate) fn error_page(status: StatusCode) -> Response {
+    let mut r = (status, status.to_string()).into_response();
+    let h = r.headers_mut();
+    h.insert(header::CACHE_CONTROL, HeaderValue::from_static("no-store"));
+    h.insert("x-error-page", HeaderValue::from_static("1"));
+    r
+}
+
+/// Anything else: the pages of the site are files Caddy serves.
+async fn nothing() -> Response {
+    let mut r = (StatusCode::NOT_FOUND, "404 Not Found").into_response();
+    r.headers_mut()
+        .insert(header::CACHE_CONTROL, HeaderValue::from_static("no-store"));
+    r
 }
 
 /// A response of the application's own pages: never cached (they depend on who asks);
 /// `cookie`: the language picked, to keep.
-fn own(status: StatusCode, html: String, cookie: Option<HeaderValue>) -> Response {
+pub(crate) fn own(status: StatusCode, html: String, cookie: Option<HeaderValue>) -> Response {
     let mut r = (status, html).into_response();
     let h = r.headers_mut();
     h.insert(
@@ -64,7 +95,7 @@ fn own(status: StatusCode, html: String, cookie: Option<HeaderValue>) -> Respons
     r
 }
 
-fn see_other(to: &str, cookies: &[HeaderValue]) -> Response {
+pub(crate) fn see_other(to: &str, cookies: &[HeaderValue]) -> Response {
     let mut r = StatusCode::SEE_OTHER.into_response();
     let h = r.headers_mut();
     if let Ok(v) = HeaderValue::from_str(to) {
@@ -78,13 +109,17 @@ fn see_other(to: &str, cookies: &[HeaderValue]) -> Response {
 }
 
 fn fonts(app: &App) -> Option<String> {
-    app.pages
-        .get()
-        .and_then(|p: Arc<Pages>| p.fonts_css.clone())
+    app.pages.get().and_then(|p| p.fonts_css)
 }
 
 /// A page with one message (sign-in went wrong and the like).
-fn message(app: &App, t: &'static Text, status: StatusCode, title: &str, text: &str) -> Response {
+pub(crate) fn message(
+    app: &App,
+    t: &'static Text,
+    status: StatusCode,
+    title: &str,
+    text: &str,
+) -> Response {
     let inner = format!(
         r#"<p>{}</p><div class="actions"><a href="{}">{}</a><a href="/auth/google?return={}">{}</a></div>"#,
         esc(text),
@@ -111,7 +146,7 @@ fn message(app: &App, t: &'static Text, status: StatusCode, title: &str, text: &
     own(status, html, None)
 }
 
-fn not_found() -> Response {
+pub(crate) fn not_found() -> Response {
     let mut r = (StatusCode::NOT_FOUND, "404 Not Found").into_response();
     r.headers_mut()
         .insert(header::CACHE_CONTROL, HeaderValue::from_static("no-store"));
@@ -183,6 +218,8 @@ async fn callback(
     };
     match tokio::task::spawn_blocking(move || auth.finish(&headers, &code, &state)).await {
         Ok(Ok((cookies, to))) => see_other(&to, &cookies),
+        // blocked: the site's error page (Caddy draws it, X-Error-Page), not a retry
+        Ok(Err(e)) if e.is::<auth::Blocked>() => error_page(StatusCode::FORBIDDEN),
         Ok(Err(e)) => {
             eprintln!("вход не удался: {e:#}");
             message(&app, t, StatusCode::BAD_REQUEST, t.sign_in, t.failed)
@@ -255,7 +292,7 @@ async fn me(Shared(app): Shared<Arc<App>>, headers: HeaderMap) -> Response {
 
 /// The signed-in administrator, or the response for anyone else: sign in first, or a 404
 /// for a user who is not one (the admin pages are not shown to exist).
-fn admin_session(
+pub(crate) fn admin_session(
     app: &App,
     headers: &HeaderMap,
     here: &str,
@@ -315,20 +352,20 @@ fn nick_result(r: anyhow::Result<std::result::Result<(), NickError>>) -> &'stati
 }
 
 /// An admin page: the frame around `body`, with the menu on `tab`.
-struct AdminPage<'a> {
-    t: &'static Text,
-    s: &'a Session,
-    tab: Tab,
+pub(crate) struct AdminPage<'a> {
+    pub(crate) t: &'static Text,
+    pub(crate) s: &'a Session,
+    pub(crate) tab: Tab,
     /// The admin menu (else only the profile).
-    admin: bool,
-    here: &'a str,
-    body: String,
-    keys: &'a [ui::Key<'a>],
-    cookie: Option<HeaderValue>,
+    pub(crate) admin: bool,
+    pub(crate) here: &'a str,
+    pub(crate) body: String,
+    pub(crate) keys: &'a [ui::Key<'a>],
+    pub(crate) cookie: Option<HeaderValue>,
 }
 
 impl AdminPage<'_> {
-    fn respond(self, app: &App) -> Response {
+    pub(crate) fn respond(self, app: &App) -> Response {
         let out = ui::button(
             "/auth/logout",
             &self.s.csrf,

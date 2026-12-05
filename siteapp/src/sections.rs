@@ -1,0 +1,743 @@
+//! The admin pages' sections tab: the site's sections (`podscan::catalog::SectionDef`), kept
+//! in the database and edited here. A change is on the site at once: the builder splits
+//! the folders of the last scan again (`App::resplit`); new files in the libraries need a
+//! scan (`App::rescan`, the tab's button).
+
+use crate::routes::{AdminPage, App, admin_session, message, see_other};
+use crate::ui::{self, Tab, Text, esc};
+use axum::extract::{Form, Query, State as Shared};
+use axum::http::{HeaderMap, HeaderValue, StatusCode};
+use axum::response::Response;
+use podscan::catalog::{KINDS, LIBRARIES, SectionDef, check_sections};
+use serde::Deserialize;
+use std::sync::Arc;
+
+#[derive(Deserialize)]
+pub struct SecQuery {
+    /// The selected section.
+    s: Option<String>,
+    /// A new section's form.
+    new: Option<u8>,
+    lang: Option<String>,
+    /// After a form: how it went.
+    m: Option<String>,
+}
+
+/// A section not saved yet: empty, shown, from the libraries.
+fn blank() -> SectionDef {
+    SectionDef {
+        id: String::new(),
+        path: String::new(),
+        label: String::new(),
+        banner: [String::new(), String::new()],
+        local: false,
+        kinds: Vec::new(),
+        libraries: Vec::new(),
+        folders: Vec::new(),
+        podcasts: false,
+        visible: true,
+    }
+}
+
+/// Why a section was not saved, for people: the text for a check's code.
+fn error_text(t: &Text, code: &str) -> String {
+    let text =
+        t.s.errors
+            .iter()
+            .find(|(c, _)| *c == code)
+            .map_or(code, |(_, text)| text);
+    text.replace("{chars}", sitegen::banner::CHARSET)
+}
+
+pub async fn page(
+    Shared(app): Shared<Arc<App>>,
+    headers: HeaderMap,
+    Query(q): Query<SecQuery>,
+) -> Response {
+    let here = match (&q.s, q.new) {
+        (_, Some(_)) => "/admin/sections?new=1".to_owned(),
+        (Some(id), _) => format!("/admin/sections?s={}", crate::auth::encode(id)),
+        _ => "/admin/sections".to_owned(),
+    };
+    let (auth, s) = match admin_session(&app, &headers, &here) {
+        Ok(v) => v,
+        Err(r) => return r,
+    };
+    let (t, cookie) = ui::language(&headers, q.lang.as_deref());
+    if let Some(c) = cookie {
+        return see_other(&here, &[c]);
+    }
+    let defs = match auth.db.sections() {
+        Ok(d) => d,
+        Err(e) => {
+            eprintln!("разделы: {e:#}");
+            return message(
+                &app,
+                t,
+                StatusCode::INTERNAL_SERVER_ERROR,
+                t.admin,
+                t.db_error,
+            );
+        }
+    };
+    let (draft, new) = match (q.new, &q.s) {
+        (Some(_), _) => (blank(), true),
+        (_, Some(id)) => match defs.iter().find(|d| &d.id == id) {
+            Some(d) => (d.clone(), false),
+            None => (defs[0].clone(), false),
+        },
+        _ => (defs[0].clone(), false),
+    };
+    let note = match q.m.as_deref() {
+        Some("saved") => format!(r#"<p class="ok msg">{}</p>"#, esc(t.s.saved)),
+        Some("deleted") => format!(r#"<p class="ok msg">{}</p>"#, esc(t.s.deleted)),
+        Some("rescan") => format!(r#"<p class="ok msg">{}</p>"#, esc(t.s.rescan_started)),
+        _ => String::new(),
+    };
+    render(
+        &app,
+        t,
+        &s,
+        &defs,
+        &draft,
+        new,
+        &note,
+        &here,
+        StatusCode::OK,
+    )
+}
+
+/// The tab: the list of sections and the library on the left, the form on the right.
+#[allow(clippy::too_many_arguments)]
+fn render(
+    app: &App,
+    t: &'static Text,
+    s: &crate::db::Session,
+    defs: &[SectionDef],
+    draft: &SectionDef,
+    new: bool,
+    note: &str,
+    here: &str,
+    status: StatusCode,
+) -> Response {
+    let st = &t.s;
+    // the list: a selection bar, ⌂ the root, ● shown, ○ hidden
+    let mut list = String::new();
+    for d in defs {
+        let sel = !new && d.id == draft.id;
+        let mark = if !d.visible {
+            r#"<span class="mark">○</span>"#
+        } else if d.path.is_empty() {
+            r#"<span class="mark gold">⌂</span>"#
+        } else {
+            r#"<span class="mark ok">●</span>"#
+        };
+        list.push_str(&format!(
+            r#"<a class="row{}" href="/admin/sections?s={}"><span>· {}<span class="path">/{}</span></span>{mark}</a>"#,
+            if sel { " sel" } else { "" },
+            crate::auth::encode(&d.id),
+            esc(&d.label),
+            esc(&d.path),
+        ));
+    }
+    list.push_str(&format!(
+        r#"<a class="row{}" href="/admin/sections?new=1"><span>{}</span></a>"#,
+        if new { " sel" } else { "" },
+        esc(st.new)
+    ));
+    let at = defs
+        .iter()
+        .position(|d| !new && d.id == draft.id)
+        .map_or(0, |i| i + 1);
+    if !new {
+        list.push_str(&order(t, s, &draft.id));
+    }
+    let list = ui::frame(
+        "list focus",
+        &format!("{} {}/{}", esc(t.sections), at, defs.len()),
+        &list,
+    );
+
+    let lib = app
+        .library
+        .read()
+        .unwrap_or_else(|e| e.into_inner())
+        .clone();
+    let scanned = if lib.scanned > 0 {
+        ui::time(lib.scanned)
+    } else {
+        esc(st.never)
+    };
+    let action = if lib.scanning {
+        format!(r#"<span class="gold">{}</span>"#, esc(st.scanning))
+    } else {
+        ui::button("/admin/rescan", &s.csrf, &[], st.rescan, "", "")
+    };
+    let library = ui::frame(
+        "",
+        &esc(st.library),
+        &format!(
+            r#"<dl class="kv"><dt>{}</dt><dd>{scanned}</dd><dt>{}</dt><dd>{}</dd></dl><div class="actions">{action}</div><p class="note">{}</p>"#,
+            esc(st.scanned),
+            esc(st.folders_found),
+            lib.folders.len(),
+            esc(st.note),
+        ),
+    );
+
+    let form = form(t, s, draft, new, &lib.folders);
+    let title = if new {
+        esc(st.new_title)
+    } else {
+        esc(&draft.label)
+    };
+    let side = format!("{note}{}", ui::frame("focus", &title, &form));
+    let mut r = AdminPage {
+        t,
+        s,
+        tab: Tab::Sections,
+        admin: true,
+        here,
+        body: format!(r#"<div class="side">{list}{library}</div><div class="side">{side}</div>"#),
+        keys: &[
+            ("↑↓", t.key_select, ""),
+            ("1-4", t.key_menu, ""),
+            ("Q", t.to_site.trim_start_matches("◄ "), t.site),
+        ],
+        cookie: None,
+    }
+    .respond(app);
+    *r.status_mut() = status;
+    r
+}
+
+/// The form of a section: everything it has, the folders of the last scan to pick from.
+fn form(
+    t: &Text,
+    s: &crate::db::Session,
+    d: &SectionDef,
+    new: bool,
+    folders: &[(String, String, [usize; 3])],
+) -> String {
+    let st = &t.s;
+    let checked = |on: bool| if on { " checked" } else { "" };
+    let text = |name: &str, value: &str, max: usize| {
+        format!(
+            r#"<input type="text" name="{name}" value="{}" maxlength="{max}" autocomplete="off">"#,
+            esc(value)
+        )
+    };
+    let id = if new {
+        format!(
+            r#"{}<p class="note">{}</p>"#,
+            text("id", &d.id, 32),
+            esc(st.id_hint)
+        )
+    } else {
+        format!(
+            r#"<span>{}</span><input type="hidden" name="id" value="{}">"#,
+            esc(&d.id),
+            esc(&d.id)
+        )
+    };
+    let kinds: String = KINDS
+        .iter()
+        .zip(st.kind_names)
+        .map(|(k, name)| {
+            format!(
+                r#"<label><input type="checkbox" name="kind" value="{k}"{}> {}</label>"#,
+                checked(d.kinds.iter().any(|x| x == k)),
+                esc(name)
+            )
+        })
+        .collect();
+    let libraries: String = LIBRARIES
+        .iter()
+        .map(|l| {
+            format!(
+                r#"<label><input type="checkbox" name="lib" value="{l}"{}> {l}</label>"#,
+                checked(d.libraries.iter().any(|x| x == l))
+            )
+        })
+        .collect();
+    // the folders of the last scan, and any the section names that the scan did not find
+    let mut list: Vec<(String, String, usize)> = folders
+        .iter()
+        .map(|(key, title, n)| (key.clone(), title.clone(), n.iter().sum()))
+        .collect();
+    for f in &d.folders {
+        if !list.iter().any(|(k, _, _)| k == f) {
+            list.push((f.clone(), f.clone(), 0));
+        }
+    }
+    let folders: String = list
+        .iter()
+        .map(|(key, title, n)| {
+            let lib = key.split('/').next().unwrap_or_default();
+            format!(
+                r#"<label><input type="checkbox" name="folder" value="{}"{}> {} <span class="n">{lib} · {n}</span></label>"#,
+                esc(key),
+                checked(d.folders.iter().any(|x| x == key)),
+                esc(title)
+            )
+        })
+        .collect();
+    let folders = if folders.is_empty() {
+        format!(r#"<span class="dim">{}</span>"#, esc(st.no_folders))
+    } else {
+        folders
+    };
+    format!(
+        r#"<form method="post" action="/admin/sections/save"><input type="hidden" name="csrf" value="{csrf}"><input type="hidden" name="orig" value="{orig}">
+<dl class="kv form-kv">
+<dt>{l_id}</dt><dd>{id}</dd>
+<dt>{l_path}</dt><dd>/{path}/<p class="note">{h_path}</p></dd>
+<dt>{l_label}</dt><dd>{label}</dd>
+<dt>{l_banner}</dt><dd>{b1}<br>{b2}<p class="note">{h_banner}</p></dd>
+<dt></dt><dd><label><input type="checkbox" name="visible" value="1"{visible}> {l_visible}</label></dd>
+<dt>{l_source}</dt><dd class="checks"><label><input type="radio" name="source" value="lib"{src_lib}> {l_lib}</label><label><input type="radio" name="source" value="local"{src_local}> {l_local}</label></dd>
+<dt>{l_kinds}</dt><dd class="checks">{kinds}</dd>
+<dt>{l_libs}</dt><dd><div class="checks">{libraries}</div><p class="note">{h_libs}</p></dd>
+<dt>{l_folders}</dt><dd><div class="checks">{folders}</div><p class="note">{h_folders}</p></dd>
+<dt></dt><dd><label><input type="checkbox" name="podcasts" value="1"{podcasts}> {l_podcasts}</label></dd>
+</dl>
+<div class="actions"><button type="submit">{save}</button>{delete}</div></form>{delete_form}"#,
+        csrf = esc(&s.csrf),
+        orig = if new { String::new() } else { esc(&d.id) },
+        l_id = esc(st.id),
+        l_path = esc(st.path),
+        path = text("path", d.path.trim_end_matches('/'), 32),
+        h_path = esc(st.path_hint),
+        l_label = esc(st.label),
+        label = text("label", &d.label, 16),
+        l_banner = esc(st.banner),
+        b1 = text("b1", &d.banner[0], 12),
+        b2 = text("b2", &d.banner[1], 12),
+        h_banner = esc(&st.banner_hint.replace("{chars}", sitegen::banner::CHARSET)),
+        visible = checked(d.visible),
+        l_visible = esc(st.visible),
+        l_source = esc(st.source),
+        src_lib = checked(!d.local),
+        src_local = checked(d.local),
+        l_lib = esc(st.from_libraries),
+        l_local = esc(st.local),
+        l_kinds = esc(st.kinds),
+        l_libs = esc(st.libraries),
+        h_libs = esc(st.libs_hint),
+        h_folders = esc(st.folders_hint),
+        l_folders = esc(st.folders),
+        podcasts = checked(d.podcasts),
+        l_podcasts = esc(st.podcasts),
+        save = esc(t.save),
+        // delete: a form of its own, its button among the form's (form="…")
+        delete = if new {
+            String::new()
+        } else {
+            format!(
+                r#"<button type="submit" class="danger push" form="sec-delete">{}</button>"#,
+                esc(st.delete)
+            )
+        },
+        delete_form = if new {
+            String::new()
+        } else {
+            format!(
+                r#"<form id="sec-delete" method="post" action="/admin/sections/delete" data-confirm="{}"><input type="hidden" name="csrf" value="{}"><input type="hidden" name="id" value="{}"></form>"#,
+                esc(st.confirm_delete),
+                esc(&s.csrf),
+                esc(&d.id)
+            )
+        },
+    )
+}
+
+/// ▲ ▼ under the list: the selected section higher or lower in it (and in the switcher).
+fn order(t: &Text, s: &crate::db::Session, id: &str) -> String {
+    let st = &t.s;
+    let move_to = |dir: &str, label: &str| {
+        ui::button(
+            "/admin/sections/move",
+            &s.csrf,
+            &[("id", id), ("dir", dir)],
+            label,
+            "",
+            "",
+        )
+    };
+    format!(
+        r#"<div class="actions order"><span class="note">{}</span>{}{}</div>"#,
+        esc(st.order),
+        move_to("up", st.up),
+        move_to("down", st.down)
+    )
+}
+
+/// A section from the form's fields (`orig`: the id of the one edited, empty for a new one).
+fn from_form(fields: &[(String, String)]) -> (String, SectionDef) {
+    let one = |k: &str| {
+        fields
+            .iter()
+            .find(|(n, _)| n == k)
+            .map(|(_, v)| v.trim().to_owned())
+            .unwrap_or_default()
+    };
+    let all = |k: &str| -> Vec<String> {
+        fields
+            .iter()
+            .filter(|(n, _)| n == k)
+            .map(|(_, v)| v.trim().to_owned())
+            .collect()
+    };
+    let seg = one("path").trim_matches('/').to_ascii_lowercase();
+    let local = one("source") == "local";
+    let mut d = SectionDef {
+        id: one("id").to_ascii_lowercase(),
+        path: if seg.is_empty() {
+            String::new()
+        } else {
+            format!("{seg}/")
+        },
+        label: one("label"),
+        banner: [one("b1").to_uppercase(), one("b2").to_uppercase()],
+        local,
+        kinds: all("kind"),
+        libraries: all("lib"),
+        folders: all("folder"),
+        podcasts: one("podcasts") == "1",
+        visible: one("visible") == "1",
+    };
+    if local {
+        d.kinds.clear();
+        d.libraries.clear();
+        d.folders.clear();
+        d.podcasts = false;
+    }
+    (one("orig"), d)
+}
+
+/// The admin and the form's CSRF token checked, or the response for a failure.
+fn admin_form(
+    app: &App,
+    headers: &HeaderMap,
+    csrf: &str,
+) -> Result<(Arc<crate::auth::Auth>, crate::db::Session, &'static Text), Response> {
+    let (auth, s) = admin_session(app, headers, "/admin/sections")?;
+    let (t, _) = ui::language(headers, None);
+    if !auth.form_ok(headers, &s, csrf) {
+        return Err(message(
+            app,
+            t,
+            StatusCode::FORBIDDEN,
+            t.admin,
+            t.stale_form,
+        ));
+    }
+    Ok((auth, s, t))
+}
+
+/// Stores the list and has the site split again.
+fn store(app: &App, auth: &crate::auth::Auth, defs: &[SectionDef]) -> Result<(), ()> {
+    auth.db
+        .set_sections(defs)
+        .map_err(|e| eprintln!("разделы: {e:#}"))?;
+    app.resplit.notify_one();
+    Ok(())
+}
+
+pub async fn save(
+    Shared(app): Shared<Arc<App>>,
+    headers: HeaderMap,
+    Form(fields): Form<Vec<(String, String)>>,
+) -> Response {
+    let csrf = fields
+        .iter()
+        .find(|(k, _)| k == "csrf")
+        .map(|(_, v)| v.as_str())
+        .unwrap_or_default();
+    let (auth, s, t) = match admin_form(&app, &headers, csrf) {
+        Ok(v) => v,
+        Err(r) => return r,
+    };
+    let (orig, mut draft) = from_form(&fields);
+    let Ok(mut defs) = auth.db.sections() else {
+        return message(
+            &app,
+            t,
+            StatusCode::INTERNAL_SERVER_ERROR,
+            t.admin,
+            t.db_error,
+        );
+    };
+    let new = orig.is_empty();
+    let error = |code: &str, draft: &SectionDef, defs: &[SectionDef]| {
+        let note = format!(r#"<p class="bad msg">{}</p>"#, esc(&error_text(t, code)));
+        let here = if new {
+            "/admin/sections?new=1".to_owned()
+        } else {
+            format!("/admin/sections?s={}", crate::auth::encode(&orig))
+        };
+        render(
+            &app,
+            t,
+            &s,
+            defs,
+            draft,
+            new,
+            &note,
+            &here,
+            StatusCode::BAD_REQUEST,
+        )
+    };
+    if new {
+        defs.push(draft.clone());
+    } else {
+        // the id stays what it was
+        draft.id = orig.clone();
+        match defs.iter_mut().find(|d| d.id == orig) {
+            Some(d) => *d = draft.clone(),
+            None => return error("gone", &draft, &defs),
+        }
+    }
+    let listed = || {
+        if new {
+            defs[..defs.len() - 1].to_vec()
+        } else {
+            defs.clone()
+        }
+    };
+    if let Err((_, code)) = check_sections(&defs) {
+        return error(code, &draft, &listed());
+    }
+    if !draft.banner.iter().all(|l| sitegen::banner::drawable(l)) {
+        return error("banner-chars", &draft, &listed());
+    }
+    // folders the last scan found (or the section had already)
+    let known: Vec<String> = app
+        .library
+        .read()
+        .unwrap_or_else(|e| e.into_inner())
+        .folders
+        .iter()
+        .map(|(k, _, _)| k.clone())
+        .collect();
+    let before: Vec<String> = auth
+        .db
+        .sections()
+        .ok()
+        .and_then(|d| d.into_iter().find(|d| d.id == orig))
+        .map(|d| d.folders)
+        .unwrap_or_default();
+    if !known.is_empty()
+        && draft
+            .folders
+            .iter()
+            .any(|f| !known.contains(f) && !before.contains(f))
+    {
+        return error("folders", &draft, &listed());
+    }
+    if store(&app, &auth, &defs).is_err() {
+        return message(
+            &app,
+            t,
+            StatusCode::INTERNAL_SERVER_ERROR,
+            t.admin,
+            t.db_error,
+        );
+    }
+    see_other(
+        &format!(
+            "/admin/sections?s={}&m=saved",
+            crate::auth::encode(&draft.id)
+        ),
+        &[],
+    )
+}
+
+#[derive(Deserialize)]
+pub struct MoveForm {
+    csrf: String,
+    id: String,
+    dir: String,
+}
+
+pub async fn move_one(
+    Shared(app): Shared<Arc<App>>,
+    headers: HeaderMap,
+    Form(f): Form<MoveForm>,
+) -> Response {
+    let (auth, _, t) = match admin_form(&app, &headers, &f.csrf) {
+        Ok(v) => v,
+        Err(r) => return r,
+    };
+    let Ok(mut defs) = auth.db.sections() else {
+        return message(
+            &app,
+            t,
+            StatusCode::INTERNAL_SERVER_ERROR,
+            t.admin,
+            t.db_error,
+        );
+    };
+    if let Some(i) = defs.iter().position(|d| d.id == f.id) {
+        let j = match f.dir.as_str() {
+            "up" => i.checked_sub(1),
+            _ => (i + 1 < defs.len()).then_some(i + 1),
+        };
+        if let Some(j) = j {
+            defs.swap(i, j);
+            if store(&app, &auth, &defs).is_err() {
+                return message(
+                    &app,
+                    t,
+                    StatusCode::INTERNAL_SERVER_ERROR,
+                    t.admin,
+                    t.db_error,
+                );
+            }
+        }
+    }
+    see_other(
+        &format!("/admin/sections?s={}", crate::auth::encode(&f.id)),
+        &[],
+    )
+}
+
+#[derive(Deserialize)]
+pub struct IdForm {
+    csrf: String,
+    id: String,
+}
+
+pub async fn delete(
+    Shared(app): Shared<Arc<App>>,
+    headers: HeaderMap,
+    Form(f): Form<IdForm>,
+) -> Response {
+    let (auth, s, t) = match admin_form(&app, &headers, &f.csrf) {
+        Ok(v) => v,
+        Err(r) => return r,
+    };
+    let Ok(defs) = auth.db.sections() else {
+        return message(
+            &app,
+            t,
+            StatusCode::INTERNAL_SERVER_ERROR,
+            t.admin,
+            t.db_error,
+        );
+    };
+    let Some(gone) = defs.iter().find(|d| d.id == f.id).cloned() else {
+        return see_other("/admin/sections", &[]);
+    };
+    let left: Vec<SectionDef> = defs.iter().filter(|d| d.id != f.id).cloned().collect();
+    if let Err((_, code)) = check_sections(&left) {
+        let note = format!(r#"<p class="bad msg">{}</p>"#, esc(&error_text(t, code)));
+        let here = format!("/admin/sections?s={}", crate::auth::encode(&f.id));
+        return render(
+            &app,
+            t,
+            &s,
+            &defs,
+            &gone,
+            false,
+            &note,
+            &here,
+            StatusCode::BAD_REQUEST,
+        );
+    }
+    if store(&app, &auth, &left).is_err() {
+        return message(
+            &app,
+            t,
+            StatusCode::INTERNAL_SERVER_ERROR,
+            t.admin,
+            t.db_error,
+        );
+    }
+    see_other("/admin/sections?m=deleted", &[])
+}
+
+#[derive(Deserialize)]
+pub struct CsrfOnly {
+    csrf: String,
+}
+
+pub async fn rescan(
+    Shared(app): Shared<Arc<App>>,
+    headers: HeaderMap,
+    Form(f): Form<CsrfOnly>,
+) -> Response {
+    if let Err(r) = admin_form(&app, &headers, &f.csrf) {
+        return r;
+    }
+    app.library
+        .write()
+        .unwrap_or_else(|e| e.into_inner())
+        .scanning = true;
+    app.rescan.notify_one();
+    let _: Option<HeaderValue> = None;
+    see_other("/admin/sections?m=rescan", &[])
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_section_from_its_form() {
+        let f = |pairs: &[(&str, &str)]| -> Vec<(String, String)> {
+            pairs
+                .iter()
+                .map(|(k, v)| ((*k).to_owned(), (*v).to_owned()))
+                .collect()
+        };
+        let (orig, d) = from_form(&f(&[
+            ("orig", ""),
+            ("id", " Kiss "),
+            ("path", "/Kiss/"),
+            ("label", "KISS"),
+            ("b1", "kiss fm"),
+            ("b2", "all"),
+            ("visible", "1"),
+            ("source", "lib"),
+            ("kind", "mp3"),
+            ("kind", "trackers"),
+            ("lib", "media"),
+            ("folder", "media/KissFM"),
+        ]));
+        assert_eq!(orig, "");
+        assert_eq!((d.id.as_str(), d.path.as_str()), ("kiss", "kiss/"));
+        assert_eq!(d.banner, ["KISS FM".to_owned(), "ALL".to_owned()]);
+        assert_eq!(d.kinds, ["mp3", "trackers"]);
+        assert!(d.visible && !d.podcasts && !d.local);
+        let (_, d) = from_form(&f(&[("path", ""), ("source", "local"), ("kind", "mp3")]));
+        assert!(d.local && d.kinds.is_empty() && d.path.is_empty() && !d.visible);
+    }
+
+    #[test]
+    fn every_check_has_its_text() {
+        for t in &ui::TEXTS {
+            for code in [
+                "id",
+                "path",
+                "label",
+                "banner",
+                "banner-chars",
+                "kinds",
+                "libraries",
+                "folders",
+                "id-taken",
+                "path-taken",
+                "root-hidden",
+                "no-root",
+                "gone",
+            ] {
+                assert!(
+                    t.s.errors.iter().any(|(c, _)| *c == code),
+                    "{}: {code}",
+                    t.code
+                );
+            }
+        }
+    }
+}

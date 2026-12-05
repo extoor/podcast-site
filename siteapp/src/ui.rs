@@ -25,7 +25,8 @@ pub fn esc(s: &str) -> String {
 /// - keys, as in a text-mode program: ↑↓ (or k/j) move through the list (`.row`),
 ///   Home/End to its ends, a digit opens that item of the menu (`[data-menu]`), B presses
 ///   the page's main action (`[data-key=b]`), Q goes back to the site (`a.back`); the
-///   keys in the bottom line can be clicked too (`[data-k]`).
+///   keys in the bottom line can be clicked too (`[data-k]`);
+/// - a form with `data-confirm` asks before it is sent.
 pub const ADMIN_JS: &str = r#"(function(){
 var d=document,p=function(n){return(n<10?'0':'')+n};
 d.querySelectorAll('time[datetime]').forEach(function(t){
@@ -52,6 +53,7 @@ var t=e.target,tag=(t.tagName||'').toLowerCase();if(tag=='input'||tag=='textarea
 var k=names[e.key]||(e.code&&e.code.indexOf('Key')==0?e.code.slice(3).toLowerCase():/^Digit/.test(e.code)?e.code.slice(5):'');
 if(press(k))e.preventDefault()});
 d.addEventListener('click',function(e){var b=e.target.closest&&e.target.closest('[data-k]');if(b){e.preventDefault();press(b.getAttribute('data-k'))}});
+d.addEventListener('submit',function(e){var m=e.target.getAttribute('data-confirm');if(m&&!confirm(m))e.preventDefault()});
 })();
 "#;
 
@@ -95,6 +97,7 @@ pub fn when(t: i64) -> String {
 pub enum Tab {
     Users,
     Log,
+    Sections,
     /// The signed-in user's own page (everyone signed in).
     Profile,
 }
@@ -194,12 +197,11 @@ impl Page<'_> {
         );
         let menu = match self.tab {
             Some(_) if self.admin => format!(
-                r#"<nav class="menu">{}{}<span class="off" title="{soon}"><span class="num">3</span>{sections}</span>{}{back}</nav>"#,
+                r#"<nav class="menu">{}{}{}{}{back}</nav>"#,
                 tab("1", Tab::Users, "/admin", t.users),
                 tab("2", Tab::Log, "/admin/log", t.log),
+                tab("3", Tab::Sections, "/admin/sections", t.sections),
                 tab("4", Tab::Profile, "/account", t.profile),
-                soon = esc(t.soon),
-                sections = esc(t.sections),
             ),
             Some(_) => format!(
                 r#"<nav class="menu">{}{back}</nav>"#,
@@ -274,6 +276,13 @@ a:focus-visible, button:focus-visible { outline: 2px solid var(--cyan); outline-
 .menu a.cur { background: var(--sel); color: var(--hi); font-weight: 600; }
 .menu a.back { margin-left: auto; }
 .menu .off { color: #4d525c; cursor: default; }
+.checks { display: flex; flex-wrap: wrap; gap: .1rem 1.2rem; }
+.checks label { white-space: nowrap; cursor: pointer; }
+.checks .n { color: var(--dim); }
+input[type=checkbox], input[type=radio] { accent-color: var(--cyan); }
+.form-kv dd { margin-bottom: .35rem; }
+.row .path { color: var(--dim); margin-left: .6rem; }
+.msg { margin: 0 0 .6rem; }
 .menu .num { color: var(--gold); margin-right: .45rem; }
 .menu .off .num { color: inherit; }
 main { flex: 1; display: grid; grid-template-columns: minmax(18rem, 38%) 1fr; gap: .6rem; padding: .6rem; }
@@ -294,6 +303,9 @@ dl.kv dt { color: var(--dim); }
 dl.kv dd { margin: 0; color: var(--hi); overflow-wrap: anywhere; }
 .ok { color: var(--ok); } .bad { color: var(--bad); } .gold { color: var(--gold); }
 .actions { display: flex; gap: .6rem 1.2rem; flex-wrap: wrap; align-items: center; }
+.actions .push { margin-left: auto; }
+.actions.order { margin: .6rem 0 .2rem; padding: 0 .4rem; gap: .6rem; }
+.actions.order .note { margin: 0; }
 form { display: inline; margin: 0; }
 button { font: inherit; color: var(--hi); background: #1f2a4a; border: 1px solid #5468a8;
   border-radius: 5px; padding: .15rem .8rem; cursor: pointer; transition: background .12s, border-color .12s; }
@@ -388,6 +400,58 @@ pub struct Text {
     pub saved: &'static str,
     pub nick_taken: &'static str,
     pub nick_invalid: &'static str,
+    /// The sections tab.
+    pub s: SecText,
+}
+
+/// The texts of the sections tab.
+pub struct SecText {
+    pub new: &'static str,
+    pub new_title: &'static str,
+    pub root: &'static str,
+    pub shown: &'static str,
+    pub hidden: &'static str,
+    pub id: &'static str,
+    pub id_hint: &'static str,
+    pub path: &'static str,
+    pub path_hint: &'static str,
+    pub label: &'static str,
+    pub banner: &'static str,
+    /// `{chars}`: the characters the banner font has.
+    pub banner_hint: &'static str,
+    pub visible: &'static str,
+    pub source: &'static str,
+    pub from_libraries: &'static str,
+    pub local: &'static str,
+    pub kinds: &'static str,
+    /// MP3, tracker modules, ZX music (`KINDS` order).
+    pub kind_names: [&'static str; 3],
+    pub libraries: &'static str,
+    /// Under the libraries and under the folders: what nothing ticked means.
+    pub libs_hint: &'static str,
+    pub folders_hint: &'static str,
+    /// In place of the folders before the first scan.
+    pub no_folders: &'static str,
+    pub folders: &'static str,
+    pub podcasts: &'static str,
+    pub up: &'static str,
+    pub down: &'static str,
+    /// Before ▲ ▼ under the list: what the order is for.
+    pub order: &'static str,
+    pub delete: &'static str,
+    pub confirm_delete: &'static str,
+    pub library: &'static str,
+    pub scanned: &'static str,
+    pub never: &'static str,
+    pub scanning: &'static str,
+    pub rescan: &'static str,
+    pub folders_found: &'static str,
+    pub note: &'static str,
+    pub saved: &'static str,
+    pub deleted: &'static str,
+    pub rescan_started: &'static str,
+    /// Why a section was not saved, by `check_sections`' code.
+    pub errors: [(&'static str, &'static str); 13],
 }
 
 pub const TEXTS: [Text; 3] = [
@@ -453,6 +517,68 @@ pub const TEXTS: [Text; 3] = [
         saved: "Saved.",
         nick_taken: "Someone already has this nickname.",
         nick_invalid: "Not a nickname: 2 to 32 letters, digits, spaces and . _ -.",
+        s: SecText {
+            new: "+ new section",
+            new_title: "New section",
+            root: "the site's root",
+            shown: "shown",
+            hidden: "hidden",
+            id: "id",
+            id_hint: "a-z, 0-9, -; can't be changed later",
+            path: "path",
+            path_hint: "the address: /<path>/; empty — the site's root",
+            label: "label",
+            banner: "banner",
+            banner_hint: "two lines of the pixel font: {chars}",
+            visible: "show on the site",
+            source: "source",
+            from_libraries: "from the libraries",
+            local: "the visitor's own folder (LOCAL)",
+            kinds: "files",
+            kind_names: ["MP3", "tracker modules", "ZX Spectrum music"],
+            libraries: "libraries",
+            libs_hint: "where the files come from: media — podcasts, modules — tracker music, ay — ZX Spectrum music; none ticked — all of them",
+            folders_hint: "only these folders; none ticked — every folder of the libraries above",
+            no_folders: "the folders appear after the scan (a minute or so)",
+            folders: "folders",
+            podcasts: "group episodes by podcast",
+            up: "▲ up",
+            down: "▼ down",
+            order: "order in the switcher:",
+            delete: "Delete",
+            confirm_delete: "Delete this section?",
+            library: "Libraries",
+            scanned: "last scan",
+            never: "not yet",
+            scanning: "scanning…",
+            rescan: "Rescan",
+            folders_found: "folders",
+            note: "A change is on the site at once: the folders of the last scan are split again. New files in the libraries need a rescan.",
+            saved: "Saved: the site is being updated.",
+            deleted: "Deleted.",
+            rescan_started: "Scanning the libraries: the site keeps the old data until it is done.",
+            errors: [
+                ("id", "The id: a-z, 0-9 and -, up to 32."),
+                (
+                    "path",
+                    "The path: a-z, 0-9 and -, not one the site uses itself (dir, podcast, ru, ua, media, admin…); the visitor's folder can't be the root.",
+                ),
+                ("label", "The label: up to 16 characters, no < > &."),
+                ("banner", "The banner: two lines, up to 12 characters each."),
+                ("banner-chars", "The banner's font has only: {chars}."),
+                ("kinds", "Tick at least one kind of files."),
+                ("libraries", "Unknown library."),
+                ("folders", "Unknown folder."),
+                ("id-taken", "Another section has this id."),
+                ("path-taken", "Another section has this path."),
+                ("root-hidden", "The site's root can't be hidden."),
+                (
+                    "no-root",
+                    "The site needs a root: a section with an empty path.",
+                ),
+                ("gone", "No such section any more."),
+            ],
+        },
     },
     Text {
         code: "uk",
@@ -516,6 +642,68 @@ pub const TEXTS: [Text; 3] = [
         saved: "Збережено.",
         nick_taken: "Такий нік уже є в іншого користувача.",
         nick_invalid: "Це не нік: від 2 до 32 літер, цифр, пробілів та . _ -.",
+        s: SecText {
+            new: "+ новий розділ",
+            new_title: "Новий розділ",
+            root: "корінь сайту",
+            shown: "показаний",
+            hidden: "прихований",
+            id: "id",
+            id_hint: "a-z, 0-9, -; потім не змінюється",
+            path: "шлях",
+            path_hint: "адреса: /<шлях>/; порожній — корінь сайту",
+            label: "підпис",
+            banner: "банер",
+            banner_hint: "два рядки піксельного шрифту: {chars}",
+            visible: "показувати на сайті",
+            source: "джерело",
+            from_libraries: "з медіатек",
+            local: "тека відвідувача (LOCAL)",
+            kinds: "файли",
+            kind_names: ["MP3", "трекерні модулі", "музика ZX Spectrum"],
+            libraries: "медіатеки",
+            libs_hint: "звідки беруться файли: media — подкасти, modules — трекерна музика, ay — музика ZX Spectrum; нічого не позначено — усі",
+            folders_hint: "лише ці теки; нічого не позначено — усі теки медіатек вище",
+            no_folders: "теки з'являться після сканування (приблизно хвилина)",
+            folders: "теки",
+            podcasts: "групувати епізоди за подкастами",
+            up: "▲ вище",
+            down: "▼ нижче",
+            order: "порядок у перемикачі:",
+            delete: "Видалити",
+            confirm_delete: "Видалити цей розділ?",
+            library: "Медіатеки",
+            scanned: "останнє сканування",
+            never: "ще не було",
+            scanning: "сканую…",
+            rescan: "Пересканувати",
+            folders_found: "тек",
+            note: "Зміна одразу на сайті: теки останнього сканування діляться заново. Нові файли в медіатеках — після пересканування.",
+            saved: "Збережено: сайт оновлюється.",
+            deleted: "Видалено.",
+            rescan_started: "Сканую медіатеки: доки не закінчу, сайт працює на старих даних.",
+            errors: [
+                ("id", "id: a-z, 0-9 та -, до 32."),
+                (
+                    "path",
+                    "Шлях: a-z, 0-9 та -, не той, що сайт використовує сам (dir, podcast, ru, ua, media, admin…); тека відвідувача не може бути коренем.",
+                ),
+                ("label", "Підпис: до 16 символів, без < > &."),
+                ("banner", "Банер: два рядки, до 12 символів кожен."),
+                ("banner-chars", "У шрифті банера є лише: {chars}."),
+                ("kinds", "Позначте хоча б один вид файлів."),
+                ("libraries", "Невідома медіатека."),
+                ("folders", "Невідома тека."),
+                ("id-taken", "Такий id уже є в іншого розділу."),
+                ("path-taken", "Такий шлях уже є в іншого розділу."),
+                ("root-hidden", "Корінь сайту не можна приховати."),
+                (
+                    "no-root",
+                    "Сайту потрібен корінь: розділ з порожнім шляхом.",
+                ),
+                ("gone", "Такого розділу вже немає."),
+            ],
+        },
     },
     Text {
         code: "ru",
@@ -579,6 +767,65 @@ pub const TEXTS: [Text; 3] = [
         saved: "Сохранено.",
         nick_taken: "Такой ник уже есть у другого пользователя.",
         nick_invalid: "Это не ник: от 2 до 32 букв, цифр, пробелов и . _ -.",
+        s: SecText {
+            new: "+ новый раздел",
+            new_title: "Новый раздел",
+            root: "корень сайта",
+            shown: "показан",
+            hidden: "скрыт",
+            id: "id",
+            id_hint: "a-z, 0-9, -; потом не меняется",
+            path: "путь",
+            path_hint: "адрес: /<путь>/; пустой — корень сайта",
+            label: "подпись",
+            banner: "баннер",
+            banner_hint: "две строки пиксельного шрифта: {chars}",
+            visible: "показывать на сайте",
+            source: "источник",
+            from_libraries: "из медиатек",
+            local: "папка посетителя (LOCAL)",
+            kinds: "файлы",
+            kind_names: ["MP3", "трекерные модули", "музыка ZX Spectrum"],
+            libraries: "медиатеки",
+            libs_hint: "откуда берутся файлы: media — подкасты, modules — трекерная музыка, ay — музыка ZX Spectrum; ничего не отмечено — все",
+            folders_hint: "только эти папки; ничего не отмечено — все папки медиатек выше",
+            no_folders: "папки появятся после скана (примерно минута)",
+            folders: "папки",
+            podcasts: "группировать эпизоды по подкастам",
+            up: "▲ выше",
+            down: "▼ ниже",
+            order: "порядок в переключателе:",
+            delete: "Удалить",
+            confirm_delete: "Удалить этот раздел?",
+            library: "Медиатеки",
+            scanned: "последний скан",
+            never: "ещё не было",
+            scanning: "сканирую…",
+            rescan: "Пересканировать",
+            folders_found: "папок",
+            note: "Правка сразу на сайте: папки последнего скана делятся заново. Новые файлы в медиатеках — после пересканирования.",
+            saved: "Сохранено: сайт обновляется.",
+            deleted: "Удалено.",
+            rescan_started: "Сканирую медиатеки: пока не закончу, сайт работает на старых данных.",
+            errors: [
+                ("id", "id: a-z, 0-9 и -, до 32."),
+                (
+                    "path",
+                    "Путь: a-z, 0-9 и -, не тот, что сайт использует сам (dir, podcast, ru, ua, media, admin…); папка посетителя не может быть корнем.",
+                ),
+                ("label", "Подпись: до 16 символов, без < > &."),
+                ("banner", "Баннер: две строки, до 12 символов каждая."),
+                ("banner-chars", "В шрифте баннера есть только: {chars}."),
+                ("kinds", "Отметьте хотя бы один вид файлов."),
+                ("libraries", "Неизвестная медиатека."),
+                ("folders", "Неизвестная папка."),
+                ("id-taken", "Такой id уже есть у другого раздела."),
+                ("path-taken", "Такой путь уже есть у другого раздела."),
+                ("root-hidden", "Корень сайта нельзя скрыть."),
+                ("no-root", "Сайту нужен корень: раздел с пустым путём."),
+                ("gone", "Такого раздела уже нет."),
+            ],
+        },
     },
 ];
 

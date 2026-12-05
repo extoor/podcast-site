@@ -184,11 +184,13 @@ pub fn menus(catalog: &Catalog, server: &Server) -> Result<Files> {
     let web = &catalog.base_url;
 
     let mut files = Vec::new();
-    for section in &catalog.sections {
+    // the visitor's own music is web only
+    let sections: Vec<_> = catalog.sections.iter().filter(|s| !s.local).collect();
+    for section in &sections {
         let at = section.path.as_str();
-        let banner: Vec<Vec<String>> = crate::html::look(&section.id)
-            .1
-            .into_iter()
+        let banner: Vec<Vec<String>> = section
+            .banner
+            .iter()
             .map(|t| banner::bitmap(t).map(|b| banner::half_blocks(&b)))
             .collect::<Result<_>>()?;
         let count: usize = section.folders.iter().map(|f| f.episodes.len()).sum();
@@ -196,14 +198,10 @@ pub fn menus(catalog: &Catalog, server: &Server) -> Result<Files> {
         // The section's root menu; the other sections first, as the web's switcher.
         let mut m = Menu::new(server);
         m.banner(&banner);
-        let others: Vec<_> = catalog
-            .sections
-            .iter()
-            .filter(|s| s.id != section.id)
-            .collect();
+        let others: Vec<_> = sections.iter().filter(|s| s.id != section.id).collect();
         for other in &others {
             m.menu(
-                &format!("> Раздел {}", crate::html::look(&other.id).0),
+                &format!("> Раздел {}", other.label),
                 &format!("/{}", other.path),
             );
         }

@@ -134,6 +134,7 @@ impl Settings {
                 out: build.clone(),
                 rules,
                 base_url: build::base_url(&base_url)?,
+                sections: podscan::catalog::presets(),
             })
         } else {
             None
@@ -174,8 +175,17 @@ pub fn build(s: &Settings) -> Result<Site> {
     render(catalog, s)
 }
 
-/// Menus, pages and the site's own files from a catalog.
-pub fn render(catalog: Catalog, s: &Settings) -> Result<Site> {
+/// The site's data ready to serve: the page renderer (pages drawn when asked for), the
+/// Gopher menus and the web's own files (icons, fonts, the player's engine, robots.txt,
+/// with gzip copies), which other programs serve from the build folder.
+pub struct Data {
+    pub renderer: html::Renderer,
+    pub menus: Vec<(String, String)>,
+    pub files: Vec<(String, Vec<u8>)>,
+}
+
+/// The data of a catalog: menus, the renderer and the site's own files.
+pub fn prepare(catalog: Catalog, s: &Settings) -> Result<Data> {
     let mut menus = gopher::menus(&catalog, &s.server)?;
     menus.push(("robots.txt".to_owned(), crate::ROBOTS_TXT.to_owned()));
     let engine = match &s.engine {
@@ -188,13 +198,16 @@ pub fn render(catalog: Catalog, s: &Settings) -> Result<Site> {
         }
         None => None,
     };
-    let pages = html::pages(&catalog, &s.server, engine.as_ref())?;
-    let mut www: Vec<(String, Vec<u8>)> = pages
-        .iter()
-        .map(|(p, t)| (p.clone(), t.clone().into_bytes()))
-        .collect();
+    let renderer = html::Renderer::new(catalog, &s.server, engine.as_ref())?;
+    let mut www: Vec<(String, Vec<u8>)> = Vec::new();
     www.extend(crate::icon::files()?);
     www.extend(crate::fonts::files());
+    www.extend(crate::assets::files());
+    www.extend(
+        html::error_pages()?
+            .into_iter()
+            .map(|(p, t)| (p, t.into_bytes())),
+    );
     if let Some(e) = engine {
         www.extend(e.files);
     }
@@ -202,11 +215,39 @@ pub fn render(catalog: Catalog, s: &Settings) -> Result<Site> {
         "robots.txt".to_owned(),
         crate::ROBOTS_TXT.as_bytes().to_vec(),
     ));
-    // gzip copies next to the pages and the player's files: Caddy sends them as they are
-    let www = podscan::gz::with_copies(www);
-    Ok(Site {
-        catalog,
+    Ok(Data {
+        renderer,
         menus,
+        // gzip copies next to the player's files: Caddy sends them as they are
+        files: podscan::gz::with_copies(www),
+    })
+}
+
+/// Menus, pages and the site's own files from a catalog: every page drawn.
+pub fn render(catalog: Catalog, s: &Settings) -> Result<Site> {
+    let data = prepare(catalog, s)?;
+    let r = &data.renderer;
+    let pages: Vec<(String, String)> = r
+        .paths()
+        .into_iter()
+        .map(|p| {
+            let page = r
+                .render(&p)
+                .with_context(|| format!("страница {p} не нарисовалась"))?;
+            Ok((p, page))
+        })
+        .collect::<Result<_>>()?;
+    // gzip copies next to the pages too
+    let mut www = podscan::gz::with_copies(
+        pages
+            .iter()
+            .map(|(p, t)| (p.clone(), t.clone().into_bytes()))
+            .collect(),
+    );
+    www.extend(data.files);
+    Ok(Site {
+        catalog: data.renderer.catalog().clone(),
+        menus: data.menus,
         pages,
         www,
     })

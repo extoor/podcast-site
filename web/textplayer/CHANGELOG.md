@@ -5,6 +5,11 @@ MAJOR for incompatible changes to options, the API or the CSS variables, MINOR f
 features, PATCH for fixes. The version lives in one place, `VERSION` in `textplayer.js`;
 CI checks that every change to the file bumps it and that this file has an entry for it.
 
+## 0.13.1
+
+- The dark looks' glass a little less transparent (the dark under the tint +10%): the
+  page behind showed through too much.
+
 ## 0.13.0
 
 - E-Tracker music of the SAM Coupé (`.saa`, the SAA1099) through the engine, as TFC;

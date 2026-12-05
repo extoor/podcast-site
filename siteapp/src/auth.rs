@@ -179,6 +179,8 @@ impl Auth {
     /// code, opens a session. Returns the session cookie, the login cookie cleared, and
     /// where to go.
     /// Finishes a sign-in (and logs how it went): the cookies to set and where to go.
+    /// Signs in with Google's answer: the session cookies and where to go; a blocked
+    /// account fails with `Blocked` (`e.is::<Blocked>()`).
     pub fn finish(
         &self,
         headers: &HeaderMap,
@@ -241,7 +243,7 @@ impl Auth {
             .sign_in(&claims.sub, &claims.email, &claims.name, now())
             .map_err(fail)?;
         if user.blocked {
-            return Err((Some(user), anyhow::anyhow!("учётная запись заблокирована")));
+            return Err((Some(user), anyhow::Error::new(Blocked)));
         }
         let token = random(32).map_err(fail)?;
         let t = now();
@@ -399,6 +401,18 @@ pub fn cookie(headers: &HeaderMap, name: &str) -> Option<String> {
 fn constant_eq(a: &[u8], b: &[u8]) -> bool {
     a.len() == b.len() && a.iter().zip(b).fold(0u8, |acc, (x, y)| acc | (x ^ y)) == 0
 }
+
+/// A sign-in refused: the account is blocked.
+#[derive(Debug)]
+pub struct Blocked;
+
+impl std::fmt::Display for Blocked {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str("учётная запись заблокирована")
+    }
+}
+
+impl std::error::Error for Blocked {}
 
 #[cfg(test)]
 mod tests {

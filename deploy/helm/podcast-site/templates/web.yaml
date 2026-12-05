@@ -35,7 +35,7 @@ spec:
             - name: LOG_PROBES
               value: {{ .Values.web.logProbes | toString | quote }}
             {{- if .Values.app.enabled }}
-            # the pages from the site application, not from the build folder
+            # sign-in and the admin pages from the site application
             - name: PAGES
               value: app
             - name: APP_UPSTREAM

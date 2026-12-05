@@ -1,8 +1,8 @@
 {{- if .Values.app.enabled }}
 # The site as an application (siteapp, from the generator image): builds the site on
-# start, every app.rescanHours and on SIGHUP, as the generator CronJob did, and serves
-# the pages from memory; web hands it the page requests (PAGES=app). One replica: it
-# writes the site volume.
+# start, every app.rescanHours, on SIGHUP and from the admin pages, as the generator
+# CronJob did, into the site volume (web serves the pages from there); web hands it
+# sign-in and the admin pages (PAGES=app). One replica: it writes the site volume.
 apiVersion: apps/v1
 kind: Deployment
 metadata:

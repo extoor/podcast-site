@@ -165,9 +165,9 @@ whenever `audiocore` or the worklet changes. gopherd and Caddy take the same def
 The site as an application instead of the static pages: `cargo run --release -p siteapp -- --scan
 --base-url http://<host>:8080 --gopher-host <host> --engine <wasm>` takes sitegen's options
 plus `--listen` (default `127.0.0.1:8082`), `--health` (`127.0.0.1:8083`, `GET /health`)
-and `--rescan <hours>` (6; 0: only on start); `kill -HUP` rebuilds at once. Caddy hands it
-the pages with `PAGES=app` (`APP_UPSTREAM`, default `127.0.0.1:8082`); the rest is served
-as before.
+and `--rescan <hours>` (6; 0: only on start); `kill -HUP` rebuilds at once. It writes the
+pages into the build folder, as sitegen does; Caddy hands it sign-in and the admin pages
+with `PAGES=app` (`APP_UPSTREAM`, default `127.0.0.1:8082`).
 
 Sign-in in development: give it `--public-url http://localhost:8080` (Google accepts plain
 HTTP only for `localhost`: open the site through a port forward, not by the host's name)

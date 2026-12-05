@@ -577,7 +577,7 @@ fn plausible_duration(ms: u32, size: u64) -> Option<u64> {
 }
 
 fn is_audio(name: &str) -> bool {
-    crate::catalog::section_of(name).is_some()
+    crate::catalog::kind_of(name).is_some()
 }
 
 fn stem(name: &str) -> &str {

@@ -10,8 +10,8 @@ The Helm chart `deploy/helm/podcast-site` deploys everything:
   URL all come from it;
 - `app.enabled: true` (off by default) replaces the generator with the site application
   `siteapp` (in the generator image): a Deployment that builds the site on start and every
-  `app.rescanHours`, and serves the pages from memory; web hands it the page requests. The
-  pages are the same: the first step towards the dynamic site (sign-in, the admin pages);
+  `app.rescanHours` into the site volume (web serves the pages from there), with the
+  sections from its database (the admin pages); web hands it sign-in and the admin pages;
 - with `app.auth.enabled: true` the application signs people in with Google (any Google
   account) and serves the admin pages (`/admin`: the users, the sign-in log) to the e-mails
   in `app.auth.admins` (at least one, or the chart does not render; signing in never makes
