@@ -19,7 +19,7 @@ pub const EXT: &[&str] = &[
 
 /// ZX Spectrum (AY) music among them: the site's ZX section.
 /// (`.ts`: PT3 TurboSound files are often named so.)
-pub const ZX_EXT: &[&str] = &["pt3", "ts", "pt2", "stc", "stp", "st3"];
+pub const ZX_EXT: &[&str] = &["pt3", "ts", "pt2", "stc", "stp", "st3", "pt1"];
 
 pub fn is_zx(name: &str) -> bool {
     std::path::Path::new(name)
@@ -110,9 +110,9 @@ fn pt3(bytes: &[u8]) -> Option<Probe> {
     })
 }
 
-/// AY music of the formats without a header that says so (PT2, STC, STP, ST3): its length
-/// on the default machine; the name, where the format has one (PT2, STP and ST3 compiled
-/// by KSA).
+/// AY music of the formats without a header that says so (PT2, PT1, STC, STP, ST3): its
+/// length on the default machine; the name, where the format has one (PT2, PT1, STP and
+/// ST3 compiled by KSA).
 fn ay(bytes: &[u8], format: audiocore::ay::Format) -> Option<Probe> {
     use audiocore::ay::Machine;
     let (_, frames) = audiocore::ay::load(bytes, format)?;
@@ -153,5 +153,6 @@ mod tests {
         assert!(probe(&[0x55; 100], "a.stc").is_none());
         assert!(probe(&[0x55; 100], "a.stp").is_none());
         assert!(probe(&[0x55; 300], "a.st3").is_none());
+        assert!(probe(&[0xFF; 300], "a.pt1").is_none());
     }
 }

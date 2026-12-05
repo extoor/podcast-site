@@ -7,6 +7,8 @@ and that this file starts with it.
 
 ## 0.4.0
 
+- Pro Tracker 1 (`.pt1`): in the list, played by the engine; the name from its header,
+  the length from the engine.
 - Sound Tracker 3 (`.st3`): in the list, played by the engine; the name of a KSA
   compilation from its header, the length from the engine.
 - Sound Tracker Pro (`.stp`): in the list, played by the engine; the name of a KSA

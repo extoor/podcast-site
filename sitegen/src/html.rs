@@ -235,7 +235,7 @@ fn audio_line(a: &AudioInfo) -> String {
 /// `XM module  24 channels` — the player's stream line for a tracker module.
 fn module_line(m: &ModuleInfo) -> String {
     match m.format.as_str() {
-        "PT3" | "PT2" | "STC" | "STP" | "ST3" => {
+        "PT3" | "PT2" | "PT1" | "STC" | "STP" | "ST3" => {
             format!("{} (AY)  {} channels", m.format, m.channels)
         }
         "PT3 TS" => format!("PT3 TurboSound (2 AY)  {} channels", m.channels),
@@ -329,14 +329,14 @@ pub const LANGS: [Lang; 3] = [
         local: LocalText {
             title: "YOUR MUSIC",
             note: "A folder of your computer, played right here: the files stay on it, nothing is uploaded. Pick a folder or drop it on the page; Chrome and Edge remember it for the next visit.",
-            formats: "Formats: MP3 (.mp3), FLAC (.flac), WAV (.wav); tracker modules MOD, XM, S3M, IT (.mod, .xm, .s3m, .it); ZX Spectrum AY music: Pro Tracker 3 with TurboSound (.pt3, .ts), Pro Tracker 2 (.pt2), Sound Tracker (.stc, its KSA compilation .st3), Sound Tracker Pro (.stp); VGM for the OPL chips: OPL, OPL2, OPL3 (.vgm, .vgz).",
+            formats: "Formats: MP3 (.mp3), FLAC (.flac), WAV (.wav); tracker modules MOD, XM, S3M, IT (.mod, .xm, .s3m, .it); ZX Spectrum AY music: Pro Tracker 3 with TurboSound (.pt3, .ts), Pro Tracker 2 (.pt2), Pro Tracker 1 (.pt1), Sound Tracker (.stc, its KSA compilation .st3), Sound Tracker Pro (.stp); VGM for the OPL chips: OPL, OPL2, OPL3 (.vgm, .vgz).",
             open: "[ Open a folder ]",
             reopen: "[ Open {name} ]",
             other: "[ Another folder ]",
             close: "[ Close the folder ]",
             reading: "reading {n} of {of}…",
             found: "{n} tracks",
-            none: "No music in this folder (MP3, FLAC, WAV, MOD, XM, S3M, IT, PT3, PT2, STC, STP, ST3).",
+            none: "No music in this folder (MP3, FLAC, WAV, MOD, XM, S3M, IT, PT3, PT2, PT1, STC, STP, ST3).",
             denied: "The browser did not let the page read the folder.",
         },
     },
@@ -357,14 +357,14 @@ pub const LANGS: [Lang; 3] = [
         local: LocalText {
             title: "ВАША МУЗИКА",
             note: "Тека вашого комп'ютера грає просто тут: файли лишаються на ньому, нічого не завантажується. Виберіть теку або перетягніть її на сторінку; Chrome і Edge запам'ятовують її до наступного візиту.",
-            formats: "Формати: MP3 (.mp3), FLAC (.flac), WAV (.wav); трекерні модулі MOD, XM, S3M, IT (.mod, .xm, .s3m, .it); AY-музика ZX Spectrum: Pro Tracker 3 з TurboSound (.pt3, .ts), Pro Tracker 2 (.pt2), Sound Tracker (.stc, компіляція KSA .st3), Sound Tracker Pro (.stp); VGM для чипів OPL: OPL, OPL2, OPL3 (.vgm, .vgz).",
+            formats: "Формати: MP3 (.mp3), FLAC (.flac), WAV (.wav); трекерні модулі MOD, XM, S3M, IT (.mod, .xm, .s3m, .it); AY-музика ZX Spectrum: Pro Tracker 3 з TurboSound (.pt3, .ts), Pro Tracker 2 (.pt2), Pro Tracker 1 (.pt1), Sound Tracker (.stc, компіляція KSA .st3), Sound Tracker Pro (.stp); VGM для чипів OPL: OPL, OPL2, OPL3 (.vgm, .vgz).",
             open: "[ Відкрити теку ]",
             reopen: "[ Відкрити {name} ]",
             other: "[ Інша тека ]",
             close: "[ Закрити теку ]",
             reading: "читаю {n} з {of}…",
             found: "треків: {n}",
-            none: "У цій теці немає музики (MP3, FLAC, WAV, MOD, XM, S3M, IT, PT3, PT2, STC, STP, ST3).",
+            none: "У цій теці немає музики (MP3, FLAC, WAV, MOD, XM, S3M, IT, PT3, PT2, PT1, STC, STP, ST3).",
             denied: "Браузер не дав сторінці прочитати теку.",
         },
     },
@@ -385,14 +385,14 @@ pub const LANGS: [Lang; 3] = [
         local: LocalText {
             title: "ВАША МУЗЫКА",
             note: "Папка вашего компьютера играет прямо здесь: файлы остаются на нём, ничего не загружается. Выберите папку или перетащите её на страницу; Chrome и Edge запоминают её до следующего визита.",
-            formats: "Форматы: MP3 (.mp3), FLAC (.flac), WAV (.wav); трекерные модули MOD, XM, S3M, IT (.mod, .xm, .s3m, .it); AY-музыка ZX Spectrum: Pro Tracker 3 с TurboSound (.pt3, .ts), Pro Tracker 2 (.pt2), Sound Tracker (.stc, компиляция KSA .st3), Sound Tracker Pro (.stp); VGM для чипов OPL: OPL, OPL2, OPL3 (.vgm, .vgz).",
+            formats: "Форматы: MP3 (.mp3), FLAC (.flac), WAV (.wav); трекерные модули MOD, XM, S3M, IT (.mod, .xm, .s3m, .it); AY-музыка ZX Spectrum: Pro Tracker 3 с TurboSound (.pt3, .ts), Pro Tracker 2 (.pt2), Pro Tracker 1 (.pt1), Sound Tracker (.stc, компиляция KSA .st3), Sound Tracker Pro (.stp); VGM для чипов OPL: OPL, OPL2, OPL3 (.vgm, .vgz).",
             open: "[ Открыть папку ]",
             reopen: "[ Открыть {name} ]",
             other: "[ Другая папка ]",
             close: "[ Закрыть папку ]",
             reading: "читаю {n} из {of}…",
             found: "треков: {n}",
-            none: "В этой папке нет музыки (MP3, FLAC, WAV, MOD, XM, S3M, IT, PT3, PT2, STC, STP, ST3).",
+            none: "В этой папке нет музыки (MP3, FLAC, WAV, MOD, XM, S3M, IT, PT3, PT2, PT1, STC, STP, ST3).",
             denied: "Браузер не дал странице прочитать папку.",
         },
     },
