@@ -162,6 +162,31 @@ The last one is the readiness check: `ok` once the site is built, an error (503)
   year). DevTools → Network → "Disable cache" and a reload, or clearing the site's data, gets
   rid of it.
 
+## SoundFonts (MIDI) and NetworkPolicy
+
+```sh
+kubectl -n podcasts get job,pod -l app.kubernetes.io/component=soundfonts
+kubectl -n podcasts logs job/podcast-site-soundfonts
+kubectl -n podcasts get networkpolicy
+curl -sI -r 0-11 https://<domain>/soundfonts/GeneralUser-GS.sf2
+```
+
+The Job runs after every install/upgrade and is deleted once it succeeds; its log names each
+file: in place, downloaded, or failed. A file whose sum doesn't match is never put in place
+(the old one stays).
+
+- The Job fails with "не удалось загрузить": no DNS or no way out. Its egress is DNS to the
+  pods of `networkPolicy.dns` (namespace and labels: compare with
+  `kubectl -n kube-system get pods --show-labels | grep dns`) and HTTPS to public addresses.
+  To see whether the policy is the cause, run the upgrade once with
+  `--set networkPolicy.enabled=false`.
+- The sum doesn't match: the file at the URL changed (a new release); update `sha256` in
+  `soundfonts.list`.
+- The web pod is unreachable after enabling NetworkPolicy: Traefik isn't in
+  `networkPolicy.traefikNamespace` (the namespace is matched by its
+  `kubernetes.io/metadata.name` label).
+- `/soundfonts/…` answers 404 for a listed file: the Job hasn't finished yet, or it failed.
+
 ## Gopher
 
 **1. The server is alive** (the same check as the probes; it works only from inside the pod,

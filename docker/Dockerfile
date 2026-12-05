@@ -108,7 +108,7 @@ HEALTHCHECK --interval=30s --timeout=5s \
 
 # --- web: Deployment -------------------------------------------------------------------
 # Caddy on 8080 (plain HTTP: TLS is the Ingress's job), BUILD_DIR=/site, MEDIA_DIR=/media,
-# MODULES_DIR=/modules, AY_DIR=/ay.
+# MODULES_DIR=/modules, AY_DIR=/ay, SOUNDFONTS_DIR=/soundfonts.
 # The official binary is replaced with ours (with the log plugin). It has no file
 # capabilities, unlike the official one with cap_net_bind_service (see XCADDY_SETCAP
 # above): with all capabilities dropped (Pod Security "restricted") such a binary cannot
@@ -120,7 +120,7 @@ RUN caddy version \
 COPY caddy/Caddyfile /etc/caddy/Caddyfile
 COPY --from=build --chown=65532:65532 /out/site /site
 ENV SITE_ADDRESS=:8080 HEALTH_ADDRESS=:8081 BUILD_DIR=/site MEDIA_DIR=/media \
-    MODULES_DIR=/modules AY_DIR=/ay \
+    MODULES_DIR=/modules AY_DIR=/ay SOUNDFONTS_DIR=/soundfonts \
     XDG_DATA_HOME=/tmp/caddy-data XDG_CONFIG_HOME=/tmp/caddy-config
 USER 65532:65532
 EXPOSE 8080

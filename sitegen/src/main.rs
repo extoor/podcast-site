@@ -7,6 +7,7 @@
 use anyhow::{Context, Result, bail};
 use podscan::build::{self, Options};
 use podscan::catalog::{Catalog, FORMAT_VERSION};
+use sitegen::engine::Soundfont;
 use sitegen::gopher::{self, Server};
 use sitegen::html;
 use std::fs;
@@ -34,6 +35,11 @@ const USAGE: &str = "\
   --engine <ФАЙЛ>       audiocore.wasm — движок плеера на WebAssembly (бесшовное
                         воспроизведение); без него плеер играет через <audio>
                         (по умолчанию $AUDIOCORE_WASM)
+  --soundfont <ФАЙЛ=НАЗВАНИЕ>
+                        SoundFont для MIDI на выбор посетителя: файл в /soundfonts/
+                        на сайте (его отдаёт веб-сервер) и название в плеере; можно
+                        несколько раз, первый — по умолчанию (по умолчанию —
+                        строки ФАЙЛ=НАЗВАНИЕ из $SOUNDFONTS)
   -h, --help            эта справка";
 
 struct Args {
@@ -43,6 +49,8 @@ struct Args {
     scan: Option<Options>,
     /// `--engine`: audiocore.wasm, the player's WebAssembly engine.
     engine: Option<PathBuf>,
+    /// `--soundfont`: SoundFonts for MIDI under `/soundfonts/`.
+    soundfonts: Vec<Soundfont>,
 }
 
 fn parse_args() -> Result<Option<Args>> {
@@ -56,6 +64,7 @@ fn parse_args() -> Result<Option<Args>> {
     let mut rules = PathBuf::from("podcasts.toml");
     let mut base_url = std::env::var("PODCAST_BASE_URL").ok();
     let mut engine = std::env::var_os("AUDIOCORE_WASM").map(PathBuf::from);
+    let mut soundfonts = Vec::new();
 
     let mut it = std::env::args().skip(1);
     while let Some(arg) = it.next() {
@@ -71,6 +80,13 @@ fn parse_args() -> Result<Option<Args>> {
             "--rules" => rules = value("--rules")?.into(),
             "--base-url" => base_url = Some(value("--base-url")?),
             "--engine" => engine = Some(value("--engine")?.into()),
+            "--soundfont" => {
+                let v = value("--soundfont")?;
+                soundfonts.push(
+                    Soundfont::parse(&v)
+                        .with_context(|| format!("некорректный --soundfont: {v:?}"))?,
+                );
+            }
             "-h" | "--help" => {
                 println!("{USAGE}");
                 return Ok(None);
@@ -81,6 +97,12 @@ fn parse_args() -> Result<Option<Args>> {
     // The host goes into every menu line: it must not break the line format.
     if host.is_empty() || host.chars().any(|c| c.is_whitespace() || c.is_control()) {
         bail!("некорректный --gopher-host: {host:?}");
+    }
+    if soundfonts.is_empty()
+        && let Ok(list) = std::env::var("SOUNDFONTS")
+    {
+        soundfonts = Soundfont::parse_list(&list)
+            .map_err(|l| anyhow::anyhow!("некорректная строка в $SOUNDFONTS: {l:?}"))?;
     }
     let port: u16 = port
         .parse()
@@ -108,6 +130,7 @@ fn parse_args() -> Result<Option<Args>> {
         server: Server { host, port },
         scan,
         engine,
+        soundfonts,
     }))
 }
 
@@ -127,11 +150,13 @@ fn main() -> Result<()> {
     let mut menus = gopher::menus(&catalog, &args.server)?;
     menus.push(("robots.txt".to_owned(), sitegen::ROBOTS_TXT.to_owned()));
     let engine = match &args.engine {
-        Some(path) => Some(sitegen::engine::Engine::new(
-            std::fs::read(path).with_context(|| {
+        Some(path) => {
+            let mut e = sitegen::engine::Engine::new(std::fs::read(path).with_context(|| {
                 format!("не удалось прочитать движок плеера {}", path.display())
-            })?,
-        )),
+            })?);
+            e.soundfonts = args.soundfonts.clone();
+            Some(e)
+        }
         None => None,
     };
     let pages = html::pages(&catalog, &args.server, engine.as_ref())?;

@@ -36,8 +36,20 @@ The Helm chart `deploy/helm/podcast-site` deploys everything:
 - `gopherd` gets its own address through Multus (`gopher.network`) and listens on
   port 70 without root (the pod sysctl `net.ipv4.ip_unprivileged_port_start=0`); menus
   point to `gopher.host` (default: `domain`, the same name as the web);
-- every pod passes Pod Security "restricted"; `networkPolicy.enabled` forbids egress and lets
-  only Traefik reach the web pod.
+- the SoundFonts for MIDI (the player's "MIDI SoundFont" option) live on a volume of their
+  own (`soundfonts.*`, a ReadWriteOnce PVC; `soundfonts.storageClass` of the same kind as
+  `site.storageClass`: a node-local one would keep web on its node): after every install/upgrade a Job downloads the
+  files of `soundfonts.list` (assets of the release
+  [`soundfonts-1`](https://github.com/extoor/podcast-site/releases/tag/soundfonts-1) of this
+  repository: GeneralUser GS and FluidR3_GM, about 180 MB) and checks their sha256; a file
+  already there with the right sum is not downloaded again, a file no longer listed is
+  removed. The web pod serves them under `/soundfonts/` (Range: the player fetches only the
+  parts a song needs), the generator puts the list in the pages (the first is the default).
+  `soundfonts.enabled: false` turns it off (MIDI then has no SoundFont);
+- every pod passes Pod Security "restricted"; NetworkPolicy is deny by default
+  (`networkPolicy.enabled`, on): no pod takes or opens a connection, except web from
+  Traefik (port 8080), gopherd from anyone on its port, and the SoundFont Job to DNS and to
+  HTTPS on public addresses.
 
 ## What the cluster needs
 
@@ -48,7 +60,12 @@ The Helm chart `deploy/helm/podcast-site` deploys everything:
 - the rclone CSI driver [veloxpack/csi-driver-rclone](https://github.com/veloxpack/csi-driver-rclone);
 - a StorageClass for the built site (`site.storageClass`, default `openebs-hostpath`);
 - for Gopher: Multus with the macvlan and static CNI plugins (the chart makes the
-  NetworkAttachmentDefinition), or `gopher.enabled: false`.
+  NetworkAttachmentDefinition), or `gopher.enabled: false`;
+- a CNI that enforces NetworkPolicy (k3s does, with its built-in kube-router; flannel
+  alone does not); DNS pods labelled as in `networkPolicy.dns` (CoreDNS in `kube-system`,
+  `k8s-app: kube-dns`, by default); Traefik in `networkPolicy.traefikNamespace`;
+- for the SoundFonts: HTTPS from the cluster to github.com (and its download host
+  `release-assets.githubusercontent.com`).
 
 ## 1. Your values, outside git
 
@@ -233,6 +250,10 @@ kubectl -n podcasts logs deploy/podcast-site-web | tail -3
   always replace (it did not with k3s/flannel). The cluster network stays on `eth0`. SNAT on the
   router works too. To look inside the distroless pod:
   `kubectl debug -it <pod> --image=nicolaka/netshoot --profile=netadmin -- ip route`.
+- NetworkPolicy (`networkPolicy`): the kubelet's probes come from the node and are not
+  subject to it; traffic on gopherd's own macvlan interface bypasses the node's rules (the
+  Gopher port is public anyway). If the SoundFont Job cannot resolve or reach GitHub, look
+  at `networkPolicy.dns` first: your DNS pods' namespace and labels.
 - The visitor's address reaches the access log (the first field) only if Traefik sees it
   (`externalTrafficPolicy: Local` on its Service, no SNAT before it) and its pods are in
   `web.trustedProxies`.

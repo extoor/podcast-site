@@ -408,6 +408,25 @@ pub const LANGS: [Lang; 3] = [
     },
 ];
 
+/// The player's SoundFont list as a script literal: `[{ id, name, url }]`. File names
+/// are checked by `Soundfont::parse`; titles go through JSON, and `<` becomes `\u003c`
+/// so no title can close the script element.
+fn soundfonts_json(list: &[crate::engine::Soundfont]) -> String {
+    let v: Vec<serde_json::Value> = list
+        .iter()
+        .map(|f| {
+            serde_json::json!({
+                "id": f.file.trim_end_matches(".sf2"),
+                "name": f.title,
+                "url": format!("/soundfonts/{}", f.file),
+            })
+        })
+        .collect();
+    serde_json::Value::from(v)
+        .to_string()
+        .replace('<', "\\u003c")
+}
+
 /// Pages: path relative to the www root → contents.
 pub type Files = Vec<(String, String)>;
 
@@ -418,8 +437,11 @@ pub fn pages(catalog: &Catalog, gopher: &Server, engine: Option<&Engine>) -> Res
     if let Some(e) = engine {
         // URLs made by sitegen itself (content names): nothing to escape
         layout.engine = format!(
-            r#", engine: {{ wasm: "{}", worklet: "{}", silence: "{}" }}"#,
-            e.wasm_url, e.worklet_url, e.silence_url
+            r#", engine: {{ wasm: "{}", worklet: "{}", silence: "{}", soundfonts: {} }}"#,
+            e.wasm_url,
+            e.worklet_url,
+            e.silence_url,
+            soundfonts_json(&e.soundfonts)
         );
     }
     layout.built = built_time(catalog.generated_at);
@@ -898,6 +920,20 @@ impl Layout {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn soundfont_list_is_safe_in_a_script() {
+        let list = [crate::engine::Soundfont {
+            file: "GeneralUser-GS.sf2".into(),
+            title: "A \"B\" </script>".into(),
+        }];
+        let js = soundfonts_json(&list);
+        assert_eq!(
+            js,
+            r#"[{"id":"GeneralUser-GS","name":"A \"B\" \u003c/script>","url":"/soundfonts/GeneralUser-GS.sf2"}]"#
+        );
+        assert_eq!(soundfonts_json(&[]), "[]");
+    }
 
     #[test]
     fn gopher_link_port() {

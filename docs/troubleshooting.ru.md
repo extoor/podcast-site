@@ -160,6 +160,30 @@ kubectl -n podcasts exec deploy/podcast-site-web -- wget -qO- http://127.0.0.1:8
   остаться на срок самого файла (аудио — сутки, `/player/` и `/fonts/` — год). Помогает
   DevTools → Network → «Disable cache» и перезагрузка или очистка данных сайта.
 
+## SoundFont'ы (MIDI) и NetworkPolicy
+
+```sh
+kubectl -n podcasts get job,pod -l app.kubernetes.io/component=soundfonts
+kubectl -n podcasts logs job/podcast-site-soundfonts
+kubectl -n podcasts get networkpolicy
+curl -sI -r 0-11 https://<domain>/soundfonts/GeneralUser-GS.sf2
+```
+
+Job запускается после каждой установки/обновления и удаляется, когда завершился успешно; в
+логе — про каждый файл: на месте, загружен или ошибка. Файл с несовпавшей суммой на место не
+кладётся (остаётся старый).
+
+- Job падает с «не удалось загрузить»: нет DNS или выхода наружу. Ему разрешены DNS к подам
+  `networkPolicy.dns` (неймспейс и метки: сравните с
+  `kubectl -n kube-system get pods --show-labels | grep dns`) и HTTPS на публичные адреса.
+  Чтобы проверить, виновата ли политика, выполните обновление один раз с
+  `--set networkPolicy.enabled=false`.
+- Сумма не совпадает: файл по URL изменился (новый релиз); обновите `sha256` в
+  `soundfonts.list`.
+- Веб-под недоступен после включения NetworkPolicy: Traefik не в
+  `networkPolicy.traefikNamespace` (неймспейс ищется по метке `kubernetes.io/metadata.name`).
+- `/soundfonts/…` отвечает 404 на файл из списка: Job ещё не завершился или упал.
+
 ## Gopher
 
 **1. Сервер жив** (та же проверка, что у проб; работает только изнутри пода, с любого

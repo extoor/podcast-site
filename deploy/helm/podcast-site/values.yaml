@@ -171,6 +171,38 @@ ay:
     nodePublishSecretRef: {}
   existingClaim: ""
 
+# SoundFonts for the player's MIDI, on a volume of their own: a Job (after install and
+# upgrade) downloads the files of the list, checks their sha256 and keeps them until the
+# list changes (a file already there with the right sum is not downloaded again; files
+# no longer listed are removed). web serves them under /soundfonts/ (Range: the player
+# fetches only the parts a song needs); the generator puts the list in the pages, the
+# first entry is the default. The files are assets of a release of this repository:
+# GeneralUser GS (its own licence: use in software allowed, keep your own copy rather
+# than linking to the author's) and FluidR3_GM (MIT); their licences are assets too.
+soundfonts:
+  enabled: true
+  # the same kind as site.storageClass: the pods of the release stay on one node together,
+  # and a node-local volume would pin web to its node where the site's replicated volume
+  # lets the group move (with a replicated site class set a replicated one here too)
+  storageClass: openebs-hostpath
+  size: 512Mi
+  accessMode: ReadWriteOnce
+  # file: the name under /soundfonts/ (letters, digits, ._- and .sf2); title: shown in
+  # the player; url: HTTPS only; sha256: of the file
+  list:
+    - file: GeneralUser-GS.sf2
+      title: GeneralUser GS 2.0
+      url: https://github.com/extoor/podcast-site/releases/download/soundfonts-1/GeneralUser-GS.sf2
+      sha256: 9575028c7a1f589f5770fccc8cff2734566af40cd26ed836944e9a5152688cfe
+    - file: FluidR3_GM.sf2
+      title: FluidR3 GM 3.1
+      url: https://github.com/extoor/podcast-site/releases/download/soundfonts-1/FluidR3_GM.sf2
+      sha256: 74594e8f4250680adf590507a306655a299935343583256f3b722c48a1bc1cb0
+  ttlSecondsAfterFinished: 86400
+  resources:
+    requests: { cpu: 10m, memory: 16Mi }
+    limits: { memory: 64Mi }
+
 # --- pods ------------------------------------------------------------------------------
 podSecurityContext:
   runAsNonRoot: true
@@ -189,7 +221,20 @@ nodeSelector: {}
 tolerations: []
 affinity: {}
 
-# Pods need no egress at all; web takes traffic only from Traefik.
+# Deny by default: no pod of the release takes or opens any connection except
+#   web       ← Traefik (traefikNamespace), port 8080;
+#   gopherd   ← anyone, the Gopher port (a public service);
+#   the SoundFont download Job → DNS (dns below) and HTTPS (443) to public addresses
+#             only (private, link-local and loopback ranges excepted).
+# The kubelet's probes come from the node itself and are not subject to the policy
+# (kube-router in k3s, Calico, Cilium); the audio libraries are mounted by the CSI
+# driver on the node, not by the pods. Needs a CNI that enforces NetworkPolicy (k3s
+# does, with its built-in kube-router); traffic on gopherd's own macvlan interface
+# (gopher.network) bypasses the node's rules.
 networkPolicy:
-  enabled: false
+  enabled: true
   traefikNamespace: traefik
+  dns:
+    namespace: kube-system
+    podLabels:
+      k8s-app: kube-dns

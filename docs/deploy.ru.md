@@ -36,8 +36,20 @@
 - `gopherd` получает свой адрес через Multus (`gopher.network`) и слушает порт 70
   без root (sysctl пода `net.ipv4.ip_unprivileged_port_start=0`); меню ссылаются на
   `gopher.host` (по умолчанию `domain` — то же имя, что у веба);
-- все поды проходят Pod Security «restricted»; `networkPolicy.enabled` запрещает исходящие
-  соединения и пускает к веб-поду только Traefik.
+- SoundFont'ы для MIDI (опция плеера «MIDI SoundFont») лежат на своём томе
+  (`soundfonts.*`, PVC ReadWriteOnce; `soundfonts.storageClass` того же вида, что и
+  `site.storageClass`: локальный на ноде держал бы веб-под на своей ноде): после каждой установки/обновления Job качает файлы
+  из `soundfonts.list` (ассеты релиза
+  [`soundfonts-1`](https://github.com/extoor/podcast-site/releases/tag/soundfonts-1) этого
+  репозитория: GeneralUser GS и FluidR3_GM, около 180 МБ) и проверяет их sha256; файл, который
+  уже есть и с верной суммой, заново не качается, файл, которого больше нет в списке,
+  удаляется. Веб-под отдаёт их под `/soundfonts/` (Range: плеер качает только нужные песне
+  части), генератор вписывает список в страницы (первый — по умолчанию).
+  `soundfonts.enabled: false` выключает это (тогда MIDI без SoundFont);
+- все поды проходят Pod Security «restricted»; NetworkPolicy — запрет по умолчанию
+  (`networkPolicy.enabled`, включено): ни один под не принимает и не открывает соединений,
+  кроме веб-пода от Traefik (порт 8080), gopherd от кого угодно на его порт и Job SoundFont'ов
+  к DNS и к HTTPS на публичные адреса.
 
 ## Что нужно в кластере
 
@@ -48,7 +60,12 @@
 - rclone CSI-драйвер [veloxpack/csi-driver-rclone](https://github.com/veloxpack/csi-driver-rclone);
 - StorageClass для собранного сайта (`site.storageClass`, по умолчанию `openebs-hostpath`);
 - для Gopher — Multus с CNI-плагинами macvlan и static (NetworkAttachmentDefinition создаёт
-  чарт), или `gopher.enabled: false`.
+  чарт), или `gopher.enabled: false`;
+- CNI, который выполняет NetworkPolicy (k3s — да, встроенным kube-router; один flannel —
+  нет); поды DNS с метками, как в `networkPolicy.dns` (по умолчанию CoreDNS в `kube-system`,
+  `k8s-app: kube-dns`); Traefik в `networkPolicy.traefikNamespace`;
+- для SoundFont'ов — HTTPS из кластера к github.com (и его хосту загрузок
+  `release-assets.githubusercontent.com`).
 
 ## 1. Свои значения — вне git
 
@@ -232,6 +249,10 @@ kubectl -n podcasts logs deploy/podcast-site-web | tail -3
   на `eth0`, который `default-route` Multus заменяет не всегда (с k3s/flannel — нет). Сеть
   кластера остаётся на `eth0`. SNAT на маршрутизаторе тоже решает задачу. Заглянуть в
   distroless-под: `kubectl debug -it <под> --image=nicolaka/netshoot --profile=netadmin -- ip route`.
+- NetworkPolicy (`networkPolicy`): пробы kubelet идут с самой ноды, политика их не
+  ограничивает; трафик на собственном macvlan-интерфейсе gopherd идёт мимо правил ноды (порт
+  Gopher и так публичный). Если Job SoundFont'ов не может найти или достать GitHub, сначала
+  проверьте `networkPolicy.dns`: неймспейс и метки ваших подов DNS.
 - Адрес посетителя попадает в лог доступа (первое поле), только если его видит Traefik
   (`externalTrafficPolicy: Local` у его Service, без SNAT перед ним), а поды Traefik входят в
   `web.trustedProxies`.

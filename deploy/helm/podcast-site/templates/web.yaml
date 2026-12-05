@@ -49,8 +49,19 @@ spec:
             {{- include "ps.mounts" (list . "ro") | nindent 12 }}
             - name: tmp       # Caddy's own data and config (XDG_* point here)
               mountPath: /tmp
+            {{- if .Values.soundfonts.enabled }}
+            - name: soundfonts  # SOUNDFONTS_DIR of the image
+              mountPath: /soundfonts
+              readOnly: true
+            {{- end }}
       volumes:
         {{- include "ps.volumes" (list .) | nindent 8 }}
+        {{- if .Values.soundfonts.enabled }}
+        - name: soundfonts
+          persistentVolumeClaim:
+            claimName: {{ include "ps.fullname" . }}-soundfonts
+            readOnly: true
+        {{- end }}
         - name: tmp
           emptyDir:
             sizeLimit: 16Mi

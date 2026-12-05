@@ -466,6 +466,12 @@
        - домен — `fm.tuhu.io` (веб и Gopher). Реальные значения (IP пода и т. п.) — не в git:
          `deploy/local/` в `.gitignore`;
        - Pod Security «restricted»: runAsNonRoot, readOnlyRootFilesystem, drop ALL, seccomp.
+       - NetworkPolicy — запрет по умолчанию (`networkPolicy.enabled: true`,
+         `templates/networkpolicy.yaml`): все поды релиза без входящих и исходящих, кроме
+         web ← Traefik (8080), gopherd ← все (порт Gopher), Job SoundFont'ов → DNS
+         (`networkPolicy.dns`) и 443 на публичные адреса (частные диапазоны исключены);
+         пробы kubelet идут с ноды и политике не подчиняются; новое исключение — только
+         отдельной политикой на конкретный под и порт.
        - инструкция по деплою (Helm, ArgoCD и его CLI, сеть, обновление) — `docs/deploy.md` /
          `docs/deploy.ru.md`, в README — только краткий абзац со ссылкой; что проверять, если не
          работает, — `docs/troubleshooting.md` / `.ru.md` (все три языка, правим все версии).
@@ -485,7 +491,16 @@
        из исходников Debian, sha256 `74594e8f…bc1cb0`). Хранение (решено): ассеты релиза в
        нашем репозитории на GitHub; при деплое чарт создаёт том, Job качает туда по списку
        «имя, URL, sha256» — есть и сумма сходится — не трогает, иначе обновляет; Caddy
-       отдаёт их с тома (Range).
+       отдаёт их с тома (Range). Сделано: релиз `soundfonts-1` (не latest, тег не `v*` — образы
+       не собирает; ассеты — два `.sf2` и их лицензии); чарт — `soundfonts.*` (PVC RWO, `soundfonts.storageClass`, по умолчанию `openebs-hostpath`, — того же вида, что у сайта; ConfigMap
+       со списком и `files/soundfonts-sync.sh`, Job-хук как `generator-init` на образе web:
+       busybox `wget` + `sha256sum`, файл ставится через `.part` только с верной суммой,
+       лишние `.sf2` удаляются; список проверяет `ps.soundfontList`); web монтирует том
+       только на чтение в `/soundfonts` (`SOUNDFONTS_DIR`), Caddy — `/soundfonts/*`, только
+       `*.sf2` прямо в папке; generator получает `$SOUNDFONTS` (`ФАЙЛ=НАЗВАНИЕ` по строке;
+       или `sitegen --soundfont`), sitegen пишет `engine.soundfonts` (`engine::Soundfont`,
+       имя проверяется, `<` в JSON — `\u003c`). Потом (TODO): загрузчик на Rust вместо
+       shell-скрипта (HTTPS — `ureq` + `rustls`, в образе generator).
 9. [ ] Админка, авторизация и динамический сайт (план, отложен — после аудио; ничего не сделано):
        - вход через Google (OpenID Connect) и passkey (WebAuthn): passkey привязывается к
          учётке после первого входа и дальше заменяет Google;

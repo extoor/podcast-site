@@ -127,6 +127,20 @@
 		import audio_library {$AY_DIR:/media/ay}
 	}
 
+	# SoundFonts for the player's MIDI (sitegen --soundfont): their own volume, filled by
+	# the chart's download Job (SOUNDFONTS_DIR). Only *.sf2 files right in that folder;
+	# fetched in parts by the player (Range); a file keeps its name until a new release.
+	handle_path /soundfonts/* {
+		@not_soundfont not path_regexp ^/[A-Za-z0-9_-][A-Za-z0-9._-]*\.sf2$
+		error @not_soundfont 404
+		header Content-Type application/octet-stream
+		header Cache-Control "public, max-age=86400"
+		root * {$SOUNDFONTS_DIR:build/soundfonts}
+		file_server {
+			hide .*
+		}
+	}
+
 	# Playlists: as attachments, otherwise Chrome and Safari open .m3u8 in their
 	# built-in HLS player instead of downloading.
 	handle_path /playlists/* {

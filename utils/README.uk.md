@@ -24,7 +24,11 @@ node utils/player-test.mjs path/to/folder --port 8090
 MIDI потрібні SoundFont'и: файли `.sf2` — у `build/soundfonts/` (не в git), сторінка
 пропонує кожен у налаштуваннях плеєра. Два, які бере сайт: GeneralUser GS
 (github.com/mrbumpy409/GeneralUser-GS, `GeneralUser-GS.sf2`) і FluidR3_GM (у
-`fluid-soundfont_3.1.orig.tar.gz` із пулу Debian, `pool/main/f/fluid-soundfont/`).
+`fluid-soundfont_3.1.orig.tar.gz` із пулу Debian, `pool/main/f/fluid-soundfont/`);
+обидва є й серед ассетів релізу
+[`soundfonts-1`](https://github.com/extoor/podcast-site/releases/tag/soundfonts-1). Для
+dev-сайту (Caddy віддає `build/soundfonts/` під `/soundfonts/`) передайте їх sitegen:
+`--soundfont GeneralUser-GS.sf2="GeneralUser GS 2.0"`, по разу на файл.
 
 ## banner-svg.py: банер сайту в SVG
 
