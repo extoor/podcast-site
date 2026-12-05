@@ -7,6 +7,8 @@ CI checks that every change to the file bumps it and that this file has an entry
 
 ## 0.13.0
 
+- Sound Tracker 3 (`.st3`) through the engine, as the other AY music; the name of a KSA
+  compilation from its header.
 - Sound Tracker Pro (`.stp`) through the engine, as the other AY music: the format told
   by the name, the name of a KSA compilation from its header.
 - WAV through the engine, the FLAC way: downloaded in chunks a few minutes ahead (never

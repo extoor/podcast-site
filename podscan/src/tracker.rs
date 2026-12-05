@@ -13,11 +13,13 @@ use xmrs::tracker::format::ModuleFormat;
 pub const MAX_SIZE: u64 = 64 << 20;
 
 /// Extensions of the module formats (lowercase).
-pub const EXT: &[&str] = &["mod", "xm", "s3m", "it", "pt3", "ts", "pt2", "stc", "stp"];
+pub const EXT: &[&str] = &[
+    "mod", "xm", "s3m", "it", "pt3", "ts", "pt2", "stc", "stp", "st3",
+];
 
 /// ZX Spectrum (AY) music among them: the site's ZX section.
 /// (`.ts`: PT3 TurboSound files are often named so.)
-pub const ZX_EXT: &[&str] = &["pt3", "ts", "pt2", "stc", "stp"];
+pub const ZX_EXT: &[&str] = &["pt3", "ts", "pt2", "stc", "stp", "st3"];
 
 pub fn is_zx(name: &str) -> bool {
     std::path::Path::new(name)
@@ -108,8 +110,9 @@ fn pt3(bytes: &[u8]) -> Option<Probe> {
     })
 }
 
-/// AY music of the formats without a header that says so (PT2, STC, STP): its length on
-/// the default machine; the name, where the format has one (PT2, STP compiled by KSA).
+/// AY music of the formats without a header that says so (PT2, STC, STP, ST3): its length
+/// on the default machine; the name, where the format has one (PT2, STP and ST3 compiled
+/// by KSA).
 fn ay(bytes: &[u8], format: audiocore::ay::Format) -> Option<Probe> {
     use audiocore::ay::Machine;
     let (_, frames) = audiocore::ay::load(bytes, format)?;
@@ -149,5 +152,6 @@ mod tests {
         assert!(probe(&[0x55; 100], "a.pt2").is_none());
         assert!(probe(&[0x55; 100], "a.stc").is_none());
         assert!(probe(&[0x55; 100], "a.stp").is_none());
+        assert!(probe(&[0x55; 300], "a.st3").is_none());
     }
 }

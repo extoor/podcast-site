@@ -85,7 +85,7 @@
   // start, on the page itself.
   function scanner() {
     const MODULE = /\.(mod|xm|s3m|it)$/i;
-    const AY = /\.(pt3|ts|pt2|stc|stp)$/i;
+    const AY = /\.(pt3|ts|pt2|stc|stp|st3)$/i;
     // modules are small: read whole up to this (an MP3 only its head and tail)
     const MODULE_MAX = 8 << 20;
     const ascii = (b, from, to) => {
@@ -228,6 +228,7 @@
       if (ext === "pt2") return { title: text8(b, 101, 131), format: "PT2", channels: 3 };
       if (ext === "stc") return { format: "STC", channels: 3 };
       if (ext === "stp") return { title: ascii(b, 10, 38) === "KSA SOFTWARE COMPILATION OF " ? text8(b, 38, 63) : "", format: "STP", channels: 3 };
+      if (ext === "st3") return { title: ascii(b, 9, 37) === "KSA SOFTWARE COMPILATION OF " ? text8(b, 37, 64) : "", format: "ST3", channels: 3 };
       const magic = ascii(b, 1080, 1084);
       const ch = /^\d\dCH$/.test(magic) ? Number(magic.slice(0, 2)) : /^\dCHN$/.test(magic) ? Number(magic[0]) : 4;
       return { title: text8(b, 0, 20), format: "MOD", channels: ch };
@@ -241,7 +242,7 @@
           if (!w) w = (await globalThis.WebAssembly.instantiate(await (await globalThis.fetch(engine.wasm)).arrayBuffer(), {})).instance.exports;
           const ext = name.split(".").pop().toLowerCase();
           w.ay_machine(0);
-          w.ay_format({ pt2: 1, stc: 2, stp: 3 }[ext] || 0);
+          w.ay_format({ pt2: 1, stc: 2, stp: 3, st3: 4 }[ext] || 0);
           // the address first: asking for it may grow the memory (a new buffer)
           const at = w.input_buffer(bytes.length);
           new Uint8Array(w.memory.buffer, at, bytes.length).set(bytes);

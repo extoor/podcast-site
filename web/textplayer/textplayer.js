@@ -129,7 +129,7 @@
       lines: (engine, browser) => [
         `Browser Player ${VERSION}: a text-mode (DOS-style) audio player for web pages, with no dependencies.`,
         engine
-          ? `Engine: audiocore ${engine} (Rust, WebAssembly): MP3 (gapless), FLAC, WAV, tracker modules MOD, XM, S3M, IT, ZX Spectrum AY music PT3 (TurboSound too), PT2, STC, STP, VGM of the OPL chips (OPL3, OPL2, OPL), MIDI on a SoundFont.`
+          ? `Engine: audiocore ${engine} (Rust, WebAssembly): MP3 (gapless), FLAC, WAV, tracker modules MOD, XM, S3M, IT, ZX Spectrum AY music PT3 (TurboSound too), PT2, STC, ST3, STP, VGM of the OPL chips (OPL3, OPL2, OPL), MIDI on a SoundFont.`
           : `Engine: the browser's own <audio> (${browser}).`,
         "Inside: nanomp3 (minimp3), xmrs and xmrsplayer, claxon, psg (Ayumi by Peter Sovietov), the PT3 player after Sergey Bulba (Volutar's C version), ymfm by Aaron Giles (the FM chips, BSD-3-Clause), rustysynth by Nobuaki Tanaka (MIDI). SoundFonts: GeneralUser GS by S. Christian Collins, FluidR3 GM by Frank Wen (MIT).",
         `License: MIT. Source: ${HOME}`,
@@ -141,7 +141,7 @@
       lines: (engine, browser) => [
         `Browser Player ${VERSION}: текстовый аудиоплеер в стиле DOS для веб-страниц, без зависимостей.`,
         engine
-          ? `Движок: audiocore ${engine} (Rust, WebAssembly): MP3 (бесшовно), FLAC, WAV, трекерные модули MOD, XM, S3M, IT, AY-музыка ZX Spectrum PT3 (в том числе TurboSound), PT2, STC, STP, VGM для чипов OPL (OPL3, OPL2, OPL), MIDI на SoundFont.`
+          ? `Движок: audiocore ${engine} (Rust, WebAssembly): MP3 (бесшовно), FLAC, WAV, трекерные модули MOD, XM, S3M, IT, AY-музыка ZX Spectrum PT3 (в том числе TurboSound), PT2, STC, ST3, STP, VGM для чипов OPL (OPL3, OPL2, OPL), MIDI на SoundFont.`
           : `Движок: встроенный <audio> браузера (${browser}).`,
         "Внутри: nanomp3 (minimp3), xmrs и xmrsplayer, claxon, psg (Ayumi Петра Советова), плеер PT3 по Сергею Бульбе (C-версия Volutar), ymfm Аарона Джайлса (FM-чипы, BSD-3-Clause), rustysynth Нобуаки Танаки (MIDI). SoundFont: GeneralUser GS С. Кристиана Коллинза, FluidR3 GM Фрэнка Вена (MIT).",
         `Лицензия: MIT. Исходники: ${HOME}`,
@@ -153,7 +153,7 @@
       lines: (engine, browser) => [
         `Browser Player ${VERSION}: текстовий аудіоплеєр у стилі DOS для вебсторінок, без залежностей.`,
         engine
-          ? `Рушій: audiocore ${engine} (Rust, WebAssembly): MP3 (безшовно), FLAC, WAV, трекерні модулі MOD, XM, S3M, IT, AY-музика ZX Spectrum PT3 (зокрема TurboSound), PT2, STC, STP, VGM для чипів OPL (OPL3, OPL2, OPL), MIDI на SoundFont.`
+          ? `Рушій: audiocore ${engine} (Rust, WebAssembly): MP3 (безшовно), FLAC, WAV, трекерні модулі MOD, XM, S3M, IT, AY-музика ZX Spectrum PT3 (зокрема TurboSound), PT2, STC, ST3, STP, VGM для чипів OPL (OPL3, OPL2, OPL), MIDI на SoundFont.`
           : `Рушій: вбудований <audio> браузера (${browser}).`,
         "Усередині: nanomp3 (minimp3), xmrs і xmrsplayer, claxon, psg (Ayumi Петра Совєтова), плеєр PT3 за Сергієм Бульбою (C-версія Volutar), ymfm Аарона Джайлса (FM-чипи, BSD-3-Clause), rustysynth Нобуакі Танаки (MIDI). SoundFont: GeneralUser GS С. Крістіана Коллінза, FluidR3 GM Френка Вена (MIT).",
         `Ліцензія: MIT. Сирці: ${HOME}`,
@@ -554,6 +554,7 @@
     } else if (ext === "pt2") m = { title: text8(b, 101, 131), format: "PT2", channels: 3, ay: true };
     else if (ext === "stc") m = { format: "STC", channels: 3, ay: true };
     else if (ext === "stp") m = { title: ascii(b, 10, 38) === "KSA SOFTWARE COMPILATION OF " ? text8(b, 38, 63) : "", format: "STP", channels: 3, ay: true };
+    else if (ext === "st3") m = { title: ascii(b, 9, 37) === "KSA SOFTWARE COMPILATION OF " ? text8(b, 37, 64) : "", format: "ST3", channels: 3, ay: true };
     else {
       const magic = ascii(b, 1080, 1084);
       const ch = /^\d\dCH$/.test(magic) ? Number(magic.slice(0, 2)) : /^\dCHN$/.test(magic) ? Number(magic[0]) : 4;
@@ -619,7 +620,7 @@
       else if (ascii(b, 0, 4) === "RIFF" && ascii(b, 8, 12) === "WAVE") info = wavTags(b);
       else if (ascii(b, 0, 4) === "Vgm ") info = vgmTags(b);
       else if (ascii(b, 0, 4) === "MThd") info = midiTags(b);
-      else if (/\.(mod|xm|s3m|it|pt3|ts|pt2|stc|stp)$/i.test(name)) info = moduleTags(b, name);
+      else if (/\.(mod|xm|s3m|it|pt3|ts|pt2|stc|stp|st3)$/i.test(name)) info = moduleTags(b, name);
       else {
         const t = id3v2(b);
         info = Object.assign({}, t ? t.tags : {});
@@ -668,8 +669,8 @@
   const PACE = 120;                     // seconds of compressed audio kept ahead
   const CHUNK = 512 * 1024;             // bytes per range request: about 20 s at 192 kbps
   // tracker modules: small, downloaded whole, rendered by the engine (no <audio> fallback)
-  const TRACKER = /\.(mod|xm|s3m|it|pt3|ts|pt2|stc|stp)$/i;
-  const AY = /\.(pt3|ts|pt2|stc|stp)$/i;
+  const TRACKER = /\.(mod|xm|s3m|it|pt3|ts|pt2|stc|stp|st3)$/i;
+  const AY = /\.(pt3|ts|pt2|stc|stp|st3)$/i;
   // FLAC: the engine decodes it as it downloads, as MP3 (its views are the ones of MP3)
   const FLAC = /\.flac$/i;
   // WAV: the same way (uncompressed: a seek asks for its head and the bytes from the frame)
@@ -683,7 +684,7 @@
   const MIDI = /\.(mid|midi|kar)$/i;
   const whole = (url) => TRACKER.test(pathOf(url)) || MIDI.test(pathOf(url));
   // the format the engine is told for AY music whose file doesn't say it (audiocore's ay::Format)
-  const AY_FORMATS = { pt2: 1, stc: 2, stp: 3 };
+  const AY_FORMATS = { pt2: 1, stc: 2, stp: 3, st3: 4 };
   const ayFormat = (url) => AY_FORMATS[(pathOf(url).match(/\.(\w+)$/) || [])[1]?.toLowerCase()] || 0;                 // AY music: it depends on the machine it plays as
   // the machines AY music plays as (audiocore's ay::Machine, in its order)
   const MACHINES = [{ id: "pentagon", name: "Pentagon" }, { id: "spectrum128", name: "Spectrum 128" }];

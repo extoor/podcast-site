@@ -155,7 +155,7 @@ seek lands on a row start within the module, without a new download; gapless wor
 with MP3. `<audio>` can't play modules, so they need the engine.
 
 And **AY music** of the ZX Spectrum: Pro Tracker 3 modules (`.pt3`, `.ts`), TurboSound
-(two AY chips) too, Pro Tracker 2 (`.pt2`), Sound Tracker (`.stc`) and Sound Tracker Pro (`.stp`), on emulated AY-3-8910s with ABC stereo, played the same way. A module does
+(two AY chips) too, Pro Tracker 2 (`.pt2`), Sound Tracker (`.stc`, and its KSA compilation `.st3`) and Sound Tracker Pro (`.stp`), on emulated AY-3-8910s with ABC stereo, played the same way. A module does
 not say which machine it was written for: the option "AY machine" (`O`) picks the
 Pentagon (48.83 Hz, AY at 1.75 MHz) or the Spectrum 128 (50 Hz, 1.7734 MHz; the default),
 which changes the tempo by 2.4 % and the pitch by a quarter of a semitone. "AY chip"
