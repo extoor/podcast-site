@@ -1,0 +1,373 @@
+[English](deploy.md) | **Українська** | [Русский](deploy.ru.md)
+
+# Розгортання в Kubernetes
+
+Усе розгортає Helm-чарт `deploy/helm/podcast-site`:
+
+- домен пишеться один раз — `domain` (і за бажання `extraDomains`); з нього беруться
+  `Certificate` cert-manager, обидва `IngressRoute` Traefik (`web`, порт 80, перенаправляє на
+  HTTPS через middleware `redirect-scheme`; у `websecure` middleware немає) і базова адреса
+  в плейлистах;
+- `generator` — CronJob (`generator.schedule`) і Job після кожного встановлення/оновлення;
+  завершений Job генератора видаляється через `generator.ttlSecondsAfterFinished` (типово
+  доба), щоб одне невдале виконання не залишало алерт про Job, що впав, на кілька днів;
+  зібраний сайт лежить на PVC ReadWriteOnce (`site.storageClass`, типово
+  `openebs-hostpath`), тому чарт тримає всі поди релізу на одній ноді (`podAffinity`).
+  З локальним класом сайт лежить, поки лежить ця нода; з реплікованим (OpenEBS Mayastor,
+  наприклад `mayastor-thin-r3`, Ceph RBD) поди разом переїжджають на іншу. Gopher'у на цій
+  ноді потрібен його мережевий інтерфейс — обмежте ноди через `nodeSelector`;
+- аудіо — PV rclone CSI-драйвера лише для читання
+  ([veloxpack/csi-driver-rclone](https://github.com/veloxpack/csi-driver-rclone),
+  `<remote>:<шлях>`, обидва задаються у своїх values); його конфігурація (ключ `configData`, увесь `rclone.conf`) —
+  Secret, створюваний поза чартом (`media.csi.nodePublishSecretRef`), або власний claim через
+  `media.type: existingClaim`. `helm install`/`upgrade` зупиняється, якщо Secret немає або в
+  ньому немає ключа `configData`. Чарт сам задає rclone `read-only` (не покладаючись на
+  драйвер), і на диск ноди нічого не кешується: `vfs-cache-mode=off`, у пам'яті залишаються
+  лише списки каталогів і буфери читання;
+  буфер читання зменшено до `buffer-size=1M` на відкритий файл (у rclone типово 16M;
+  усі монтування ноди — в одному процесі rclone драйвера, і великі буфери
+  додаються; перевизначається в `mountOptions`);
+- трекерні модулі (MOD, XM, S3M, IT) можуть лежати в другій медіатеці з тим самим устроєм
+  (за текою, наприклад, на автора): `modules.enabled: true` монтує її лише для читання в
+  `/modules` в усіх подах (свій `<remote>:<шлях>`, той самий Secret, що в `media`);
+  сайт віддає її під `/modules/…`, а її файли потрапляють у розділ трекерів; так само
+  `ay.enabled: true` монтує музику ZX Spectrum (AY) в `/ay` (свій
+  `<remote>:<шлях>`), сайт віддає її під `/ay/…`, а її файли PT3 становлять розділ ZX;
+- `gopherd` отримує свою адресу через Multus (`gopher.network`) і слухає порт 70
+  без root (sysctl пода `net.ipv4.ip_unprivileged_port_start=0`); меню посилаються на
+  `gopher.host` (типово `domain` — те саме ім'я, що й у вебу);
+- усі поди проходять Pod Security «restricted»; `networkPolicy.enabled` забороняє вихідні
+  з'єднання й пускає до веб-пода лише Traefik.
+
+## Що потрібно в кластері
+
+- Traefik із CRD (`traefik.io/v1alpha1`), точками входу `web` і `websecure` та middleware
+  `redirect-scheme` у неймспейсі `traefik` (`ingressRoute.*` у values);
+- cert-manager і видавець сертифікатів (`certificate.issuerRef`, типово ClusterIssuer
+  `zerossl-production`);
+- rclone CSI-драйвер [veloxpack/csi-driver-rclone](https://github.com/veloxpack/csi-driver-rclone);
+- StorageClass для зібраного сайту (`site.storageClass`, типово `openebs-hostpath`);
+- для Gopher — Multus із CNI-плагінами macvlan і static (NetworkAttachmentDefinition створює
+  чарт), або `gopher.enabled: false`.
+
+## 1. Свої значення — поза git
+
+Репозиторій публічний: справжній домен і внутрішні адреси кладуться в `deploy/local/`,
+він у `.gitignore`. Наприклад, `deploy/local/values.yaml`:
+
+```yaml
+domain: podcasts.example.org
+gopher:
+  network:                 # the pod's own address (Multus macvlan)
+    enabled: true
+    master: eth0.100       # інтерфейс ноди (тут VLAN 100 на eth0)
+    address: 192.0.2.41/24
+    gateway: 192.0.2.1
+web:
+  trustedProxies: [<traefik-pod-cidr>]   # типово private_ranges
+media:
+  csi:
+    volumeAttributes:      # обов'язково: remote rclone і шлях у ньому
+      remote: <remote>
+      remotePath: <path/to/podcasts>
+modules:                   # за бажання: трекерні модулі
+  enabled: true
+  csi:
+    volumeAttributes: { remote: <remote>, remotePath: <path/to/trackers> }
+ay:                        # за бажання: музика ZX Spectrum (AY)
+  enabled: true
+  csi:
+    volumeAttributes: { remote: <remote>, remotePath: <path/to/ay> }
+```
+
+Усі параметри з коментарями — у `deploy/helm/podcast-site/values.yaml`.
+
+## 2. Secret для rclone
+
+Драйвер читає лише ключ `configData` — увесь `rclone.conf` із секцією `crypt` і remote під
+нею (лише ці дві, без інших ваших remote). Якщо конфігурацію захищено паролем,
+вивантажте незашифровану копію через `rclone config show`.
+
+```sh
+kubectl create namespace podcasts
+kubectl -n podcasts create secret generic podcast-site-rclone --from-file=configData=rclone.conf
+```
+
+### Користувач S3 лише для читання
+
+Не кладіть у Secret свій ключ (тим паче адміністратора сховища): сайт лише читає, тож
+дайте йому окремого користувача, який читає лише змонтовані медіатеки.
+Монтування лише для читання захищає под, політика — ще й на випадок витоку Secret.
+Політику й конфіг із ключем цього користувача тримайте в `deploy/local/` (у `.gitignore`),
+наприклад `deploy/local/s3-read-policy.json` і `deploy/local/rclone.conf`.
+
+**1. Префікси в бакеті.** З `crypt` і `directory_name_encryption = true` імена в бакеті
+зашифровано. Стандартне шифрування імен детерміноване, тому зашифровані префікси
+обчислюються без мережі, тими самими ключами:
+
+```sh
+rclone cryptdecode --reverse crypt: <path>/Podcasts <path>/Trackers <path>/AY
+# <path>/Podcasts    <enc-path>/<enc-podcasts>
+# ...
+```
+
+Ключі в S3 — ці префікси всередині `remote` секції `crypt`
+(`remote = <s3-remote>:<bucket>` → бакет `<bucket>`; за `<s3-remote>:<bucket>/<dir>` спереду
+додайте `<dir>/`). Без `crypt` беріть звичайні шляхи.
+
+**2. Політика** (`deploy/local/s3-read-policy.json`): список і читання лише під цими
+префіксами, більше нічого. По парі на медіатеку (сам префікс — rclone перевіряє його
+запитом HEAD — і все під ним):
+
+```json
+{
+  "Version": "2012-10-17",
+  "Statement": [
+    { "Effect": "Allow", "Action": ["s3:GetBucketLocation"],
+      "Resource": ["arn:aws:s3:::<bucket>"] },
+    { "Effect": "Allow", "Action": ["s3:ListBucket"],
+      "Resource": ["arn:aws:s3:::<bucket>"],
+      "Condition": { "StringLike": { "s3:prefix": [
+        "<enc-path>/<enc-podcasts>", "<enc-path>/<enc-podcasts>/*",
+        "<enc-path>/<enc-trackers>", "<enc-path>/<enc-trackers>/*",
+        "<enc-path>/<enc-ay>",       "<enc-path>/<enc-ay>/*" ] } } },
+    { "Effect": "Allow", "Action": ["s3:GetObject"],
+      "Resource": [
+        "arn:aws:s3:::<bucket>/<enc-path>/<enc-podcasts>", "arn:aws:s3:::<bucket>/<enc-path>/<enc-podcasts>/*",
+        "arn:aws:s3:::<bucket>/<enc-path>/<enc-trackers>", "arn:aws:s3:::<bucket>/<enc-path>/<enc-trackers>/*",
+        "arn:aws:s3:::<bucket>/<enc-path>/<enc-ay>",       "arn:aws:s3:::<bucket>/<enc-path>/<enc-ay>/*" ] }
+  ]
+}
+```
+
+Перевірка, що JSON розбирається: `python3 -m json.tool deploy/local/s3-read-policy.json`.
+
+**3. Користувач** (MinIO, `mc` з ключем адміністратора; `<alias>` — alias сховища).
+У старих `mc` (2020) дві команди пишуться інакше — праворуч:
+
+```sh
+umask 077
+SECRET=$(openssl rand -base64 48 | tr -dc 'A-Za-z0-9' | cut -c1-40)
+mc admin policy create <alias> podcast-site-read deploy/local/s3-read-policy.json   # old: policy add
+mc admin user add <alias> podcast-site "$SECRET"
+mc admin policy attach <alias> podcast-site-read --user podcast-site               # old: policy set ... user=podcast-site
+mc admin user info <alias> podcast-site
+```
+
+Ключ адміністратора передавайте через `mc alias set` / `mc config host add` (старий), а не
+URL у `MC_HOST_<alias>`: секрет із `+` або `/` в URL ламається. Інші S3-сховища приймають
+той самий JSON політики (AWS IAM, Ceph RGW; у Garage свої ключі на бакет).
+
+**4. Конфіг для Secret** (`deploy/local/rclone.conf`): ваша секція `crypt` як є і
+S3-remote з новим ключем:
+
+```ini
+[<s3-remote>]
+type = s3
+provider = Minio
+env_auth = false
+access_key_id = podcast-site
+secret_access_key = <secret>
+endpoint = https://s3.example.org
+
+[crypt]
+type = crypt
+remote = <s3-remote>:<bucket>
+filename_encryption = standard
+directory_name_encryption = true
+password = <як у вашому конфігу>
+password2 = <як у вашому конфігу>
+```
+
+**5. Перевірка до кластера** — читання працює, решту заборонено:
+
+```sh
+R="rclone --config deploy/local/rclone.conf --retries 1 --low-level-retries 1"
+$R lsf -R --files-only crypt:<path>/Podcasts | wc -l   # стільки ж, скільки зі своїм ключем
+$R lsf crypt:<path>                                     # AccessDenied
+$R lsf <s3-remote>:                                     # AccessDenied (немає списку бакетів)
+```
+
+(У zsh команда в змінній не ділиться на слова: використовуйте масив, `R=(rclone --config …)`
+і `"${R[@]}"`.)
+
+**6. Заміна Secret і перемонтування.** Драйвер читає Secret лише під час монтування,
+тому перезапустіть поди, що використовують томи (у беті — те саме з `-n podcasts-beta`, без
+gopherd):
+
+```sh
+kubectl -n podcasts create secret generic podcast-site-rclone \
+  --from-file=configData=deploy/local/rclone.conf --dry-run=client -o yaml | kubectl apply -f -
+kubectl -n podcasts rollout restart deploy/podcast-site-web deploy/podcast-site-gopherd
+kubectl -n podcasts create job --from=cronjob/podcast-site-generator podcast-site-build-now
+kubectl -n podcasts logs -f job/podcast-site-build-now
+```
+
+Скан має знайти стільки ж файлів, скільки раніше. Якщо до цього сайт ходив із ключем
+адміністратора, змініть цей ключ: він лежав у Secret'ах кластера.
+
+## 3. Встановлення
+
+```sh
+helm upgrade --install podcast-site deploy/helm/podcast-site -n podcasts -f deploy/local/values.yaml
+kubectl -n podcasts get pods -w
+```
+
+Одразу після встановлення Job (`podcast-site-generator-init`) збирає сайт; поди вебу й Gopher
+стають готовими, коли він закінчить. Перевірка:
+
+```sh
+kubectl -n podcasts get pods,certificate,ingressroute
+kubectl -n podcasts exec deploy/podcast-site-gopherd -- /usr/local/bin/gopherd --check 127.0.0.1:70
+kubectl -n podcasts logs deploy/podcast-site-web | tail -3
+```
+
+## Мережа
+
+- DNS-ім'я `domain` вказує на публічну адресу; порти 80 і 443 ведуть на Traefik (перевірці
+  HTTP-01 у cert-manager потрібен порт 80).
+- Порт 70 публічної адреси переадресовується на власну адресу пода Gopher. Відповіді мають
+  іти через той самий інтерфейс, інакше з'єднання не встановиться. З `gopher.network.gateway`
+  чарт ставить через шлюз маршрути `0.0.0.0/1` і `128.0.0.0/1`: вони точніші за типовий маршрут
+  на `eth0`, який `default-route` Multus замінює не завжди (з k3s/flannel — ні). Мережа
+  кластера залишається на `eth0`. SNAT на маршрутизаторі теж розв'язує задачу. Зазирнути в
+  distroless-под: `kubectl debug -it <под> --image=nicolaka/netshoot --profile=netadmin -- ip route`.
+- Адреса відвідувача потрапляє в журнал доступу (перше поле), лише якщо її бачить Traefik
+  (`externalTrafficPolicy: Local` у його Service, без SNAT перед ним), а поди Traefik входять у
+  `web.trustedProxies`.
+
+## Оновлення
+
+Образи — `latest` з `pullPolicy: Always`, перезбираються з `main` і раз на тиждень. Підтягнути їх
+і одразу перезібрати сайт (інакше він перезбереться за `generator.schedule`):
+
+```sh
+helm upgrade --install podcast-site deploy/helm/podcast-site -n podcasts -f deploy/local/values.yaml
+kubectl -n podcasts rollout restart deploy/podcast-site-web deploy/podcast-site-gopherd
+kubectl -n podcasts create job --from=cronjob/podcast-site-generator podcast-site-build-now
+```
+
+З ArgoCD перша команда — `argocd app sync podcast-site` (або дочекайтеся автосинхронізації).
+Сам Argo CD нового образу не помічає: тег залишається `latest`, маніфести не змінюються. З Image
+Updater (нижче) нові образи викочуються самі.
+
+## ArgoCD
+
+`deploy/argocd/application.yaml` — приклад; свою копію зі справжніми значеннями тримайте в
+`deploy/local/` (ті самі значення, що в `deploy/local/values.yaml`). Застосунок стежить за `main`:
+спершу зміни мають потрапити туди. Якщо раніше ставили Helm'ом — видаліть лише запис про
+реліз Helm, ArgoCD підхопить робочі об'єкти. `helm uninstall` не робіть: він видалить PVC із
+зібраним сайтом.
+
+```sh
+kubectl -n podcasts delete secret -l owner=helm,name=podcast-site
+```
+
+Потім створіть застосунок — через `kubectl`:
+
+```sh
+kubectl apply -f deploy/local/argocd-application.yaml
+kubectl -n argocd get application podcast-site -w
+```
+
+або через CLI `argocd`:
+
+```sh
+argocd login <адреса-argocd>
+argocd app create -f deploy/local/argocd-application.yaml
+argocd app wait podcast-site --health --sync --timeout 600
+argocd app get podcast-site
+```
+
+У файлі ввімкнено автосинхронізацію — ArgoCD одразу все застосує. Щоб спершу подивитися
+diff, створіть застосунок із `--sync-policy none` (прапорці перекривають файл):
+
+```sh
+argocd app create -f deploy/local/argocd-application.yaml --sync-policy none
+argocd app diff podcast-site
+argocd app sync podcast-site
+argocd app set podcast-site --sync-policy automated --self-heal --auto-prune
+```
+
+У роботі:
+
+```sh
+argocd app get podcast-site --refresh
+argocd app diff podcast-site
+argocd app sync podcast-site
+argocd app history podcast-site
+```
+
+- Новий коміт у `main` ArgoCD помічає приблизно за 3 хвилини; `--refresh` — одразу.
+- Job `generator-init` — хук фази Sync (не PostSync: той чекав би подів, які здорові лише
+  із зібраним сайтом): кожна синхронізація перезбирає сайт.
+- Перевірка Secret (`templates/checks.yaml`) потребує живого кластера й в ArgoCD пропускається.
+- Поди перекочуються самі під час зміни монтування аудіо (`checksum/storage`), але не під час
+  перезбирання каталогу.
+- За ввімкненого `selfHeal` ручні зміни й `argocd app rollback` повертаються до того, що в `main`.
+
+`deploy/kustomize/` — той самий чарт через kustomize (`kustomize build --enable-helm`) для своїх
+патчів.
+
+## Нові образи без ручних перезапусків: Argo CD Image Updater
+
+[Argo CD Image Updater](https://github.com/argoproj-labs/argocd-image-updater) (v1.x)
+стежить за тегом `latest` трьох образів у GHCR. Коли CI викладає нове збирання, він ставить
+Helm-параметр Application `image.tags.<образ>` у `latest@sha256:<digest>`: маніфести
+змінюються, Argo CD синхронізує, поди переходять на нові образи, а хук `generator-init`
+одразу перезбирає сайт новим генератором. У git нічого не пишеться (запис через API Argo CD).
+Образи публічні, облікові дані реєстру не потрібні.
+
+Установіть контролер Helm-чартом у неймспейс Argo CD (чарт ставить і CRD `ImageUpdater`),
+потім його налаштування — `deploy/argocd/image-updater.yaml` (ресурс `ImageUpdater`: три образи,
+стратегія `digest`, платформи amd64 і arm64). У чарті 1.5.0 — v1.5.0; `image.tag` бере
+збирання v1.5.1 (той самий CRD; новіший Go через CVE-2026-78659 і Argo CD 3.6.2), поки не вийшов
+чарт із ним:
+
+```sh
+helm repo add argo https://argoproj.github.io/argo-helm
+helm repo update argo
+helm upgrade --install argocd-image-updater argo/argocd-image-updater -n argocd --version 1.5.0 --set image.tag=v1.5.1
+kubectl apply -n argocd -f deploy/argocd/image-updater.yaml
+```
+
+Реєстр перевіряється раз на 2 хвилини. Що він зробив:
+
+```sh
+kubectl -n argocd logs deploy/argocd-image-updater-controller --since 10m | grep podcast-site
+argocd app get podcast-site --show-params
+```
+
+Параметри живуть в Application, не в git: повторний `kubectl apply` вашого
+`deploy/local/argocd-application.yaml` їх скидає, і Image Updater ставить їх знову за
+кілька хвилин.
+
+## Бета-оточення
+
+Нові можливості спершу перевіряються на бета-сайті, який розгортається так само, як
+продакшен: постійна гілка `beta` (`main` плюс фічі на перевірці, влиті в неї) → CI на
+кожен push у неї збирає образи з тегом `beta` → застосунок Argo CD `podcast-site-beta`
+ставить чарт із цієї гілки в неймспейс `podcasts-beta`, а Image Updater викочує кожне
+нове збирання `beta` (другий запис у `deploy/argocd/image-updater.yaml`). У беті немає Gopher
+(`gopher.enabled: false`; сторінки посилаються на Gopher продакшену), у неї свій домен,
+сертифікат і том сайту.
+
+`deploy/argocd/application-beta.yaml` — приклад; копія зі справжнім доменом — у
+`deploy/local/`. Беті потрібні свій Secret для rclone, DNS-запис її домену (на той самий Traefik,
+що й у продакшену) і свій `media.csi.volumeHandle`:
+
+```sh
+kubectl create namespace podcasts-beta
+kubectl -n podcasts-beta create secret generic podcast-site-rclone --from-file=configData=rclone.conf
+kubectl apply -f deploy/local/argocd-application-beta.yaml
+kubectl apply -n argocd -f deploy/argocd/image-updater.yaml
+```
+
+Перевірити фічу: влити її гілку в `beta` і запушити (у бету коміти йдуть без pull request;
+CI перевіряє кожен push). Коли все добре, гілка фічі йде в `main` через pull request,
+як звичайно; `beta` наздоганяє `main` злиттям `main` у неї.
+
+## Якщо щось не працює
+
+Див. [troubleshooting.uk.md](troubleshooting.uk.md): Helm, генератор, rclone, веб і мережа Gopher
+покроково.

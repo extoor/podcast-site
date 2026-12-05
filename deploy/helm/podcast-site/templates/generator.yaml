@@ -15,6 +15,9 @@ spec:
     spec:
       backoffLimit: 2
       activeDeadlineSeconds: 1800
+      {{- with .Values.generator.ttlSecondsAfterFinished }}
+      ttlSecondsAfterFinished: {{ . }}
+      {{- end }}
       template:
         metadata:
           labels:
@@ -43,6 +46,9 @@ metadata:
 spec:
   backoffLimit: 2
   activeDeadlineSeconds: 1800
+  {{- with .Values.generator.ttlSecondsAfterFinished }}
+  ttlSecondsAfterFinished: {{ . }}
+  {{- end }}
   template:
     metadata:
       labels:

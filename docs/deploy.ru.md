@@ -1,4 +1,4 @@
-[English](deploy.md) | **Русский**
+[English](deploy.md) | [Українська](deploy.uk.md) | **Русский**
 
 # Развёртывание в Kubernetes
 
@@ -9,6 +9,8 @@
   HTTPS через middleware `redirect-scheme`; у `websecure` middleware нет) и базовый адрес
   в плейлистах;
 - `generator` — CronJob (`generator.schedule`) и Job после каждой установки/обновления;
+  законченный Job генератора удаляется через `generator.ttlSecondsAfterFinished` (по умолчанию
+  сутки), чтобы одно неудачное выполнение не оставляло алерт об упавшем Job на несколько дней;
   собранный сайт лежит на PVC ReadWriteOnce (`site.storageClass`, по умолчанию
   `openebs-hostpath`), поэтому чарт держит все поды релиза на одной ноде (`podAffinity`).
   С локальным классом сайт лежит, пока лежит эта нода; с реплицируемым (OpenEBS Mayastor,

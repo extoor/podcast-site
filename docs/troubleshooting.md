@@ -1,4 +1,4 @@
-**English** | [Русский](troubleshooting.ru.md)
+**English** | [Українська](troubleshooting.uk.md) | [Русский](troubleshooting.ru.md)
 
 # When something doesn't work: what to check
 
@@ -45,6 +45,9 @@ kubectl -n podcasts logs -f job/podcast-site-build-now
 The log ends with `Готово: … страниц HTML …`. The version of the built site is at the bottom of
 every page (`rev <commit>`) and in the Gopher root menu (`Версия:`): an old commit there means
 the image wasn't updated (`rollout restart` and a rebuild, see "Updates" in [deploy.md](deploy.md)).
+
+A finished generator Job is deleted after `generator.ttlSecondsAfterFinished` (a day by
+default): read the log of a failed run within that time.
 
 ## rclone (audio)
 

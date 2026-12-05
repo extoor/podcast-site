@@ -76,7 +76,7 @@ jobs:
           fetch-depth: 0     # the base of a pull request, for the version check
       # Versioned modules keep a changelog: its top entry is the module's version, and a
       # pull request that changes the module raises it.
-      # audiocore: the version in Cargo.toml.
+      # audiocore: the version in Cargo.toml; its docs (*.md) are not the engine and need none.
       - name: audiocore version and changelog
         env:
           BASE: ${{ github.event.pull_request.base.sha }}
@@ -85,7 +85,7 @@ jobs:
           new=$(ver < audiocore/Cargo.toml)
           top=$(sed -n 's/^## \([0-9][^ ]*\)$/\1/p' audiocore/CHANGELOG.md | head -1)
           [ "$top" = "$new" ] || { echo "::error::audiocore/CHANGELOG.md starts with $top, Cargo.toml is $new"; exit 1; }
-          if [ -n "$BASE" ] && ! git diff --quiet "$BASE" HEAD -- audiocore ':!audiocore/CHANGELOG.md'; then
+          if [ -n "$BASE" ] && ! git diff --quiet "$BASE" HEAD -- audiocore ':!audiocore/*.md'; then
             old=$(git show "$BASE:audiocore/Cargo.toml" 2>/dev/null | ver)
             [ "$old" != "$new" ] || { echo "::error::audiocore changed, raise its version ($new)"; exit 1; }
           fi
@@ -109,6 +109,10 @@ jobs:
             fi
             echo "$m $new"
           done
+      # the player's picture in its README carries the version in its title: redrawn
+      # (utils/player-svg.py) whenever the version changes
+      - name: textplayer picture is up to date
+        run: python3 utils/player-svg.py --check
       - name: JavaScript modules parse and can be inlined
         run: |
           for f in web/*/*.js; do

@@ -1,6 +1,6 @@
 # utils
 
-**English** | [Русский](README.ru.md)
+**English** | [Українська](README.uk.md) | [Русский](README.ru.md)
 
 Small helper scripts for the project. They are not part of the site build.
 
@@ -89,3 +89,42 @@ To look at the result as a PNG (needs `librsvg`: `apt install librsvg2-bin`,
 ```sh
 rsvg-convert -z 2 banner.svg -o banner.png
 ```
+
+## player-svg.py: the player as SVG
+
+Draws the player window for the [textplayer README](../web/textplayer/README.md) as
+`web/textplayer/player.svg`, from the text drawing `web/textplayer/player.txt`. A code
+block with the drawing drifts wherever the reader's monospace font lacks some of its
+characters (`█░►←↑→↓…` come from another font with another width); in the SVG every
+character has its own cell, and the frame and the bars are lines and rectangles.
+
+What the script adds to the drawing, as the player draws it:
+
+- the top border: the title `Browser Player v<VERSION>` (`VERSION` from
+  `web/textplayer/textplayer.js`) centred, `[↗]` on the right;
+- under the progress line, the LED spectrum analyzer (23 bars, 18 segments, held peaks,
+  the Rainbow theme) with fixed sample levels;
+- the window alone, as in the player (the frame with padding around it), nothing outside it,
+  in the player's colours and its bold monospace font (`--palette` picks other colours).
+
+Python 3.8 or later, standard library only.
+
+```sh
+utils/player-svg.py                  # web/textplayer/player.txt -> player.svg
+utils/player-svg.py --check          # exit 1 if player.svg is out of date
+utils/player-svg.py --help
+```
+
+| Argument | Meaning |
+|---|---|
+| `input` | The text drawing, default `web/textplayer/player.txt`. All lines the same length. |
+| `-o`, `--output` | Output file, default the input with `.svg`. |
+| `--version` | Version in the title instead of the one in `textplayer.js`; `""` keeps the drawing's top border. |
+| `--palette` | Colours: `window` (the player's grey window, the default), `night` (its night look, opaque: an image has nothing to blur) or `page` (no background; reads on a white page and on a dark one). |
+| `--no-spectrum` | No analyzer under the progress line. |
+| `--check` | Write nothing; exit 1 if the output file differs from what would be written. |
+
+**When the player's version changes, redraw the picture** (`utils/player-svg.py`) and
+commit `player.svg` with the change: CI (`textplayer picture is up to date`) runs
+`--check` and fails otherwise. To change what the window shows (fields, values), edit
+`player.txt` and redraw.
