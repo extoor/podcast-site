@@ -14,12 +14,12 @@ pub const MAX_SIZE: u64 = 64 << 20;
 
 /// Extensions of the module formats (lowercase).
 pub const EXT: &[&str] = &[
-    "mod", "xm", "s3m", "it", "pt3", "ts", "pt2", "stc", "stp", "st3",
+    "mod", "xm", "s3m", "it", "pt3", "ts", "pt2", "stc", "stp", "st3", "pt1", "sqt", "asc",
 ];
 
 /// ZX Spectrum (AY) music among them: the site's ZX section.
 /// (`.ts`: PT3 TurboSound files are often named so.)
-pub const ZX_EXT: &[&str] = &["pt3", "ts", "pt2", "stc", "stp", "st3", "pt1"];
+pub const ZX_EXT: &[&str] = &["pt3", "ts", "pt2", "stc", "stp", "st3", "pt1", "sqt", "asc"];
 
 pub fn is_zx(name: &str) -> bool {
     std::path::Path::new(name)
@@ -110,22 +110,29 @@ fn pt3(bytes: &[u8]) -> Option<Probe> {
     })
 }
 
-/// AY music of the formats without a header that says so (PT2, PT1, STC, STP, ST3): its
-/// length on the default machine; the name, where the format has one (PT2, PT1, STP and
-/// ST3 compiled by KSA).
+/// AY music of the formats without a header that says so (PT2, PT1, STC, STP, ST3, SQT, ASC;
+/// SQT also TurboSound): its length on the default machine; the name, where the format has
+/// one (PT2, PT1, STP, ST3 and ASC compiled by KSA; ASC's also the author).
 fn ay(bytes: &[u8], format: audiocore::ay::Format) -> Option<Probe> {
     use audiocore::ay::Machine;
-    let (_, frames) = audiocore::ay::load(bytes, format)?;
+    let (tunes, frames) = audiocore::ay::load(bytes, format)?;
+    let chips = tunes.len();
     #[allow(clippy::cast_precision_loss)] // hours at most
     let secs = frames as f64 / Machine::default().frame_rate();
     Some(Probe {
         name: format.title(bytes),
-        author: None,
+        author: (format == audiocore::ay::Format::Asc)
+            .then(|| audiocore::asc::title_author(bytes).1)
+            .filter(|a| !a.is_empty()),
         #[allow(clippy::cast_possible_truncation, clippy::cast_sign_loss)] // a few hours at most
         duration_secs: (secs >= 0.5).then(|| secs.round() as u64),
         info: ModuleInfo {
-            format: format.label().to_owned(),
-            channels: 3,
+            format: if chips > 1 {
+                format!("{} TS", format.label())
+            } else {
+                format.label().to_owned()
+            },
+            channels: u32::try_from(3 * chips).unwrap_or(3),
         },
     })
 }
@@ -141,6 +148,10 @@ mod tests {
         assert!(is_module("x.s3m"));
         assert!(is_module("y.It"));
         assert!(is_module("z.PT3"));
+        for ext in ZX_EXT {
+            assert!(is_module(&format!("a.{ext}")), "{ext}");
+            assert!(is_zx(&format!("a.{ext}")), "{ext}");
+        }
         assert!(!is_module("a.mp3"));
         assert!(!is_module("mod"));
     }
@@ -154,5 +165,7 @@ mod tests {
         assert!(probe(&[0x55; 100], "a.stp").is_none());
         assert!(probe(&[0x55; 300], "a.st3").is_none());
         assert!(probe(&[0xFF; 300], "a.pt1").is_none());
+        assert!(probe(&[0x00; 300], "a.sqt").is_none());
+        assert!(probe(&[0x00; 300], "a.asc").is_none());
     }
 }

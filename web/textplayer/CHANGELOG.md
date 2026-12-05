@@ -7,6 +7,9 @@ CI checks that every change to the file bumps it and that this file has an entry
 
 ## 0.13.0
 
+- ASC Sound Master (`.asc`) through the engine, as the other AY music; the name and the
+  author of a KSA compilation from its header.
+- SQ-Tracker (`.sqt`, TurboSound too) through the engine, as the other AY music.
 - Pro Tracker 1 (`.pt1`) through the engine, as the other AY music; the name from its
   header.
 - Sound Tracker 3 (`.st3`) through the engine, as the other AY music; the name of a KSA

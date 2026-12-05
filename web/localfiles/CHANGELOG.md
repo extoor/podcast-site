@@ -7,6 +7,10 @@ and that this file starts with it.
 
 ## 0.4.0
 
+- ASC Sound Master (`.asc`): in the list, played by the engine; the name and the author
+  of a KSA compilation from its header, the length from the engine.
+- SQ-Tracker (`.sqt`, TurboSound too): in the list, played by the engine; the length
+  from the engine.
 - Pro Tracker 1 (`.pt1`): in the list, played by the engine; the name from its header,
   the length from the engine.
 - Sound Tracker 3 (`.st3`): in the list, played by the engine; the name of a KSA

@@ -85,7 +85,7 @@
   // start, on the page itself.
   function scanner() {
     const MODULE = /\.(mod|xm|s3m|it)$/i;
-    const AY = /\.(pt3|ts|pt2|pt1|stc|stp|st3)$/i;
+    const AY = /\.(pt3|ts|pt2|pt1|stc|stp|st3|sqt|asc)$/i;
     // modules are small: read whole up to this (an MP3 only its head and tail)
     const MODULE_MAX = 8 << 20;
     const ascii = (b, from, to) => {
@@ -230,6 +230,14 @@
       if (ext === "stp") return { title: ascii(b, 10, 38) === "KSA SOFTWARE COMPILATION OF " ? text8(b, 38, 63) : "", format: "STP", channels: 3 };
       if (ext === "st3") return { title: ascii(b, 9, 37) === "KSA SOFTWARE COMPILATION OF " ? text8(b, 37, 64) : "", format: "ST3", channels: 3 };
       if (ext === "pt1") return { title: text8(b, 0x45, 0x63), format: "PT1", channels: 3 };
+      if (ext === "asc") {
+        const n = b[8], at = 9 + n + 19, ksa = ascii(b, 9 + n, at) === "ASM COMPILATION OF ";
+        return { title: ksa ? text8(b, at, at + 20) : "", artist: ksa && ascii(b, at + 20, at + 24) === " BY " ? text8(b, at + 24, at + 44) : "", format: "ASC", channels: 3 };
+      }
+      if (ext === "sqt") {
+        const turbo = ascii(b, b.length - 4, b.length) === "02TS";
+        return { format: turbo ? "SQT TS" : "SQT", channels: turbo ? 6 : 3 };
+      }
       const magic = ascii(b, 1080, 1084);
       const ch = /^\d\dCH$/.test(magic) ? Number(magic.slice(0, 2)) : /^\dCHN$/.test(magic) ? Number(magic[0]) : 4;
       return { title: text8(b, 0, 20), format: "MOD", channels: ch };
@@ -243,7 +251,7 @@
           if (!w) w = (await globalThis.WebAssembly.instantiate(await (await globalThis.fetch(engine.wasm)).arrayBuffer(), {})).instance.exports;
           const ext = name.split(".").pop().toLowerCase();
           w.ay_machine(0);
-          w.ay_format({ pt2: 1, stc: 2, stp: 3, st3: 4, pt1: 5 }[ext] || 0);
+          w.ay_format({ pt2: 1, stc: 2, stp: 3, st3: 4, pt1: 5, sqt: 6, asc: 7 }[ext] || 0);
           // the address first: asking for it may grow the memory (a new buffer)
           const at = w.input_buffer(bytes.length);
           new Uint8Array(w.memory.buffer, at, bytes.length).set(bytes);
