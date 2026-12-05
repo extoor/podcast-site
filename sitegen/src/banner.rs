@@ -1,4 +1,4 @@
-//! The site banner («KISS FM / PODCASTS», «TRACKER / MUSIC» in the trackers section, «ZX / SPECTRUM» in the ZX one): a chunky pixel font drawn with text
+//! The site banner (its letters also draw the project's «QUASAR / RADIO» in the README; «KISS FM / PODCASTS», «TRACKER / MUSIC» in the trackers section, «ZX / SPECTRUM» in the ZX one): a chunky pixel font drawn with text
 //! characters only. The same bitmap is used for Gopher (plain) and HTML (colored).
 
 use anyhow::{Result, bail};
@@ -20,6 +20,7 @@ fn glyph(c: char) -> Option<[&'static str; H]> {
         'K' => ["##...##", "##..##.", "##.##..", "####...", "####...", "##.##..", "##..##.", "##...##"],
         'M' => ["##...##", "###.###", "#######", "##.#.##", "##...##", "##...##", "##...##", "##...##"],
         'O' => [".#####.", "##...##", "##...##", "##...##", "##...##", "##...##", "##...##", ".#####."],
+        'Q' => [".#####.", "##...##", "##...##", "##...##", "##...##", "##.####", "##..##.", ".###.##"],
         'P' => ["######.", "##...##", "##...##", "##...##", "######.", "##.....", "##.....", "##....."],
         'R' => ["######.", "##...##", "##...##", "##...##", "######.", "##.##..", "##..##.", "##...##"],
         'S' => [".#####.", "##...##", "##.....", ".#####.", ".....##", ".....##", "##...##", ".#####."],

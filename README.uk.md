@@ -1,10 +1,8 @@
-# podcast-site
-
 [English](README.md) | **Українська** | [Русский](README.ru.md)
 
 <p align="center"><picture>
   <source media="(prefers-color-scheme: light)" srcset="docs/banner.svg">
-  <img src="docs/banner-transparent.svg" alt="COSMIC RADIO" width="900">
+  <img src="docs/banner-transparent.svg" alt="QUASAR RADIO" width="760">
 </picture></p>
 
 <p align="center">

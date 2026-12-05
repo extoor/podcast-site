@@ -28,14 +28,16 @@ MIDI нужны SoundFont'ы: файлы `.sf2` — в `build/soundfonts/` (не
 
 ## banner-svg.py: баннер сайта в SVG
 
-Рисует баннер пиксельным шрифтом сайта («COSMIC / RADIO», «TRACKER / MUSIC» и другие)
+Рисует баннер пиксельным шрифтом сайта («QUASAR / RADIO», «TRACKER / MUSIC» и другие)
 картинкой SVG: для README или везде, где нужна картинка. Выглядит так же, как баннер на сайте: «кирпичики» из `█`,
 два контура из box-drawing символов и радужный градиент.
 
 Картинка состоит только из векторных фигур, без шрифтов, поэтому везде показывается
 одинаково, в том числе на GitHub (SVG в README показывается через `<img>`, а там шрифты
 не загружаются). Буквы берутся из `sitegen/src/banner.rs`: если поменять шрифт баннера,
-скрипт нарисует уже новые буквы.
+скрипт нарисует уже новые буквы. Размер и место «кирпичика» в клетке — из самого шрифта
+баннера (`sitegen/fonts/dejavu-sans-mono-banner.ttf`, его `█` и метрики строки), поэтому
+зазоры между «кирпичиками» такие же, как на сайте (`--ttf` — другой файл шрифта).
 
 ### Что нужно
 
@@ -48,7 +50,7 @@ Python 3.8 или новее, больше ничего (только станд
 Из любого места репозитория: файл шрифта скрипт находит сам, относительно себя.
 
 ```sh
-utils/banner-svg.py                                  # COSMIC / RADIO -> banner.svg
+utils/banner-svg.py                                  # QUASAR / RADIO -> banner.svg
 utils/banner-svg.py "TRACKER/MUSIC" -o trackers.svg
 utils/banner-svg.py "ZX/SPECTRUM" -o zx.svg
 utils/banner-svg.py --transparent -o banner-transparent.svg
@@ -57,19 +59,20 @@ utils/banner-svg.py --help
 
 | Аргумент | Что значит |
 |---|---|
-| `text` | Строки баннера через `/`, по умолчанию `COSMIC/RADIO`. Буквы переводятся в верхний регистр. |
+| `text` | Строки баннера через `/`, по умолчанию `QUASAR/RADIO`. Буквы переводятся в верхний регистр. |
 | `-o`, `--output` | Куда писать, по умолчанию `banner.svg` в текущем каталоге. |
 | `--font` | Файл с глифами баннера, по умолчанию `sitegen/src/banner.rs`. |
+| `--ttf` | Шрифт баннера, его `█` задаёт размер «кирпичиков», по умолчанию `sitegen/fonts/dejavu-sans-mono-banner.ttf`. |
 | `-t`, `--transparent` | Прозрачный фон вместо чёрного. |
 
-Доступны только буквы шрифта баннера: `A C D E F I K L M O P R S T U X Z` и пробел.
+Доступны только буквы шрифта баннера: `A C D E F I K L M O P Q R S T U X Z` и пробел.
 На любом другом символе скрипт останавливается с ошибкой и называет этот символ. Чтобы
 добавить букву, допишите её глиф в `glyph()` в `sitegen/src/banner.rs`.
 
 ### В README
 
 ```html
-<p align="center"><img src="docs/banner.svg" alt="COSMIC RADIO" width="720"></p>
+<p align="center"><img src="docs/banner.svg" alt="QUASAR RADIO" width="720"></p>
 ```
 
 По умолчанию фон у картинки чёрный со скруглёнными углами, поэтому в светлой и тёмной

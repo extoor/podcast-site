@@ -29,7 +29,7 @@ offers each one in the player's options. The two the site uses: GeneralUser GS
 
 ## banner-svg.py: the site banner as SVG
 
-Draws a banner in the pixel font of the site («COSMIC / RADIO», «TRACKER / MUSIC» and
+Draws a banner in the pixel font of the site («QUASAR / RADIO», «TRACKER / MUSIC» and
 so on) as an SVG image, for the README or anywhere else a picture is needed. It looks
 like the banner on the site: bricks made of `█`, two box-drawing outlines and the
 rainbow gradient.
@@ -37,7 +37,10 @@ rainbow gradient.
 The image is plain vector shapes with no fonts, so it shows the same everywhere,
 GitHub included (an SVG in a README is shown through `<img>`, where fonts don't load).
 The letters come from `sitegen/src/banner.rs`, so after a change to the banner font
-the script draws the new letters.
+the script draws the new letters. The size and place of a brick in its cell come from
+the banner font itself (`sitegen/fonts/dejavu-sans-mono-banner.ttf`, its `█` and line
+metrics), so the gaps between the bricks are those on the site (`--ttf` for another
+font file).
 
 ### Requirements
 
@@ -50,7 +53,7 @@ have it. On Windows, install Python from python.org and run the script as
 Run it from anywhere in the repository; the font file is found relative to the script.
 
 ```sh
-utils/banner-svg.py                                  # COSMIC / RADIO -> banner.svg
+utils/banner-svg.py                                  # QUASAR / RADIO -> banner.svg
 utils/banner-svg.py "TRACKER/MUSIC" -o trackers.svg
 utils/banner-svg.py "ZX/SPECTRUM" -o zx.svg
 utils/banner-svg.py --transparent -o banner-transparent.svg
@@ -59,19 +62,20 @@ utils/banner-svg.py --help
 
 | Argument | Meaning |
 |---|---|
-| `text` | Banner lines separated by `/`, default `COSMIC/RADIO`. Letters are made upper case. |
+| `text` | Banner lines separated by `/`, default `QUASAR/RADIO`. Letters are made upper case. |
 | `-o`, `--output` | Output file, default `banner.svg` in the current directory. |
 | `--font` | The file with the banner glyphs, default `sitegen/src/banner.rs`. |
+| `--ttf` | The banner font, its `█` gives the bricks' size, default `sitegen/fonts/dejavu-sans-mono-banner.ttf`. |
 | `-t`, `--transparent` | Transparent background instead of the black one. |
 
-Only the letters of the banner font are available: `A C D E F I K L M O P R S T U X Z`
+Only the letters of the banner font are available: `A C D E F I K L M O P Q R S T U X Z`
 and the space. For any other character the script stops with an error naming it. To add
 a letter, add its glyph to `glyph()` in `sitegen/src/banner.rs`.
 
 ### In a README
 
 ```html
-<p align="center"><img src="docs/banner.svg" alt="COSMIC RADIO" width="720"></p>
+<p align="center"><img src="docs/banner.svg" alt="QUASAR RADIO" width="720"></p>
 ```
 
 By default the picture has a black background with rounded corners, so it looks the

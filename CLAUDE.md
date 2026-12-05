@@ -1,4 +1,8 @@
-# podcast-site
+# Quasar Radio
+
+Имя проекта — **Quasar Radio** (баннер README — «QUASAR / RADIO», `docs/banner*.svg` из
+`utils/banner-svg.py`); репозиторий пока называется `podcast-site` (переименование — отдельно:
+пути образов GHCR, чарт, Argo CD, Image Updater).
 
 Небольшой каталог подкастов, доступный по двум протоколам: **Gopher** и **HTTPS**.
 Каталог состоит из M3U-плейлистов; сами аудиофайлы лежат на сервере.

@@ -28,14 +28,16 @@ MIDI потрібні SoundFont'и: файли `.sf2` — у `build/soundfonts/`
 
 ## banner-svg.py: банер сайту в SVG
 
-Малює банер піксельним шрифтом сайту («COSMIC / RADIO», «TRACKER / MUSIC» та інші)
+Малює банер піксельним шрифтом сайту («QUASAR / RADIO», «TRACKER / MUSIC» та інші)
 картинкою SVG: для README або будь-де, де потрібна картинка. Виглядає так само, як банер на сайті: «цеглинки» з `█`,
 два контури із символів box-drawing і райдужний градієнт.
 
 Картинка складається лише з векторних фігур, без шрифтів, тому всюди показується
 однаково, зокрема на GitHub (SVG у README показується через `<img>`, а там шрифти
 не завантажуються). Літери беруться з `sitegen/src/banner.rs`: якщо змінити шрифт банера,
-скрипт намалює вже нові літери.
+скрипт намалює вже нові літери. Розмір і місце «цеглинки» в клітинці — із самого шрифту
+банера (`sitegen/fonts/dejavu-sans-mono-banner.ttf`, його `█` і метрики рядка), тому
+зазори між «цеглинками» такі самі, як на сайті (`--ttf` — інший файл шрифту).
 
 ### Що потрібно
 
@@ -48,7 +50,7 @@ Python 3.8 або новіший, більше нічого (лише станд
 З будь-якого місця репозиторію: файл шрифту скрипт знаходить сам, відносно себе.
 
 ```sh
-utils/banner-svg.py                                  # COSMIC / RADIO -> banner.svg
+utils/banner-svg.py                                  # QUASAR / RADIO -> banner.svg
 utils/banner-svg.py "TRACKER/MUSIC" -o trackers.svg
 utils/banner-svg.py "ZX/SPECTRUM" -o zx.svg
 utils/banner-svg.py --transparent -o banner-transparent.svg
@@ -57,19 +59,20 @@ utils/banner-svg.py --help
 
 | Аргумент | Що означає |
 |---|---|
-| `text` | Рядки банера через `/`, типово `COSMIC/RADIO`. Літери переводяться у верхній регістр. |
+| `text` | Рядки банера через `/`, типово `QUASAR/RADIO`. Літери переводяться у верхній регістр. |
 | `-o`, `--output` | Куди писати, типово `banner.svg` у поточному каталозі. |
 | `--font` | Файл із гліфами банера, типово `sitegen/src/banner.rs`. |
+| `--ttf` | Шрифт банера, його `█` задає розмір «цеглинок», типово `sitegen/fonts/dejavu-sans-mono-banner.ttf`. |
 | `-t`, `--transparent` | Прозоре тло замість чорного. |
 
-Доступні лише літери шрифту банера: `A C D E F I K L M O P R S T U X Z` і пробіл.
+Доступні лише літери шрифту банера: `A C D E F I K L M O P Q R S T U X Z` і пробіл.
 На будь-якому іншому символі скрипт зупиняється з помилкою й називає цей символ. Щоб
 додати літеру, допишіть її гліф у `glyph()` у `sitegen/src/banner.rs`.
 
 ### У README
 
 ```html
-<p align="center"><img src="docs/banner.svg" alt="COSMIC RADIO" width="720"></p>
+<p align="center"><img src="docs/banner.svg" alt="QUASAR RADIO" width="720"></p>
 ```
 
 Типово тло картинки чорне із заокругленими кутами, тому у світлій і темній
