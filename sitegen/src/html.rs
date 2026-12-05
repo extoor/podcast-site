@@ -250,8 +250,11 @@ fn module_line(m: &ModuleInfo) -> String {
 
 /// A module's format in the list's narrow column: `MOD`, `XM`, `PT3`, `TS` (TurboSound).
 fn format_column(m: &ModuleInfo) -> String {
-    if m.format.ends_with(" TS") {
+    if m.format == "PT3 TS" {
         "TS".to_owned()
+    } else if let Some(f) = m.format.strip_suffix(" TS") {
+        // TurboSound of another format (SQT): its name, it says more than "TS"
+        f.to_owned()
     } else {
         m.format.clone()
     }
@@ -1062,6 +1065,6 @@ mod tests {
             channels: 6,
         };
         assert_eq!(module_line(&m), "SQT TurboSound (2 AY)  6 channels");
-        assert_eq!(format_column(&m), "TS");
+        assert_eq!(format_column(&m), "SQT");
     }
 }

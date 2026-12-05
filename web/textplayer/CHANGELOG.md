@@ -7,6 +7,12 @@ CI checks that every change to the file bumps it and that this file has an entry
 
 ## 0.13.0
 
+- The night look gives way to six dark neon looks (option "Window", `look`, cookie
+  `tp_look`): Synthwave, Cyberpunk, Acid, Sunset, Midnight and Black edge, each a tint over
+  translucent dark glass (the page blurred behind, `--tp-blur` `6px`, the page around dimmed less), the frame and the
+  title bar in its edge colour (opaque, mixed into the dark: translucent, the overlapping
+  box-drawing glyphs showed darker spots), a glow around the window. A kept `night`
+  opens Midnight. Detached, a look's tint is over an opaque dark.
 - ASC Sound Master (`.asc`) through the engine, as the other AY music; the name and the
   author of a KSA compilation from its header.
 - SQ-Tracker (`.sqt`, TurboSound too) through the engine, as the other AY music.

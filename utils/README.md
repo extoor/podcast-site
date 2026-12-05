@@ -124,7 +124,7 @@ utils/player-svg.py --help
 | `input` | The text drawing, default `web/textplayer/player.txt`. All lines the same length. |
 | `-o`, `--output` | Output file, default the input with `.svg`. |
 | `--version` | Version in the title instead of the one in `textplayer.js`; `""` keeps the drawing's top border. |
-| `--palette` | Colours: `window` (the player's grey window, the default), `night` (its night look, opaque: an image has nothing to blur) or `page` (no background; reads on a white page and on a dark one). |
+| `--palette` | Colours: `window` (the player's grey window, the default), `midnight` (its Midnight look, opaque: an image has nothing to blur) or `page` (no background; reads on a white page and on a dark one). |
 | `--no-spectrum` | No analyzer under the progress line. |
 | `--check` | Write nothing; exit 1 if the output file differs from what would be written. |
 

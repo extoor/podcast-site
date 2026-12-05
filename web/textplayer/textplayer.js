@@ -51,7 +51,7 @@
     artwork: "",                         // image URL for the system's "now playing" (media session)
     fullscreen: true,                    // on a touch screen (phone, tablet): open full screen
     fullscreenCookie: "tp_fullscreen",   // cookie that keeps the choice in the options
-    look: "grey",                        // the window: "grey" or "night" (dark glass, the page blurred behind)
+    look: "grey",                        // the window: "grey" or a dark neon look ("synthwave", "cyberpunk", "acid", "sunset", "midnight", "edge")
     lookCookie: "tp_look",               // cookie that keeps the choice in the options
   };
 
@@ -215,9 +215,34 @@
       keys: "↑↓ вибір   ←→ пробіл змінити   O Esc закрити" },
   };
   OPTIONS.ua = OPTIONS.uk;
-  // The window's looks, switched in the options: the grey DOS window, or dark glass over
-  // the page (the class sets the colours, see .tp-night in the styles).
-  const LOOKS = [{ id: "grey", name: "Grey" }, { id: "night", name: "Night" }];
+  // The window's looks, switched in the options: the grey DOS window, or dark neon glass
+  // over the page (blurred behind it): a tint over a translucent dark, the frame and the
+  // title bar in the edge's colour (mixed into the dark: opaque, so where the box-drawing
+  // glyphs overlap no darker spots show), a glow around the window (classes .tp-dark and
+  // .tp-look-<id>, their CSS made from this list).
+  const LOOKS = [
+    { id: "grey", name: "Grey" },
+    { id: "synthwave", name: "Synthwave", tint: "linear-gradient(135deg, rgb(255 43 214 / .14), rgb(123 43 255 / .14))",
+      base: "8 0 20", alpha: .44, glow: "rgb(255 43 214 / .45)", edge: "255 43 214", edgeAlpha: .6 },
+    { id: "cyberpunk", name: "Cyberpunk", tint: "linear-gradient(135deg, rgb(0 240 255 / .12), rgb(0 102 255 / .12))",
+      base: "0 6 14", alpha: .46, glow: "rgb(0 240 255 / .45)", edge: "0 240 255", edgeAlpha: .6 },
+    { id: "acid", name: "Acid", tint: "linear-gradient(rgb(57 255 20 / .08), rgb(57 255 20 / .08))",
+      base: "0 10 4", alpha: .48, glow: "rgb(57 255 20 / .4)", edge: "57 255 20", edgeAlpha: .55 },
+    { id: "sunset", name: "Sunset", tint: "linear-gradient(135deg, rgb(255 46 136 / .14), rgb(255 140 40 / .1))",
+      base: "14 0 8", alpha: .46, glow: "rgb(255 94 58 / .45)", edge: "255 94 58", edgeAlpha: .6 },
+    { id: "midnight", name: "Midnight", tint: "radial-gradient(circle at 50% 50%, rgb(140 60 255 / .18), transparent 70%)",
+      base: "4 0 12", alpha: .52, glow: "rgb(140 60 255 / .35)", edge: "140 60 255", edgeAlpha: .5 },
+    { id: "edge", name: "Black edge", tint: "", base: "0 0 0", alpha: .56,
+      glow: "rgb(255 43 214 / .5)", edge: "255 43 214", edgeAlpha: .7 },
+  ];
+  // the look that was "night" before the neon ones (a kept cookie or option)
+  const LOOK_ALIASES = { night: "midnight" };
+  const lookCss = LOOKS.filter((l) => l.base).map((l) => {
+    const over = l.tint ? `${l.tint}, ` : "";
+    const edge = `color-mix(in srgb, rgb(${l.edge}) ${Math.round(l.edgeAlpha * 100)}%, rgb(${l.base}))`;
+    return `.tp-overlay.tp-look-${l.id} { --tp-bg: ${over}rgb(${l.base} / ${l.alpha}); --tp-solid: ${over}rgb(${l.base});
+  --tp-frame: ${edge}; --tp-title-bg: ${edge}; --tp-glow: ${l.glow}; }`;
+  }).join("\n");
   // Words of `text` in lines of at most `n` characters.
   const wrap = (text, n) => text.split(" ").reduce((lines, w) => {
     const last = lines[lines.length - 1];
@@ -286,14 +311,16 @@
   max(.5rem, env(safe-area-inset-bottom, 0)) max(.5rem, env(safe-area-inset-left, 0)); background: var(--tp-screen, #000); }
 /* detached (D): the window alone fills its own small window, the font fitted to it */
 .tp-overlay.tp-pip { position: fixed; padding: 0; background: var(--tp-bg, #aaa); }
-/* the night look: a translucent dark window, the page blurred behind it; its own colours
-   (they win over the page's --tp-* variables, which are for the grey window) */
-.tp-overlay.tp-night { --tp-bg: rgb(16 18 26 / .62); --tp-label: #7ab0ff; --tp-value: #ffd75f;
-  --tp-frame: #c8c8c8; --tp-title-bg: #c8c8c8; --tp-title: #16181f; --tp-help: #9aa0aa; }
-.tp-overlay.tp-night .tp-win { -webkit-backdrop-filter: blur(var(--tp-blur, 6px)) saturate(1.3);
-  backdrop-filter: blur(var(--tp-blur, 6px)) saturate(1.3); }
-/* detached there is no page behind: the same dark, opaque */
-.tp-overlay.tp-night.tp-pip { background: #15171e; }
+/* the dark looks: a translucent tinted window, the page blurred behind it, a glow around
+   it; their own colours (they win over the page's --tp-* variables, which
+   are for the grey window); each look's tint and edge below */
+.tp-overlay.tp-dark { --tp-backdrop: rgb(0 0 0 / .45); --tp-label: #8ab4ff; --tp-value: #ffd23f; --tp-title: #0b0d14; --tp-help: #9aa0aa; }
+.tp-overlay.tp-dark .tp-win { -webkit-backdrop-filter: blur(var(--tp-blur, 6px)) saturate(1.3);
+  backdrop-filter: blur(var(--tp-blur, 6px)) saturate(1.3);
+  box-shadow: 0 0 24px var(--tp-glow); }
+/* detached there is no page behind: the same tint over an opaque dark */
+.tp-overlay.tp-dark.tp-pip, .tp-overlay.tp-dark.tp-pip .tp-win { background: var(--tp-solid); }
+${lookCss}
 .tp-win .tp-pipbtn { cursor: pointer; }
 .tp-win .tp-cell { display: inline-block; width: 1ch; text-align: center; overflow: hidden; vertical-align: top; height: 1lh; }
 /* the detach button: three one-column cells, each glyph centred on the line (as the
@@ -1386,9 +1413,13 @@
     const overlay = doc.createElement("div");
     overlay.className = touch ? "tp-overlay tp-touch" : "tp-overlay";
     // the window's look: the remembered one, else the option's, else grey
-    let look = [readCookie(o.lookCookie), o.look].map((id) => LOOKS.findIndex((l) => l.id === id))
+    let look = [readCookie(o.lookCookie), o.look]
+      .map((id) => LOOKS.findIndex((l) => l.id === (LOOK_ALIASES[id] || id)))
       .find((i) => i >= 0) ?? 0;
-    const applyLook = () => overlay.classList.toggle("tp-night", LOOKS[look].id === "night");
+    const applyLook = () => {
+      for (const l of LOOKS) overlay.classList.toggle(`tp-look-${l.id}`, l === LOOKS[look]);
+      overlay.classList.toggle("tp-dark", !!LOOKS[look].base);
+    };
     applyLook();
     overlay.hidden = true;
     overlay.innerHTML = '<pre class="tp-win" role="dialog" aria-modal="true" aria-label="Audio player"></pre>';

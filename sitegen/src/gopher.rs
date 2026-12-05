@@ -311,10 +311,10 @@ fn episode_menu<'a>(
             match (&ep.audio, &ep.module) {
                 (Some(a), _) => bitrate(a),
                 (None, Some(m)) =>
-                    if m.format.ends_with(" TS") {
+                    if m.format == "PT3 TS" {
                         "TS".to_owned()
                     } else {
-                        m.format.clone()
+                        m.format.trim_end_matches(" TS").to_owned()
                     },
                 (None, None) => String::new(),
             },
