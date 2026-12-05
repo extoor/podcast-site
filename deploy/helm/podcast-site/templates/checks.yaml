@@ -18,7 +18,7 @@ Pre-flight checks against the live cluster. They run only where Helm can read it
 
 {{- if and $online .Values.app.enabled .Values.app.auth.enabled -}}
 {{- $s := lookup "v1" "Secret" .Release.Namespace .Values.app.auth.secretName -}}
-{{- $fix := printf "kubectl -n %s create secret generic %s --from-literal=GOOGLE_CLIENT_ID=<id> --from-literal=GOOGLE_CLIENT_SECRET=<secret> --from-literal=SITE_ADMINS=<e-mail>" .Release.Namespace .Values.app.auth.secretName -}}
+{{- $fix := printf "kubectl -n %s create secret generic %s --from-literal=GOOGLE_CLIENT_ID=<id> --from-literal=GOOGLE_CLIENT_SECRET=<secret>" .Release.Namespace .Values.app.auth.secretName -}}
 {{- if not $s -}}
 {{- fail (printf "\n\nНет Secret %s/%s для входа через Google. Создайте его:\n  %s\n" .Release.Namespace .Values.app.auth.secretName $fix) -}}
 {{- end -}}

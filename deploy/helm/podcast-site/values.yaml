@@ -108,15 +108,19 @@ app:
   rescanHours: 6
   # Sign-in with Google and the admin pages (/admin). The OAuth client (Google Cloud
   # Console, type "Web application", redirect URI https://<domain>/auth/google/callback)
-  # and the administrators live in a Secret made outside the chart, never in git:
+  # lives in a Secret made outside the chart, never in git:
   #   kubectl -n <ns> create secret generic podcast-site-auth \
-  #     --from-literal=GOOGLE_CLIENT_ID=<id> --from-literal=GOOGLE_CLIENT_SECRET=<secret> \
-  #     --from-literal=SITE_ADMINS=<e-mail>[,<e-mail>…]
+  #     --from-literal=GOOGLE_CLIENT_ID=<id> --from-literal=GOOGLE_CLIENT_SECRET=<secret>
   # The application then reaches Google over HTTPS (networkPolicy: 443 to public
-  # addresses); its database (users, sessions) is /site/siteapp.db on the site volume.
+  # addresses); its database (users, sessions, the sign-in log) is /site/siteapp.db on
+  # the site volume.
   auth:
     enabled: false
     secretName: podcast-site-auth
+    # The administrators: Google e-mails (case ignored). Signing in never makes anyone an
+    # administrator, the first one included; with sign-in on, the chart refuses to render
+    # without at least one. Real addresses go in your own values (deploy/local), not here.
+    admins: []
   resources:
     requests: { cpu: 20m, memory: 64Mi }
     limits: { memory: 256Mi }

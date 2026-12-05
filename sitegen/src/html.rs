@@ -136,6 +136,17 @@ a.lf-dir:hover, a.lf-dir:focus-visible { background: var(--hi); color: var(--bg)
 .lang { color: var(--dim); white-space: nowrap; }
 .lang .cur { color: var(--hi); }
 .lang .sep { white-space: pre; }
+/* the account buttons left of the languages (with sign-in) */
+.navr { display: flex; flex-wrap: wrap; justify-content: flex-end; align-items: baseline; gap: 0 2ch; }
+.acct { white-space: nowrap; position: relative; }
+.acct-btn { font: inherit; color: var(--link); background: none; border: 0; padding: 0; cursor: pointer; white-space: pre; }
+/* the account menu: over the page under its button (nothing moves), a text frame */
+.acct-menu { position: absolute; right: 0; top: calc(100% + .2rem); z-index: 20; display: flex;
+  flex-direction: column; background: var(--bg); color: var(--dim); line-height: 1.25;
+  box-shadow: 0 .4rem 1.2rem rgba(0, 0, 0, .7); }
+.acct-line { white-space: pre; }
+.acct-menu .acct-btn { color: var(--fg); }
+.acct-btn:hover, .acct-btn:focus-visible { background: var(--link); color: var(--bg); outline: none; }
 .lead { margin: 0 0 .5rem; }
 footer { margin-top: 3rem; color: var(--dim); font-size: 13px; }
 /* key hints left, the version right, on one row */
@@ -215,6 +226,71 @@ fn remember_lang(lang: &Lang, url: impl Fn(&Lang) -> String) -> String {
         code = lang.code
     )
 }
+
+/// The account button in the nav row, drawn from `/auth/me` of the site application (the
+/// pages are the same for everyone): signed out — `[☺ sign in]`; signed in — `[☺ name ▾]`,
+/// which drops a menu over the page (nothing moves), framed in box-drawing characters like
+/// the player: profile, admin (administrators), sign out (text only: a symbol from another
+/// font would break the frame's columns). Keys: L — sign in or the menu,
+/// ↑↓ in it, Enter, Esc; G — the admin pages. Without the application (a static site: 404)
+/// or without JS: nothing.
+fn account_script(lang: &Lang) -> String {
+    let [sign_in, profile, admin, sign_out] = lang.account;
+    // JSON inside a script: "<" would let a "</script" through
+    let text =
+        serde_json::json!({ "in": sign_in, "profile": profile, "admin": admin, "out": sign_out })
+            .to_string()
+            .replace('<', "\\u003c");
+    // no "</script" can come in: the script is fixed, the texts have "<" escaped
+    format!("<script>{}</script>", ACCOUNT_JS.replace("__TEXT__", &text))
+}
+
+const ACCOUNT_JS: &str = r#"(function(){
+var T=__TEXT__,d=document,el=d.getElementById("acct");if(!el||!window.fetch)return;
+var me=null,menu=null;
+function paused(){return!!d.querySelector(".tp-overlay:not([hidden])")||d.documentElement.hasAttribute("data-tp-detached")}
+function login(){location.href="/auth/google?return="+encodeURIComponent(location.pathname+location.search)}
+function go(u){location.href=u}
+function logout(){var back=function(){location.reload()};
+fetch("/auth/logout",{method:"POST",credentials:"same-origin",redirect:"manual",
+headers:{"Content-Type":"application/x-www-form-urlencoded"},body:"csrf="+encodeURIComponent(me.csrf)}).then(back,back)}
+function btn(text,fn){var b=d.createElement("button");b.type="button";b.className="acct-btn";
+b.textContent=text;b.onclick=fn;return b}
+function line(t){var s=d.createElement("span");s.className="acct-line";s.textContent=t;return s}
+function close(focus){if(!menu)return;menu.remove();menu=null;draw();if(focus)el.querySelector("button").focus({preventScroll:true})}
+function open(){var items=[[T.profile,function(){go("/account")}]];
+if(me.admin)items.push([T.admin,function(){go("/admin")}]);
+items.push([T.out,logout]);
+var w=0;items.forEach(function(i){w=Math.max(w,i[0].length)});
+menu=d.createElement("span");menu.className="acct-menu";menu.setAttribute("role","menu");
+var rule=new Array(w+3).join("─");
+menu.append(line("┌"+rule+"┐"));
+items.forEach(function(i){var row=d.createElement("span");row.className="acct-line";
+var b=btn(" "+i[0]+new Array(w-i[0].length+2).join(" "),i[1]);b.setAttribute("role","menuitem");
+row.append("│",b,"│");menu.append(row)});
+menu.append(line("└"+rule+"┘"));
+el.append(menu);draw();menu.querySelector("button").focus({preventScroll:true})}
+function toggle(){if(menu)close(true);else open()}
+function draw(){var b=el.querySelector(":scope > button");
+if(!b){b=btn("",function(){if(me)toggle();else login()});b.title="L";el.prepend(b)}
+b.textContent=me?"[☺ "+(me.name.length>24?me.name.slice(0,23)+"…":me.name)+(menu?" ▴]":" ▾]"):"[☺ "+T["in"]+"]";
+if(me){b.setAttribute("aria-haspopup","menu");b.setAttribute("aria-expanded",menu?"true":"false")}
+el.hidden=false}
+fetch("/auth/me",{credentials:"same-origin",cache:"no-store"}).then(function(r){
+if(r.status==200)return r.json().then(function(j){me=j;draw()});
+if(r.status==401)draw()}).catch(function(){});
+d.addEventListener("click",function(e){if(menu&&e.composedPath().indexOf(el)<0)close(false)});
+d.addEventListener("keydown",function(e){
+if(el.hidden||e.ctrlKey||e.metaKey||e.altKey||e.defaultPrevented||paused())return;
+if(menu){var bs=[].slice.call(menu.querySelectorAll("button")),i=bs.indexOf(d.activeElement);
+if(e.key=="Escape"||e.code=="KeyL"){e.preventDefault();e.stopPropagation();close(true);return}
+if(e.key=="ArrowDown"||e.key=="ArrowUp"){e.preventDefault();e.stopPropagation();
+i=e.key=="ArrowDown"?Math.min(bs.length-1,i+1):Math.max(0,i<0?0:i-1);bs[i].focus({preventScroll:true});return}
+if(e.key=="Backspace"){e.preventDefault();e.stopPropagation();close(true);return}
+return}
+var t=e.target;if(t&&(t.isContentEditable||/^(INPUT|TEXTAREA|SELECT)$/.test(t.tagName)))return;
+if(e.code=="KeyL"){e.preventDefault();if(me)open();else login()}
+else if(e.code=="KeyG"&&me&&me.admin){e.preventDefault();go("/admin")}},true)})();"#;
 
 /// `MPEG-1 Layer III  192 kbps CBR  44.1 kHz  Stereo` — the player's stream line.
 fn audio_line(a: &AudioInfo) -> String {
@@ -300,6 +376,9 @@ pub struct Lang {
     /// The local section (`local/`): its heading, the note under it, the buttons (`{name}`:
     /// the folder), the progress (`{n}` of `{of}`), the count, nothing found, no access.
     local: LocalText,
+    /// The account menu in the nav row (with sign-in): sign in, the profile, the admin
+    /// pages, sign out.
+    account: [&'static str; 4],
 }
 
 /// The texts of the local section in a language (see `Lang::local`).
@@ -336,6 +415,7 @@ pub const LANGS: [Lang; 3] = [
         gopher: "also over Gopher",
         players: "M3U playlists open in VLC, foobar2000, mpv",
         built: "catalog built",
+        account: ["sign in", "profile", "admin", "sign out"],
         local: LocalText {
             title: "YOUR MUSIC",
             note: "A folder of your computer, played right here: the files stay on it, nothing is uploaded. Pick a folder or drop it on the page; Chrome and Edge remember it for the next visit.",
@@ -364,6 +444,7 @@ pub const LANGS: [Lang; 3] = [
         gopher: "також через Gopher",
         players: "плейлисти M3U відкриваються у VLC, foobar2000, mpv",
         built: "каталог зібрано",
+        account: ["увійти", "профіль", "адмінка", "вийти"],
         local: LocalText {
             title: "ВАША МУЗИКА",
             note: "Тека вашого комп'ютера грає просто тут: файли лишаються на ньому, нічого не завантажується. Виберіть теку або перетягніть її на сторінку; Chrome і Edge запам'ятовують її до наступного візиту.",
@@ -392,6 +473,7 @@ pub const LANGS: [Lang; 3] = [
         gopher: "также по Gopher",
         players: "плейлисты M3U открываются в VLC, foobar2000, mpv",
         built: "каталог собран",
+        account: ["войти", "профиль", "админка", "выйти"],
         local: LocalText {
             title: "ВАША МУЗЫКА",
             note: "Папка вашего компьютера играет прямо здесь: файлы остаются на нём, ничего не загружается. Выберите папку или перетащите её на страницу; Chrome и Edge запоминают её до следующего визита.",
@@ -676,7 +758,10 @@ impl Layout {
     fn page(&self, lang: &Lang, sec: Sec, path: &str, title: &str, body: &str) -> String {
         let url = |l: &Lang| format!("{}/{path}", l.prefix);
         let mut alternates = String::new();
-        let mut switch = String::from(r#"<nav class="lang" aria-label="Language">"#);
+        // the account buttons (drawn by `account_script` when sign-in is there), languages
+        let mut switch = String::from(
+            r#"<span class="navr"><span class="acct" id="acct" hidden></span><nav class="lang" aria-label="Language">"#,
+        );
         for (i, l) in LANGS.iter().enumerate() {
             let _ = writeln!(
                 alternates,
@@ -704,7 +789,8 @@ impl Layout {
                 );
             }
         }
-        switch.push_str("</nav>");
+        switch.push_str("</nav></span>");
+        let account = account_script(lang);
         let remember = remember_lang(lang, url);
         let fonts = crate::fonts::stylesheet_url();
         // The nav row under the banner: "◄ all podcasts" (sub-pages) left, languages right.
@@ -749,6 +835,7 @@ impl Layout {
 {banner}{switcher}{body}
 {footer}
 </main>
+{account}
 </body>
 </html>
 "#,
@@ -1026,6 +1113,10 @@ mod tests {
                 l.gopher,
                 l.players,
                 l.built,
+                l.account[0],
+                l.account[1],
+                l.account[2],
+                l.account[3],
             ] {
                 assert!(!t.trim().is_empty(), "{}", l.code);
             }
@@ -1048,6 +1139,22 @@ mod tests {
         );
         assert!(page.contains(r#"m[1]!=="ru""#));
         assert!(page.contains("document.cookie=k+"));
+    }
+
+    #[test]
+    fn account_buttons() {
+        let page = Layout::new(&Server {
+            host: "example.org".into(),
+            port: 70,
+        })
+        .unwrap()
+        .page(&LANGS[2], MP3, "podcast/x/", "t", "<!--nav-->");
+        assert!(page.contains(r#"<span class="acct" id="acct" hidden></span><nav class="lang""#));
+        assert!(page.contains(
+            r#"var T={"admin":"админка","in":"войти","out":"выйти","profile":"профиль"}"#
+        ));
+        let js = account_script(&LANGS[0]);
+        assert!(js.ends_with("</script>") && js.matches("</script").count() == 1);
     }
 
     #[test]

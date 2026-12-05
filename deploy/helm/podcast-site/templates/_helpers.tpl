@@ -358,3 +358,19 @@ volume, a line of the download script's list and an entry in the pages. */}}
     - port: 443
       protocol: TCP
 {{- end -}}
+
+{{/*
+The administrators (app.auth.admins), comma-separated: at least one, each an e-mail.
+*/}}
+{{- define "ps.admins" -}}
+{{- $admins := .Values.app.auth.admins | default list -}}
+{{- if not $admins -}}
+{{- fail "app.auth.admins: укажите хотя бы один e-mail администратора (иначе админки нет ни у кого)" -}}
+{{- end -}}
+{{- range $a := $admins -}}
+{{- if not (regexMatch "^[^@,\\s]+@[^@,\\s]+\\.[^@,\\s]+$" (toString $a)) -}}
+{{- fail (printf "app.auth.admins: не e-mail: %q" (toString $a)) -}}
+{{- end -}}
+{{- end -}}
+{{- $admins | join "," | lower -}}
+{{- end }}

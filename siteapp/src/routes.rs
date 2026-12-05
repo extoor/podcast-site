@@ -1,9 +1,9 @@
 //! The application's routes: the pages (everything else), and with sign-in configured
 //! `/auth/…` and the admin pages `/admin…`.
 
-use crate::auth::{self, Auth};
-use crate::db::Session;
-use crate::ui::{self, esc};
+use crate::auth::{self, Auth, Client};
+use crate::db::{Event, LOG_DAYS, LogEntry, NickError, Session};
+use crate::ui::{self, Page, Tab, Text, esc};
 use crate::{Pages, State};
 use axum::Router;
 use axum::extract::{Form, Query, State as Shared};
@@ -27,9 +27,14 @@ pub fn router(app: Arc<App>) -> Router {
             .route("/auth/google", get(login))
             .route("/auth/google/callback", get(callback))
             .route("/auth/logout", post(logout))
+            .route("/auth/me", get(me))
             .route("/admin", get(admin))
-            .route("/admin/time.js", get(time_js))
-            .route("/admin/users/block", post(block));
+            .route("/admin/log", get(admin_log))
+            .route("/admin/admin.js", get(admin_js))
+            .route("/admin/users/block", post(block))
+            .route("/admin/users/nick", post(admin_nick))
+            .route("/account", get(account))
+            .route("/account/nick", post(account_nick));
     }
     r.fallback(page).with_state(app)
 }
@@ -43,8 +48,9 @@ async fn page(
     crate::respond(&app.pages, &method, &uri, &headers)
 }
 
-/// A response of the application's own pages: never cached (they depend on who asks).
-fn own(status: StatusCode, html: String) -> Response {
+/// A response of the application's own pages: never cached (they depend on who asks);
+/// `cookie`: the language picked, to keep.
+fn own(status: StatusCode, html: String, cookie: Option<HeaderValue>) -> Response {
     let mut r = (status, html).into_response();
     let h = r.headers_mut();
     h.insert(
@@ -52,6 +58,9 @@ fn own(status: StatusCode, html: String) -> Response {
         HeaderValue::from_static("text/html; charset=utf-8"),
     );
     h.insert(header::CACHE_CONTROL, HeaderValue::from_static("no-store"));
+    if let Some(c) = cookie {
+        h.append(header::SET_COOKIE, c);
+    }
     r
 }
 
@@ -74,9 +83,32 @@ fn fonts(app: &App) -> Option<String> {
         .and_then(|p: Arc<Pages>| p.fonts_css.clone())
 }
 
-fn message(app: &App, status: StatusCode, title: &str, text: &str) -> Response {
-    let body = format!(r#"<p>{}</p><p><a href="/">◄ на главную</a></p>"#, esc(text));
-    own(status, ui::page(title, fonts(app).as_deref(), &body))
+/// A page with one message (sign-in went wrong and the like).
+fn message(app: &App, t: &'static Text, status: StatusCode, title: &str, text: &str) -> Response {
+    let inner = format!(
+        r#"<p>{}</p><div class="actions"><a href="{}">{}</a><a href="/auth/google?return={}">{}</a></div>"#,
+        esc(text),
+        t.site,
+        esc(t.to_site),
+        auth::encode(t.site),
+        esc(t.sign_in_again)
+    );
+    let body = ui::frame("focus", &esc(title), &inner);
+    let fonts = fonts(app);
+    let html = Page {
+        t,
+        title,
+        fonts_css: fonts.as_deref(),
+        tab: None,
+        admin: false,
+        user: None,
+        here: "/admin",
+        single: true,
+        body: &body,
+        keys: &[("Q", t.to_site.trim_start_matches("◄ "), t.site)],
+    }
+    .render();
+    own(status, html, None)
 }
 
 fn not_found() -> Response {
@@ -92,27 +124,34 @@ struct LoginQuery {
     return_to: Option<String>,
 }
 
-async fn login(Shared(app): Shared<Arc<App>>, Query(q): Query<LoginQuery>) -> Response {
+async fn login(
+    Shared(app): Shared<Arc<App>>,
+    headers: HeaderMap,
+    Query(q): Query<LoginQuery>,
+) -> Response {
     let Some(auth) = app.auth.clone() else {
         return not_found();
     };
-    let to = q.return_to.unwrap_or_else(|| "/".into());
+    let (t, _) = ui::language(&headers, None);
+    let to = q.return_to.unwrap_or_else(|| t.site.into());
     match tokio::task::spawn_blocking(move || auth.start(&to)).await {
         Ok(Ok((url, cookie))) => see_other(&url, &[cookie]),
         Ok(Err(e)) => {
             eprintln!("вход: {e:#}");
             message(
                 &app,
+                t,
                 StatusCode::SERVICE_UNAVAILABLE,
-                "Вход",
-                "Вход сейчас недоступен, попробуйте позже.",
+                t.sign_in,
+                t.unavailable,
             )
         }
         Err(_) => message(
             &app,
+            t,
             StatusCode::INTERNAL_SERVER_ERROR,
-            "Вход",
-            "Ошибка сервера.",
+            t.sign_in,
+            t.server_error,
         ),
     }
 }
@@ -132,29 +171,28 @@ async fn callback(
     let Some(auth) = app.auth.clone() else {
         return not_found();
     };
+    let (t, _) = ui::language(&headers, None);
     if let Some(e) = q.error {
         eprintln!("вход: Google вернул ошибку {e:?}");
-        return message(&app, StatusCode::BAD_REQUEST, "Вход", "Вход отменён.");
+        let detail = format!("Google: {}", e.chars().take(60).collect::<String>());
+        auth.log(Event::Failed, None, &detail, &Client::of(&headers));
+        return message(&app, t, StatusCode::BAD_REQUEST, t.sign_in, t.cancelled);
     }
     let (Some(code), Some(state)) = (q.code, q.state) else {
-        return message(&app, StatusCode::BAD_REQUEST, "Вход", "Неполный ответ.");
+        return message(&app, t, StatusCode::BAD_REQUEST, t.sign_in, t.incomplete);
     };
     match tokio::task::spawn_blocking(move || auth.finish(&headers, &code, &state)).await {
         Ok(Ok((cookies, to))) => see_other(&to, &cookies),
         Ok(Err(e)) => {
             eprintln!("вход не удался: {e:#}");
-            message(
-                &app,
-                StatusCode::BAD_REQUEST,
-                "Вход",
-                "Войти не удалось. Начните вход заново.",
-            )
+            message(&app, t, StatusCode::BAD_REQUEST, t.sign_in, t.failed)
         }
         Err(_) => message(
             &app,
+            t,
             StatusCode::INTERNAL_SERVER_ERROR,
-            "Вход",
-            "Ошибка сервера.",
+            t.sign_in,
+            t.server_error,
         ),
     }
 }
@@ -172,16 +210,47 @@ async fn logout(
     let Some(auth) = &app.auth else {
         return not_found();
     };
+    let (t, _) = ui::language(&headers, None);
     match auth.session(&headers) {
         Some((s, hash)) if auth.form_ok(&headers, &s, &f.csrf) => {
             if let Err(e) = auth.db.end_session(&hash) {
                 eprintln!("выход: {e:#}");
             }
-            see_other("/", &[auth.clear_session()])
+            auth.log(Event::Out, Some(&s.user), "", &Client::of(&headers));
+            see_other(t.site, &[auth.clear_session()])
         }
         // no session (or a form from elsewhere): nothing to end
-        _ => see_other("/", &[]),
+        _ => see_other(t.site, &[]),
     }
+}
+
+/// Who is signed in, for the site's pages (they are the same for everyone, so a script of
+/// theirs asks): `{"name", "admin", "csrf"}` (the CSRF token for signing out from the
+/// page), or 401. Only the site's own pages can read it (no CORS); never cached.
+async fn me(Shared(app): Shared<Arc<App>>, headers: HeaderMap) -> Response {
+    let Some(auth) = &app.auth else {
+        return not_found();
+    };
+    let (status, body) = match auth.session(&headers) {
+        Some((s, _)) => {
+            let u = &s.user;
+            let body = serde_json::json!({
+                "name": u.shown_name(),
+                "admin": auth.is_admin(&u.email),
+                "csrf": s.csrf,
+            });
+            (StatusCode::OK, body.to_string())
+        }
+        None => (StatusCode::UNAUTHORIZED, "{}".to_owned()),
+    };
+    let mut r = (status, body).into_response();
+    let h = r.headers_mut();
+    h.insert(
+        header::CONTENT_TYPE,
+        HeaderValue::from_static("application/json"),
+    );
+    h.insert(header::CACHE_CONTROL, HeaderValue::from_static("no-store"));
+    r
 }
 
 /// The signed-in administrator, or the response for anyone else: sign in first, or a 404
@@ -204,79 +273,452 @@ fn admin_session(
     }
 }
 
-async fn admin(Shared(app): Shared<Arc<App>>, headers: HeaderMap) -> Response {
-    let (auth, s) = match admin_session(&app, &headers, "/admin") {
+/// Anyone signed in (the profile), or the way to sign in first.
+fn user_session(
+    app: &App,
+    headers: &HeaderMap,
+    here: &str,
+) -> Result<(Arc<Auth>, Session), Response> {
+    let Some(auth) = app.auth.clone() else {
+        return Err(not_found());
+    };
+    match auth.session(headers) {
+        Some((s, _)) => Ok((auth, s)),
+        None => Err(see_other(
+            &format!("/auth/google?return={}", auth::encode(here)),
+            &[],
+        )),
+    }
+}
+
+/// The note after a form was sent (`?m=`): saved, or why not.
+fn notice(t: &Text, m: Option<&str>) -> String {
+    match m {
+        Some("saved") => format!(r#"<p class="ok">{}</p>"#, esc(t.saved)),
+        Some("taken") => format!(r#"<p class="bad">{}</p>"#, esc(t.nick_taken)),
+        Some("invalid") => format!(r#"<p class="bad">{}</p>"#, esc(t.nick_invalid)),
+        _ => String::new(),
+    }
+}
+
+/// The `?m=` to come back with after setting a nickname.
+fn nick_result(r: anyhow::Result<std::result::Result<(), NickError>>) -> &'static str {
+    match r {
+        Ok(Ok(())) => "saved",
+        Ok(Err(NickError::Taken)) => "taken",
+        Ok(Err(NickError::Invalid)) => "invalid",
+        Err(e) => {
+            eprintln!("ник: {e:#}");
+            "error"
+        }
+    }
+}
+
+/// An admin page: the frame around `body`, with the menu on `tab`.
+struct AdminPage<'a> {
+    t: &'static Text,
+    s: &'a Session,
+    tab: Tab,
+    /// The admin menu (else only the profile).
+    admin: bool,
+    here: &'a str,
+    body: String,
+    keys: &'a [ui::Key<'a>],
+    cookie: Option<HeaderValue>,
+}
+
+impl AdminPage<'_> {
+    fn respond(self, app: &App) -> Response {
+        let out = ui::button(
+            "/auth/logout",
+            &self.s.csrf,
+            &[],
+            self.t.sign_out,
+            "link",
+            "",
+        );
+        let fonts = fonts(app);
+        let html = Page {
+            t: self.t,
+            title: self.t.admin,
+            fonts_css: fonts.as_deref(),
+            tab: Some(self.tab),
+            admin: self.admin,
+            user: Some((&self.s.user.email, out)),
+            here: self.here,
+            single: false,
+            body: &self.body,
+            keys: self.keys,
+        }
+        .render();
+        own(StatusCode::OK, html, self.cookie)
+    }
+}
+
+/// The mark of a log entry: ✓ signed in, ✗ refused (blocked), ! failed, ◄ signed out.
+fn event_mark(e: Event) -> &'static str {
+    match e {
+        Event::In => r#"<span class="mark ok">✓</span>"#,
+        Event::Blocked => r#"<span class="mark bad">✗</span>"#,
+        Event::Failed => r#"<span class="mark gold">!</span>"#,
+        Event::Out => r#"<span class="mark">◄</span>"#,
+    }
+}
+
+fn event_name(t: &Text, e: Event) -> &'static str {
+    match e {
+        Event::In => t.ev_in,
+        Event::Blocked => t.ev_blocked,
+        Event::Failed => t.ev_failed,
+        Event::Out => t.ev_out,
+    }
+}
+
+#[derive(Deserialize)]
+struct AdminQuery {
+    /// The selected user.
+    u: Option<i64>,
+    /// The selected log entry.
+    e: Option<i64>,
+    lang: Option<String>,
+    /// After a form: how it went.
+    m: Option<String>,
+}
+
+async fn admin(
+    Shared(app): Shared<Arc<App>>,
+    headers: HeaderMap,
+    Query(q): Query<AdminQuery>,
+) -> Response {
+    let here = match q.u {
+        Some(u) => format!("/admin?u={u}"),
+        None => "/admin".to_owned(),
+    };
+    let (auth, s) = match admin_session(&app, &headers, &here) {
         Ok(v) => v,
         Err(r) => return r,
     };
+    // a language picked (`?lang=`): keep it in the cookie and come back without it, so the
+    // address stays clean; the language then comes from the cookie
+    let (t, cookie) = ui::language(&headers, q.lang.as_deref());
+    if let Some(c) = cookie {
+        return see_other(&here, &[c]);
+    }
     let users = match auth.db.users() {
         Ok(u) => u,
         Err(e) => {
             eprintln!("админка: {e:#}");
             return message(
                 &app,
+                t,
                 StatusCode::INTERNAL_SERVER_ERROR,
-                "Админка",
-                "Ошибка базы.",
+                t.admin,
+                t.db_error,
             );
         }
     };
-    let mut rows = String::new();
-    for u in &users {
-        let role = if auth.is_admin(&u.email) {
-            "админ"
+    let at =
+        q.u.and_then(|id| users.iter().position(|u| u.id == id))
+            .unwrap_or(0);
+
+    // the list: a selection bar, a mark at the end (★ admin, ✗ blocked, ● the rest)
+    let mut list = String::new();
+    for (i, u) in users.iter().enumerate() {
+        let mark = if u.blocked {
+            r#"<span class="mark bad">✗</span>"#
+        } else if auth.is_admin(&u.email) {
+            r#"<span class="mark gold">★</span>"#
         } else {
-            ""
+            r#"<span class="mark ok">●</span>"#
         };
-        let state = if u.blocked {
-            r#"<span class="bad">заблокирован</span>"#
-        } else {
-            ""
-        };
-        let action = if u.id == s.user.id {
-            String::new()
-        } else if u.blocked {
-            ui::button(
-                "/admin/users/block",
-                &s.csrf,
-                &[("id", &u.id.to_string()), ("blocked", "0")],
-                "разблокировать",
-            )
-        } else {
-            ui::button(
-                "/admin/users/block",
-                &s.csrf,
-                &[("id", &u.id.to_string()), ("blocked", "1")],
-                "заблокировать",
-            )
-        };
-        rows.push_str(&format!(
-            "<tr><td>{}</td><td>{}</td><td class=\"muted\">{}</td><td class=\"muted\">{}</td><td>{role}{state}</td><td>{action}</td></tr>\n",
+        list.push_str(&format!(
+            r#"<a class="row{}" href="/admin?u={}"><span>· {}</span>{mark}</a>"#,
+            if i == at { " sel" } else { "" },
+            u.id,
             esc(&u.email),
-            esc(&u.name),
-            ui::time(u.created),
-            ui::time(u.last_login),
         ));
     }
-    let body = format!(
-        r#"<div class="bar"><span><a href="/">◄ на сайт</a></span><span>{} {}</span></div>
-<p>Пользователи: {}. Время — в часовом поясе браузера.</p>
-<table>
-<tr><th>E-mail</th><th>Имя</th><th>Первый вход</th><th>Последний вход</th><th></th><th></th></tr>
-{rows}</table>"#,
-        esc(&s.user.email),
-        ui::button("/auth/logout", &s.csrf, &[], "выйти"),
-        users.len(),
+    if users.is_empty() {
+        list.push_str(&format!(r#"<p class="dim">{}</p>"#, esc(t.nobody)));
+    }
+    let list = ui::frame(
+        "list focus",
+        &format!(
+            "{} {}/{}",
+            esc(t.users),
+            if users.is_empty() { 0 } else { at + 1 },
+            users.len()
+        ),
+        &list,
     );
-    own(
-        StatusCode::OK,
-        ui::page("Админка", fonts(&app).as_deref(), &body),
-    )
+
+    // the selected user's details, actions and recent sign-ins
+    let (details, recent) = match users.get(at) {
+        Some(u) => {
+            let role = if auth.is_admin(&u.email) {
+                format!(
+                    r#"<span class="gold">{}</span> <span class="dim">(SITE_ADMINS)</span>"#,
+                    esc(t.administrator)
+                )
+            } else {
+                esc(t.user)
+            };
+            let status = if u.blocked {
+                format!(r#"<span class="bad">{}</span>"#, esc(t.blocked))
+            } else {
+                format!(r#"<span class="ok">{}</span>"#, esc(t.active))
+            };
+            let id = u.id.to_string();
+            let action = if u.id == s.user.id {
+                format!(r#"<span class="dim">{}</span>"#, esc(t.you))
+            } else if u.blocked {
+                ui::button(
+                    "/admin/users/block",
+                    &s.csrf,
+                    &[("id", &id), ("blocked", "0")],
+                    t.unblock,
+                    "",
+                    "b",
+                )
+            } else {
+                ui::button(
+                    "/admin/users/block",
+                    &s.csrf,
+                    &[("id", &id), ("blocked", "1")],
+                    t.block,
+                    "danger",
+                    "b",
+                )
+            };
+            let nick = format!(
+                "{}{}",
+                ui::nick_form("/admin/users/nick", &s.csrf, &[("id", &id)], t, &u.nick),
+                notice(t, q.m.as_deref())
+            );
+            let details = format!(
+                r#"<dl class="kv">
+<dt>{}</dt><dd>{}</dd>
+<dt>{}</dt><dd>{}</dd>
+<dt>{}</dt><dd>{nick}</dd>
+<dt>{}</dt><dd>{role}</dd>
+<dt>{}</dt><dd>{status}</dd>
+<dt>{}</dt><dd>{}</dd>
+<dt>{}</dt><dd>{}</dd>
+</dl>
+<div class="actions">{action}</div>"#,
+                esc(t.email),
+                esc(&u.email),
+                esc(t.google_name),
+                esc(&u.name),
+                esc(t.nick),
+                esc(t.role),
+                esc(t.status),
+                esc(t.first),
+                ui::time(u.created),
+                esc(t.last),
+                ui::time(u.last_login),
+            );
+            let entries = auth.db.log_entries(Some(u.id), 5).unwrap_or_default();
+            let mut recent = String::new();
+            if entries.is_empty() {
+                recent.push_str(&format!(r#"<p class="dim">{}</p>"#, esc(t.empty)));
+            } else {
+                recent.push_str(r#"<div class="entries">"#);
+                for e in &entries {
+                    recent.push_str(&format!(
+                        r#"<a href="/admin/log?e={}">{}</a><span>{} {}</span><span class="dim">{}</span>"#,
+                        e.id,
+                        ui::time(e.time),
+                        event_mark(e.event),
+                        esc(event_name(t, e.event)),
+                        esc(&e.ip),
+                    ));
+                }
+                recent.push_str("</div>");
+            }
+            recent.push_str(&format!(
+                r#"<div class="actions"><a href="/admin/log">{}</a></div>"#,
+                esc(t.all_entries)
+            ));
+            (details, recent)
+        }
+        None => (
+            format!(r#"<p class="dim">{}</p>"#, esc(t.select)),
+            String::new(),
+        ),
+    };
+    let notes = format!(
+        r#"<div class="legend-line"><span><span class="gold">★</span> {}</span><span><span class="ok">●</span> {}</span><span><span class="bad">✗</span> {}</span></div>
+<p class="dim">{}</p>"#,
+        esc(t.administrator),
+        esc(t.active),
+        esc(t.blocked),
+        esc(t.users_note)
+    );
+    let mut side = ui::frame("", &esc(t.details), &details);
+    if !recent.is_empty() {
+        side.push_str(&ui::frame("", &esc(t.recent), &recent));
+    }
+    side.push_str(&ui::frame("", &esc(t.legend), &notes));
+    AdminPage {
+        t,
+        s: &s,
+        tab: Tab::Users,
+        admin: true,
+        here: &here,
+        body: format!(r#"{list}<div class="side">{side}</div>"#),
+        keys: &[
+            ("↑↓", t.key_select, ""),
+            ("B", t.key_block, "press:b"),
+            ("1-4", t.key_menu, ""),
+            ("Q", t.to_site.trim_start_matches("◄ "), t.site),
+        ],
+        cookie,
+    }
+    .respond(&app)
 }
 
-/// The local-time script of the application's pages (not secret: no session needed).
-async fn time_js() -> Response {
-    let mut r = ui::TIME_JS.into_response();
+/// How many log entries the log page lists.
+const LOG_PAGE: i64 = 500;
+
+async fn admin_log(
+    Shared(app): Shared<Arc<App>>,
+    headers: HeaderMap,
+    Query(q): Query<AdminQuery>,
+) -> Response {
+    let here = match q.e {
+        Some(e) => format!("/admin/log?e={e}"),
+        None => "/admin/log".to_owned(),
+    };
+    let (auth, s) = match admin_session(&app, &headers, &here) {
+        Ok(v) => v,
+        Err(r) => return r,
+    };
+    // a language picked (`?lang=`): keep it in the cookie and come back without it, so the
+    // address stays clean; the language then comes from the cookie
+    let (t, cookie) = ui::language(&headers, q.lang.as_deref());
+    if let Some(c) = cookie {
+        return see_other(&here, &[c]);
+    }
+    let entries: Vec<LogEntry> = match auth.db.log_entries(None, LOG_PAGE) {
+        Ok(e) => e,
+        Err(e) => {
+            eprintln!("админка: {e:#}");
+            return message(
+                &app,
+                t,
+                StatusCode::INTERNAL_SERVER_ERROR,
+                t.admin,
+                t.db_error,
+            );
+        }
+    };
+    let at =
+        q.e.and_then(|id| entries.iter().position(|e| e.id == id))
+            .unwrap_or(0);
+
+    let mut list = String::new();
+    for (i, e) in entries.iter().enumerate() {
+        // the user, or for a sign-in that found none, where it came from
+        let who = [&e.email, &e.ip]
+            .into_iter()
+            .find(|v| !v.is_empty())
+            .map_or("—", |v| v.as_str());
+        list.push_str(&format!(
+            r#"<a class="row{}" href="/admin/log?e={}"><span>{} {}</span>{}</a>"#,
+            if i == at { " sel" } else { "" },
+            e.id,
+            ui::time(e.time),
+            esc(who),
+            event_mark(e.event),
+        ));
+    }
+    if entries.is_empty() {
+        list.push_str(&format!(r#"<p class="dim">{}</p>"#, esc(t.empty)));
+    }
+    let list = ui::frame(
+        "list focus",
+        &format!(
+            "{} {}/{}",
+            esc(t.log),
+            if entries.is_empty() { 0 } else { at + 1 },
+            entries.len()
+        ),
+        &list,
+    );
+    let or_dash = |v: &str| {
+        if v.is_empty() {
+            "—".to_owned()
+        } else {
+            esc(v)
+        }
+    };
+    let details = match entries.get(at) {
+        Some(e) => {
+            let user = match e.user_id {
+                Some(id) => format!(r#"<a href="/admin?u={id}">{}</a>"#, esc(&e.email)),
+                None => r#"<span class="dim">—</span>"#.to_owned(),
+            };
+            let why = if e.detail.is_empty() {
+                String::new()
+            } else {
+                format!("<dt>{}</dt><dd>{}</dd>", esc(t.why), esc(&e.detail))
+            };
+            format!(
+                r#"<dl class="kv">
+<dt>{}</dt><dd>{}</dd>
+<dt>{}</dt><dd>{} {}</dd>
+<dt>{}</dt><dd>{user}</dd>
+<dt>{}</dt><dd>{}</dd>
+<dt>{}</dt><dd>{}</dd>
+{why}</dl>"#,
+                esc(t.time),
+                ui::time(e.time),
+                esc(t.event),
+                event_mark(e.event),
+                esc(event_name(t, e.event)),
+                esc(t.user),
+                esc(t.ip),
+                or_dash(&e.ip),
+                esc(t.browser),
+                or_dash(&e.agent),
+            )
+        }
+        None => format!(r#"<p class="dim">{}</p>"#, esc(t.select)),
+    };
+    let notes = format!(
+        r#"<div class="legend-line"><span><span class="ok">✓</span> {}</span><span><span class="bad">✗</span> {}</span><span><span class="gold">!</span> {}</span><span>◄ {}</span></div>
+<p class="dim">{}</p>"#,
+        esc(t.ev_in),
+        esc(t.ev_blocked),
+        esc(t.ev_failed),
+        esc(t.ev_out),
+        esc(&t.log_note.replace("{days}", &LOG_DAYS.to_string()))
+    );
+    AdminPage {
+        t,
+        s: &s,
+        tab: Tab::Log,
+        admin: true,
+        here: &here,
+        body: format!(
+            r#"{list}<div class="side">{}{}</div>"#,
+            ui::frame("", &esc(t.details), &details),
+            ui::frame("", &esc(t.legend), &notes),
+        ),
+        keys: &[
+            ("↑↓", t.key_select, ""),
+            ("1-4", t.key_menu, ""),
+            ("Q", t.to_site.trim_start_matches("◄ "), t.site),
+        ],
+        cookie,
+    }
+    .respond(&app)
+}
+
+/// The script of the application's pages (not secret: no session needed).
+async fn admin_js() -> Response {
+    let mut r = ui::ADMIN_JS.into_response();
     let h = r.headers_mut();
     h.insert(
         header::CONTENT_TYPE,
@@ -306,17 +748,126 @@ async fn block(
         Err(r) => return r,
     };
     if !auth.form_ok(&headers, &s, &f.csrf) {
-        return message(
-            &app,
-            StatusCode::FORBIDDEN,
-            "Админка",
-            "Форма устарела: откройте страницу заново.",
-        );
+        let (t, _) = ui::language(&headers, None);
+        return message(&app, t, StatusCode::FORBIDDEN, t.admin, t.stale_form);
     }
     if f.id != s.user.id
         && let Err(e) = auth.db.set_blocked(f.id, f.blocked != 0)
     {
         eprintln!("админка: {e:#}");
     }
-    see_other("/admin", &[])
+    see_other(&format!("/admin?u={}", f.id), &[])
+}
+
+#[derive(Deserialize)]
+struct NickForm {
+    csrf: String,
+    nick: String,
+    /// The user (an administrator's form); none: one's own.
+    id: Option<i64>,
+}
+
+/// An administrator sets a user's nickname.
+async fn admin_nick(
+    Shared(app): Shared<Arc<App>>,
+    headers: HeaderMap,
+    Form(f): Form<NickForm>,
+) -> Response {
+    let (auth, s) = match admin_session(&app, &headers, "/admin") {
+        Ok(v) => v,
+        Err(r) => return r,
+    };
+    let Some(id) = f.id else {
+        return see_other("/admin", &[]);
+    };
+    if !auth.form_ok(&headers, &s, &f.csrf) {
+        let (t, _) = ui::language(&headers, None);
+        return message(&app, t, StatusCode::FORBIDDEN, t.admin, t.stale_form);
+    }
+    let m = nick_result(auth.db.set_nick(id, &f.nick));
+    see_other(&format!("/admin?u={id}&m={m}"), &[])
+}
+
+#[derive(Deserialize)]
+struct AccountQuery {
+    lang: Option<String>,
+    m: Option<String>,
+}
+
+/// The signed-in user's own page: the nickname.
+async fn account(
+    Shared(app): Shared<Arc<App>>,
+    headers: HeaderMap,
+    Query(q): Query<AccountQuery>,
+) -> Response {
+    let here = "/account".to_owned();
+    let (auth, s) = match user_session(&app, &headers, &here) {
+        Ok(v) => v,
+        Err(r) => return r,
+    };
+    // a language picked (`?lang=`): keep it in the cookie and come back without it, so the
+    // address stays clean; the language then comes from the cookie
+    let (t, cookie) = ui::language(&headers, q.lang.as_deref());
+    if let Some(c) = cookie {
+        return see_other(&here, &[c]);
+    }
+    let u = &s.user;
+    let inner = format!(
+        r#"<dl class="kv">
+<dt>{}</dt><dd>{}</dd>
+<dt>{}</dt><dd>{}</dd>
+<dt>{}</dt><dd>{}{}<p class="note">{}</p></dd>
+<dt>{}</dt><dd>{}</dd>
+</dl>"#,
+        esc(t.email),
+        esc(&u.email),
+        esc(t.google_name),
+        esc(&u.name),
+        esc(t.nick),
+        ui::nick_form("/account/nick", &s.csrf, &[], t, &u.nick),
+        notice(t, q.m.as_deref()),
+        esc(t.nick_hint),
+        esc(t.first),
+        ui::time(u.created),
+    );
+    let body = ui::frame("focus", &esc(t.profile), &inner);
+    let admin = auth.is_admin(&u.email);
+    let keys: &[ui::Key] = &[
+        ("1-4", t.key_menu, ""),
+        ("Q", t.to_site.trim_start_matches("◄ "), t.site),
+    ];
+    let out = ui::button("/auth/logout", &s.csrf, &[], t.sign_out, "link", "");
+    let fonts = fonts(&app);
+    let html = Page {
+        t,
+        title: t.profile,
+        fonts_css: fonts.as_deref(),
+        tab: Some(Tab::Profile),
+        admin,
+        user: Some((&u.email, out)),
+        here: "/account",
+        single: true,
+        body: &body,
+        keys: if admin { keys } else { &keys[1..] },
+    }
+    .render();
+    own(StatusCode::OK, html, cookie)
+}
+
+/// A user sets their own nickname.
+async fn account_nick(
+    Shared(app): Shared<Arc<App>>,
+    headers: HeaderMap,
+    Form(f): Form<NickForm>,
+) -> Response {
+    let (auth, s) = match user_session(&app, &headers, "/account") {
+        Ok(v) => v,
+        Err(r) => return r,
+    };
+    if !auth.form_ok(&headers, &s, &f.csrf) {
+        let (t, _) = ui::language(&headers, None);
+        return message(&app, t, StatusCode::FORBIDDEN, t.profile, t.stale_form);
+    }
+    let m = nick_result(auth.db.set_nick(s.user.id, &f.nick));
+    see_other(&format!("/account?m={m}"), &[])
 }

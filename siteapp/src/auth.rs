@@ -12,7 +12,7 @@
 //!   `Secure` on HTTPS); the database keeps only its SHA-256, so a copy of the database
 //!   opens no session. Every session has its own CSRF token for forms.
 
-use crate::db::{Db, Login, Session};
+use crate::db::{Db, Event, LogEntry, Login, Session, User};
 use anyhow::{Context, Result, bail};
 use axum::http::{HeaderMap, HeaderValue, header};
 use base64::Engine as _;
@@ -44,6 +44,33 @@ pub struct Auth {
     pub origin: String,
     /// E-mail addresses of the administrators (lower case).
     pub admins: Vec<String>,
+}
+
+/// Who is asking, for the sign-in log: the address (`X-Real-IP`, set by Caddy from its
+/// `client_ip`: only Caddy reaches the application) and the browser.
+#[derive(Debug, Clone, Default)]
+pub struct Client {
+    pub ip: String,
+    pub agent: String,
+}
+
+impl Client {
+    pub fn of(headers: &HeaderMap) -> Self {
+        let text = |h| {
+            headers
+                .get(h)
+                .and_then(|v: &HeaderValue| v.to_str().ok())
+                .map(str::trim)
+                .unwrap_or_default()
+        };
+        Self {
+            ip: text("x-real-ip")
+                .parse::<std::net::IpAddr>()
+                .map(|ip| ip.to_string())
+                .unwrap_or_default(),
+            agent: text("user-agent").to_owned(),
+        }
+    }
 }
 
 pub fn now() -> i64 {
@@ -151,41 +178,86 @@ impl Auth {
     /// Finishes a sign-in: checks the state against the browser's cookie, exchanges the
     /// code, opens a session. Returns the session cookie, the login cookie cleared, and
     /// where to go.
+    /// Finishes a sign-in (and logs how it went): the cookies to set and where to go.
     pub fn finish(
         &self,
         headers: &HeaderMap,
         code: &str,
         state: &str,
     ) -> Result<([HeaderValue; 2], String)> {
+        let result = self.finish_inner(headers, code, state);
+        let (event, user, detail) = match &result {
+            Ok((_, _, u)) => (Event::In, Some(u), String::new()),
+            Err((Some(u), _)) => (Event::Blocked, Some(u), String::new()),
+            Err((None, e)) => (Event::Failed, None, format!("{e:#}")),
+        };
+        self.log(event, user, &detail, &Client::of(headers));
+        result.map(|(c, to, _)| (c, to)).map_err(|(_, e)| e)
+    }
+
+    /// Adds an entry to the sign-in log (a failure to write it is only reported).
+    pub fn log(&self, event: Event, user: Option<&User>, detail: &str, client: &Client) {
+        let entry = LogEntry {
+            id: 0,
+            time: now(),
+            user_id: user.map(|u| u.id),
+            email: user.map(|u| u.email.clone()).unwrap_or_default(),
+            event,
+            detail: detail.to_owned(),
+            ip: client.ip.clone(),
+            agent: client.agent.clone(),
+        };
+        if let Err(e) = self.db.log(&entry) {
+            eprintln!("журнал входов: {e:#}");
+        }
+    }
+
+    /// The sign-in itself; on failure, the user if it was a blocked one.
+    #[allow(clippy::type_complexity)]
+    fn finish_inner(
+        &self,
+        headers: &HeaderMap,
+        code: &str,
+        state: &str,
+    ) -> Result<([HeaderValue; 2], String, User), (Option<User>, anyhow::Error)> {
+        let fail = |e: anyhow::Error| (None, e);
         let cookie_state = cookie(headers, &self.cookie_name("login"));
         if cookie_state.as_deref() != Some(state) || state.is_empty() {
-            bail!("вход начат в другом браузере или устарел");
+            return Err(fail(anyhow::anyhow!(
+                "вход начат в другом браузере или устарел"
+            )));
         }
         let login = self
             .db
-            .take_login(state, now())?
-            .context("вход не найден или устарел")?;
-        let id_token = self.exchange(code, &login.verifier)?;
-        let claims = self.check_id_token(&id_token, &login.nonce, now())?;
+            .take_login(state, now())
+            .and_then(|l| l.context("вход не найден или устарел"))
+            .map_err(fail)?;
+        let id_token = self.exchange(code, &login.verifier).map_err(fail)?;
+        let claims = self
+            .check_id_token(&id_token, &login.nonce, now())
+            .map_err(fail)?;
         let user = self
             .db
-            .sign_in(&claims.sub, &claims.email, &claims.name, now())?
-            .context("учётная запись заблокирована")?;
-        let token = random(32)?;
+            .sign_in(&claims.sub, &claims.email, &claims.name, now())
+            .map_err(fail)?;
+        if user.blocked {
+            return Err((Some(user), anyhow::anyhow!("учётная запись заблокирована")));
+        }
+        let token = random(32).map_err(fail)?;
         let t = now();
-        self.db.add_session(
-            &sha256_hex(&token),
-            user.id,
-            &random(32)?,
-            t,
-            t + SESSION_TTL,
-        )?;
+        random(32)
+            .and_then(|csrf| {
+                self.db
+                    .add_session(&sha256_hex(&token), user.id, &csrf, t, t + SESSION_TTL)
+            })
+            .map_err(fail)?;
         Ok((
             [
                 self.cookie("session", &token, SESSION_TTL),
                 self.cookie("login", "", 0),
             ],
             login.return_to,
+            user,
         ))
     }
 
@@ -430,7 +502,7 @@ mod tests {
         );
         assert_eq!(cookie(&h, "__Host-session").as_deref(), Some("tok"));
 
-        let u = a.db.sign_in("s", "x@example.org", "X", 1).unwrap().unwrap();
+        let u = a.db.sign_in("s", "x@example.org", "X", 1).unwrap();
         let s = Session {
             user: u,
             csrf: "c".into(),

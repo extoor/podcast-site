@@ -13,11 +13,12 @@
   `app.rescanHours` и отдаёт страницы из памяти; веб передаёт ему запросы страниц. Страницы
   те же: это первый шаг к динамическому сайту (вход, админка);
 - с `app.auth.enabled: true` приложение пускает через Google (любой аккаунт Google) и
-  отдаёт страницы админки (`/admin`: пользователи, блокировка) адресам из `SITE_ADMINS`.
+  отдаёт страницы админки (`/admin`: пользователи, журнал входов) адресам из `app.auth.admins`
+  (хотя бы один, иначе чарт не рендерится; вход никого не делает администратором).
   OAuth-клиент (Google Cloud Console, «Web application», redirect URI
-  `https://<domain>/auth/google/callback`) и администраторы — в Secret, созданном вне чарта
-  (`app.auth.secretName`, ключи `GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET`, `SITE_ADMINS`; без
-  него `helm install`/`upgrade` останавливается); приложение тогда ходит к Google по HTTPS
+  `https://<domain>/auth/google/callback`) — в Secret, созданном вне чарта
+  (`app.auth.secretName`, ключи `GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET`; без него
+  `helm install`/`upgrade` останавливается); приложение тогда ходит к Google по HTTPS
   (его NetworkPolicy разрешает 443 на публичные адреса);
 - `generator` — CronJob (`generator.schedule`) и Job после каждой установки/обновления;
   законченный Job генератора удаляется через `generator.ttlSecondsAfterFinished` (по умолчанию

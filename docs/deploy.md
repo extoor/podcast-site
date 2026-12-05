@@ -13,11 +13,12 @@ The Helm chart `deploy/helm/podcast-site` deploys everything:
   `app.rescanHours`, and serves the pages from memory; web hands it the page requests. The
   pages are the same: the first step towards the dynamic site (sign-in, the admin pages);
 - with `app.auth.enabled: true` the application signs people in with Google (any Google
-  account) and serves the admin pages (`/admin`: the users, blocking) to the e-mails in
-  `SITE_ADMINS`. The OAuth client (Google Cloud Console, "Web application", redirect URI
-  `https://<domain>/auth/google/callback`) and the administrators are in a Secret made
-  outside the chart (`app.auth.secretName`, keys `GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET`,
-  `SITE_ADMINS`; `helm install`/`upgrade` stops without it); the application then reaches
+  account) and serves the admin pages (`/admin`: the users, the sign-in log) to the e-mails
+  in `app.auth.admins` (at least one, or the chart does not render; signing in never makes
+  anyone an administrator). The OAuth client (Google Cloud Console, "Web application",
+  redirect URI `https://<domain>/auth/google/callback`) is in a Secret made outside the
+  chart (`app.auth.secretName`, keys `GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET`;
+  `helm install`/`upgrade` stops without it); the application then reaches
   Google over HTTPS (its NetworkPolicy allows 443 to public addresses);
 - `generator` is a CronJob (`generator.schedule`) plus a Job after every install/upgrade;
   a finished generator Job is deleted after `generator.ttlSecondsAfterFinished` (a day by

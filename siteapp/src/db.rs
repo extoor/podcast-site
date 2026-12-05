@@ -7,7 +7,8 @@ use std::path::Path;
 use std::sync::Mutex;
 
 /// The schema, step by step: `user_version` says how many steps a database has had.
-const MIGRATIONS: &[&str] = &["
+const MIGRATIONS: &[&str] = &[
+    "
 CREATE TABLE users (
     id          INTEGER PRIMARY KEY,
     google_sub  TEXT NOT NULL UNIQUE,
@@ -32,10 +33,83 @@ CREATE TABLE logins (
     return_to   TEXT NOT NULL,
     expires     INTEGER NOT NULL
 );
-"];
+",
+    "
+CREATE TABLE login_log (
+    id          INTEGER PRIMARY KEY,
+    time        INTEGER NOT NULL,
+    user_id     INTEGER REFERENCES users(id) ON DELETE SET NULL,
+    email       TEXT NOT NULL DEFAULT '',
+    event       TEXT NOT NULL,
+    detail      TEXT NOT NULL DEFAULT '',
+    ip          TEXT NOT NULL DEFAULT '',
+    agent       TEXT NOT NULL DEFAULT ''
+);
+CREATE INDEX login_log_user ON login_log(user_id, id);
+",
+    "
+ALTER TABLE users ADD COLUMN nick TEXT NOT NULL DEFAULT '';
+-- the nickname in lower case (Unicode, by the application: NOCASE folds ASCII only)
+ALTER TABLE users ADD COLUMN nick_key TEXT NOT NULL DEFAULT '';
+CREATE UNIQUE INDEX users_nick ON users(nick_key) WHERE nick_key <> '';
+",
+];
 
 /// Sign-ins under way at most (each lives ten minutes).
 const MAX_LOGINS: i64 = 10_000;
+
+/// The sign-in log keeps this many entries at most (failed sign-ins can be made by anyone)
+/// and none older than `LOG_DAYS`.
+const MAX_LOG: i64 = 10_000;
+pub const LOG_DAYS: i64 = 180;
+
+/// What happened, in the sign-in log.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub enum Event {
+    /// Signed in.
+    In,
+    /// A blocked user tried to sign in.
+    Blocked,
+    /// A sign-in that did not finish (cancelled, stale, refused by Google…).
+    Failed,
+    /// Signed out.
+    Out,
+}
+
+impl Event {
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Event::In => "in",
+            Event::Blocked => "blocked",
+            Event::Failed => "failed",
+            Event::Out => "out",
+        }
+    }
+
+    fn parse(s: &str) -> Self {
+        match s {
+            "in" => Event::In,
+            "blocked" => Event::Blocked,
+            "out" => Event::Out,
+            _ => Event::Failed,
+        }
+    }
+}
+
+/// An entry of the sign-in log.
+#[derive(Debug, Clone, PartialEq)]
+pub struct LogEntry {
+    pub id: i64,
+    pub time: i64,
+    pub user_id: Option<i64>,
+    pub email: String,
+    pub event: Event,
+    /// Why a sign-in failed (for the administrator; empty otherwise).
+    pub detail: String,
+    pub ip: String,
+    /// The browser's User-Agent.
+    pub agent: String,
+}
 
 pub struct Db {
     conn: Mutex<Connection>,
@@ -50,6 +124,40 @@ pub struct User {
     pub created: i64,
     pub last_login: i64,
     pub blocked: bool,
+    /// The nickname the user (or an administrator) chose; empty: none.
+    pub nick: String,
+}
+
+impl User {
+    /// The name to show: the nickname, else the name Google gave, else the e-mail's local part.
+    pub fn shown_name(&self) -> &str {
+        [self.nick.trim(), self.name.trim()]
+            .into_iter()
+            .find(|v| !v.is_empty())
+            .unwrap_or_else(|| self.email.split('@').next().unwrap_or_default())
+    }
+}
+
+/// A nickname as typed, checked: trimmed, inner spaces collapsed, 2–32 characters, letters,
+/// digits, spaces and `._-` only (no look-alike punctuation, no markup); empty clears it.
+pub fn clean_nick(raw: &str) -> Option<String> {
+    let nick = raw.split_whitespace().collect::<Vec<_>>().join(" ");
+    let n = nick.chars().count();
+    let ok = nick.is_empty()
+        || ((2..=32).contains(&n)
+            && nick
+                .chars()
+                .all(|c| c.is_alphanumeric() || c == ' ' || "._-".contains(c)));
+    ok.then_some(nick)
+}
+
+/// Why a nickname was not set.
+#[derive(Debug, PartialEq)]
+pub enum NickError {
+    /// Not a nickname (see `clean_nick`).
+    Invalid,
+    /// Someone else has it (case ignored, in any script).
+    Taken,
 }
 
 /// A session found by its token: the user and the session's CSRF token.
@@ -147,8 +255,8 @@ impl Db {
     }
 
     /// The user of a Google account, made or updated (e-mail and name as Google gives them
-    /// now); `None` if the user is blocked.
-    pub fn sign_in(&self, sub: &str, email: &str, name: &str, now: i64) -> Result<Option<User>> {
+    /// now); the caller checks `blocked`.
+    pub fn sign_in(&self, sub: &str, email: &str, name: &str, now: i64) -> Result<User> {
         self.with(|c| {
             c.execute(
                 "INSERT INTO users (google_sub, email, name, created, last_login)
@@ -157,12 +265,11 @@ impl Db {
                      email = excluded.email, name = excluded.name, last_login = excluded.last_login",
                 params![sub, email, name, now],
             )?;
-            let user = c.query_row(
-                "SELECT id, email, name, created, last_login, blocked FROM users WHERE google_sub = ?1",
+            c.query_row(
+                "SELECT id, email, name, created, last_login, blocked, nick FROM users WHERE google_sub = ?1",
                 params![sub],
                 user_row,
-            )?;
-            Ok((!user.blocked).then_some(user))
+            )
         })
     }
 
@@ -188,14 +295,14 @@ impl Db {
     pub fn session(&self, token_hash: &str, now: i64) -> Result<Option<Session>> {
         self.with(|c| {
             c.query_row(
-                "SELECT u.id, u.email, u.name, u.created, u.last_login, u.blocked, s.csrf
+                "SELECT u.id, u.email, u.name, u.created, u.last_login, u.blocked, u.nick, s.csrf
                  FROM sessions s JOIN users u ON u.id = s.user_id
                  WHERE s.token_hash = ?1 AND s.expires > ?2 AND u.blocked = 0",
                 params![token_hash, now],
                 |r| {
                     Ok(Session {
                         user: user_row(r)?,
-                        csrf: r.get(6)?,
+                        csrf: r.get(7)?,
                     })
                 },
             )
@@ -227,20 +334,93 @@ impl Db {
         })
     }
 
+    /// Sets a user's nickname (`clean_nick` first; empty clears it).
+    pub fn set_nick(&self, user_id: i64, raw: &str) -> Result<std::result::Result<(), NickError>> {
+        let Some(nick) = clean_nick(raw) else {
+            return Ok(Err(NickError::Invalid));
+        };
+        self.with(|c| {
+            match c.execute(
+                "UPDATE users SET nick = ?2, nick_key = ?3 WHERE id = ?1",
+                params![user_id, nick, nick.to_lowercase()],
+            ) {
+                Ok(_) => Ok(Ok(())),
+                Err(rusqlite::Error::SqliteFailure(e, _))
+                    if e.code == rusqlite::ErrorCode::ConstraintViolation =>
+                {
+                    Ok(Err(NickError::Taken))
+                }
+                Err(e) => Err(e),
+            }
+        })
+    }
+
     pub fn users(&self) -> Result<Vec<User>> {
         self.with(|c| {
             let mut q = c.prepare(
-                "SELECT id, email, name, created, last_login, blocked FROM users ORDER BY last_login DESC",
+                "SELECT id, email, name, created, last_login, blocked, nick FROM users ORDER BY last_login DESC",
             )?;
             q.query_map([], user_row)?.collect()
         })
     }
 
-    /// Drops expired sessions and sign-ins.
+    /// Adds an entry to the sign-in log (and drops the oldest past `MAX_LOG`).
+    pub fn log(&self, e: &LogEntry) -> Result<()> {
+        let cut = |s: &str, n: usize| s.chars().take(n).collect::<String>();
+        self.with(|c| {
+            c.execute(
+                "INSERT INTO login_log (time, user_id, email, event, detail, ip, agent)
+                 VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7)",
+                params![
+                    e.time,
+                    e.user_id,
+                    cut(&e.email, 320),
+                    e.event.as_str(),
+                    cut(&e.detail, 200),
+                    cut(&e.ip, 64),
+                    cut(&e.agent, 400)
+                ],
+            )?;
+            c.execute(
+                "DELETE FROM login_log WHERE id <= (SELECT max(id) FROM login_log) - ?1",
+                params![MAX_LOG],
+            )?;
+            Ok(())
+        })
+    }
+
+    /// The sign-in log, newest first: all of it, or one user's.
+    pub fn log_entries(&self, user_id: Option<i64>, limit: i64) -> Result<Vec<LogEntry>> {
+        self.with(|c| {
+            let mut q = c.prepare(
+                "SELECT id, time, user_id, email, event, detail, ip, agent FROM login_log
+                 WHERE ?1 IS NULL OR user_id = ?1 ORDER BY id DESC LIMIT ?2",
+            )?;
+            q.query_map(params![user_id, limit], |r| {
+                Ok(LogEntry {
+                    id: r.get(0)?,
+                    time: r.get(1)?,
+                    user_id: r.get(2)?,
+                    email: r.get(3)?,
+                    event: Event::parse(&r.get::<_, String>(4)?),
+                    detail: r.get(5)?,
+                    ip: r.get(6)?,
+                    agent: r.get(7)?,
+                })
+            })?
+            .collect()
+        })
+    }
+
+    /// Drops expired sessions and sign-ins, and log entries past `LOG_DAYS`.
     pub fn sweep(&self, now: i64) -> Result<()> {
         self.with(|c| {
             c.execute("DELETE FROM sessions WHERE expires <= ?1", params![now])?;
             c.execute("DELETE FROM logins WHERE expires <= ?1", params![now])?;
+            c.execute(
+                "DELETE FROM login_log WHERE time < ?1",
+                params![now - LOG_DAYS * 86_400],
+            )?;
             Ok(())
         })
     }
@@ -254,6 +434,7 @@ fn user_row(r: &rusqlite::Row) -> rusqlite::Result<User> {
         created: r.get(3)?,
         last_login: r.get(4)?,
         blocked: r.get(5)?,
+        nick: r.get(6)?,
     })
 }
 
@@ -275,14 +456,8 @@ mod tests {
         assert_eq!(db.take_login("s2", 50).unwrap(), Some(login));
         assert_eq!(db.take_login("s2", 50).unwrap(), None, "only once");
 
-        let u = db
-            .sign_in("sub", "a@example.org", "A", 10)
-            .unwrap()
-            .unwrap();
-        let again = db
-            .sign_in("sub", "b@example.org", "B", 20)
-            .unwrap()
-            .unwrap();
+        let u = db.sign_in("sub", "a@example.org", "A", 10).unwrap();
+        let again = db.sign_in("sub", "b@example.org", "B", 20).unwrap();
         assert_eq!(u.id, again.id);
         assert_eq!(
             (again.email.as_str(), again.created, again.last_login),
@@ -297,20 +472,64 @@ mod tests {
             db.session("h", 50).unwrap().is_none(),
             "blocking ends sessions"
         );
-        assert!(
-            db.sign_in("sub", "b@example.org", "B", 30)
-                .unwrap()
-                .is_none()
-        );
+        assert!(db.sign_in("sub", "b@example.org", "B", 30).unwrap().blocked);
         db.set_blocked(u.id, false).unwrap();
-        assert!(
-            db.sign_in("sub", "b@example.org", "B", 30)
-                .unwrap()
-                .is_some()
-        );
+        assert!(!db.sign_in("sub", "b@example.org", "B", 30).unwrap().blocked);
         db.add_session("h2", u.id, "c", 30, 100).unwrap();
         db.end_session("h2").unwrap();
         assert!(db.session("h2", 50).unwrap().is_none());
         assert_eq!(db.users().unwrap().len(), 1);
+
+        let other = db.sign_in("sub2", "c@example.org", "", 30).unwrap();
+        assert_eq!(other.shown_name(), "c");
+        assert_eq!(db.set_nick(u.id, "  Zebra   Fan ").unwrap(), Ok(()));
+        assert_eq!(
+            db.set_nick(other.id, "zebra fan").unwrap(),
+            Err(NickError::Taken)
+        );
+        assert_eq!(
+            db.set_nick(other.id, "<b>").unwrap(),
+            Err(NickError::Invalid)
+        );
+        assert_eq!(db.set_nick(other.id, "x").unwrap(), Err(NickError::Invalid));
+        assert_eq!(db.set_nick(other.id, "Андрій_1").unwrap(), Ok(()));
+        assert_eq!(
+            db.set_nick(u.id, "андрій_1").unwrap(),
+            Err(NickError::Taken),
+            "Unicode case"
+        );
+        let me = db.sign_in("sub", "b@example.org", "B", 40).unwrap();
+        assert_eq!(
+            (me.nick.as_str(), me.shown_name()),
+            ("Zebra Fan", "Zebra Fan")
+        );
+        assert_eq!(db.set_nick(u.id, "").unwrap(), Ok(()), "cleared");
+        assert_eq!(
+            db.sign_in("sub", "b@example.org", "B", 40)
+                .unwrap()
+                .shown_name(),
+            "B"
+        );
+        assert_eq!(db.users().unwrap().len(), 2);
+
+        let entry = |time, user_id, event| LogEntry {
+            id: 0,
+            time,
+            user_id,
+            email: "b@example.org".into(),
+            event,
+            detail: String::new(),
+            ip: "192.0.2.1".into(),
+            agent: "x".repeat(1000),
+        };
+        db.log(&entry(10, Some(u.id), Event::In)).unwrap();
+        db.log(&entry(20, None, Event::Failed)).unwrap();
+        let all = db.log_entries(None, 10).unwrap();
+        assert_eq!(all.len(), 2);
+        assert_eq!((all[0].event, all[1].event), (Event::Failed, Event::In));
+        assert_eq!(all[1].agent.len(), 400, "cut");
+        assert_eq!(db.log_entries(Some(u.id), 10).unwrap().len(), 1);
+        db.sweep(10 + LOG_DAYS * 86_400 + 5).unwrap();
+        assert_eq!(db.log_entries(None, 10).unwrap().len(), 1, "old ones go");
     }
 }

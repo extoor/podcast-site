@@ -94,8 +94,8 @@
 
 # The paths of the two CSPs above; once per site block (handle_errors shares its matchers).
 (csp_matchers) {
-	@csp_site not path /auth/* /admin /admin/*
-	@csp_own path /auth/* /admin /admin/*
+	@csp_site not path /auth/* /admin /admin/* /account /account/*
+	@csp_own path /auth/* /admin /admin/* /account /account/*
 }
 
 # An audio library at {args[0]} (read-only mount). Only audio: a library may hold other
@@ -135,12 +135,16 @@
 # security_headers.
 (pages_app) {
 	@files path /favicon.ico /icon-192.png /apple-touch-icon.png /robots.txt
-	@own path /auth/* /admin /admin/*
-	@app not path /favicon.ico /icon-192.png /apple-touch-icon.png /robots.txt /auth/* /admin /admin/*
+	@own path /auth/* /admin /admin/* /account /account/*
+	@app not path /favicon.ico /icon-192.png /apple-touch-icon.png /robots.txt /auth/* /admin /admin/* /account /account/*
 	file_server @files {
 		precompressed gzip
 	}
-	reverse_proxy @own {$APP_UPSTREAM:127.0.0.1:8082}
+	reverse_proxy @own {$APP_UPSTREAM:127.0.0.1:8082} {
+		# the visitor's address for the sign-in log: client_ip (trusted proxies already
+		# applied); set here, so a client's own X-Real-IP never gets through
+		header_up X-Real-IP {client_ip}
+	}
 	reverse_proxy @app {$APP_UPSTREAM:127.0.0.1:8082} {
 		# Cache-Control is ours (the handle above), not sent twice
 		header_down -Cache-Control
@@ -215,7 +219,7 @@
 	# come from the site application (siteapp, APP_UPSTREAM), the rest still from here.
 	handle {
 		@daily path /favicon.ico /icon-192.png /apple-touch-icon.png /robots.txt
-		@pages not path /favicon.ico /icon-192.png /apple-touch-icon.png /robots.txt /auth/* /admin /admin/*
+		@pages not path /favicon.ico /icon-192.png /apple-touch-icon.png /robots.txt /auth/* /admin /admin/* /account /account/*
 		header @daily Cache-Control "public, max-age=86400"
 		header @pages Cache-Control no-cache
 		root * {$BUILD_DIR:build}/www

@@ -151,11 +151,11 @@ jobs:
           docker run --rm -v "$PWD/deploy:/deploy:ro" --entrypoint sh alpine/helm:3.22.1 -c '
             set -e
             helm lint --strict /deploy/helm/podcast-site -f /deploy/helm/podcast-site/ci/test-values.yaml >&2
-            helm lint --strict /deploy/helm/podcast-site -f /deploy/helm/podcast-site/ci/test-values.yaml --set app.enabled=true --set app.auth.enabled=true >&2
+            helm lint --strict /deploy/helm/podcast-site -f /deploy/helm/podcast-site/ci/test-values.yaml --set app.enabled=true --set app.auth.enabled=true --set app.auth.admins[0]=admin@example.org >&2
             helm template ps /deploy/helm/podcast-site -n podcasts -f /deploy/helm/podcast-site/ci/test-values.yaml
             echo ---
             # the site application in place of the generator, with sign-in (app.enabled, app.auth.enabled)
-            helm template ps /deploy/helm/podcast-site -n podcasts -f /deploy/helm/podcast-site/ci/test-values.yaml --set app.enabled=true --set app.auth.enabled=true
+            helm template ps /deploy/helm/podcast-site -n podcasts -f /deploy/helm/podcast-site/ci/test-values.yaml --set app.enabled=true --set app.auth.enabled=true --set app.auth.admins[0]=admin@example.org
           ' > rendered.yaml
           docker run --rm -v "$PWD:/w:ro" ghcr.io/yannh/kubeconform:v0.8.0 -strict -summary \
             -schema-location default \

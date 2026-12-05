@@ -1,5 +1,6 @@
-//! The application's own pages (sign-in result, the admin pages): plain server-rendered
-//! HTML in the site's look, its fonts and colours, no scripts.
+//! The application's own pages (sign-in result, the admin pages): server-rendered HTML in
+//! the look of a text-mode program (panes in frames, a status line, a line of keys) with
+//! today's controls; one small script of their own (local time, keys), none inline.
 
 /// Text for HTML (element content and quoted attribute values).
 pub fn esc(s: &str) -> String {
@@ -17,17 +18,45 @@ pub fn esc(s: &str) -> String {
     out
 }
 
-/// The script that shows every `<time datetime>` of a page in the browser's time zone
-/// (the visitor's computer's), as `ДД.ММ.ГГГГ ЧЧ:ММ`; served as `/admin/time.js` (the
-/// application's pages allow only their own script files, no inline ones).
-pub const TIME_JS: &str = "document.querySelectorAll('time[datetime]').forEach(function(t){\
-var d=new Date(t.dateTime),p=function(n){return(n<10?'0':'')+n};\
-if(!isNaN(d)){t.textContent=p(d.getDate())+'.'+p(d.getMonth()+1)+'.'+d.getFullYear()+\
-' '+p(d.getHours())+':'+p(d.getMinutes());\
-try{t.title=Intl.DateTimeFormat().resolvedOptions().timeZone}catch(e){}}});\n";
+/// The script of the application's pages, served as `/admin/admin.js` (they allow only
+/// their own script files, no inline ones):
+/// - every `<time datetime>` in the browser's time zone (the visitor's computer's), as
+///   `ДД.ММ.ГГГГ ЧЧ:ММ`, the zone's name as its title;
+/// - keys, as in a text-mode program: ↑↓ (or k/j) move through the list (`.row`),
+///   Home/End to its ends, a digit opens that item of the menu (`[data-menu]`), B presses
+///   the page's main action (`[data-key=b]`), Q goes back to the site (`a.back`); the
+///   keys in the bottom line can be clicked too (`[data-k]`).
+pub const ADMIN_JS: &str = r#"(function(){
+var d=document,p=function(n){return(n<10?'0':'')+n};
+d.querySelectorAll('time[datetime]').forEach(function(t){
+var x=new Date(t.dateTime);if(isNaN(x))return;
+t.textContent=p(x.getDate())+'.'+p(x.getMonth()+1)+'.'+x.getFullYear()+' '+p(x.getHours())+':'+p(x.getMinutes());
+try{t.title=Intl.DateTimeFormat().resolvedOptions().timeZone}catch(e){}});
+var rows=[].slice.call(d.querySelectorAll('.row'));
+var at=rows.findIndex(function(r){return r.classList.contains('sel')});
+function go(a){if(a)location.href=a.href}
+function press(k){var to=-1;
+if(k=='down'&&rows.length)to=Math.min(rows.length-1,at+1);
+else if(k=='up'&&rows.length)to=Math.max(0,at-1);
+else if(k=='home'&&rows.length)to=0;
+else if(k=='end'&&rows.length)to=rows.length-1;
+else if(k=='b'){var b=d.querySelector('[data-key=b]');if(b)b.click();return true}
+else if(k=='q'){go(d.querySelector('a.back'));return true}
+else if(/^[1-9]$/.test(k)){go(d.querySelector('a[data-menu="'+k+'"]'));return true}
+else return false;
+if(to!=at&&to>=0)go(rows[to]);return true}
+var names={ArrowDown:'down',ArrowUp:'up',Home:'home',End:'end',j:'down',k:'up'};
+d.addEventListener('keydown',function(e){
+if(e.ctrlKey||e.metaKey||e.altKey)return;
+var t=e.target,tag=(t.tagName||'').toLowerCase();if(tag=='input'||tag=='textarea'||tag=='select')return;
+var k=names[e.key]||(e.code&&e.code.indexOf('Key')==0?e.code.slice(3).toLowerCase():/^Digit/.test(e.code)?e.code.slice(5):'');
+if(press(k))e.preventDefault()});
+d.addEventListener('click',function(e){var b=e.target.closest&&e.target.closest('[data-k]');if(b){e.preventDefault();press(b.getAttribute('data-k'))}});
+})();
+"#;
 
 /// A moment for a page: UTC in `<time datetime>` (shown as `… UTC` without JS), turned
-/// into the browser's time zone by `TIME_JS`.
+/// into the browser's time zone by `ADMIN_JS`.
 pub fn time(t: i64) -> String {
     let s = when(t);
     let (date, hm) = s.split_once(' ').unwrap_or((&s, ""));
@@ -61,51 +90,562 @@ pub fn when(t: i64) -> String {
     )
 }
 
-/// A whole page: `title` in a DOS-like window, `body` as given (already HTML).
-pub fn page(title: &str, fonts_css: Option<&str>, body: &str) -> String {
-    let fonts = fonts_css
-        .map(|href| format!(r#"<link rel="stylesheet" href="/{}">"#, esc(href)))
-        .unwrap_or_default();
-    format!(
-        r#"<!DOCTYPE html>
-<html lang="ru">
+/// A tab of the admin pages' menu.
+#[derive(Clone, Copy, PartialEq)]
+pub enum Tab {
+    Users,
+    Log,
+    /// The signed-in user's own page (everyone signed in).
+    Profile,
+}
+
+/// A key of the bottom line: the key, what it does, and what a click does: a link (`/…`),
+/// the same as the key (`press:<k>`, see `ADMIN_JS`), or nothing (`""`).
+pub type Key<'a> = (&'a str, &'a str, &'a str);
+
+/// A whole page in the look of a text-mode program.
+pub struct Page<'a> {
+    pub t: &'static Text,
+    pub title: &'a str,
+    pub fonts_css: Option<&'a str>,
+    /// The menu line: the tab shown (`None`: only the way back to the site).
+    pub tab: Option<Tab>,
+    /// The menu has the admin pages (else only the profile).
+    pub admin: bool,
+    /// The signed-in user's e-mail and the sign-out button, right of the status line.
+    pub user: Option<(&'a str, String)>,
+    /// This page's address without `lang` (the language switcher keeps it).
+    pub here: &'a str,
+    /// One pane in the middle instead of a list and its details.
+    pub single: bool,
+    pub body: &'a str,
+    pub keys: &'a [Key<'a>],
+}
+
+impl Page<'_> {
+    /// The page: a status line on top (the program, the user, the languages), the menu
+    /// line, the panes, the line of keys at the bottom.
+    pub fn render(&self) -> String {
+        let t = self.t;
+        let fonts = self
+            .fonts_css
+            .map(|href| format!(r#"<link rel="stylesheet" href="/{}">"#, esc(href)))
+            .unwrap_or_default();
+        let keys: String = self
+            .keys
+            .iter()
+            .map(|(k, what, act)| {
+                let inner = format!("<kbd>{}</kbd>{}", esc(k), esc(what));
+                if let Some(key) = act.strip_prefix("press:") {
+                    format!(
+                        r#"<button type="button" class="key" data-k="{}">{inner}</button>"#,
+                        esc(key)
+                    )
+                } else if act.starts_with('/') {
+                    format!(r#"<a class="key" href="{}">{inner}</a>"#, esc(act))
+                } else {
+                    format!(r#"<span class="key">{inner}</span>"#)
+                }
+            })
+            .collect();
+        let sep = if self.here.contains('?') { '&' } else { '?' };
+        let langs: String = TEXTS
+            .iter()
+            .map(|l| {
+                if l.code == t.code {
+                    format!(
+                        r#"<span class="cur" aria-current="true">{}</span>"#,
+                        l.label
+                    )
+                } else {
+                    format!(
+                        r#"<a href="{}{sep}lang={}" hreflang="{}" lang="{}">{}</a>"#,
+                        esc(self.here),
+                        l.code,
+                        l.code,
+                        l.code,
+                        l.label
+                    )
+                }
+            })
+            .collect::<Vec<_>>()
+            .join(r#"<span class="dim"> | </span>"#);
+        let user = self
+            .user
+            .as_ref()
+            .map(|(email, out)| format!(r#"<span class="who">{}</span>{out}"#, esc(email)))
+            .unwrap_or_default();
+        let tab = |n: &str, which: Tab, href: &str, label: &str| {
+            let cur = if self.tab == Some(which) {
+                r#" class="cur" aria-current="page""#
+            } else {
+                ""
+            };
+            format!(
+                r#"<a data-menu="{n}" href="{href}"{cur}><span class="num">{n}</span>{}</a>"#,
+                esc(label)
+            )
+        };
+        // the way back to the site: the last item, at the right end (Q)
+        let back = format!(
+            r#"<a class="back" href="{}"><span class="num">Q</span>{}</a>"#,
+            t.site,
+            esc(t.to_site.trim_start_matches("◄ "))
+        );
+        let menu = match self.tab {
+            Some(_) if self.admin => format!(
+                r#"<nav class="menu">{}{}<span class="off" title="{soon}"><span class="num">3</span>{sections}</span>{}{back}</nav>"#,
+                tab("1", Tab::Users, "/admin", t.users),
+                tab("2", Tab::Log, "/admin/log", t.log),
+                tab("4", Tab::Profile, "/account", t.profile),
+                soon = esc(t.soon),
+                sections = esc(t.sections),
+            ),
+            Some(_) => format!(
+                r#"<nav class="menu">{}{back}</nav>"#,
+                tab("1", Tab::Profile, "/account", t.profile),
+            ),
+            None => format!(r#"<nav class="menu">{back}</nav>"#),
+        };
+        format!(
+            r#"<!DOCTYPE html>
+<html lang="{code}">
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta name="robots" content="noindex, nofollow, noarchive, nosnippet, noimageindex">
-<title>{title}</title>
+<meta name="color-scheme" content="dark">
+<title>{title} · Quasar Radio</title>
 {fonts}
-<style>
-body {{ background: #000; color: #c0c0c0; font: 16px/1.4 "JetBrains Mono", "JetBrains Mono Box", monospace; margin: 2rem auto; max-width: 64rem; padding: 0 1rem; }}
-h1 {{ font: 16px/1.6 "Press Start 2P", monospace; color: #5ff; margin: 0 0 1.5rem; }}
-.win {{ border: 3px double #aaa; padding: 1rem 1.5rem; }}
-a {{ color: #ff5; }}
-table {{ border-collapse: collapse; width: 100%; }}
-th, td {{ text-align: left; padding: .2rem .8rem .2rem 0; vertical-align: top; }}
-th {{ color: #5ff; font-weight: normal; border-bottom: 1px solid #555; }}
-button {{ font: inherit; background: #00a; color: #fff; border: 0; padding: 0 .6rem; cursor: pointer; }}
-button:hover, button:focus {{ background: #0aa; color: #000; }}
-form {{ display: inline; margin: 0; }}
-.muted {{ color: #777; }}
-.bad {{ color: #f55; }}
-.bar {{ display: flex; justify-content: space-between; gap: 1rem; margin-bottom: 1.5rem; flex-wrap: wrap; }}
-</style>
+<style>{CSS}</style>
 </head>
 <body>
-<div class="win">
-<h1>{title}</h1>
+<header class="top"><span><a class="brand" href="{site}">✱ quasar radio</a> <span class="dim">/</span> {title}</span><span class="right">{user}<span class="langs">{langs}</span></span></header>
+{menu}
+<main{single}>
 {body}
-</div>
-<script src="/admin/time.js" defer></script>
+</main>
+<footer class="keys">{keys}</footer>
+<script src="/admin/admin.js" defer></script>
 </body>
 </html>
 "#,
-        title = esc(title)
+            code = t.code,
+            site = t.site,
+            title = esc(self.title),
+            single = if self.single {
+                r#" class="single""#
+            } else {
+                ""
+            },
+            body = self.body,
+        )
+    }
+}
+
+/// A pane: a rounded frame with its title in the top line (`legend`, already HTML).
+pub fn frame(class: &str, legend: &str, inner: &str) -> String {
+    format!(r#"<fieldset class="pane {class}"><legend>{legend}</legend>{inner}</fieldset>"#)
+}
+
+/// The pages' style: black, grey frames, cyan for names, a blue selection bar; the site's
+/// own fonts.
+const CSS: &str = r#"
+:root { --bg: #000; --fg: #c9ccd1; --dim: #7d828c; --line: #4a4f58; --hi: #f2f4f7;
+  --cyan: #7fd4f5; --sel: #2e3b63; --key: #4c6fd8; --ok: #8bd17c; --bad: #ff6b6b; --gold: #f5c76b; }
+* { box-sizing: border-box; }
+html, body { margin: 0; background: var(--bg); color: var(--fg); }
+body { font: 15px/1.45 "JetBrains Mono", "JetBrains Mono Box", ui-monospace, monospace;
+  min-height: 100vh; display: flex; flex-direction: column; }
+a { color: var(--cyan); text-decoration: none; }
+a:hover { text-decoration: underline; }
+a:focus-visible, button:focus-visible { outline: 2px solid var(--cyan); outline-offset: 2px; }
+.dim { color: var(--dim); }
+.top { display: flex; justify-content: space-between; gap: .3rem 1rem; flex-wrap: wrap;
+  padding: .35rem .9rem; border-bottom: 1px solid #2f7d4a; color: var(--dim); }
+.top .brand { color: var(--cyan); font-weight: 600; }
+.top .right { display: flex; gap: .4rem 1rem; align-items: center; flex-wrap: wrap; }
+.top .who { color: var(--fg); }
+.langs .cur { color: var(--hi); }
+.menu { display: flex; gap: .2rem; flex-wrap: wrap; align-items: center; padding: .25rem .6rem;
+  background: #0d111c; border-bottom: 1px solid #1f2533; }
+.menu a, .menu .off { padding: .05rem .6rem; border-radius: 4px; color: var(--fg); }
+.menu a:hover { background: #1b2238; text-decoration: none; }
+.menu a.cur { background: var(--sel); color: var(--hi); font-weight: 600; }
+.menu a.back { margin-left: auto; }
+.menu .off { color: #4d525c; cursor: default; }
+.menu .num { color: var(--gold); margin-right: .45rem; }
+.menu .off .num { color: inherit; }
+main { flex: 1; display: grid; grid-template-columns: minmax(18rem, 38%) 1fr; gap: .6rem; padding: .6rem; }
+main.single { grid-template-columns: 1fr; align-content: start; max-width: 48rem; margin: 0 auto; width: 100%; }
+.side { display: grid; gap: .6rem; align-content: start; }
+.pane { border: 1px solid var(--line); border-radius: 6px; margin: 0; padding: .35rem .7rem .6rem; min-width: 0; }
+.pane legend { padding: 0 .35rem; color: var(--hi); font-weight: 600; }
+.pane.focus { border-color: #8a96b8; }
+.list { padding: .3rem .2rem; }
+.row { display: flex; justify-content: space-between; gap: .8rem; padding: .05rem .5rem;
+  color: var(--fg); border-radius: 3px; white-space: nowrap; }
+.row span:first-child { overflow: hidden; text-overflow: ellipsis; }
+.row:hover { background: #1b2238; text-decoration: none; }
+.row.sel { background: var(--sel); color: var(--hi); font-weight: 600; }
+.row .mark { color: var(--dim); }
+dl.kv { display: grid; grid-template-columns: max-content 1fr; gap: .1rem 1.2rem; margin: .2rem 0 .8rem; }
+dl.kv dt { color: var(--dim); }
+dl.kv dd { margin: 0; color: var(--hi); overflow-wrap: anywhere; }
+.ok { color: var(--ok); } .bad { color: var(--bad); } .gold { color: var(--gold); }
+.actions { display: flex; gap: .6rem 1.2rem; flex-wrap: wrap; align-items: center; }
+form { display: inline; margin: 0; }
+button { font: inherit; color: var(--hi); background: #1f2a4a; border: 1px solid #5468a8;
+  border-radius: 5px; padding: .15rem .8rem; cursor: pointer; transition: background .12s, border-color .12s; }
+button:hover { background: #2c3c6b; border-color: #8ea2e6; }
+button.danger { background: #3a1a1f; border-color: #a8505a; }
+button.danger:hover { background: #55232b; border-color: #e07a85; }
+button.link { background: none; border: none; color: var(--cyan); padding: 0; }
+button.link:hover { text-decoration: underline; background: none; }
+.keys { display: flex; gap: .3rem 1.2rem; flex-wrap: wrap; padding: .3rem .9rem; border-top: 1px solid #2b2f36; color: var(--dim); }
+.keys .key { font: inherit; color: var(--dim); background: none; border: 0; padding: 0; border-radius: 3px; }
+.keys a.key:hover, .keys button.key:hover { color: var(--hi); text-decoration: none; background: none; }
+.keys button.key { cursor: pointer; }
+kbd { font: inherit; background: var(--key); color: #fff; border-radius: 3px; padding: 0 .35rem; margin-right: .35rem; }
+.legend-line { display: flex; gap: 1.2rem; flex-wrap: wrap; color: var(--dim); }
+.entries { display: grid; grid-template-columns: max-content max-content 1fr; gap: .05rem 1rem; margin: .2rem 0; }
+p { margin: .3rem 0 .6rem; }
+input[type=text] { font: inherit; color: var(--hi); background: #0d111c; border: 1px solid var(--line);
+  border-radius: 4px; padding: .1rem .5rem; width: 18rem; max-width: 100%; }
+input[type=text]:focus { outline: 2px solid var(--cyan); outline-offset: 1px; border-color: var(--cyan); }
+form.inline { display: flex; gap: .6rem; flex-wrap: wrap; align-items: center; }
+.note { color: var(--dim); font-size: 13px; margin: .3rem 0 0; }
+@media (max-width: 44rem) {
+  main { grid-template-columns: 1fr; }
+  .keys { display: none; }
+}
+"#;
+
+/// The texts of the application's pages in a language; the languages and their codes are
+/// the site's (`sitegen::html::LANGS`): English (the site's root), Ukrainian, Russian.
+pub struct Text {
+    /// `lang` (and the `lang` cookie the site keeps the choice in).
+    pub code: &'static str,
+    pub label: &'static str,
+    /// The site's root in this language.
+    pub site: &'static str,
+    pub admin: &'static str,
+    pub to_site: &'static str,
+    pub sign_out: &'static str,
+    pub sign_in_again: &'static str,
+    pub users: &'static str,
+    pub log: &'static str,
+    pub sections: &'static str,
+    pub soon: &'static str,
+    pub nobody: &'static str,
+    pub details: &'static str,
+    pub legend: &'static str,
+    pub email: &'static str,
+    pub name: &'static str,
+    pub role: &'static str,
+    pub status: &'static str,
+    pub first: &'static str,
+    pub last: &'static str,
+    pub administrator: &'static str,
+    pub user: &'static str,
+    pub blocked: &'static str,
+    pub active: &'static str,
+    pub block: &'static str,
+    pub unblock: &'static str,
+    pub you: &'static str,
+    pub users_note: &'static str,
+    pub select: &'static str,
+    pub recent: &'static str,
+    pub empty: &'static str,
+    pub ev_in: &'static str,
+    pub ev_blocked: &'static str,
+    pub ev_failed: &'static str,
+    pub ev_out: &'static str,
+    pub time: &'static str,
+    pub event: &'static str,
+    pub ip: &'static str,
+    pub browser: &'static str,
+    pub why: &'static str,
+    pub all_entries: &'static str,
+    /// `{days}`: how long entries are kept.
+    pub log_note: &'static str,
+    pub key_select: &'static str,
+    pub key_block: &'static str,
+    pub key_menu: &'static str,
+    pub sign_in: &'static str,
+    pub unavailable: &'static str,
+    pub server_error: &'static str,
+    pub cancelled: &'static str,
+    pub incomplete: &'static str,
+    pub failed: &'static str,
+    pub db_error: &'static str,
+    pub stale_form: &'static str,
+    pub profile: &'static str,
+    pub nick: &'static str,
+    pub google_name: &'static str,
+    pub save: &'static str,
+    pub nick_hint: &'static str,
+    pub saved: &'static str,
+    pub nick_taken: &'static str,
+    pub nick_invalid: &'static str,
+}
+
+pub const TEXTS: [Text; 3] = [
+    Text {
+        code: "en",
+        label: "EN",
+        site: "/",
+        admin: "admin",
+        to_site: "◄ to the site",
+        sign_out: "sign out",
+        sign_in_again: "sign in again",
+        users: "Users",
+        log: "Sign-in log",
+        sections: "Sections",
+        soon: "coming soon",
+        nobody: "nobody yet",
+        details: "Details",
+        legend: "Legend",
+        email: "e-mail",
+        name: "name",
+        role: "role",
+        status: "status",
+        first: "first sign-in",
+        last: "last",
+        administrator: "administrator",
+        user: "user",
+        blocked: "blocked",
+        active: "active",
+        block: "Block",
+        unblock: "Unblock",
+        you: "that's you",
+        users_note: "Blocking ends all of the user's sessions at once. Times are in your browser's time zone.",
+        select: "select an entry",
+        recent: "Recent sign-ins",
+        empty: "no entries",
+        ev_in: "signed in",
+        ev_blocked: "refused: blocked",
+        ev_failed: "sign-in failed",
+        ev_out: "signed out",
+        time: "time",
+        event: "event",
+        ip: "IP",
+        browser: "browser",
+        why: "reason",
+        all_entries: "the whole log ►",
+        log_note: "Entries are kept for {days} days, 10 000 at most. Times are in your browser's time zone.",
+        key_select: "select",
+        key_block: "block",
+        key_menu: "menu",
+        sign_in: "Sign-in",
+        unavailable: "Sign-in is unavailable right now, try again later.",
+        server_error: "Server error.",
+        cancelled: "Sign-in cancelled.",
+        incomplete: "An incomplete answer.",
+        failed: "Could not sign in. Start again.",
+        db_error: "Database error.",
+        stale_form: "The form is out of date: open the page again.",
+        profile: "Profile",
+        nick: "nickname",
+        google_name: "name (Google)",
+        save: "Save",
+        nick_hint: "2 to 32 characters: letters, digits, spaces and . _ -. The site shows it instead of your name; empty: the name from Google.",
+        saved: "Saved.",
+        nick_taken: "Someone already has this nickname.",
+        nick_invalid: "Not a nickname: 2 to 32 letters, digits, spaces and . _ -.",
+    },
+    Text {
+        code: "uk",
+        label: "UA",
+        site: "/ua/",
+        admin: "адмінка",
+        to_site: "◄ на сайт",
+        sign_out: "вийти",
+        sign_in_again: "увійти знову",
+        users: "Користувачі",
+        log: "Журнал входів",
+        sections: "Розділи",
+        soon: "незабаром",
+        nobody: "поки нікого",
+        details: "Подробиці",
+        legend: "Позначення",
+        email: "e-mail",
+        name: "ім'я",
+        role: "роль",
+        status: "стан",
+        first: "перший вхід",
+        last: "останній",
+        administrator: "адміністратор",
+        user: "користувач",
+        blocked: "заблокований",
+        active: "активний",
+        block: "Заблокувати",
+        unblock: "Розблокувати",
+        you: "це ви",
+        users_note: "Блокування одразу закриває всі сесії користувача. Час — у часовому поясі браузера.",
+        select: "виберіть запис",
+        recent: "Останні входи",
+        empty: "записів немає",
+        ev_in: "увійшов",
+        ev_blocked: "відмова: заблокований",
+        ev_failed: "вхід не вдався",
+        ev_out: "вийшов",
+        time: "час",
+        event: "подія",
+        ip: "IP",
+        browser: "браузер",
+        why: "причина",
+        all_entries: "увесь журнал ►",
+        log_note: "Записи зберігаються {days} днів, не більше 10 000. Час — у часовому поясі браузера.",
+        key_select: "вибір",
+        key_block: "блокування",
+        key_menu: "меню",
+        sign_in: "Вхід",
+        unavailable: "Вхід зараз недоступний, спробуйте пізніше.",
+        server_error: "Помилка сервера.",
+        cancelled: "Вхід скасовано.",
+        incomplete: "Неповна відповідь.",
+        failed: "Увійти не вдалося. Почніть вхід знову.",
+        db_error: "Помилка бази.",
+        stale_form: "Форма застаріла: відкрийте сторінку знову.",
+        profile: "Профіль",
+        nick: "нік",
+        google_name: "ім'я (Google)",
+        save: "Зберегти",
+        nick_hint: "Від 2 до 32 символів: літери, цифри, пробіли та . _ -. Сайт показує його замість імені; порожній — ім'я з Google.",
+        saved: "Збережено.",
+        nick_taken: "Такий нік уже є в іншого користувача.",
+        nick_invalid: "Це не нік: від 2 до 32 літер, цифр, пробілів та . _ -.",
+    },
+    Text {
+        code: "ru",
+        label: "RU",
+        site: "/ru/",
+        admin: "админка",
+        to_site: "◄ на сайт",
+        sign_out: "выйти",
+        sign_in_again: "войти заново",
+        users: "Пользователи",
+        log: "Журнал входов",
+        sections: "Разделы",
+        soon: "скоро",
+        nobody: "пока никого",
+        details: "Подробности",
+        legend: "Обозначения",
+        email: "e-mail",
+        name: "имя",
+        role: "роль",
+        status: "статус",
+        first: "первый вход",
+        last: "последний",
+        administrator: "администратор",
+        user: "пользователь",
+        blocked: "заблокирован",
+        active: "активен",
+        block: "Заблокировать",
+        unblock: "Разблокировать",
+        you: "это вы",
+        users_note: "Блокировка сразу закрывает все сессии пользователя. Время — в часовом поясе браузера.",
+        select: "выберите запись",
+        recent: "Последние входы",
+        empty: "записей нет",
+        ev_in: "вошёл",
+        ev_blocked: "отказ: заблокирован",
+        ev_failed: "вход не удался",
+        ev_out: "вышел",
+        time: "время",
+        event: "событие",
+        ip: "IP",
+        browser: "браузер",
+        why: "причина",
+        all_entries: "весь журнал ►",
+        log_note: "Записи хранятся {days} дней, не больше 10 000. Время — в часовом поясе браузера.",
+        key_select: "выбор",
+        key_block: "блокировка",
+        key_menu: "меню",
+        sign_in: "Вход",
+        unavailable: "Вход сейчас недоступен, попробуйте позже.",
+        server_error: "Ошибка сервера.",
+        cancelled: "Вход отменён.",
+        incomplete: "Неполный ответ.",
+        failed: "Войти не удалось. Начните вход заново.",
+        db_error: "Ошибка базы.",
+        stale_form: "Форма устарела: откройте страницу заново.",
+        profile: "Профиль",
+        nick: "ник",
+        google_name: "имя (Google)",
+        save: "Сохранить",
+        nick_hint: "От 2 до 32 символов: буквы, цифры, пробелы и . _ -. Сайт показывает его вместо имени; пустой — имя из Google.",
+        saved: "Сохранено.",
+        nick_taken: "Такой ник уже есть у другого пользователя.",
+        nick_invalid: "Это не ник: от 2 до 32 букв, цифр, пробелов и . _ -.",
+    },
+];
+
+/// The cookie the site keeps the visitor's language in (the site's switcher sets it too).
+pub const LANG_COOKIE: &str = "lang";
+
+/// The language of a page: `?lang=` (then also the cookie to keep it, for the site as well),
+/// else the `lang` cookie, else the site's main one (English).
+pub fn language(
+    headers: &axum::http::HeaderMap,
+    asked: Option<&str>,
+) -> (&'static Text, Option<axum::http::HeaderValue>) {
+    let find = |code: &str| TEXTS.iter().find(|t| t.code == code);
+    if let Some(t) = asked.and_then(find) {
+        let cookie = format!(
+            "{LANG_COOKIE}={}; Path=/; Max-Age=31536000; SameSite=Lax",
+            t.code
+        );
+        return (t, axum::http::HeaderValue::from_str(&cookie).ok());
+    }
+    let from_cookie = crate::auth::cookie(headers, LANG_COOKIE);
+    (
+        from_cookie.as_deref().and_then(find).unwrap_or(&TEXTS[0]),
+        None,
     )
 }
 
-/// A form with one button that posts `fields` (and the CSRF token) to `action`.
-pub fn button(action: &str, csrf: &str, fields: &[(&str, &str)], label: &str) -> String {
+/// A form to change a nickname: a text field (`value`) and a save button.
+pub fn nick_form(
+    action: &str,
+    csrf: &str,
+    fields: &[(&str, &str)],
+    t: &Text,
+    value: &str,
+) -> String {
+    let mut f = format!(
+        r#"<form method="post" action="{}" class="inline"><input type="hidden" name="csrf" value="{}">"#,
+        esc(action),
+        esc(csrf)
+    );
+    for (k, v) in fields {
+        f.push_str(&format!(
+            r#"<input type="hidden" name="{}" value="{}">"#,
+            esc(k),
+            esc(v)
+        ));
+    }
+    f.push_str(&format!(
+        r#"<input type="text" name="nick" value="{}" maxlength="64" autocomplete="nickname" aria-label="{}"><button type="submit">{}</button></form>"#,
+        esc(value),
+        esc(t.nick),
+        esc(t.save)
+    ));
+    f
+}
+
+/// A form with one button that posts `fields` (and the CSRF token) to `action`. `class`:
+/// the button's look (`""`, `danger`, `link`); `key`: the keyboard key that presses it
+/// (`data-key`, see `ADMIN_JS`), or `""`.
+pub fn button(
+    action: &str,
+    csrf: &str,
+    fields: &[(&str, &str)],
+    label: &str,
+    class: &str,
+    key: &str,
+) -> String {
     let mut f = format!(
         r#"<form method="post" action="{}"><input type="hidden" name="csrf" value="{}">"#,
         esc(action),
@@ -118,8 +658,14 @@ pub fn button(action: &str, csrf: &str, fields: &[(&str, &str)], label: &str) ->
             esc(v)
         ));
     }
+    let key = if key.is_empty() {
+        String::new()
+    } else {
+        format!(r#" data-key="{}""#, esc(key))
+    };
     f.push_str(&format!(
-        r#"<button type="submit">{}</button></form>"#,
+        r#"<button type="submit" class="{}"{key}>{}</button></form>"#,
+        esc(class),
         esc(label)
     ));
     f
@@ -130,6 +676,24 @@ mod tests {
     use super::*;
 
     #[test]
+    fn languages() {
+        use axum::http::{HeaderMap, header};
+        let mut h = HeaderMap::new();
+        assert_eq!(language(&h, None).0.code, "en");
+        h.insert(header::COOKIE, "lang=uk".parse().unwrap());
+        assert_eq!(language(&h, None).0.code, "uk");
+        let (t, c) = language(&h, Some("ru"));
+        assert_eq!(t.code, "ru");
+        assert!(c.unwrap().to_str().unwrap().starts_with("lang=ru; Path=/"));
+        let (t, c) = language(&h, Some("xx"));
+        assert_eq!((t.code, c), ("uk", None));
+        for t in &TEXTS {
+            assert!(t.site.starts_with('/') && t.site.ends_with('/'));
+            assert!(t.log_note.contains("{days}"), "{}", t.code);
+        }
+    }
+
+    #[test]
     fn escaping_and_dates() {
         assert_eq!(
             esc(r#"<a href="x">'&'</a>"#),
@@ -138,9 +702,29 @@ mod tests {
         assert_eq!(when(0), "01.01.1970 00:00");
         assert_eq!(when(1_796_496_000), "05.12.2026 18:40");
         assert_eq!(when(951_782_400), "29.02.2000 00:00");
-        let p = page("<T>", Some("fonts/f.css"), "<p>b</p>");
-        assert!(p.contains("<title>&lt;T&gt;</title>") && p.contains("<p>b</p>"));
+        let p = Page {
+            t: &TEXTS[2],
+            title: "<T>",
+            fonts_css: Some("fonts/f.css"),
+            tab: Some(Tab::Log),
+            admin: true,
+            user: None,
+            here: "/admin/log?e=3",
+            single: false,
+            body: "<p>b</p>",
+            keys: &[("Q", "сайт", "/ru/"), ("B", "x", "press:b")],
+        }
+        .render();
+        assert!(p.contains("<title>&lt;T&gt; · Quasar Radio</title>") && p.contains("<p>b</p>"));
         assert!(!p.contains("<script>"), "no inline scripts");
+        assert!(
+            p.contains(r#"<html lang="ru">"#) && p.contains(r#"href="/admin/log?e=3&lang=en""#)
+        );
+        assert!(p.contains(r#"<a data-menu="2" href="/admin/log" class="cur""#));
+        assert!(p.contains(
+            r#"<a class="back" href="/ru/"><span class="num">Q</span>на сайт</a></nav>"#
+        ));
+        assert!(p.contains(r#"data-k="b""#));
         assert_eq!(
             time(1_796_496_000),
             r#"<time datetime="2026-12-05T18:40:00Z">05.12.2026 18:40 UTC</time>"#
