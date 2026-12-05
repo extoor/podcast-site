@@ -35,7 +35,7 @@ RUN GOOS=$TARGETOS GOARCH=$TARGETARCH CGO_ENABLED=0 XCADDY_SETCAP=0 \
     xcaddy build --output /out/caddy --with "$TRANSFORM_ENCODER"
 
 # --- build -----------------------------------------------------------------------------
-FROM --platform=$BUILDPLATFORM docker.io/library/rust:1.100.0-slim-bookworm AS build
+FROM --platform=$BUILDPLATFORM docker.io/library/rust:1.100.1-slim-bookworm AS build
 ARG TARGETARCH
 # the commit shown on the site as its version (sitegen/build.rs); there is no .git here
 ARG GIT_COMMIT=""
