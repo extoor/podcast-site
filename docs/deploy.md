@@ -1,4 +1,4 @@
-**English** | [Русский](deploy.ru.md)
+**English** | [Українська](deploy.uk.md) | [Русский](deploy.ru.md)
 
 # Deploying to Kubernetes
 

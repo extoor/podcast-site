@@ -5,6 +5,20 @@ MAJOR for incompatible changes to options, the API or the CSS variables, MINOR f
 features, PATCH for fixes. The version lives in one place, `VERSION` in `textplayer.js`;
 CI checks that every change to the file bumps it and that this file has an entry for it.
 
+## 0.12.0
+
+- The window has a night look: dark translucent glass with the page blurred behind it
+  (`backdrop-filter`), light blue labels, yellow values. The option "Window" (`O`, first in
+  the list) switches Grey and Night; the choice is kept in the cookie `tp_look`, the `look`
+  option sets the default (`"grey"`), `--tp-blur` how much it blurs (`6px`). Detached
+  (`D`) the night window is opaque.
+- The part-filled cells of the Bars mode and the envelope stripes of the AY registers are
+  cut with a CSS mask instead of the window's background painted over them (it showed
+  through the translucent night window).
+- The help (`H`) is shorter, a line per key in en, ru and uk (pairs of keys share one: Space
+  and P, H and Shift+H; the list of analyzer modes and the mouse's details are left to
+  Shift+H and the README): it was taller than the screen with the analyzer shown.
+
 ## 0.11.1
 
 - The pattern view of many channels (TurboSound's six, a module's many), drawn in a

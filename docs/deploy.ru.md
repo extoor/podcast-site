@@ -1,4 +1,4 @@
-[English](deploy.md) | **Русский**
+[English](deploy.md) | [Українська](deploy.uk.md) | **Русский**
 
 # Развёртывание в Kubernetes
 

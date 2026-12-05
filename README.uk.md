@@ -1,0 +1,193 @@
+# podcast-site
+
+[English](README.md) | **Українська** | [Русский](README.ru.md)
+
+<p align="center"><picture>
+  <source media="(prefers-color-scheme: light)" srcset="docs/banner.svg">
+  <img src="docs/banner-transparent.svg" alt="COSMIC RADIO" width="900">
+</picture></p>
+
+<p align="center">
+  <a href="https://github.com/extoor/podcast-site/actions/workflows/ci.yml?query=branch%3Amain"><img src="https://github.com/extoor/podcast-site/actions/workflows/ci.yml/badge.svg?branch=main" alt="Перевірки"></a>
+  <a href="https://github.com/extoor/podcast-site/actions/workflows/images.yml?query=branch%3Amain"><img src="https://github.com/extoor/podcast-site/actions/workflows/images.yml/badge.svg?branch=main" alt="Docker-образи"></a>
+  <a href="LICENSE"><img src="https://img.shields.io/badge/license-MIT-blue" alt="Ліцензія: MIT"></a>
+  <img src="https://img.shields.io/badge/Rust-stable-orange?logo=rust" alt="Rust">
+  <img src="https://img.shields.io/badge/protocols-Gopher%20%7C%20HTTPS-8a2be2" alt="Gopher | HTTPS">
+</p>
+
+Невеликий каталог подкастів, доступний одразу двома протоколами: **Gopher** і **HTTP(S)**.
+Каталог будується з теки з MP3-файлами (і трекерними модулями: MOD, XM, S3M, IT):
+один раз скануємо, отримуємо готові меню,
+сторінки й плейлисти M3U8, а сервери їх лише віддають.
+
+- **Веб:** сторінки в ретростилі, намальовані лише текстовими символами (піксельний
+  банер із `█`, рамки із символів псевдографіки, без картинок), аудіоплеєр у стилі DOS
+  просто на сторінці, повне керування з клавіатури.
+- **Gopher:** той самий каталог у вигляді меню з тим самим банером; епізоди й плейлисти
+  (`.m3u`) завантажуються через Gopher. У тексті меню лише символи CP866, тому він
+  правильно показується й у Gopher-браузерах на ZX Spectrum.
+- **Плейлисти:** M3U8 на кожен подкаст, кожну теку й усі епізоди разом — для VLC,
+  foobar2000, mpv та подібних.
+
+## Як це влаштовано
+
+```
+/media/podcasts ──podscan──► build/catalog.json ──sitegen──► build/gopher/**/gophermap ──► gopherd (Gopher)
+   (MP3-файли)        └────► build/playlists/*.m3u8      └──► build/www/**/index.html  ──► Caddy (HTTP/S)
+                                                                                     аудіо й плейлисти ───┘
+```
+
+Одні дані — два виводи. Генератори запускаються за командою або за розкладом, а не на
+кожен запит; сервери лише читають файли.
+
+| Частина | Що робить |
+|-------|------------|
+| [`podscan`](podscan/) | Сканує медіатеку. За одне невелике читання бере з кожного файлу ID3-тег і перший MPEG-фрейм (версія, бітрейт, CBR/VBR, частота, канали, тривалість) — файл повністю не завантажується. Якщо тегів немає, виконавець і назва розбираються з імені файлу. Пише `catalog.json` і плейлисти. |
+| [`podcasts.toml`](podcasts.toml) | Правила, за якими епізоди потрапляють у подкасти (шоу): варіанти написання тегу альбому й префікси імен файлів. |
+| [`sitegen`](sitegen/) | Будує з `catalog.json` меню Gopher і HTML-сторінки. |
+| [`gopherd`](gopherd/) | Gopher-сервер лише для читання (Rust, tokio). |
+| [`caddy/Caddyfile`](caddy/Caddyfile) | Конфіг вебсервера: сторінки, плейлисти, аудіо з Range-запитами (перемотування). |
+| [`web/textplayer`](web/textplayer/) | Аудіоплеєр у стилі DOS; окремий модуль без залежностей, годиться й для інших проєктів. |
+| [`audiocore`](audiocore/) | Звуковий рушій плеєра (Rust → WebAssembly): потоковий MP3 з безшовним відтворенням, трекерні модулі (MOD, XM, S3M, IT, на xmrsplayer) і AY-музика (PT3, зокрема TurboSound); sitegen кладе його на сайт як `player/audiocore.<геш>.wasm`. |
+| [`web/keynav`](web/keynav/) | Навігація сторінками з клавіатури: ↑↓ — вибір, Enter — відкрити або грати, Backspace — назад. |
+
+Терміни: **подкаст** — шоу (наприклад, Zebra), **тека** — каталог у медіатеці (наприклад,
+KissFM). В одній теці можуть лежати епізоди багатьох подкастів.
+
+## Адреси
+
+У вебі й у Gopher шляхи однакові:
+
+| Шлях | Веб | Gopher |
+|------|-----|--------|
+| `/` | головна | кореневе меню |
+| `/podcast/<slug>/` | епізоди подкасту | меню |
+| `/dir/<slug>/` | епізоди теки | меню |
+| `/trackers/…` | те саме для трекерних модулів (MOD, XM, S3M, IT): окремий розділ, перемикач під банером (`MP3 \| TRACKER \| ZX \| LOCAL`) | те саме, посилання в кореневому меню |
+| `/zx/…` | те саме для музики ZX Spectrum (AY: PT3, зокрема TurboSound, PT2, STC) | те саме |
+| `/local/` | тека з комп'ютера відвідувача, грає в браузері (нічого не завантажується; Chrome і Edge її запам'ятовують): [web/localfiles](web/localfiles/) | — |
+| `/ru/…`, `/ua/…` | ті самі сторінки російською й українською (основна версія — англійська; перемикач у куті кожної сторінки; вибір запам'ятовується в cookie) | — |
+| `/playlists/…` | M3U8, завантажується файлом | M3U8 (тип 9) |
+| `/media/<шлях>` | MP3 і модулі (лише `*.mp3`, `*.mod`, `*.xm`, `*.s3m`, `*.it`, `*.pt3`) | те саме (тип 9) |
+| `/modules/<шлях>` | те саме з другої медіатеки — трекерних модулів (`--modules`, типово `/media/trackers`) | те саме (тип 9) |
+| `/ay/<шлях>` | те саме з третьої — музики ZX Spectrum (AY) (`--ay`, типово `/media/ay`) | те саме (тип 9) |
+
+Сторінки, файли плеєра й плейлисти збираються разом із копіями в gzip (`<файл>.gz`); Caddy
+віддає їх як є (`precompressed gzip`), а не стискає кожну відповідь.
+
+## Запуск
+
+Розробка йде в dev-контейнері (`.devcontainer/`, образ Rust): він ставить Caddy і
+публікує на хості порти 7070 (Gopher) і 8080 (HTTP). Медіатеки — монтування rclone на
+хості (`/media/podcasts`, `/media/trackers`, `/media/ay`), у контейнері — лише для читання:
+як налаштувати їх користувацькими юнітами systemd і все оточення — у
+[docs/dev.uk.md](docs/dev.uk.md).
+
+```bash
+# 1. скануємо медіатеку; базова адреса потрапляє в плейлисти
+cargo run --release -p podscan -- --base-url http://<хост>:8080
+
+# 2. будуємо меню й сторінки; хост і порт Gopher потрапляють у кожен рядок меню
+cargo run --release -p sitegen -- --gopher-host <хост> --gopher-port 7070
+
+# 3. сервери
+cargo run --release -p gopherd -- --listen 0.0.0.0:7070
+caddy run --config caddy/Caddyfile --adapter caddyfile
+```
+
+Далі: `http://<хост>:8080/` у браузері й `gopher://<хост>:7070/` у Gopher-клієнті
+(або `curl gopher://<хост>:7070/1/`). Параметри кожної програми — через `--help`.
+
+У продакшені Caddy бере з оточення `SITE_ADDRESS` (домен; сертифікат він отримає сам),
+`BUILD_DIR`, `MEDIA_DIR`, `MODULES_DIR` і `AY_DIR`.
+
+## Образи контейнерів
+
+У продакшені все працює в Kubernetes (dev-сервер — лише для розробки).
+`docker/Dockerfile` збирає три образи, кожен під `linux/amd64` і `linux/arm64` з одним тегом:
+
+| Ціль | Що це | Як запускається |
+|------|---------|-----------------|
+| `generator` | `sitegen --scan`: просканувати медіатеку й зібрати сайт однією командою | CronJob |
+| `gopherd` | Gopher-сервер | Deployment |
+| `web` | Caddy з `caddy/Caddyfile`, звичайний HTTP на 8080 (TLS — на Ingress) | Deployment |
+
+```bash
+docker buildx build --pull --platform linux/amd64,linux/arm64 -f docker/Dockerfile \
+  --target gopherd -t <registry>/podcast-site/gopherd:<tag> --push .
+```
+
+Усі образи rootless: працюють від UID/GID 65532 (числом — щоб `runAsNonRoot` у Kubernetes
+міг це перевірити), без capabilities і без запису в кореневу ФС. Образ `web` бере останній
+Caddy 2.x на момент збирання (`caddy:2-builder-alpine` і `caddy:2-alpine` з `--pull`), зібраний
+із плагіном [transform-encoder](https://github.com/caddyserver/transform-encoder) для журналу
+доступу, — його треба регулярно перезбирати.
+
+Бінарники Rust крос-компілюються на рідній архітектурі машини збирання в статичні
+musl-файли (лінкує `rust-lld` з тулчейну Rust; усі залежності на чистому Rust) — без
+емуляції й без C-тулчейну. Наші образи — `distroless/static:nonroot`: без shell, не від root,
+кілька мегабайтів. Генератор налаштовується змінними `PODCAST_BASE_URL`, `GOPHER_HOST`,
+`GOPHER_PORT`; `gopherd --check <адреса>` — перевірка живості.
+
+## Kubernetes
+
+Усе розгортає Helm-чарт `deploy/helm/podcast-site`: генератор (CronJob), Caddy за Traefik із
+сертифікатом cert-manager, gopherd на своїй адресі (Multus) і аудіо через rclone CSI-драйвер —
+усе без root, Pod Security «restricted». Ставиться через Helm або ArgoCD.
+
+- Покроково (значення поза git, Secret для rclone, встановлення, мережа, оновлення, ArgoCD):
+  [docs/deploy.uk.md](docs/deploy.uk.md).
+- Якщо щось не працює: [docs/troubleshooting.uk.md](docs/troubleshooting.uk.md).
+
+## Безперервна інтеграція
+
+GitHub Actions (`.github/workflows/`):
+
+- `ci.yml` на кожен push і pull request: `cargo fmt`, `clippy -D warnings`, тести,
+  `cargo audit`, `cargo deny`, вбудовувані JS-модулі, `Caddyfile` з останнім Caddy і
+  gitleaks по всій історії (у публічному репозиторії не має бути секретів) і Helm-чарт
+  (`helm lint`, kubeconform зі схемами cert-manager і Traefik).
+- `images.yml`: три образи під amd64 + arm64 у `ghcr.io/<owner>/<repo>/{generator,gopherd,web}`
+  з `main` і тегів `v*` (для pull request — лише збирання); раз на тиждень образи
+  перезбираються з останнім Caddy і свіжими базовими образами. Push у `main`, де змінилися
+  лише документація, чарт або `deploy/`, образи не збирає — робочий сайт не зачіпається.
+  Останній коміт, що змінював вихідний код образів, передається як `GIT_COMMIT` і слугує версією
+  сайту: `rev <короткий геш>` унизу кожної сторінки (посилання
+  на коміт) і в кореневому меню Gopher. Локальне збирання бере його з git (`-dirty` за
+  незакомічених змін). Під ним — час збирання каталогу (`ДД.ММ.РРРР ГГ:ХХ`) у часовому
+  поясі відвідувача (без JS — в UTC).
+- Dependabot оновлює actions, crates і базові образи.
+
+## Безпека
+
+- `gopherd` перевіряє кожен селектор до звернення до диска (жодних `..`, прихованих
+  файлів, абсолютних шляхів, NUL і керівних байтів), розв'язує шлях разом із симлінками
+  й віддає файл, лише якщо він усередині свого кореня. Довжина запиту, тайм-аути на читання й
+  запис і кількість з'єднань обмежені. Сервер лише читає файли. Атаки покрито
+  інтеграційними тестами (`gopherd/tests/server.rs`).
+- Caddy віддає з медіатеки лише MP3 і трекерні модулі (модулі — завжди як
+  `application/octet-stream`, не за вмістом), надсилає Content Security Policy, яка
+  дозволяє лише файли самого сайту (шрифти теж: без CDN) і вбудований код сторінок, і
+  працює з
+  вимкненим адмін-API. Адреса відвідувача (`X-Real-IP`, `X-Forwarded-For`) приймається лише
+  від довірених проксі (`TRUSTED_PROXIES`, у чарті `web.trustedProxies`, типово
+  `private_ranges`) і стоїть першою в рядку журналу доступу. Журнал — у форматі Combined (як в Apache
+  і nginx).
+- У перевірок свої адреси, доступні лише з Kubernetes: Caddy відповідає на `GET /health`
+  на порту 8081, якого немає ні в Service, ні в Ingress (200, коли сайт зібрано, до того 503);
+  gopherd відповідає на селектор `/health` (кореневим меню) лише з loopback пода, звідки
+  приходять його exec-проби, для решти це неіснуючий шлях. Перевірки не журналюються;
+  `web.logProbes` і `gopher.logProbes` у чарті це вмикають.
+- Усе, що береться з тегів та імен файлів, у HTML екранується, а в меню Gopher
+  очищується від табуляцій і переведень рядка.
+- Без `unsafe`; `cargo audit` і `cargo deny` — перед кожним комітом.
+
+## Стан
+
+Працює: сканування, плейлисти, меню й сервер Gopher, HTML-сторінки, плеєр, Caddy
+у розробці, multi-arch rootless-образи в GHCR, Helm-чарт. Сайт працює в Kubernetes:
+веб через HTTPS і Gopher на порту 70 власної адреси.
+
+## Ліцензія
+
+[MIT](LICENSE).
