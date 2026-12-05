@@ -1,4 +1,4 @@
-**English** | [Русский](dev.ru.md)
+**English** | [Українська](dev.uk.md) | [Русский](dev.ru.md)
 
 # The development environment
 

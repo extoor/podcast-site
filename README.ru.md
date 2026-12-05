@@ -1,6 +1,6 @@
 # podcast-site
 
-[English](README.md) | **Русский**
+[English](README.md) | [Українська](README.uk.md) | **Русский**
 
 <p align="center"><picture>
   <source media="(prefers-color-scheme: light)" srcset="docs/banner.svg">
@@ -71,9 +71,6 @@ KissFM). В одной папке могут лежать эпизоды мно�
 | `/media/<путь>` | MP3 и модули (только `*.mp3`, `*.mod`, `*.xm`, `*.s3m`, `*.it`, `*.pt3`) | то же (тип 9) |
 | `/modules/<путь>` | то же из второй медиатеки — трекерных модулей (`--modules`, по умолчанию `/media/trackers`) | то же (тип 9) |
 | `/ay/<путь>` | то же из третьей — музыки ZX Spectrum (AY) (`--ay`, по умолчанию `/media/ay`) | то же (тип 9) |
-
-Страницы, файлы плеера и плейлисты собираются вместе с копиями в gzip (`<файл>.gz`); Caddy
-отдаёт их как есть (`precompressed gzip`), а не сжимает каждый ответ.
 
 Страницы, файлы плеера и плейлисты собираются вместе с копиями в gzip (`<файл>.gz`); Caddy
 отдаёт их как есть (`precompressed gzip`), а не сжимает каждый ответ.

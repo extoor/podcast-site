@@ -1,6 +1,6 @@
 # podcast-site
 
-**English** | [Русский](README.ru.md)
+**English** | [Українська](README.uk.md) | [Русский](README.ru.md)
 
 <p align="center"><picture>
   <source media="(prefers-color-scheme: light)" srcset="docs/banner.svg">
@@ -71,10 +71,6 @@ The web and Gopher use the same paths:
 | `/media/<path>` | MP3 and modules (only `*.mp3`, `*.mod`, `*.xm`, `*.s3m`, `*.it`, `*.pt3`) | the same (type 9) |
 | `/modules/<path>` | the same from the second library, the tracker modules (`--modules`, default `/media/trackers`) | the same (type 9) |
 | `/ay/<path>` | the same from the third, ZX Spectrum (AY) music (`--ay`, default `/media/ay`) | the same (type 9) |
-
-The pages, the player's files and the playlists are built with gzip copies next to them
-(`<file>.gz`); Caddy sends those as they are (`precompressed gzip`) instead of compressing
-every response.
 
 The pages, the player's files and the playlists are built with gzip copies next to them
 (`<file>.gz`); Caddy sends those as they are (`precompressed gzip`) instead of compressing

@@ -1,4 +1,4 @@
-[English](troubleshooting.md) | **Русский**
+[English](troubleshooting.md) | [Українська](troubleshooting.uk.md) | **Русский**
 
 # Если не работает: что проверить
 
@@ -44,6 +44,9 @@ kubectl -n podcasts logs -f job/podcast-site-build-now
 В конце лога — строка `Готово: … страниц HTML …`. Версию собранного сайта видно внизу
 страницы (`rev <коммит>`) и в корневом меню Gopher (`Версия:`): если там старый коммит — образ
 не обновился (`rollout restart` и пересборка, см. «Обновление» в [deploy.ru.md](deploy.ru.md)).
+
+Законченный Job генератора удаляется через `generator.ttlSecondsAfterFinished` (по умолчанию
+сутки): лог неудачного запуска нужно успеть посмотреть за это время.
 
 ## rclone (аудио)
 

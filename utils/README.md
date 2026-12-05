@@ -1,6 +1,6 @@
 # utils
 
-**English** | [Русский](README.ru.md)
+**English** | [Українська](README.uk.md) | [Русский](README.ru.md)
 
 Small helper scripts for the project. They are not part of the site build.
 

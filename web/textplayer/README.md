@@ -1,6 +1,6 @@
 # textplayer
 
-**English** | [Русский](README.ru.md)
+**English** | [Українська](README.uk.md) | [Русский](README.ru.md)
 
 A DOS-style text-mode audio player for plain links to audio files. The window appears
 centered over the page and is drawn entirely with characters: `╔═╗` frames, `█░` bars.
