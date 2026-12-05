@@ -31,7 +31,7 @@ if (built.status !== 0) process.exit(built.status || 1);
 const wasm = path.join(root, "target/wasm32-unknown-unknown/release/audiocore.wasm");
 
 // what the player plays (textplayer.js: MP3, FLAC, WAV and the engine's modules)
-const PLAYABLE = /\.(mp3|flac|wav|mod|xm|s3m|it|pt3|ts|pt2|pt1|stc|stp|st3|sqt|asc|tfc|vgm|vgz|mid|midi|kar)$/i;
+const PLAYABLE = /\.(mp3|flac|wav|mod|xm|s3m|it|pt3|ts|pt2|pt1|stc|stp|st3|sqt|asc|tfc|saa|vgm|vgz|mid|midi|kar)$/i;
 const TYPES = { html: "text/html; charset=utf-8", js: "text/javascript", wasm: "application/wasm", mp3: "audio/mpeg",
   css: "text/css", woff2: "font/woff2", ttf: "font/ttf" };
 const fontsDir = path.join(root, "sitegen/fonts");

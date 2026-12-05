@@ -90,15 +90,15 @@
 
 # An audio library at {args[0]} (read-only mount). Only audio: a library may hold other
 # files (there is an index.html), and HTML served from our origin could run scripts.
-# MP3, tracker modules (MOD, XM, S3M, IT), AY music (PT3, PT2, PT1, STC, STP, ST3, SQT, ASC) and
-# TurboFM (TFC); path matching
+# MP3, tracker modules (MOD, XM, S3M, IT), AY music (PT3, PT2, PT1, STC, STP, ST3, SQT, ASC),
+# TurboFM (TFC) and E-Tracker (SAA); path matching
 # ignores case.
 (audio_library) {
-	@not_audio not path *.mp3 *.mod *.xm *.s3m *.it *.pt3 *.ts *.pt2 *.pt1 *.stc *.stp *.st3 *.sqt *.asc *.tfc
+	@not_audio not path *.mp3 *.mod *.xm *.s3m *.it *.pt3 *.ts *.pt2 *.pt1 *.stc *.stp *.st3 *.sqt *.asc *.tfc *.saa
 	error @not_audio 404
 	# no built-in type for modules: without one the type would be sniffed from the
 	# contents, and a "module" holding HTML would become a page of this site
-	@module path *.mod *.xm *.s3m *.it *.pt3 *.ts *.pt2 *.pt1 *.stc *.stp *.st3 *.sqt *.asc *.tfc
+	@module path *.mod *.xm *.s3m *.it *.pt3 *.ts *.pt2 *.pt1 *.stc *.stp *.st3 *.sqt *.asc *.tfc *.saa
 	header @module Content-Type application/octet-stream
 	# Audio hardly ever changes under its name: kept a day without asking, then checked
 	# against its ETag (a reload checks at once); an explicit lifetime, or browsers guess

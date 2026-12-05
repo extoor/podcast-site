@@ -21,7 +21,7 @@
   const VERSION = "0.4.0";
 
   // what the player plays
-  const PLAYABLE = /\.(mp3|flac|wav|mod|xm|s3m|it|pt3|ts|pt2|pt1|stc|stp|st3|sqt|asc|tfc|vgm|vgz|mid|midi|kar)$/i;
+  const PLAYABLE = /\.(mp3|flac|wav|mod|xm|s3m|it|pt3|ts|pt2|pt1|stc|stp|st3|sqt|asc|tfc|saa|vgm|vgz|mid|midi|kar)$/i;
 
   // --- the remembered folder (IndexedDB keeps a directory handle) -------------------
   const DB = "localfiles", STORE = "folders", KEY = "folder";
@@ -87,6 +87,7 @@
     const MODULE = /\.(mod|xm|s3m|it)$/i;
     const AY = /\.(pt3|ts|pt2|pt1|stc|stp|st3|sqt|asc)$/i;
     const TFC = /\.tfc$/i;                 // TurboFM: two YM2203
+    const SAA = /\.saa$/i;                 // E-Tracker: the SAM Coupé's SAA1099
     // modules are small: read whole up to this (an MP3 only its head and tail)
     const MODULE_MAX = 8 << 20;
     const ascii = (b, from, to) => {
@@ -231,6 +232,7 @@
         const s = ascii(b, 34, b[10] | (b[11] << 8)).split("\u0000");
         return { title: text8(b, 34, 34 + s[0].length), artist: text8(b, 35 + s[0].length, 35 + s[0].length + (s[1] || "").length), format: "TFC", channels: 6 };
       }
+      if (ext === "saa") return { format: "SAA", channels: 6 };
       if (ext === "pt2") return { title: text8(b, 101, 131), format: "PT2", channels: 3 };
       if (ext === "stc") return { format: "STC", channels: 3 };
       if (ext === "stp") return { title: ascii(b, 10, 38) === "KSA SOFTWARE COMPILATION OF " ? text8(b, 38, 63) : "", format: "STP", channels: 3 };
@@ -257,7 +259,7 @@
           if (!w) w = (await globalThis.WebAssembly.instantiate(await (await globalThis.fetch(engine.wasm)).arrayBuffer(), {})).instance.exports;
           const ext = name.split(".").pop().toLowerCase();
           w.ay_machine(0);
-          w.ay_format({ pt2: 1, stc: 2, stp: 3, st3: 4, pt1: 5, sqt: 6, asc: 7 }[ext] || 0);
+          w.ay_format({ pt2: 1, stc: 2, stp: 3, st3: 4, pt1: 5, sqt: 6, asc: 7, saa: 8 }[ext] || 0);
           // the address first: asking for it may grow the memory (a new buffer)
           const at = w.input_buffer(bytes.length);
           new Uint8Array(w.memory.buffer, at, bytes.length).set(bytes);
@@ -282,7 +284,8 @@
         column: f === "PT3 TS" ? "TS" : f,
         format: f === "PT3 TS" ? `PT3 TurboSound (2 AY)  ${info.channels} channels`
           : AY.test(file.name) ? `${f} (AY)  ${info.channels} channels`
-            : TFC.test(file.name) ? `TFC TurboFM (2 YM2203)  ${info.channels} channels` : `${f} module  ${info.channels} channels`,
+            : TFC.test(file.name) ? `TFC TurboFM (2 YM2203)  ${info.channels} channels`
+            : SAA.test(file.name) ? `E-Tracker (SAA1099)  ${info.channels} channels` : `${f} module  ${info.channels} channels`,
       });
     }
     // FLAC: STREAMINFO (rate, bits, channels, length) and the Vorbis comment (tags), the
@@ -439,7 +442,7 @@
       if (/\.wav$/i.test(file.name)) return readWav(file);
       if (/\.vg[mz]$/i.test(file.name)) return readVgm(file);
       if (/\.(mid|midi|kar)$/i.test(file.name)) return readMidi(file, length);
-      return MODULE.test(file.name) || AY.test(file.name) || TFC.test(file.name) ? readModule(file, length) : readMp3(file);
+      return MODULE.test(file.name) || AY.test(file.name) || TFC.test(file.name) || SAA.test(file.name) ? readModule(file, length) : readMp3(file);
     }
     return { read };
   }

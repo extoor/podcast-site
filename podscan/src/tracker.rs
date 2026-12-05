@@ -15,12 +15,14 @@ pub const MAX_SIZE: u64 = 64 << 20;
 /// Extensions of the module formats (lowercase).
 pub const EXT: &[&str] = &[
     "mod", "xm", "s3m", "it", "pt3", "ts", "pt2", "stc", "stp", "st3", "pt1", "sqt", "asc", "tfc",
+    "saa",
 ];
 
-/// ZX Spectrum music among them (AY, and TurboFM's TFC): the site's ZX section.
+/// ZX Spectrum music among them (AY, TurboFM's TFC, and the SAM Coupé's E-Tracker on
+/// the SAA1099): the site's ZX section.
 /// (`.ts`: PT3 TurboSound files are often named so.)
 pub const ZX_EXT: &[&str] = &[
-    "pt3", "ts", "pt2", "stc", "stp", "st3", "pt1", "sqt", "asc", "tfc",
+    "pt3", "ts", "pt2", "stc", "stp", "st3", "pt1", "sqt", "asc", "tfc", "saa",
 ];
 
 pub fn is_zx(name: &str) -> bool {
@@ -57,6 +59,9 @@ pub fn probe(bytes: &[u8], name: &str) -> Option<Probe> {
         .extension()
         .and_then(|e| e.to_str())
         .unwrap_or("");
+    if ext.eq_ignore_ascii_case("saa") || audiocore::etracker::signed(bytes) {
+        return etracker(bytes);
+    }
     if let Some(f) = audiocore::ay::Format::from_extension(ext)
         && f != audiocore::ay::Format::Pt3
     {
@@ -126,6 +131,24 @@ fn tfc(bytes: &[u8]) -> Option<Probe> {
         duration_secs: (secs >= 0.5).then(|| secs.round() as u64),
         info: ModuleInfo {
             format: "TFC".to_owned(),
+            channels: 6,
+        },
+    })
+}
+
+/// E-Tracker music (the SAM Coupé's SAA1099, six channels): no name in the module, the
+/// length of one pass.
+fn etracker(bytes: &[u8]) -> Option<Probe> {
+    let song = audiocore::etracker::Song::parse(bytes)?;
+    #[allow(clippy::cast_precision_loss)] // hours at most
+    let secs = song.frames() as f64 / audiocore::etracker::FRAME_RATE;
+    Some(Probe {
+        name: String::new(),
+        author: None,
+        #[allow(clippy::cast_possible_truncation, clippy::cast_sign_loss)] // a few hours at most
+        duration_secs: (secs >= 0.5).then(|| secs.round() as u64),
+        info: ModuleInfo {
+            format: "SAA".to_owned(),
             channels: 6,
         },
     })

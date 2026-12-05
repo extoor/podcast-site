@@ -7,6 +7,8 @@ and that this file starts with it.
 
 ## 0.4.0
 
+- E-Tracker music of the SAM Coupé (`.saa`): in the list, played by the engine; the length
+  from the engine.
 - TurboFM music (`.tfc`): in the list, played by the engine; the name and the author from
   its header, the length from the engine.
 - PT1, STP, ST3, SQT and ASC files are listed (the list of playable files had only the
