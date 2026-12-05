@@ -6,23 +6,10 @@ A DOS-style text-mode audio player for plain links to audio files. The window ap
 centered over the page and is drawn entirely with characters: `╔═╗` frames, `█░` bars.
 One file, no dependencies; it adds its own styles.
 
-```
-╔═══════════════════════ Browser Player v0.3.0 ════════════════════════╗
-║ File:    mordax-bastards-zebra-2015-04-04-podkasty-04.04.15-kissfm.… ║
-╟──────────────────────────────────────────────────────────────────────╢
-║ Title:   ZEBRA                                                       ║
-║ Artist:  MORDAX Bastards                                             ║
-║ Podcast: Zebra                                                       ║
-║ Date:    04.04.2015    Track: 1/25      Size: 86 MB                  ║
-╟──────────────────────────────────────────────────────────────────────╢
-║ Codec:   MPEG-1 Layer III  192 kbps CBR  44.1 kHz  Stereo            ║
-║ Decoder: Chrome   Buf: █████████████ 02:19  Vol: █████████████   0dB ║
-╟──────────────────────────────────────────────────────────────────────╢
-║ ► 00:02 ░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░ 59:59 ║
-╟──────────────────────────────────────────────────────────────────────╢
-║ Spc:next | P:prev | ←→↑↓:seek | S:pause | +-:vol | O:opts | H:help   ║
-╚══════════════════════════════════════════════════════════════════════╝
-```
+<p align="center"><img src="player.svg" alt="Browser Player" width="640"></p>
+
+The picture is drawn by [`utils/player-svg.py`](../../utils/README.md#player-svgpy-the-player-as-svg) from
+[`player.txt`](player.txt), with the version from `textplayer.js`; CI fails when it is out of date.
 
 ## Usage
 
@@ -99,6 +86,8 @@ beforehand (in podcast-site this is done by `podscan`, module `mpeg.rs`).
 | `artwork`      | `""`                    | image URL shown with the track in the system's "now playing" |
 | `fullscreen`   | `true`                  | on a touch screen (phone, tablet): the first track opens the player full screen, turned sideways where the browser can |
 | `fullscreenCookie` | `"tp_fullscreen"`   | cookie that keeps the choice made in the options; it wins over `fullscreen` |
+| `look`         | `"grey"`                | the window: `"grey"` (the DOS window) or `"night"` (dark glass, the page blurred behind it) |
+| `lookCookie`   | `"tp_look"`             | cookie that keeps the choice made in the options (`O`); it wins over `look` |
 
 `attach` returns `{ open(index), close(), audio, setLinks(links) }`, or `null` if there are
 no links. `setLinks` gives the player another list (a selector or an array of links; a page
@@ -213,7 +202,7 @@ touch screen the `[↗]` in the top border is this button, as a phone can't deta
 keeps the player open), `Shift+H` — in the same
 place, what the analyzer's current mode shows (its own text for each mode; it follows a
 change of mode), `O` — the options in its
-  place: gapless playback, the analyzer and its theme (`↑↓` pick, `←→` / Space / Enter
+  place: the window (Grey or Night), gapless playback, the analyzer and its theme (`↑↓` pick, `←→` / Space / Enter
   change; each choice is kept in a cookie), `Esc` or
   Backspace — close (with the help open: close the help). Keys are matched by `e.code`, so they
   work in any keyboard layout.
@@ -231,7 +220,10 @@ browser cannot jump to a position in the file.
 
 ## Styling
 
-Colors and font are set with CSS variables on `:root` or `.tp-overlay`:
+Colors and font are set with CSS variables on `:root` or `.tp-overlay`. They are the
+colors of the grey window; the night one (`look: "night"`, the option "Window") has its own,
+set on `.tp-overlay.tp-night`: a translucent dark window (`backdrop-filter: blur`), light
+blue labels, yellow values, a light grey frame.
 
 | variable          | default      | |
 |-------------------|--------------|-|
@@ -241,6 +233,7 @@ Colors and font are set with CSS variables on `:root` or `.tp-overlay`:
 | `--tp-frame`      | `#fff`       | frames |
 | `--tp-title-bg`, `--tp-title` | `#fff`, `#555` | title |
 | `--tp-help`       | `#000`       | key help |
+| `--tp-blur`       | `6px`        | how much the night window blurs the page behind it |
 | `--tp-backdrop`   | `rgb(0 0 0 / .55)` | page dimming |
 | `--tp-screen`     | `#000`              | around the window full screen and on a touch screen |
 | `--tp-font`       | `"DejaVu Sans Mono", Menlo, Consolas, "Liberation Mono", monospace` | font |

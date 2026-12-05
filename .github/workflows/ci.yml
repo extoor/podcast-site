@@ -109,6 +109,10 @@ jobs:
             fi
             echo "$m $new"
           done
+      # the player's picture in its README carries the version in its title: redrawn
+      # (utils/player-svg.py) whenever the version changes
+      - name: textplayer picture is up to date
+        run: python3 utils/player-svg.py --check
       - name: JavaScript modules parse and can be inlined
         run: |
           for f in web/*/*.js; do
