@@ -10,7 +10,7 @@
  * file's start; after a seek `at`, the seconds it plays from), decoded as the bytes
  * come, or a tracker
  * module, `kind: "mod"` (MOD,
- * XM, S3M, IT, and AY music: PT3, TurboSound too, PT2, STC, STP, ST3, PT1, SQT and ASC (`format` 1, 2, 3, 4, 5, 6, 7, from the
+ * XM, S3M, IT, TFC (TurboFM), and AY music: PT3, TurboSound too, PT2, STC, STP, ST3, PT1, SQT and ASC (`format` 1, 2, 3, 4, 5, 6, 7, from the
  * file's name), as on the machine `machine`, 0
  * Pentagon or 1 Spectrum 128; loaded once the whole file is in, rendered at the
  * context's rate, seeks within the stream).
@@ -164,7 +164,7 @@ class TextPlayerProcessor extends AudioWorkletProcessor {
       return;
     }
     st.h = h;
-    // the rate it renders at: the context's, but FLAC's own (resampled below, as MP3)
+    // the rate it renders at: the context's, but FLAC's and TFC's own (resampled below, as MP3)
     st.rate = w.mod_rate ? w.mod_rate(h, sampleRate) : sampleRate;
     st.told = true;
     this.port.postMessage({

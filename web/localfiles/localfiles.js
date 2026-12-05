@@ -21,7 +21,7 @@
   const VERSION = "0.4.0";
 
   // what the player plays
-  const PLAYABLE = /\.(mp3|flac|wav|mod|xm|s3m|it|pt3|ts|pt2|stc|vgm|vgz|mid|midi|kar)$/i;
+  const PLAYABLE = /\.(mp3|flac|wav|mod|xm|s3m|it|pt3|ts|pt2|pt1|stc|stp|st3|sqt|asc|tfc|vgm|vgz|mid|midi|kar)$/i;
 
   // --- the remembered folder (IndexedDB keeps a directory handle) -------------------
   const DB = "localfiles", STORE = "folders", KEY = "folder";
@@ -86,6 +86,7 @@
   function scanner() {
     const MODULE = /\.(mod|xm|s3m|it)$/i;
     const AY = /\.(pt3|ts|pt2|pt1|stc|stp|st3|sqt|asc)$/i;
+    const TFC = /\.tfc$/i;                 // TurboFM: two YM2203
     // modules are small: read whole up to this (an MP3 only its head and tail)
     const MODULE_MAX = 8 << 20;
     const ascii = (b, from, to) => {
@@ -225,6 +226,11 @@
         const chips = ts === "03TS" ? 3 : turbo ? 2 : 1;
         return { title: text8(b, 0x1e, 0x3e), artist: text8(b, 0x42, 0x62), format: turbo ? "PT3 TS" : "PT3", channels: 3 * chips };
       }
+      if (ascii(b, 0, 9) === "TFMcom1.1") {
+        // NUL-terminated strings after the head, up to the first channel's stream: title, author
+        const s = ascii(b, 34, b[10] | (b[11] << 8)).split("\u0000");
+        return { title: text8(b, 34, 34 + s[0].length), artist: text8(b, 35 + s[0].length, 35 + s[0].length + (s[1] || "").length), format: "TFC", channels: 6 };
+      }
       if (ext === "pt2") return { title: text8(b, 101, 131), format: "PT2", channels: 3 };
       if (ext === "stc") return { format: "STC", channels: 3 };
       if (ext === "stp") return { title: ascii(b, 10, 38) === "KSA SOFTWARE COMPILATION OF " ? text8(b, 38, 63) : "", format: "STP", channels: 3 };
@@ -275,7 +281,8 @@
         secs,
         column: f === "PT3 TS" ? "TS" : f,
         format: f === "PT3 TS" ? `PT3 TurboSound (2 AY)  ${info.channels} channels`
-          : AY.test(file.name) ? `${f} (AY)  ${info.channels} channels` : `${f} module  ${info.channels} channels`,
+          : AY.test(file.name) ? `${f} (AY)  ${info.channels} channels`
+            : TFC.test(file.name) ? `TFC TurboFM (2 YM2203)  ${info.channels} channels` : `${f} module  ${info.channels} channels`,
       });
     }
     // FLAC: STREAMINFO (rate, bits, channels, length) and the Vorbis comment (tags), the
@@ -432,7 +439,7 @@
       if (/\.wav$/i.test(file.name)) return readWav(file);
       if (/\.vg[mz]$/i.test(file.name)) return readVgm(file);
       if (/\.(mid|midi|kar)$/i.test(file.name)) return readMidi(file, length);
-      return MODULE.test(file.name) || AY.test(file.name) ? readModule(file, length) : readMp3(file);
+      return MODULE.test(file.name) || AY.test(file.name) || TFC.test(file.name) ? readModule(file, length) : readMp3(file);
     }
     return { read };
   }

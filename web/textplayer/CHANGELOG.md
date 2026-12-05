@@ -7,6 +7,8 @@ CI checks that every change to the file bumps it and that this file has an entry
 
 ## 0.13.0
 
+- TurboFM music (`.tfc`, two YM2203) through the engine, the file whole as AY music, the
+  analyzer's views those of MP3; the name and the author from its header.
 - The night look gives way to six dark neon looks (option "Window", `look`, cookie
   `tp_look`): Synthwave, Cyberpunk, Acid, Sunset, Midnight and Black edge, each a tint over
   translucent dark glass (the page blurred behind, `--tp-blur` `6px`, the page around dimmed less), the frame and the

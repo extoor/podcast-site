@@ -14,12 +14,14 @@ pub const MAX_SIZE: u64 = 64 << 20;
 
 /// Extensions of the module formats (lowercase).
 pub const EXT: &[&str] = &[
-    "mod", "xm", "s3m", "it", "pt3", "ts", "pt2", "stc", "stp", "st3", "pt1", "sqt", "asc",
+    "mod", "xm", "s3m", "it", "pt3", "ts", "pt2", "stc", "stp", "st3", "pt1", "sqt", "asc", "tfc",
 ];
 
-/// ZX Spectrum (AY) music among them: the site's ZX section.
+/// ZX Spectrum music among them (AY, and TurboFM's TFC): the site's ZX section.
 /// (`.ts`: PT3 TurboSound files are often named so.)
-pub const ZX_EXT: &[&str] = &["pt3", "ts", "pt2", "stc", "stp", "st3", "pt1", "sqt", "asc"];
+pub const ZX_EXT: &[&str] = &[
+    "pt3", "ts", "pt2", "stc", "stp", "st3", "pt1", "sqt", "asc", "tfc",
+];
 
 pub fn is_zx(name: &str) -> bool {
     std::path::Path::new(name)
@@ -48,7 +50,7 @@ pub struct Probe {
 /// Reads a module from its bytes (`name`: the file's, whose extension tells the AY
 /// formats that don't say what they are); `None` if it is not one the player can play.
 pub fn probe(bytes: &[u8], name: &str) -> Option<Probe> {
-    if let Some(p) = pt3(bytes) {
+    if let Some(p) = pt3(bytes).or_else(|| tfc(bytes)) {
         return Some(p);
     }
     let ext = std::path::Path::new(name)
@@ -106,6 +108,25 @@ fn pt3(bytes: &[u8]) -> Option<Probe> {
         info: ModuleInfo {
             format: if chips > 1 { "PT3 TS" } else { "PT3" }.to_owned(),
             channels: u32::try_from(3 * chips).unwrap_or(3),
+        },
+    })
+}
+
+/// TurboFM music (TFC: two YM2203, six FM channels): name and author from its header,
+/// the length of one pass.
+fn tfc(bytes: &[u8]) -> Option<Probe> {
+    let song = audiocore::tfc::Song::parse(bytes)?;
+    let (name, author) = audiocore::tfc::title_author(bytes);
+    #[allow(clippy::cast_precision_loss)] // hours at most
+    let secs = song.frames() as f64 / 50.0;
+    Some(Probe {
+        name,
+        author: Some(author).filter(|a| !a.is_empty()),
+        #[allow(clippy::cast_possible_truncation, clippy::cast_sign_loss)] // a few hours at most
+        duration_secs: (secs >= 0.5).then(|| secs.round() as u64),
+        info: ModuleInfo {
+            format: "TFC".to_owned(),
+            channels: 6,
         },
     })
 }

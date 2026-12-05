@@ -7,6 +7,10 @@ and that this file starts with it.
 
 ## 0.4.0
 
+- TurboFM music (`.tfc`): in the list, played by the engine; the name and the author from
+  its header, the length from the engine.
+- PT1, STP, ST3, SQT and ASC files are listed (the list of playable files had only the
+  older formats: such files did not show).
 - ASC Sound Master (`.asc`): in the list, played by the engine; the name and the author
   of a KSA compilation from its header, the length from the engine.
 - SQ-Tracker (`.sqt`, TurboSound too): in the list, played by the engine; the length
