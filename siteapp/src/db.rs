@@ -62,10 +62,40 @@ CREATE TABLE sections (
     def         TEXT NOT NULL
 );
 ",
+    "
+-- passkeys (WebAuthn), added to an account after a Google sign-in. The user handle the
+-- authenticators keep: random, made with the first passkey (never the e-mail).
+ALTER TABLE users ADD COLUMN webauthn_id BLOB;
+CREATE UNIQUE INDEX users_webauthn ON users(webauthn_id) WHERE webauthn_id IS NOT NULL;
+CREATE TABLE passkeys (
+    id          INTEGER PRIMARY KEY,
+    user_id     INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    cred_id     BLOB NOT NULL UNIQUE,
+    -- DER SubjectPublicKeyInfo and its COSE algorithm (-7 ES256, -8 EdDSA, -257 RS256)
+    public_key  BLOB NOT NULL,
+    alg         INTEGER NOT NULL,
+    sign_count  INTEGER NOT NULL DEFAULT 0,
+    name        TEXT NOT NULL DEFAULT '',
+    created     INTEGER NOT NULL,
+    last_used   INTEGER NOT NULL DEFAULT 0
+);
+CREATE INDEX passkeys_user ON passkeys(user_id);
+-- a ceremony under way: the challenge, by the id in the browser's cookie; user_id: whose
+-- passkey is being added (none: a sign-in)
+CREATE TABLE challenges (
+    id          TEXT PRIMARY KEY,
+    challenge   TEXT NOT NULL,
+    user_id     INTEGER REFERENCES users(id) ON DELETE CASCADE,
+    expires     INTEGER NOT NULL
+);
+",
 ];
 
 /// Sign-ins under way at most (each lives ten minutes).
 const MAX_LOGINS: i64 = 10_000;
+
+/// Passkeys a user may have.
+pub const MAX_PASSKEYS: i64 = 10;
 
 /// The sign-in log keeps this many entries at most (failed sign-ins can be made by anyone)
 /// and none older than `LOG_DAYS`.
@@ -175,6 +205,37 @@ pub struct Session {
     pub user: User,
     pub csrf: String,
 }
+
+/// A passkey of a user.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Passkey {
+    pub id: i64,
+    pub user_id: i64,
+    pub cred_id: Vec<u8>,
+    pub public_key: Vec<u8>,
+    pub alg: i64,
+    pub sign_count: u32,
+    pub name: String,
+    pub created: i64,
+    pub last_used: i64,
+}
+
+fn passkey_row(r: &rusqlite::Row) -> rusqlite::Result<Passkey> {
+    Ok(Passkey {
+        id: r.get(0)?,
+        user_id: r.get(1)?,
+        cred_id: r.get(2)?,
+        public_key: r.get(3)?,
+        alg: r.get(4)?,
+        sign_count: r.get(5)?,
+        name: r.get(6)?,
+        created: r.get(7)?,
+        last_used: r.get(8)?,
+    })
+}
+
+const PASSKEY_COLS: &str =
+    "p.id, p.user_id, p.cred_id, p.public_key, p.alg, p.sign_count, p.name, p.created, p.last_used";
 
 /// A sign-in under way (between the redirect to Google and the way back).
 #[derive(Debug, Clone, PartialEq)]
@@ -454,11 +515,149 @@ impl Db {
         })
     }
 
+    /// The user handle of a user's passkeys, made (16 random bytes) the first time.
+    pub fn webauthn_id(&self, user_id: i64) -> Result<Vec<u8>> {
+        let mut fresh = vec![0u8; 16];
+        getrandom::fill(&mut fresh).map_err(|e| anyhow::anyhow!("нет случайных чисел: {e}"))?;
+        self.with(|c| {
+            c.execute(
+                "UPDATE users SET webauthn_id = ?2 WHERE id = ?1 AND webauthn_id IS NULL",
+                params![user_id, fresh],
+            )?;
+            c.query_row(
+                "SELECT webauthn_id FROM users WHERE id = ?1",
+                params![user_id],
+                |r| r.get(0),
+            )
+        })
+    }
+
+    /// A user's passkeys, the newest first.
+    pub fn passkeys(&self, user_id: i64) -> Result<Vec<Passkey>> {
+        self.with(|c| {
+            let mut q = c.prepare(&format!(
+                "SELECT {PASSKEY_COLS} FROM passkeys p WHERE p.user_id = ?1 ORDER BY p.id DESC"
+            ))?;
+            q.query_map(params![user_id], passkey_row)?.collect()
+        })
+    }
+
+    /// The passkey of a credential ID with its user and the user's handle.
+    #[allow(clippy::type_complexity)]
+    pub fn passkey(&self, cred_id: &[u8]) -> Result<Option<(Passkey, User, Option<Vec<u8>>)>> {
+        self.with(|c| {
+            c.query_row(
+                &format!(
+                    "SELECT {PASSKEY_COLS}, u.id, u.email, u.name, u.created, u.last_login, u.blocked, u.nick,
+                            u.webauthn_id
+                     FROM passkeys p JOIN users u ON u.id = p.user_id WHERE p.cred_id = ?1"
+                ),
+                params![cred_id],
+                |r| {
+                    let user = User {
+                        id: r.get(9)?,
+                        email: r.get(10)?,
+                        name: r.get(11)?,
+                        created: r.get(12)?,
+                        last_login: r.get(13)?,
+                        blocked: r.get(14)?,
+                        nick: r.get(15)?,
+                    };
+                    Ok((passkey_row(r)?, user, r.get(16)?))
+                },
+            )
+            .optional()
+        })
+    }
+
+    /// Adds a passkey; false when the user has `MAX_PASSKEYS` already or the credential is
+    /// someone's.
+    #[allow(clippy::too_many_arguments)]
+    pub fn add_passkey(
+        &self,
+        user_id: i64,
+        cred_id: &[u8],
+        public_key: &[u8],
+        alg: i64,
+        sign_count: u32,
+        name: &str,
+        now: i64,
+    ) -> Result<bool> {
+        self.with(|c| {
+            let n = c.execute(
+                "INSERT OR IGNORE INTO passkeys (user_id, cred_id, public_key, alg, sign_count, name, created)
+                 SELECT ?1, ?2, ?3, ?4, ?5, ?6, ?7
+                 WHERE (SELECT count(*) FROM passkeys WHERE user_id = ?1) < ?8",
+                params![user_id, cred_id, public_key, alg, sign_count, name, now, MAX_PASSKEYS],
+            )?;
+            Ok(n == 1)
+        })
+    }
+
+    /// A sign-in with a passkey: its counter and time, the user's last sign-in.
+    pub fn passkey_used(&self, id: i64, user_id: i64, sign_count: u32, now: i64) -> Result<()> {
+        self.with(|c| {
+            c.execute(
+                "UPDATE passkeys SET sign_count = ?2, last_used = ?3 WHERE id = ?1",
+                params![id, sign_count, now],
+            )?;
+            c.execute(
+                "UPDATE users SET last_login = ?2 WHERE id = ?1",
+                params![user_id, now],
+            )
+        })?;
+        Ok(())
+    }
+
+    /// Deletes a passkey of a user (only theirs).
+    pub fn delete_passkey(&self, user_id: i64, id: i64) -> Result<()> {
+        self.with(|c| {
+            c.execute(
+                "DELETE FROM passkeys WHERE id = ?1 AND user_id = ?2",
+                params![id, user_id],
+            )
+        })?;
+        Ok(())
+    }
+
+    /// Stores a challenge under way; refused (false) while too many are open, as sign-ins.
+    pub fn add_challenge(
+        &self,
+        id: &str,
+        challenge: &str,
+        user_id: Option<i64>,
+        now: i64,
+        expires: i64,
+    ) -> Result<bool> {
+        self.with(|c| {
+            c.execute("DELETE FROM challenges WHERE expires <= ?1", params![now])?;
+            let n = c.execute(
+                "INSERT INTO challenges (id, challenge, user_id, expires)
+                 SELECT ?1, ?2, ?3, ?4 WHERE (SELECT count(*) FROM challenges) < ?5",
+                params![id, challenge, user_id, expires, MAX_LOGINS],
+            )?;
+            Ok(n == 1)
+        })
+    }
+
+    /// Takes a challenge by its id (once), if it has not expired: the challenge and whose.
+    pub fn take_challenge(&self, id: &str, now: i64) -> Result<Option<(String, Option<i64>)>> {
+        self.with(|c| {
+            c.query_row(
+                "DELETE FROM challenges WHERE id = ?1 AND expires > ?2 RETURNING challenge, user_id",
+                params![id, now],
+                |r| Ok((r.get(0)?, r.get(1)?)),
+            )
+            .optional()
+        })
+    }
+
     /// Drops expired sessions and sign-ins, and log entries past `LOG_DAYS`.
     pub fn sweep(&self, now: i64) -> Result<()> {
         self.with(|c| {
             c.execute("DELETE FROM sessions WHERE expires <= ?1", params![now])?;
             c.execute("DELETE FROM logins WHERE expires <= ?1", params![now])?;
+            c.execute("DELETE FROM challenges WHERE expires <= ?1", params![now])?;
             c.execute(
                 "DELETE FROM login_log WHERE time < ?1",
                 params![now - LOG_DAYS * 86_400],
@@ -580,5 +779,51 @@ mod tests {
         assert_eq!(db.log_entries(Some(u.id), 10).unwrap().len(), 1);
         db.sweep(10 + LOG_DAYS * 86_400 + 5).unwrap();
         assert_eq!(db.log_entries(None, 10).unwrap().len(), 1, "old ones go");
+    }
+
+    #[test]
+    fn passkeys_and_challenges() {
+        let db = Db::memory().unwrap();
+        let u = db.sign_in("sub", "a@example.org", "A", 10).unwrap();
+        let v = db.sign_in("sub2", "b@example.org", "B", 10).unwrap();
+        let h = db.webauthn_id(u.id).unwrap();
+        assert_eq!(h.len(), 16);
+        assert_eq!(db.webauthn_id(u.id).unwrap(), h, "made once");
+        assert_ne!(db.webauthn_id(v.id).unwrap(), h);
+
+        assert!(db.add_passkey(u.id, b"c1", b"k", -7, 0, "Mac", 20).unwrap());
+        assert!(
+            !db.add_passkey(v.id, b"c1", b"k", -7, 0, "x", 20).unwrap(),
+            "someone else's credential"
+        );
+        let (p, owner, handle) = db.passkey(b"c1").unwrap().unwrap();
+        assert_eq!((owner.id, handle.as_deref()), (u.id, Some(&h[..])));
+        db.passkey_used(p.id, u.id, 3, 40).unwrap();
+        let p = &db.passkeys(u.id).unwrap()[0];
+        assert_eq!((p.sign_count, p.last_used), (3, 40));
+        db.delete_passkey(v.id, p.id).unwrap();
+        assert_eq!(
+            db.passkeys(u.id).unwrap().len(),
+            1,
+            "only the owner deletes"
+        );
+        db.delete_passkey(u.id, p.id).unwrap();
+        assert!(db.passkey(b"c1").unwrap().is_none());
+        for i in 0..MAX_PASSKEYS {
+            assert!(
+                db.add_passkey(u.id, &[i as u8], b"k", -7, 0, "", 20)
+                    .unwrap()
+            );
+        }
+        assert!(!db.add_passkey(u.id, b"more", b"k", -7, 0, "", 20).unwrap());
+
+        assert!(db.add_challenge("i", "ch", Some(u.id), 0, 100).unwrap());
+        assert_eq!(db.take_challenge("i", 200).unwrap(), None, "expired");
+        assert!(db.add_challenge("j", "ch", None, 0, 100).unwrap());
+        assert_eq!(
+            db.take_challenge("j", 50).unwrap(),
+            Some(("ch".into(), None))
+        );
+        assert_eq!(db.take_challenge("j", 50).unwrap(), None, "only once");
     }
 }

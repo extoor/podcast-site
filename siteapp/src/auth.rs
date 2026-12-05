@@ -245,22 +245,27 @@ impl Auth {
         if user.blocked {
             return Err((Some(user), anyhow::Error::new(Blocked)));
         }
-        let token = random(32).map_err(fail)?;
-        let t = now();
-        random(32)
-            .and_then(|csrf| {
-                self.db
-                    .add_session(&sha256_hex(&token), user.id, &csrf, t, t + SESSION_TTL)
-            })
-            .map_err(fail)?;
+        let session = self.open_session(user.id).map_err(fail)?;
         Ok((
-            [
-                self.cookie("session", &token, SESSION_TTL),
-                self.cookie("login", "", 0),
-            ],
+            [session, self.cookie("login", "", 0)],
             login.return_to,
             user,
         ))
+    }
+
+    /// A new session of a user: its cookie.
+    pub fn open_session(&self, user_id: i64) -> Result<HeaderValue> {
+        let token = random(32)?;
+        let csrf = random(32)?;
+        let t = now();
+        self.db
+            .add_session(&sha256_hex(&token), user_id, &csrf, t, t + SESSION_TTL)?;
+        Ok(self.cookie("session", &token, SESSION_TTL))
+    }
+
+    /// The cookie binding a passkey ceremony to the browser (empty value, 0: cleared).
+    pub fn passkey_cookie(&self, id: &str, max_age: i64) -> HeaderValue {
+        self.cookie("passkey", id, max_age)
     }
 
     /// The code for the ID token, at Google's token endpoint.
@@ -362,6 +367,14 @@ impl Auth {
     /// Whether a form came from this site: the `Origin` header (or, without it, the
     /// `Referer`) must be the site's origin, and the form's CSRF token the session's.
     pub fn form_ok(&self, headers: &HeaderMap, session: &Session, csrf: &str) -> bool {
+        self.same_origin(headers)
+            && !csrf.is_empty()
+            && constant_eq(csrf.as_bytes(), session.csrf.as_bytes())
+    }
+
+    /// Whether a request came from a page of this site: its `Origin` (or, without one, its
+    /// `Referer`) is the site's origin.
+    pub fn same_origin(&self, headers: &HeaderMap) -> bool {
         let from = headers
             .get(header::ORIGIN)
             .and_then(|v| v.to_str().ok())
@@ -372,8 +385,6 @@ impl Auth {
                 (rest.is_empty() || rest.starts_with('/')).then(|| self.origin.clone())
             });
         from.as_deref() == Some(self.origin.as_str())
-            && !csrf.is_empty()
-            && constant_eq(csrf.as_bytes(), session.csrf.as_bytes())
     }
 }
 

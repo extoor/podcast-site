@@ -54,6 +54,29 @@ var k=names[e.key]||(e.code&&e.code.indexOf('Key')==0?e.code.slice(3).toLowerCas
 if(press(k))e.preventDefault()});
 d.addEventListener('click',function(e){var b=e.target.closest&&e.target.closest('[data-k]');if(b){e.preventDefault();press(b.getAttribute('data-k'))}});
 d.addEventListener('submit',function(e){var m=e.target.getAttribute('data-confirm');if(m&&!confirm(m))e.preventDefault()});
+var add=d.querySelector('[data-passkey-add]'),msg=d.querySelector('[data-passkey-msg]');
+function say(t){if(msg){msg.textContent=t;msg.hidden=!t}}
+function b64(b){var s='',a=new Uint8Array(b);for(var i=0;i<a.length;i++)s+=String.fromCharCode(a[i]);
+return btoa(s).replace(/\+/g,'-').replace(/\//g,'_').replace(/=+$/,'')}
+function unb64(s){s=s.replace(/-/g,'+').replace(/_/g,'/');var r=atob(s),a=new Uint8Array(r.length);
+for(var i=0;i<r.length;i++)a[i]=r.charCodeAt(i);return a}
+function post(u,body){return fetch(u,{method:'POST',credentials:'same-origin',headers:{'Content-Type':'application/json'},body:JSON.stringify(body)})
+.then(function(r){return r.json().catch(function(){return{}}).then(function(j){if(!r.ok)throw new Error(j.error||'');return j})})}
+if(add){var csrf=add.getAttribute('data-csrf');
+var can=window.PublicKeyCredential&&navigator.credentials&&window.AuthenticatorAttestationResponse&&AuthenticatorAttestationResponse.prototype.getPublicKey;
+if(!can)say(add.getAttribute('data-unsupported'));else add.hidden=false;
+add.addEventListener('click',function(){say('');add.disabled=true;
+post('/auth/passkey/register/options',{csrf:csrf}).then(function(o){
+return navigator.credentials.create({publicKey:{challenge:unb64(o.challenge),rp:o.rp,
+user:{id:unb64(o.user.id),name:o.user.name,displayName:o.user.displayName},
+pubKeyCredParams:o.algorithms.map(function(a){return{type:'public-key',alg:a}}),
+excludeCredentials:o.exclude.map(function(id){return{type:'public-key',id:unb64(id)}}),
+authenticatorSelection:{residentKey:'required',requireResidentKey:true,userVerification:'preferred'},
+attestation:'none',timeout:120000}})}).then(function(c){var r=c.response;
+return post('/auth/passkey/register',{csrf:csrf,id:b64(c.rawId),clientDataJSON:b64(r.clientDataJSON),
+authenticatorData:b64(r.getAuthenticatorData()),publicKey:b64(r.getPublicKey()),alg:r.getPublicKeyAlgorithm()})})
+.then(function(){location.href='/account?m=pk-added'},function(e){add.disabled=false;
+if(e&&(e.name=='NotAllowedError'||e.name=='AbortError'))return;say(e&&e.message||'?')})})}
 })();
 "#;
 
@@ -301,6 +324,9 @@ main.single { grid-template-columns: 1fr; align-content: start; max-width: 48rem
 dl.kv { display: grid; grid-template-columns: max-content 1fr; gap: .1rem 1.2rem; margin: .2rem 0 .8rem; }
 dl.kv dt { color: var(--dim); }
 dl.kv dd { margin: 0; color: var(--hi); overflow-wrap: anywhere; }
+.pk { display: flex; flex-wrap: wrap; gap: .2rem 1.6ch; align-items: baseline; margin: .2rem 0; }
+.pk .pk-name { color: var(--hi); min-width: 18ch; }
+.pk form { margin-left: auto; }
 .ok { color: var(--ok); } .bad { color: var(--bad); } .gold { color: var(--gold); }
 .actions { display: flex; gap: .6rem 1.2rem; flex-wrap: wrap; align-items: center; }
 .actions .push { margin-left: auto; }
@@ -314,6 +340,7 @@ button.danger { background: #3a1a1f; border-color: #a8505a; }
 button.danger:hover { background: #55232b; border-color: #e07a85; }
 button.link { background: none; border: none; color: var(--cyan); padding: 0; }
 button.link:hover { text-decoration: underline; background: none; }
+button.link.danger { color: #e07a85; }
 .keys { display: flex; gap: .3rem 1.2rem; flex-wrap: wrap; padding: .3rem .9rem; border-top: 1px solid #2b2f36; color: var(--dim); }
 .keys .key { font: inherit; color: var(--dim); background: none; border: 0; padding: 0; border-radius: 3px; }
 .keys a.key:hover, .keys button.key:hover { color: var(--hi); text-decoration: none; background: none; }
@@ -402,6 +429,28 @@ pub struct Text {
     pub nick_invalid: &'static str,
     /// The sections tab.
     pub s: SecText,
+    /// Passkeys: the profile's list, the messages of their ceremonies.
+    pub pk: PkText,
+}
+
+/// The texts of passkeys.
+pub struct PkText {
+    pub title: &'static str,
+    pub hint: &'static str,
+    pub add: &'static str,
+    pub none: &'static str,
+    pub added_on: &'static str,
+    pub used: &'static str,
+    pub never: &'static str,
+    pub delete: &'static str,
+    pub confirm: &'static str,
+    pub added: &'static str,
+    pub deleted: &'static str,
+    pub unsupported: &'static str,
+    pub failed: &'static str,
+    pub limit: &'static str,
+    pub unknown: &'static str,
+    pub sign_in_failed: &'static str,
 }
 
 /// The texts of the sections tab.
@@ -517,6 +566,24 @@ pub const TEXTS: [Text; 3] = [
         saved: "Saved.",
         nick_taken: "Someone already has this nickname.",
         nick_invalid: "Not a nickname: 2 to 32 letters, digits, spaces and . _ -.",
+        pk: PkText {
+            title: "Passkeys",
+            hint: "A passkey lives on this device, on your phone or in a password manager, and signs you in without Google. Add one here after signing in with Google.",
+            add: "+ add a passkey",
+            none: "none yet",
+            added_on: "added",
+            used: "last used",
+            never: "never",
+            delete: "delete",
+            confirm: "Delete this passkey?",
+            added: "Passkey added.",
+            deleted: "Passkey deleted.",
+            unsupported: "This browser has no passkeys.",
+            failed: "Could not add the passkey.",
+            limit: "Ten passkeys at most, or this one is added already.",
+            unknown: "This passkey is not known here: sign in with Google and add it in the profile.",
+            sign_in_failed: "Could not sign in with the passkey.",
+        },
         s: SecText {
             new: "+ new section",
             new_title: "New section",
@@ -642,6 +709,24 @@ pub const TEXTS: [Text; 3] = [
         saved: "Збережено.",
         nick_taken: "Такий нік уже є в іншого користувача.",
         nick_invalid: "Це не нік: від 2 до 32 літер, цифр, пробілів та . _ -.",
+        pk: PkText {
+            title: "Passkey",
+            hint: "Passkey живе на цьому пристрої, на телефоні чи в менеджері паролів і пускає без Google. Додайте його тут, увійшовши через Google.",
+            add: "+ додати passkey",
+            none: "поки немає",
+            added_on: "додано",
+            used: "востаннє",
+            never: "ніколи",
+            delete: "видалити",
+            confirm: "Видалити цей passkey?",
+            added: "Passkey додано.",
+            deleted: "Passkey видалено.",
+            unsupported: "Цей браузер не вміє passkey.",
+            failed: "Не вдалося додати passkey.",
+            limit: "Не більше десяти passkey, або цей уже додано.",
+            unknown: "Цей passkey тут невідомий: увійдіть через Google і додайте його в профілі.",
+            sign_in_failed: "Не вдалося увійти з passkey.",
+        },
         s: SecText {
             new: "+ новий розділ",
             new_title: "Новий розділ",
@@ -767,6 +852,24 @@ pub const TEXTS: [Text; 3] = [
         saved: "Сохранено.",
         nick_taken: "Такой ник уже есть у другого пользователя.",
         nick_invalid: "Это не ник: от 2 до 32 букв, цифр, пробелов и . _ -.",
+        pk: PkText {
+            title: "Passkey",
+            hint: "Passkey живёт на этом устройстве, на телефоне или в менеджере паролей и пускает без Google. Добавьте его здесь, войдя через Google.",
+            add: "+ добавить passkey",
+            none: "пока нет",
+            added_on: "добавлен",
+            used: "последний раз",
+            never: "никогда",
+            delete: "удалить",
+            confirm: "Удалить этот passkey?",
+            added: "Passkey добавлен.",
+            deleted: "Passkey удалён.",
+            unsupported: "Этот браузер не умеет passkey.",
+            failed: "Не удалось добавить passkey.",
+            limit: "Не больше десяти passkey, или этот уже добавлен.",
+            unknown: "Этот passkey здесь неизвестен: войдите через Google и добавьте его в профиле.",
+            sign_in_failed: "Не удалось войти с passkey.",
+        },
         s: SecText {
             new: "+ новый раздел",
             new_title: "Новый раздел",

@@ -8,7 +8,9 @@ description = "The site as an application: pages from memory, the library rescan
 
 [dependencies]
 anyhow = "1.0.105"
-axum = { version = "0.8.9", default-features = false, features = ["http1", "tokio", "query", "form"] }
+# passkey signatures (ES256, Ed25519, RS256): the crypto rustls already brings
+aws-lc-rs = { version = "1.19", default-features = false, features = ["aws-lc-sys"] }
+axum = { version = "0.8.9", default-features = false, features = ["http1", "tokio", "query", "form", "json"] }
 base64 = "0.22"
 getrandom = "0.3"
 podscan = { path = "../podscan" }

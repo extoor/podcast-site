@@ -45,6 +45,18 @@ pub fn router(app: Arc<App>) -> Router {
             .route("/auth/google/callback", get(callback))
             .route("/auth/logout", post(logout))
             .route("/auth/me", get(me))
+            .route("/auth/blocked", get(crate::webauthn::blocked))
+            .route(
+                "/auth/passkey/options",
+                post(crate::webauthn::login_options),
+            )
+            .route("/auth/passkey/login", post(crate::webauthn::login))
+            .route(
+                "/auth/passkey/register/options",
+                post(crate::webauthn::register_options),
+            )
+            .route("/auth/passkey/register", post(crate::webauthn::register))
+            .route("/account/passkeys/delete", post(crate::webauthn::delete))
             .route("/admin", get(admin))
             .route("/admin/log", get(admin_log))
             .route("/admin/admin.js", get(admin_js))
@@ -867,7 +879,46 @@ async fn account(
         esc(t.first),
         ui::time(u.created),
     );
-    let body = ui::frame("focus", &esc(t.profile), &inner);
+    let keys_list = auth.db.passkeys(u.id).unwrap_or_default();
+    let mut rows = String::new();
+    for p in &keys_list {
+        let used = if p.last_used > 0 {
+            ui::time(p.last_used)
+        } else {
+            esc(t.pk.never)
+        };
+        rows.push_str(&format!(
+            r#"<div class="pk"><span class="pk-name">{}</span><span class="dim">{} {}</span><span class="dim">{} {used}</span><form method="post" action="/account/passkeys/delete" data-confirm="{}"><input type="hidden" name="csrf" value="{}"><input type="hidden" name="id" value="{}"><button type="submit" class="link danger">{}</button></form></div>"#,
+            esc(&p.name),
+            esc(t.pk.added_on),
+            ui::time(p.created),
+            esc(t.pk.used),
+            esc(t.pk.confirm),
+            esc(&s.csrf),
+            p.id,
+            esc(t.pk.delete),
+        ));
+    }
+    if keys_list.is_empty() {
+        rows = format!(r#"<p class="dim">{}</p>"#, esc(t.pk.none));
+    }
+    let pk_note = match q.m.as_deref() {
+        Some("pk-added") => format!(r#"<p class="ok">{}</p>"#, esc(t.pk.added)),
+        Some("pk-deleted") => format!(r#"<p class="ok">{}</p>"#, esc(t.pk.deleted)),
+        _ => String::new(),
+    };
+    let passkeys = format!(
+        r#"{pk_note}{rows}<div class="actions"><button type="button" data-passkey-add data-csrf="{}" data-unsupported="{}" hidden>{}</button></div><p class="bad msg" data-passkey-msg hidden></p><p class="note">{}</p>"#,
+        esc(&s.csrf),
+        esc(t.pk.unsupported),
+        esc(t.pk.add),
+        esc(t.pk.hint),
+    );
+    let body = format!(
+        "{}{}",
+        ui::frame("focus", &esc(t.profile), &inner),
+        ui::frame("", &esc(t.pk.title), &passkeys)
+    );
     let admin = auth.is_admin(&u.email);
     let keys: &[ui::Key] = &[
         ("1-4", t.key_menu, ""),

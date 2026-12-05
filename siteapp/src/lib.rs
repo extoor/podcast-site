@@ -8,9 +8,11 @@
 
 pub mod auth;
 pub mod db;
+pub mod passkey;
 pub mod routes;
 pub mod sections;
 pub mod ui;
+pub mod webauthn;
 
 use std::sync::RwLock;
 

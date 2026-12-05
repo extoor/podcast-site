@@ -88,8 +88,9 @@
 	# The site's pages: no forms at all (the matchers: csp_matchers)
 	header @csp_site Content-Security-Policy "default-src 'none'; script-src 'unsafe-inline' 'self' 'wasm-unsafe-eval'; connect-src 'self' blob:; style-src 'unsafe-inline' 'self'; font-src 'self'; img-src 'self'; media-src 'self' blob:; worker-src blob:; base-uri 'none'; form-action 'none'; frame-ancestors 'none'"
 	# The site application's own pages (sign-in, the admin pages, PAGES=app): only their
-	# own script files (local time), no inline scripts; forms post back to the site only
-	header @csp_own Content-Security-Policy "default-src 'none'; script-src 'self'; style-src 'unsafe-inline' 'self'; font-src 'self'; img-src 'self'; base-uri 'none'; form-action 'self'; frame-ancestors 'none'"
+	# own script files (local time, adding a passkey: fetch to the site), no inline scripts;
+	# forms post back to the site only
+	header @csp_own Content-Security-Policy "default-src 'none'; script-src 'self'; connect-src 'self'; style-src 'unsafe-inline' 'self'; font-src 'self'; img-src 'self'; base-uri 'none'; form-action 'self'; frame-ancestors 'none'"
 }
 
 # The paths of the two CSPs above; once per site block (handle_errors shares its matchers).

@@ -560,6 +560,18 @@
        иначе имя Google; Caddy — CSP с `form-action 'self'`
        только для `/auth/*`, `/admin*` (матчеры `csp_matchers`); чарт — `app.auth` (Secret
        `podcast-site-auth`, проверка в `checks.yaml`, NetworkPolicy app → DNS и 443 наружу).
+       Этап 3 [x] passkey (решено 05.12.2026: без webauthn-rs — он тянет OpenSSL и MPL;
+       проверка своя, `siteapp/src/passkey.rs`, подписи — aws-lc-rs, он уже есть через rustls:
+       ES256, Ed25519, RS256; attestation `none`, ключ — из `getPublicKey()` (SPKI), CBOR не
+       читаем; проверяются тип, вызов и origin в clientData, хеш RP ID, флаг UP, ID ключа в
+       authenticatorData, подпись, рост счётчика): маршруты — `siteapp/src/webauthn.rs`
+       (`/auth/passkey/options`, `/login`, `/register/options`, `/register`,
+       `/account/passkeys/delete`, `/auth/blocked` — 403-страница), вызов — в таблице
+       `challenges` (5 мин, один раз, cookie `passkey`), ключи — `passkeys`, user handle —
+       `users.webauthn_id` (16 случайных байт; миграция 5); добавить — только вошедшему
+       (профиль, `admin.js`; не больше 10, имя — браузер и система), вход — меню кнопки
+       входа на сайте «через Google / с passkey» (QR для телефона показывает браузер); в
+       журнале входов — `passkey <имя>`; CSP своих страниц — `connect-src 'self'`.
        Разделы в админке [x]: вкладка «3 Разделы» (`siteapp/src/sections.rs`): список (▲▼,
        удалить), форма раздела (путь, подпись, баннер, видимость, источник — медиатеки или
        папка посетителя, виды, медиатеки, папки последнего скана, подкасты), блок «Медиатеки»

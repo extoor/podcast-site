@@ -140,6 +140,11 @@ a.lf-dir:hover, a.lf-dir:focus-visible { background: var(--hi); color: var(--bg)
   flex-direction: column; background: var(--bg); color: var(--dim); line-height: 1.25;
   box-shadow: 0 .4rem 1.2rem rgba(0, 0, 0, .7); }
 .acct-line { white-space: pre; }
+/* a sign-in way's mark, two columns wide whatever font draws it (the frame stays put) */
+.acct-ic { display: inline-block; width: 2ch; overflow: hidden; vertical-align: bottom; text-align: center; }
+.acct-ic.ic-k span { font-family: "Noto Sans Symbols 2", "JetBrains Mono Box", sans-serif; font-size: 1.25em; line-height: 1; }
+/* why the last passkey sign-in did not work, under the menu's frame */
+.acct-menu .acct-note { white-space: normal; max-width: 32ch; color: #e07a85; padding: .2rem 1ch 0; }
 .acct-menu .acct-btn { color: var(--fg); }
 .acct-btn:hover, .acct-btn:focus-visible { background: var(--link); color: var(--bg); outline: none; }
 .lead { margin: 0 0 .5rem; }
@@ -227,12 +232,14 @@ fn remember_lang(lang: &Lang, url: impl Fn(&Lang) -> String) -> String {
 /// ↑↓ in it, Enter, Esc; G — the admin pages. Without the application (a static site: 404)
 /// or without JS: nothing.
 fn account_script(lang: &Lang) -> String {
-    let [sign_in, profile, admin, sign_out] = lang.account;
+    let [sign_in, profile, admin, sign_out, google, passkey, failed] = lang.account;
     // JSON inside a script: "<" would let a "</script" through
-    let text =
-        serde_json::json!({ "in": sign_in, "profile": profile, "admin": admin, "out": sign_out })
-            .to_string()
-            .replace('<', "\\u003c");
+    let text = serde_json::json!({
+        "in": sign_in, "profile": profile, "admin": admin, "out": sign_out,
+        "google": google, "passkey": passkey, "failed": failed,
+    })
+    .to_string()
+    .replace('<', "\\u003c");
     // no "</script" can come in: the script is fixed, the texts have "<" escaped
     format!("<script>{}</script>", ACCOUNT_JS.replace("__TEXT__", &text))
 }
@@ -241,7 +248,23 @@ const ACCOUNT_JS: &str = r#"(function(){
 var T=__TEXT__,d=document,el=d.getElementById("acct");if(!el||!window.fetch)return;
 var me=null,menu=null;
 function paused(){return!!d.querySelector(".tp-overlay:not([hidden])")||d.documentElement.hasAttribute("data-tp-detached")}
-function login(){location.href="/auth/google?return="+encodeURIComponent(location.pathname+location.search)}
+function google(){location.href="/auth/google?return="+encodeURIComponent(location.pathname+location.search)}
+var note="";
+function b64(b){var s="",a=new Uint8Array(b);for(var i=0;i<a.length;i++)s+=String.fromCharCode(a[i]);
+return btoa(s).replace(/\+/g,"-").replace(/\//g,"_").replace(/=+$/,"")}
+function unb64(s){var r=atob(s.replace(/-/g,"+").replace(/_/g,"/")),a=new Uint8Array(r.length);
+for(var i=0;i<r.length;i++)a[i]=r.charCodeAt(i);return a}
+function post(u,body){return fetch(u,{method:"POST",credentials:"same-origin",headers:{"Content-Type":"application/json"},body:body?JSON.stringify(body):"{}"})}
+function passkey(){close(false);note="";
+post("/auth/passkey/options").then(function(r){if(!r.ok)throw 0;return r.json()}).then(function(o){
+return navigator.credentials.get({publicKey:{challenge:unb64(o.challenge),rpId:o.rpId,userVerification:"preferred",timeout:120000}})})
+.then(function(c){var r=c.response;return post("/auth/passkey/login",{id:b64(c.rawId),clientDataJSON:b64(r.clientDataJSON),
+authenticatorData:b64(r.authenticatorData),signature:b64(r.signature),userHandle:r.userHandle?b64(r.userHandle):null})})
+.then(function(r){if(r.ok){location.reload();return}
+if(r.status==403){location.href="/auth/blocked";return}
+return r.json().catch(function(){return{}}).then(function(j){note=j.error||T.failed;open()})},
+function(e){if(e&&(e.name=="NotAllowedError"||e.name=="AbortError"))return;note=T.failed;open()})}
+var canPasskey=!!(window.PublicKeyCredential&&navigator.credentials);
 function go(u){location.href=u}
 function logout(){var back=function(){location.reload()};
 fetch("/auth/logout",{method:"POST",credentials:"same-origin",redirect:"manual",
@@ -250,23 +273,28 @@ function btn(text,fn){var b=d.createElement("button");b.type="button";b.classNam
 b.textContent=text;b.onclick=fn;return b}
 function line(t){var s=d.createElement("span");s.className="acct-line";s.textContent=t;return s}
 function close(focus){if(!menu)return;menu.remove();menu=null;draw();if(focus)el.querySelector("button").focus({preventScroll:true})}
-function open(){var items=[[T.profile,function(){go("/account")}]];
+function open(){var items;
+if(me){items=[[T.profile,function(){go("/account")}]];
 if(me.admin)items.push([T.admin,function(){go("/admin")}]);
-items.push([T.out,logout]);
-var w=0;items.forEach(function(i){w=Math.max(w,i[0].length)});
+items.push([T.out,logout])}
+else{items=[[T.google,google,"G","ic-g"]];if(canPasskey)items.push([T.passkey,passkey,"\ud83d\udddd\ufe0e","ic-k"])}
+var w=0,ic=items.some(function(i){return i[2]});items.forEach(function(i){w=Math.max(w,i[0].length+(ic?3:0))});
 menu=d.createElement("span");menu.className="acct-menu";menu.setAttribute("role","menu");
 var rule=new Array(w+3).join("─");
 menu.append(line("┌"+rule+"┐"));
 items.forEach(function(i){var row=d.createElement("span");row.className="acct-line";
 var b=btn(" "+i[0]+new Array(w-i[0].length+2).join(" "),i[1]);b.setAttribute("role","menuitem");
+if(ic){var g=d.createElement("span"),m=d.createElement("span");g.className="acct-ic "+(i[3]||"");m.textContent=i[2]||"";g.append(m);g.setAttribute("aria-hidden","true");
+b.textContent=" "+i[0]+new Array(w-i[0].length-3+2).join(" ");b.prepend(" ",g)}
 row.append("│",b,"│");menu.append(row)});
+if(note){var n=d.createElement("span");n.className="acct-line acct-note";n.textContent=note;menu.append(n)}
 menu.append(line("└"+rule+"┘"));
 el.append(menu);draw();menu.querySelector("button").focus({preventScroll:true})}
 function toggle(){if(menu)close(true);else open()}
 function draw(){var b=el.querySelector(":scope > button");
-if(!b){b=btn("",function(){if(me)toggle();else login()});b.title="L";el.prepend(b)}
-b.textContent=me?"[☺ "+(me.name.length>24?me.name.slice(0,23)+"…":me.name)+(menu?" ▴]":" ▾]"):"[☺ "+T["in"]+"]";
-if(me){b.setAttribute("aria-haspopup","menu");b.setAttribute("aria-expanded",menu?"true":"false")}
+if(!b){b=btn("",toggle);b.title="L";el.prepend(b)}
+b.textContent="[☺ "+(me?(me.name.length>24?me.name.slice(0,23)+"…":me.name):T["in"])+(menu?" ▴]":" ▾]");
+b.setAttribute("aria-haspopup","menu");b.setAttribute("aria-expanded",menu?"true":"false");
 el.hidden=false}
 fetch("/auth/me",{credentials:"same-origin",cache:"no-store"}).then(function(r){
 if(r.status==200)return r.json().then(function(j){me=j;draw()});
@@ -281,7 +309,7 @@ i=e.key=="ArrowDown"?Math.min(bs.length-1,i+1):Math.max(0,i<0?0:i-1);bs[i].focus
 if(e.key=="Backspace"){e.preventDefault();e.stopPropagation();close(true);return}
 return}
 var t=e.target;if(t&&(t.isContentEditable||/^(INPUT|TEXTAREA|SELECT)$/.test(t.tagName)))return;
-if(e.code=="KeyL"){e.preventDefault();if(me)open();else login()}
+if(e.code=="KeyL"){e.preventDefault();open()}
 else if(e.code=="KeyG"&&me&&me.admin){e.preventDefault();go("/admin")}},true)})();"#;
 
 /// `MPEG-1 Layer III  192 kbps CBR  44.1 kHz  Stereo` — the player's stream line.
@@ -369,8 +397,8 @@ pub struct Lang {
     /// the folder), the progress (`{n}` of `{of}`), the count, nothing found, no access.
     local: LocalText,
     /// The account menu in the nav row (with sign-in): sign in, the profile, the admin
-    /// pages, sign out.
-    account: [&'static str; 4],
+    /// pages, sign out; the ways to sign in (Google, a passkey) and a failed passkey.
+    account: [&'static str; 7],
     /// The error pages (`error_pages`): the link home, then each code's title and the line
     /// under it, in the order of `ERROR_CODES`.
     errors: (
@@ -419,7 +447,15 @@ pub const LANGS: [Lang; 3] = [
         gopher: "also over Gopher",
         players: "M3U playlists open in VLC, foobar2000, mpv",
         built: "catalog built",
-        account: ["sign in", "profile", "admin", "sign out"],
+        account: [
+            "sign in",
+            "profile",
+            "admin",
+            "sign out",
+            "Google",
+            "Passkey",
+            "passkey: did not work",
+        ],
         errors: (
             "◄ home",
             [
@@ -506,7 +542,15 @@ pub const LANGS: [Lang; 3] = [
         gopher: "також через Gopher",
         players: "плейлисти M3U відкриваються у VLC, foobar2000, mpv",
         built: "каталог зібрано",
-        account: ["увійти", "профіль", "адмінка", "вийти"],
+        account: [
+            "увійти",
+            "профіль",
+            "адмінка",
+            "вийти",
+            "Google",
+            "Passkey",
+            "passkey: не вийшло",
+        ],
         errors: (
             "◄ на головну",
             [
@@ -578,7 +622,15 @@ pub const LANGS: [Lang; 3] = [
         gopher: "также по Gopher",
         players: "плейлисты M3U открываются в VLC, foobar2000, mpv",
         built: "каталог собран",
-        account: ["войти", "профиль", "админка", "выйти"],
+        account: [
+            "войти",
+            "профиль",
+            "админка",
+            "выйти",
+            "Google",
+            "Passkey",
+            "passkey: не получилось",
+        ],
         errors: (
             "◄ на главную",
             [
@@ -1500,7 +1552,7 @@ mod tests {
         .page(&LANGS[2], MP3, "podcast/x/", "t", "<!--nav-->");
         assert!(page.contains(r#"<span class="acct" id="acct" hidden></span><nav class="lang""#));
         assert!(page.contains(
-            r#"var T={"admin":"админка","in":"войти","out":"выйти","profile":"профиль"}"#
+            r#"var T={"admin":"админка","failed":"passkey: не получилось","google":"Google","in":"войти","out":"выйти","passkey":"Passkey","profile":"профиль"}"#
         ));
         let js = account_script(&LANGS[0]);
         assert!(js.ends_with("</script>") && js.matches("</script").count() == 1);
