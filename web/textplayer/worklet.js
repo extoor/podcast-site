@@ -9,7 +9,10 @@
  * the frame the bytes after its head start at), DSD (`kind: "dsd"`, DSF or DSDIFF; after
  * a seek `first`, the frame of the seek unit the bytes start at, and `skip`, the frames
  * the engine drops from there), Ogg Vorbis (`kind: "ogg"`; after a seek `target`, the frame
- * to start at: the engine finds a page in the bytes after the head and drops up to it) or VGM (`kind: "vgm"`, the bytes from the
+ * to start at: the engine finds a page in the bytes after the head and drops up to it), AAC
+ * (`kind: "aac"`, ADTS or MP4; after a seek `target`, the frame to start at; an MP4 stream
+ * asks for the bytes it needs, its `moov` box or a sample, with { t: "want" }, and the page
+ * answers { t: "jump" } and then those bytes) or VGM (`kind: "vgm"`, the bytes from the
  * file's start; after a seek `at`, the seconds it plays from), decoded as the bytes
  * come, or a tracker
  * module, `kind: "mod"` (MOD,
@@ -19,7 +22,8 @@
  * context's rate, seeks within the stream).
  *
  * Messages from the page: { t: "open", id, trim, kind, machine, format }, { t: "data", id, buf },
- * { t: "end", id }, { t: "play", id }, { t: "next", id }, { t: "drop", id },
+ * { t: "end", id }, { t: "play", id }, { t: "next", id }, { t: "drop", id }, { t: "jump", id, at }
+ * (AAC: the bytes that come next start at file offset `at`),
  * { t: "seek", id, at } (modules), { t: "pause" }, { t: "resume" }, { t: "gapless", on },
  * { t: "font", id, at, buf } and { t: "fonted", id } (MIDI: parts of its SoundFont, `font`
  * in "open" the page's number of it, then the parts asked for are all in; { t: "fail", id }
@@ -30,7 +34,9 @@
  * DSD also `seek`, `block`; DSD `granule` and `warm`),
  * { t: "time", id, frames, pending, nextId, nextPending }, { t: "waiting", id },
  * { t: "seeked", id, at }, { t: "error", id }, { t: "ended", id, next },
- * { t: "need", id, ranges } (MIDI: the SoundFont's parts, [offset, length] each);
+ * { t: "need", id, ranges } (MIDI: the SoundFont's parts, [offset, length] each),
+ * { t: "want", id, at } (AAC in MP4: the bytes from file offset `at`, instead of those that follow),
+ * { t: "unsupported", id, kind } (an engine built without the format: no stream is made);
  * for a module's tracker views { t: "patterns", id, buf } once (MOD, XM: the patterns as
  * audiocore's bytes) and { t: "rows", id, ev } as it plays (the rows and ticks just
  * rendered, audiocore's event words).
@@ -72,26 +78,35 @@ class TextPlayerProcessor extends AudioWorkletProcessor {
     const w = this.w, st = this.streams.get(m.id);
     switch (m.t) {
       case "open": {
-        const mod = m.kind === "mod", wav = m.kind === "wav" && !!w.wav_new, vgm = m.kind === "vgm" && !!w.vgm_new;
-        const dsd = m.kind === "dsd" && !!w.dsd_new, ogg = m.kind === "ogg" && !!w.ogg_new;
-        // FLAC, WAV, DSD, Ogg and VGM: streams the flac_* functions play
-        const flac = wav || vgm || dsd || ogg || (m.kind === "flac" && !!w.flac_new);
+        // a build of the engine without the format (Cargo features): the page plays it
+        // another way (the browser's own <audio>)
+        const make = { mp3: w.mp3_new, flac: w.flac_new, wav: w.wav_new, dsd: w.dsd_new, ogg: w.ogg_new,
+          aac: w.aac_new, vgm: w.vgm_new, mod: w.mod_new }[m.kind || "mp3"];
+        if (!make) { this.port.postMessage({ t: "unsupported", id: m.id, kind: m.kind || "mp3" }); break; }
+        const mod = m.kind === "mod", wav = m.kind === "wav", vgm = m.kind === "vgm";
+        const dsd = m.kind === "dsd", ogg = m.kind === "ogg", aac = m.kind === "aac";
+        // FLAC, WAV, DSD, Ogg, AAC and VGM: streams the flac_* functions play
+        const flac = wav || vgm || dsd || ogg || aac || m.kind === "flac";
         // a module gets its handle once all of it is in (h -1 until then); MP3, FLAC and
         // WAV stream as they download
         const h = mod ? -1 : wav ? w.wav_new(m.first || 0) : dsd ? w.dsd_new(m.first || 0, m.skip || 0) : ogg ? w.ogg_new(m.target || 0)
+          : aac ? w.aac_new(m.target || 0)
           : vgm ? w.vgm_new(m.at || 0) : flac ? w.flac_new() : w.mp3_new();
         if (!mod && !flac && m.trim) w.mp3_trim_end(h, m.trim);
         // FLAC after a seek: the samples from the seek point to the target are dropped,
         // and the page is told where it landed once the first frame is decoded
-        // (DSD and Ogg drop their own: where they say they start is the target already)
-        if (flac && !dsd && !ogg && m.skip) w.flac_skip(h, m.skip);
+        // (DSD, Ogg and AAC drop their own: where they say they start is the target already)
+        if (flac && !dsd && !ogg && !aac && m.skip) w.flac_skip(h, m.skip);
         // frames: output frames played (context rate); rs: the engine's converter to the
         // context's rate (-1: none yet)
         this.streams.set(m.id, { id: m.id, mod, flac, h, frames: 0, rate: 0, told: false, rs: -1,
           parts: [], size: 0, failed: false, seekTo: -1, machine: m.machine | 0, format: m.format | 0, font: m.font | 0,
-          seek: !!m.seek, skip: dsd || ogg ? 0 : m.skip || 0 });
+          seek: !!m.seek, skip: dsd || ogg || aac ? 0 : m.skip || 0, aac, wanted: -1 });
         break;
       }
+      case "jump":
+        if (st && st.aac) { w.aac_jump(st.h, m.at); st.wanted = -1; }
+        break;
       case "data":
         if (st && st.mod) {
           st.parts.push(new Uint8Array(m.buf));
@@ -100,11 +115,12 @@ class TextPlayerProcessor extends AudioWorkletProcessor {
           this.input(new Uint8Array(m.buf));
           if (st.flac) w.flac_push(st.h, m.buf.byteLength);
           else w.mp3_push(st.h, m.buf.byteLength);
+          this.want(st);
         }
         break;
       case "end":
         if (st && st.mod) this.load(st);
-        else if (st && st.flac) w.flac_finish(st.h);
+        else if (st && st.flac) { w.flac_finish(st.h); this.want(st); }
         else if (st) w.mp3_finish(st.h);
         break;
       case "font":
@@ -145,6 +161,17 @@ class TextPlayerProcessor extends AudioWorkletProcessor {
       case "ay":
         if (this.w.ay_chip) { this.w.ay_chip(m.chip | 0); this.w.ay_stereo(m.stereo | 0); }
         break;
+    }
+  }
+
+  // AAC in MP4: the bytes it needs from elsewhere in the file (its `moov` box, a
+  // sample), asked of the page once
+  want(st) {
+    if (!st.aac) return;
+    const at = this.w.aac_want(st.h);
+    if (at >= 0 && at !== st.wanted) {
+      st.wanted = at;
+      this.port.postMessage({ t: "want", id: st.id, at });
     }
   }
 
@@ -261,6 +288,7 @@ class TextPlayerProcessor extends AudioWorkletProcessor {
     }
     if (st.flac) {
       const got = w.flac_read(st.h, n);
+      if (!got) this.want(st);
       if (!st.told && got) {
         st.told = true;
         st.rate = w.flac_sample_rate(st.h);

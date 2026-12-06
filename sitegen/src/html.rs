@@ -524,7 +524,7 @@ pub const LANGS: [Lang; 3] = [
         local: LocalText {
             title: "YOUR MUSIC",
             note: "A folder of your computer, played right here: the files stay on it, nothing is uploaded. Pick a folder or drop it on the page; Chrome and Edge remember it for the next visit.",
-            formats: "Formats: MP3 (.mp3), FLAC (.flac), WAV (.wav), DSD (.dsf, .dff), Ogg Vorbis (.ogg, .oga); tracker modules MOD, XM, S3M, IT (.mod, .xm, .s3m, .it); ZX Spectrum AY music: Pro Tracker 3 with TurboSound (.pt3, .ts), Pro Tracker 2 (.pt2), Pro Tracker 1 (.pt1), Sound Tracker (.stc, its KSA compilation .st3), Sound Tracker Pro (.stp), SQ-Tracker with TurboSound (.sqt), ASC Sound Master (.asc); ZX Spectrum TurboFM music (.tfc); SAM Coupé E-Tracker music on the SAA1099 (.saa); VGM for the OPL chips: OPL, OPL2, OPL3 (.vgm, .vgz).",
+            formats: "Formats: MP3 (.mp3), FLAC (.flac), WAV (.wav), DSD (.dsf, .dff), Ogg Vorbis (.ogg, .oga), AAC (.aac, .m4a, .m4b, .mp4); tracker modules MOD, XM, S3M, IT (.mod, .xm, .s3m, .it); ZX Spectrum AY music: Pro Tracker 3 with TurboSound (.pt3, .ts), Pro Tracker 2 (.pt2), Pro Tracker 1 (.pt1), Sound Tracker (.stc, its KSA compilation .st3), Sound Tracker Pro (.stp), SQ-Tracker with TurboSound (.sqt), ASC Sound Master (.asc); ZX Spectrum TurboFM music (.tfc); SAM Coupé E-Tracker music on the SAA1099 (.saa); VGM for the OPL chips: OPL, OPL2, OPL3 (.vgm, .vgz).",
             open: "[ Open a folder ]",
             reopen: "[ Open {name} ]",
             other: "[ Another folder ]",
@@ -604,7 +604,7 @@ pub const LANGS: [Lang; 3] = [
         local: LocalText {
             title: "ВАША МУЗИКА",
             note: "Тека вашого комп'ютера грає просто тут: файли лишаються на ньому, нічого не завантажується. Виберіть теку або перетягніть її на сторінку; Chrome і Edge запам'ятовують її до наступного візиту.",
-            formats: "Формати: MP3 (.mp3), FLAC (.flac), WAV (.wav), DSD (.dsf, .dff), Ogg Vorbis (.ogg, .oga); трекерні модулі MOD, XM, S3M, IT (.mod, .xm, .s3m, .it); AY-музика ZX Spectrum: Pro Tracker 3 з TurboSound (.pt3, .ts), Pro Tracker 2 (.pt2), Pro Tracker 1 (.pt1), Sound Tracker (.stc, компіляція KSA .st3), Sound Tracker Pro (.stp), SQ-Tracker з TurboSound (.sqt), ASC Sound Master (.asc); музика TurboFM для ZX Spectrum (.tfc); музика E-Tracker для SAM Coupé на SAA1099 (.saa); VGM для чипів OPL: OPL, OPL2, OPL3 (.vgm, .vgz).",
+            formats: "Формати: MP3 (.mp3), FLAC (.flac), WAV (.wav), DSD (.dsf, .dff), Ogg Vorbis (.ogg, .oga), AAC (.aac, .m4a, .m4b, .mp4); трекерні модулі MOD, XM, S3M, IT (.mod, .xm, .s3m, .it); AY-музика ZX Spectrum: Pro Tracker 3 з TurboSound (.pt3, .ts), Pro Tracker 2 (.pt2), Pro Tracker 1 (.pt1), Sound Tracker (.stc, компіляція KSA .st3), Sound Tracker Pro (.stp), SQ-Tracker з TurboSound (.sqt), ASC Sound Master (.asc); музика TurboFM для ZX Spectrum (.tfc); музика E-Tracker для SAM Coupé на SAA1099 (.saa); VGM для чипів OPL: OPL, OPL2, OPL3 (.vgm, .vgz).",
             open: "[ Відкрити теку ]",
             reopen: "[ Відкрити {name} ]",
             other: "[ Інша тека ]",
@@ -687,7 +687,7 @@ pub const LANGS: [Lang; 3] = [
         local: LocalText {
             title: "ВАША МУЗЫКА",
             note: "Папка вашего компьютера играет прямо здесь: файлы остаются на нём, ничего не загружается. Выберите папку или перетащите её на страницу; Chrome и Edge запоминают её до следующего визита.",
-            formats: "Форматы: MP3 (.mp3), FLAC (.flac), WAV (.wav), DSD (.dsf, .dff), Ogg Vorbis (.ogg, .oga); трекерные модули MOD, XM, S3M, IT (.mod, .xm, .s3m, .it); AY-музыка ZX Spectrum: Pro Tracker 3 с TurboSound (.pt3, .ts), Pro Tracker 2 (.pt2), Pro Tracker 1 (.pt1), Sound Tracker (.stc, компиляция KSA .st3), Sound Tracker Pro (.stp), SQ-Tracker с TurboSound (.sqt), ASC Sound Master (.asc); музыка TurboFM для ZX Spectrum (.tfc); музыка E-Tracker для SAM Coupé на SAA1099 (.saa); VGM для чипов OPL: OPL, OPL2, OPL3 (.vgm, .vgz).",
+            formats: "Форматы: MP3 (.mp3), FLAC (.flac), WAV (.wav), DSD (.dsf, .dff), Ogg Vorbis (.ogg, .oga), AAC (.aac, .m4a, .m4b, .mp4); трекерные модули MOD, XM, S3M, IT (.mod, .xm, .s3m, .it); AY-музыка ZX Spectrum: Pro Tracker 3 с TurboSound (.pt3, .ts), Pro Tracker 2 (.pt2), Pro Tracker 1 (.pt1), Sound Tracker (.stc, компиляция KSA .st3), Sound Tracker Pro (.stp), SQ-Tracker с TurboSound (.sqt), ASC Sound Master (.asc); музыка TurboFM для ZX Spectrum (.tfc); музыка E-Tracker для SAM Coupé на SAA1099 (.saa); VGM для чипов OPL: OPL, OPL2, OPL3 (.vgm, .vgz).",
             open: "[ Открыть папку ]",
             reopen: "[ Открыть {name} ]",
             other: "[ Другая папка ]",

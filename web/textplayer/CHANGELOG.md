@@ -5,6 +5,22 @@ MAJOR for incompatible changes to options, the API or the CSS variables, MINOR f
 features, PATCH for fixes. The version lives in one place, `VERSION` in `textplayer.js`;
 CI checks that every change to the file bumps it and that this file has an entry for it.
 
+## 0.18.0
+
+- AAC (`.aac`, `.m4a`, `.m4b`, `.mp4`) plays through the engine, as it downloads
+  (`kind: "aac"`), gapless (MP4: by the edit list). The engine may ask for bytes elsewhere
+  in the file (an MP4 file's `moov` after the samples, the sample a seek starts from): the
+  worklet posts `want` with the offset, the page sends `jump` and goes on downloading from
+  there; responses of the old place are dropped. A seek in MP4 is exact to the sample, in
+  ADTS the bytes at the average bitrate. The format line (`AAC LC  128 kbps  44.1 kHz
+  Stereo`) from the ADTS header or the MP4 sample entry; the title, artist, album and year
+  from iTunes' `ilst` (an MP4 file with `moov` at the end: one request for it) or an ID3v2
+  tag before ADTS. About lists AAC.
+- An engine built without a format (audiocore's Cargo features): the worklet answers
+  `unsupported` instead of making a stream (it used to make an MP3 one), and the player
+  goes on with the browser's `<audio>`. `attach(...).audio` is the element in use now,
+  also after such a switch (it stayed the engine's).
+
 ## 0.17.0
 
 - Ogg Vorbis (`.ogg`, `.oga`) plays through the engine, as it downloads (`kind: "ogg"`),

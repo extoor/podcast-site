@@ -5,6 +5,15 @@ Versions follow [Semantic Versioning](https://semver.org/). The version lives in
 place, `VERSION` in `localfiles.js`; CI checks that every change to the file raises it
 and that this file starts with it.
 
+## 0.7.0
+
+- AAC (`.aac`, `.m4a`, `.m4b`, `.mp4`): in the list, played by the engine. ADTS: the
+  profile, rate and channels from the first frame's header, the bitrate from the first 64
+  frames, the length from it, the tags from an ID3v2 tag before the frames. MP4: the
+  `moov` box wherever it is (only box headers are read before it): the length from
+  `mvhd`, the rate and channels from the sample entry, the title, artist, album and year
+  from iTunes' `ilst`.
+
 ## 0.6.0
 
 - Ogg Vorbis (`.ogg`, `.oga`): in the list, played by the engine; the format and bitrate

@@ -54,7 +54,7 @@ Taken from the link's `data-*` attributes. All of them are optional.
 What the page leaves out the player reads from the file itself, from the first bytes it
 downloads anyway (a module: the whole file), and sets on the link: ID3v2 and the first
 MPEG frame of MP3, STREAMINFO and the Vorbis comment of FLAC, `fmt ` and LIST INFO (or
-an `id3 ` chunk) of WAV, the head of DSD (its tags after the samples: one more request), the Vorbis comment of Ogg Vorbis (its length from the last page: one more request), the GD3 tag of VGM, the header of a module or an AY piece. The page's attributes
+an `id3 ` chunk) of WAV, the head of DSD (its tags after the samples: one more request), the Vorbis comment of Ogg Vorbis (its length from the last page: one more request), the ADTS header or the MP4 sample entry and iTunes' `ilst` of AAC (a `moov` at the end: one more request), the GD3 tag of VGM, the header of a module or an AY piece. The page's attributes
 always win. Behind `<audio>` (no engine) the player asks for the file's first 64 KB
 itself, same origin only.
 
@@ -185,6 +185,13 @@ it lands on the sample. DSD64 is 5.6 Mbit/s: the 32 MB ahead are about 45 s of i
 cut the encoder's lead-in and the tail exactly). A seek asks for the head and the bytes
 from about 2 s before the time at the average bitrate; the engine finds its place by the
 pages' granules and drops the frames up to it, exact to the sample. Opus is not played.
+
+**AAC** (`.aac`, `.m4a`, `.m4b`, `.mp4`; AAC-LC, audiocore's own decoder) plays as it
+downloads, gapless (an MP4 file by its edit list). The engine may ask for bytes elsewhere
+in the file: the `moov` box of an MP4 file that has it after the samples, the sample a
+seek starts from; the worklet posts `want`, the page answers `jump` and downloads on from
+there. A seek in MP4 is exact to the sample; ADTS has no index, so it takes the bytes at
+the average bitrate. HE-AAC plays its AAC core only.
 
 And **VGM** of the OPL chips (`.vgm`, `.vgz`): YMF262 (OPL3), YM3812 (OPL2), YM3526
 (OPL), on audiocore's port of ymfm, played as it downloads, in chunks like FLAC (a `.vgz`

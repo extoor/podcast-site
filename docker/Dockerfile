@@ -90,11 +90,15 @@ RUN --mount=type=cache,target=/usr/local/cargo/registry,sharing=locked \
  && mkdir -p /out/site \
  && cp "target/$t/release/sitegen" "target/$t/release/siteapp" "target/$t/release/gopherd" /out/
 # The player's engine (audiocore, WebAssembly): the same file for every architecture.
-# A command of its own: plain cargo, Zig is not needed for wasm32.
+# A command of its own: plain cargo, Zig is not needed for wasm32. AUDIOCORE_FEATURES:
+# empty — every format; else the formats (audiocore's Cargo features), e.g.
+# --build-arg AUDIOCORE_FEATURES=mp3,flac,aac: the player gives the others to <audio>.
+ARG AUDIOCORE_FEATURES=""
 RUN --mount=type=cache,target=/usr/local/cargo/registry,sharing=locked \
     --mount=type=cache,target=/usr/local/cargo/git,sharing=locked \
     --mount=type=cache,target=/src/target,id=podcast-site-target-${TARGETARCH} \
     cargo build --release --locked --target wasm32-unknown-unknown -p audiocore \
+      ${AUDIOCORE_FEATURES:+--no-default-features --features "$AUDIOCORE_FEATURES"} \
  && cp target/wasm32-unknown-unknown/release/audiocore.wasm /out/
 
 # --- generator: CronJob ----------------------------------------------------------------

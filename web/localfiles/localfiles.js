@@ -18,10 +18,10 @@
   "use strict";
 
   // the module's version (semver); every change raises it, see CHANGELOG.md
-  const VERSION = "0.6.0";
+  const VERSION = "0.7.0";
 
   // what the player plays
-  const PLAYABLE = /\.(mp3|flac|wav|dsf|dff|ogg|oga|mod|xm|s3m|it|pt3|ts|pt2|pt1|stc|stp|st3|sqt|asc|tfc|saa|vgm|vgz|mid|midi|kar)$/i;
+  const PLAYABLE = /\.(mp3|flac|wav|dsf|dff|ogg|oga|aac|m4a|m4b|mp4|mod|xm|s3m|it|pt3|ts|pt2|pt1|stc|stp|st3|sqt|asc|tfc|saa|vgm|vgz|mid|midi|kar)$/i;
 
   // --- the remembered folder (IndexedDB keeps a directory handle) -------------------
   const DB = "localfiles", STORE = "folders", KEY = "folder";
@@ -498,6 +498,84 @@
       info.format = `Ogg Vorbis  ${rate / 1000} kHz  ${ch}${kbps > 0 ? `  ${kbps} kbps` : ""}`;
       return info;
     }
+    // AAC: ADTS (the format and bitrate from the first frames' headers, the length from
+    // the bitrate, the tags from an ID3v2 tag before them) or MP4 (its `moov` box, read
+    // wherever it is: the length, the format from the sample entry, iTunes' tags)
+    const AAC_RATES = [96000, 88200, 64000, 48000, 44100, 32000, 24000, 22050, 16000, 12000, 11025, 8000];
+    const chName = (n) => (n === 1 ? "Mono" : n === 2 ? "Stereo" : `${n} channels`);
+    async function readAac(file) {
+      const get = async (at, len) => new Uint8Array(await file.slice(at, at + len).arrayBuffer());
+      const be32 = (x, i) => ((x[i] << 24) >>> 0) + (x[i + 1] << 16) + (x[i + 2] << 8) + x[i + 3];
+      const head = await get(0, 64 << 10);
+      if (ascii(head, 4, 8) !== "ftyp") {
+        const v2 = id3v2(head), info = v2 ? v2.tags : {};
+        let at = v2 ? v2.end : 0;
+        const b = at + 4096 <= head.length ? head : await get(at, 64 << 10);
+        if (b !== head) at = 0;
+        if (!(b[at] === 0xff && (b[at + 1] & 0xf6) === 0xf0)) return info;
+        const profile = (b[at + 2] >> 6) + 1, rate = AAC_RATES[(b[at + 2] >> 2) & 15], ch = ((b[at + 2] & 1) << 2) | (b[at + 3] >> 6);
+        let n = 0, bytes = 0;
+        for (let p = at; n < 64 && p + 7 <= b.length && b[p] === 0xff && (b[p + 1] & 0xf6) === 0xf0; n++) {
+          const len = ((b[p + 3] & 3) << 11) | (b[p + 4] << 3) | (b[p + 5] >> 5);
+          if (len < 7) break;
+          bytes += len;
+          p += len;
+        }
+        if (!rate || !n) return info;
+        const kbps = Math.round(bytes * 8 * rate / (n * 1024) / 1000);
+        return Object.assign(info, { column: "AAC", secs: Math.floor(file.size * 8 / (kbps * 1000)),
+          format: `${profile === 2 ? "AAC LC" : `AAC (${profile})`}  ${kbps} kbps  ${rate / 1000} kHz  ${chName(ch)}` });
+      }
+      // the boxes at the top, by their headers, up to `moov`
+      let moov = null;
+      for (let at = 0, k = 0; at + 8 <= file.size && k < 64; k++) {
+        const h = at === 0 ? head : await get(at, 16);
+        let len = be32(h, 0), kind = ascii(h, 4, 8), body = 8;
+        if (len === 1) { len = be32(h, 8) * 2 ** 32 + be32(h, 12); body = 16; }
+        if (len === 0) len = file.size - at;
+        if (len < body) break;
+        if (kind === "moov") { if (len <= 16 << 20) moov = await get(at + body, len - body); break; }
+        at += len;
+      }
+      if (!moov) return {};
+      const boxes = (from, to) => {
+        const out = [];
+        for (let at = from; at + 8 <= to && out.length < 1024;) {
+          const len = be32(moov, at);
+          if (len < 8) break;
+          out.push([ascii(moov, at + 4, at + 8), at + 8, Math.min(to, at + len)]);
+          at += len;
+        }
+        return out;
+      };
+      const child = (box, kind) => box && boxes(box[1], box[2]).find((x) => x[0] === kind);
+      const root = [null, 0, moov.length], info = { column: "AAC" };
+      const mvhd = child(root, "mvhd");
+      if (mvhd) {
+        const v1 = moov[mvhd[1]] === 1, ts = be32(moov, mvhd[1] + (v1 ? 20 : 12));
+        const d = v1 ? be32(moov, mvhd[1] + 24) * 2 ** 32 + be32(moov, mvhd[1] + 28) : be32(moov, mvhd[1] + 16);
+        if (ts) info.secs = Math.floor(d / ts);
+      }
+      for (const trak of boxes(0, moov.length).filter((x) => x[0] === "trak")) {
+        const mdia = child(trak, "mdia"), hdlr = child(mdia, "hdlr");
+        if (!hdlr || ascii(moov, hdlr[1] + 8, hdlr[1] + 12) !== "soun") continue;
+        const stsd = child(child(child(mdia, "minf"), "stbl"), "stsd");
+        const entry = stsd && boxes(stsd[1] + 8, stsd[2])[0];
+        if (entry && entry[0] === "mp4a") {
+          const ch = (moov[entry[1] + 16] << 8) | moov[entry[1] + 17], rate = be32(moov, entry[1] + 24) >>> 16;
+          const kbps = info.secs ? Math.round(file.size * 8 / info.secs / 1000) : 0;
+          info.format = `AAC  ${kbps ? `${kbps} kbps  ` : ""}${rate / 1000} kHz  ${chName(ch)}`;
+        }
+        break;
+      }
+      const meta = child(child(root, "udta"), "meta"), ilst = meta && child([null, meta[1] + 4, meta[2]], "ilst");
+      const want = { "\u00a9nam": "title", "\u00a9ART": "artist", "\u00a9alb": "album", "\u00a9day": "date" };
+      for (const item of ilst ? boxes(ilst[1], ilst[2]) : []) {
+        const key = want[item[0]], data = child(item, "data");
+        if (key && data && !info[key]) info[key] = clean(new TextDecoder().decode(moov.subarray(data[1] + 8, data[2])));
+      }
+      return info;
+    }
     // VGM: the length (44.1 kHz samples) and the chips from the header, the tags from GD3
     // (UTF-16LE: track, game, system, author, each English then Japanese, then the date);
     // a .vgz is gzipped: unpacked whole (VGM files are small)
@@ -564,6 +642,7 @@
       if (/\.wav$/i.test(file.name)) return readWav(file);
       if (/\.(dsf|dff)$/i.test(file.name)) return readDsd(file);
       if (/\.(ogg|oga)$/i.test(file.name)) return readOgg(file);
+      if (/\.(aac|m4a|m4b|mp4)$/i.test(file.name)) return readAac(file);
       if (/\.vg[mz]$/i.test(file.name)) return readVgm(file);
       if (/\.(mid|midi|kar)$/i.test(file.name)) return readMidi(file, length);
       return MODULE.test(file.name) || AY.test(file.name) || TFC.test(file.name) || SAA.test(file.name) ? readModule(file, length) : readMp3(file);

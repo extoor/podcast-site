@@ -20,3 +20,4 @@ xmrs = { git = "https://github.com/extoor/xmrs", rev = "45caca8e69975fe2a46bba50
 xmrsplayer = { git = "https://github.com/extoor/xmrsplayer", rev = "d6a44eaa6704b3511f0548ec3390319717252e94" }
 claxon = { git = "https://github.com/extoor/claxon", rev = "2f053855d581cfe3b9e7cef67fed5b0b0ccc45aa" }
 rustysynth = { git = "https://github.com/extoor/rustysynth", rev = "8aa60afb3c14be0fd53d3ef40ef44a7ff8b72a45" }
+lewton = { git = "https://github.com/extoor/lewton", rev = "9e377e1693685ff82d58807b261631619ca92748" }

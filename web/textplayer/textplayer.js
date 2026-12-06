@@ -15,7 +15,7 @@
 
   // Semantic version of this module, its only copy: the title and TextPlayer.version
   // show it. Bump it with every change and add a CHANGELOG.md entry (CI checks).
-  const VERSION = "0.17.0";
+  const VERSION = "0.18.0";
 
   const DEFAULTS = {
     links: "a[data-tp]",                 // CSS selector or an array of <a> elements
@@ -129,7 +129,7 @@
       lines: (engine, browser) => [
         `Browser Player ${VERSION}: a text-mode (DOS-style) audio player for web pages, with no dependencies.`,
         engine
-          ? `Engine: audiocore ${engine} (Rust, WebAssembly): MP3 (gapless), FLAC, WAV, DSD (DSF, DFF), Ogg Vorbis, tracker modules MOD, XM, S3M, IT, ZX Spectrum AY music PT3 (TurboSound too), PT2, PT1, STC, ST3, STP, SQT, ASC, TurboFM music TFC (two YM2203), SAM Coupé E-Tracker music (SAA1099), VGM of the OPL chips (OPL3, OPL2, OPL), MIDI on a SoundFont.`
+          ? `Engine: audiocore ${engine} (Rust, WebAssembly): MP3 (gapless), FLAC, WAV, DSD (DSF, DFF), Ogg Vorbis, AAC (ADTS, M4A), tracker modules MOD, XM, S3M, IT, ZX Spectrum AY music PT3 (TurboSound too), PT2, PT1, STC, ST3, STP, SQT, ASC, TurboFM music TFC (two YM2203), SAM Coupé E-Tracker music (SAA1099), VGM of the OPL chips (OPL3, OPL2, OPL), MIDI on a SoundFont.`
           : `Engine: the browser's own <audio> (${browser}).`,
         "Inside: nanomp3 (minimp3), xmrs and xmrsplayer, claxon, lewton (Vorbis), psg (Ayumi by Peter Sovietov), the PT3 player after Sergey Bulba (Volutar's C version), ymfm by Aaron Giles (the FM chips, BSD-3-Clause), SAASound by Dave Hooper and Simon Owen (the SAA1099, BSD-3-Clause), rustysynth by Nobuaki Tanaka (MIDI). SoundFonts: GeneralUser GS by S. Christian Collins, FluidR3 GM by Frank Wen (MIT).",
         `License: MIT. Source: ${HOME}`,
@@ -141,7 +141,7 @@
       lines: (engine, browser) => [
         `Browser Player ${VERSION}: текстовый аудиоплеер в стиле DOS для веб-страниц, без зависимостей.`,
         engine
-          ? `Движок: audiocore ${engine} (Rust, WebAssembly): MP3 (бесшовно), FLAC, WAV, DSD (DSF, DFF), Ogg Vorbis, трекерные модули MOD, XM, S3M, IT, AY-музыка ZX Spectrum PT3 (в том числе TurboSound), PT2, PT1, STC, ST3, STP, SQT, ASC, музыка TurboFM TFC (два YM2203), музыка E-Tracker для SAM Coupé (SAA1099), VGM для чипов OPL (OPL3, OPL2, OPL), MIDI на SoundFont.`
+          ? `Движок: audiocore ${engine} (Rust, WebAssembly): MP3 (бесшовно), FLAC, WAV, DSD (DSF, DFF), Ogg Vorbis, AAC (ADTS, M4A), трекерные модули MOD, XM, S3M, IT, AY-музыка ZX Spectrum PT3 (в том числе TurboSound), PT2, PT1, STC, ST3, STP, SQT, ASC, музыка TurboFM TFC (два YM2203), музыка E-Tracker для SAM Coupé (SAA1099), VGM для чипов OPL (OPL3, OPL2, OPL), MIDI на SoundFont.`
           : `Движок: встроенный <audio> браузера (${browser}).`,
         "Внутри: nanomp3 (minimp3), xmrs и xmrsplayer, claxon, lewton (Vorbis), psg (Ayumi Петра Советова), плеер PT3 по Сергею Бульбе (C-версия Volutar), ymfm Аарона Джайлса (FM-чипы, BSD-3-Clause), SAASound Дейва Хупера и Саймона Оуэна (SAA1099, BSD-3-Clause), rustysynth Нобуаки Танаки (MIDI). SoundFont: GeneralUser GS С. Кристиана Коллинза, FluidR3 GM Фрэнка Вена (MIT).",
         `Лицензия: MIT. Исходники: ${HOME}`,
@@ -153,7 +153,7 @@
       lines: (engine, browser) => [
         `Browser Player ${VERSION}: текстовий аудіоплеєр у стилі DOS для вебсторінок, без залежностей.`,
         engine
-          ? `Рушій: audiocore ${engine} (Rust, WebAssembly): MP3 (безшовно), FLAC, WAV, DSD (DSF, DFF), Ogg Vorbis, трекерні модулі MOD, XM, S3M, IT, AY-музика ZX Spectrum PT3 (зокрема TurboSound), PT2, PT1, STC, ST3, STP, SQT, ASC, музика TurboFM TFC (два YM2203), музика E-Tracker для SAM Coupé (SAA1099), VGM для чипів OPL (OPL3, OPL2, OPL), MIDI на SoundFont.`
+          ? `Рушій: audiocore ${engine} (Rust, WebAssembly): MP3 (безшовно), FLAC, WAV, DSD (DSF, DFF), Ogg Vorbis, AAC (ADTS, M4A), трекерні модулі MOD, XM, S3M, IT, AY-музика ZX Spectrum PT3 (зокрема TurboSound), PT2, PT1, STC, ST3, STP, SQT, ASC, музика TurboFM TFC (два YM2203), музика E-Tracker для SAM Coupé (SAA1099), VGM для чипів OPL (OPL3, OPL2, OPL), MIDI на SoundFont.`
           : `Рушій: вбудований <audio> браузера (${browser}).`,
         "Усередині: nanomp3 (minimp3), xmrs і xmrsplayer, claxon, lewton (Vorbis), psg (Ayumi Петра Совєтова), плеєр PT3 за Сергієм Бульбою (C-версія Volutar), ymfm Аарона Джайлса (FM-чипи, BSD-3-Clause), SAASound Дейва Гупера і Саймона Оуена (SAA1099, BSD-3-Clause), rustysynth Нобуакі Танаки (MIDI). SoundFont: GeneralUser GS С. Крістіана Коллінза, FluidR3 GM Френка Вена (MIT).",
         `Ліцензія: MIT. Сирці: ${HOME}`,
@@ -674,6 +674,94 @@ ${lookCss}
     }
     return info;
   }
+  // AAC in ADTS: the format from the first frames' headers (the bitrate: their average)
+  const AAC_RATES = [96000, 88200, 64000, 48000, 44100, 32000, 24000, 22050, 16000, 12000, 11025, 8000];
+  function adtsFormat(b, from) {
+    if (!(b[from] === 0xff && (b[from + 1] & 0xf6) === 0xf0)) return "";
+    const profile = (b[from + 2] >> 6) + 1, rate = AAC_RATES[(b[from + 2] >> 2) & 15];
+    const channels = ((b[from + 2] & 1) << 2) | (b[from + 3] >> 6);
+    if (!rate) return "";
+    let at = from, n = 0, bytes = 0;
+    for (; n < 64 && at + 7 <= b.length && b[at] === 0xff && (b[at + 1] & 0xf6) === 0xf0; n++) {
+      const len = ((b[at + 3] & 3) << 11) | (b[at + 4] << 3) | (b[at + 5] >> 5);
+      if (len < 7) break;
+      bytes += len;
+      at += len;
+    }
+    const kbps = n ? Math.round(bytes * 8 * rate / (n * 1024) / 1000) : 0;
+    return `${profile === 2 ? "AAC LC" : `AAC (${profile})`}  ${kbps ? `${kbps} kbps  ` : ""}${rate / 1000} kHz  ${channelsName(channels)}`;
+  }
+  // MP4 boxes in b[from, to): [type, body start, body end] each, those that fit
+  function mp4Boxes(b, from = 0, to = b.length) {
+    const out = [];
+    for (let at = from; at + 8 <= to && out.length < 4096;) {
+      let len = be32(b, at), head = 8;
+      if (len === 1 && at + 16 <= to) { len = be64(b, at + 8); head = 16; }
+      else if (len === 0) len = to - at;
+      if (len < head) break;
+      out.push([ascii(b, at + 4, at + 8), at + head, Math.min(to, at + len), at + len]);
+      at += len;
+    }
+    return out;
+  }
+  const mp4Child = (b, box, type) => box && mp4Boxes(b, box[1], box[2]).find((x) => x[0] === type);
+  // The `moov` box at the top of an MP4 file's head: [its bytes], or where it is (after
+  // the samples: its offset), or nothing
+  function mp4Moov(b) {
+    for (const box of mp4Boxes(b)) {
+      if (box[0] === "moov") return box[3] <= b.length ? { moov: b.subarray(box[1], box[2]) } : {};
+      if (box[3] > b.length) return box[0] === "mdat" ? { at: box[3] } : {};
+    }
+    return {};
+  }
+  // AAC in MP4: the format from its sample entry, the tags from iTunes' `ilst`
+  function m4aTags(b, moovBody) {
+    const info = {};
+    const m = moovBody || mp4Moov(b).moov;
+    if (!m) return info;
+    const root = [null, 0, m.length];
+    for (const trak of mp4Boxes(m).filter((x) => x[0] === "trak")) {
+      const mdia = mp4Child(m, trak, "mdia");
+      const hdlr = mp4Child(m, mdia, "hdlr");
+      if (!hdlr || ascii(m, hdlr[1] + 8, hdlr[1] + 12) !== "soun") continue;
+      const stsd = mp4Child(m, mp4Child(m, mp4Child(m, mdia, "minf"), "stbl"), "stsd");
+      const entry = stsd && mp4Boxes(m, stsd[1] + 8, stsd[2])[0];
+      if (!entry || entry[0] !== "mp4a") break;
+      const channels = (m[entry[1] + 16] << 8) | m[entry[1] + 17];
+      const esds = mp4Boxes(m, entry[1] + 28, entry[2]).find((x) => x[0] === "esds");
+      let format = "AAC", rate = 0, kbps = 0;
+      if (esds) {
+        // ES descriptor > DecoderConfig (its average bitrate) > DecoderSpecificInfo
+        const d = m.subarray(esds[1] + 4, esds[2]);
+        const desc = (at) => { let len = 0, i = at + 1; for (let k = 0; k < 4; k++) { const v = d[i++]; len = (len << 7) | (v & 127); if (!(v & 128)) break; } return [d[at], i, len]; };
+        let [, at] = desc(0);
+        const flags = d[at + 2];
+        at += 3 + (flags & 0x80 ? 2 : 0) + (flags & 0x40 ? 1 + d[at + 3 + (flags & 0x80 ? 2 : 0)] : 0) + (flags & 0x20 ? 2 : 0);
+        const [tag, body] = desc(at);
+        if (tag === 4) {
+          kbps = Math.round(be32(d, body + 9) / 1000);
+          const [t5, asc] = desc(body + 13);
+          if (t5 === 5) {
+            const object = d[asc] >> 3, index = ((d[asc] & 7) << 1) | (d[asc + 1] >> 7);
+            rate = AAC_RATES[index] || 0;
+            format = object === 2 ? "AAC LC" : object === 5 ? "HE-AAC" : object === 29 ? "HE-AAC v2" : `AAC (${object})`;
+          }
+        }
+      }
+      info.format = `${format}  ${kbps ? `${kbps} kbps  ` : ""}${rate ? `${rate / 1000} kHz  ` : ""}${channelsName(channels)}`;
+      break;
+    }
+    // udta > meta (a full box: 4 bytes of version and flags first) > ilst
+    const meta = mp4Child(m, mp4Child(m, root, "udta"), "meta");
+    const ilst = meta && mp4Child(m, [null, meta[1] + 4, meta[2]], "ilst");
+    const want = { "\u00a9nam": "title", "\u00a9ART": "artist", "\u00a9alb": "podcast", "\u00a9day": "date" };
+    for (const item of ilst ? mp4Boxes(m, ilst[1], ilst[2]) : []) {
+      const key = want[String.fromCharCode(m[item[1] - 4], m[item[1] - 3], m[item[1] - 2], m[item[1] - 1])];
+      const data = mp4Child(m, item, "data");
+      if (key && data && !info[key]) info[key] = clean(new TextDecoder().decode(m.subarray(data[1] + 8, data[2])));
+    }
+    return info;
+  }
   // The tags after a DSD file's samples (`b` from where dsdHead says)
   function dsdTailTags(b, dff) {
     const info = {};
@@ -796,11 +884,12 @@ ${lookCss}
       else if (ascii(b, 0, 4) === "MThd") info = midiTags(b);
       else if (ascii(b, 0, 4) === "DSD " || ascii(b, 0, 4) === "FRM8") info = { format: (dsdHead(b) || {}).format };
       else if (ascii(b, 0, 4) === "OggS") info = oggTags(b);
+      else if (ascii(b, 4, 8) === "ftyp") info = m4aTags(b);
       else if (/\.(mod|xm|s3m|it|pt3|ts|pt2|pt1|stc|stp|st3|sqt|asc|tfc|saa)$/i.test(name)) info = moduleTags(b, name);
       else {
         const t = id3v2(b);
         info = Object.assign({}, t ? t.tags : {});
-        const f = mpegFormat(b, t ? t.end : 0);
+        const f = adtsFormat(b, t ? t.end : 0) || mpegFormat(b, t ? t.end : 0);
         if (f) info.format = f;
       }
     } catch { /* a damaged head: what was read so far */ }
@@ -870,6 +959,10 @@ ${lookCss}
   // the way (DecompressionStream). A seek downloads it again from the start: the chips'
   // state at a time is what the commands before it made (the files are small)
   const VGM = /\.vg[mz]$/i;
+  // AAC: ADTS (`.aac`) or MP4 (`.m4a`, `.m4b`, `.mp4`); an MP4 stream asks for the bytes
+  // it needs (its `moov` box after the samples, the sample a seek starts before)
+  const AAC = /\.(aac|m4a|m4b|mp4)$/i;
+  const ADTS = /\.aac$/i;
   // MIDI: the whole file (small; a format 1 file's tracks follow each other), played on a
   // SoundFont of which the engine asks only the parts its notes need (see wasmAudio)
   const MIDI = /\.(mid|midi|kar)$/i;
@@ -982,8 +1075,10 @@ ${lookCss}
       const t = { id: ++seq, url, base, frames: 0, pending: 0, received: 0, done: false,
         rate: 0, total: -1, bitrate: 0, start: 0, padding: 0, size: 0, ctrl: null,
         kind: whole(url) ? "mod" : FLAC.test(pathOf(url)) ? "flac" : WAV.test(pathOf(url)) ? "wav"
-          : DSD.test(pathOf(url)) ? "dsd" : OGG.test(pathOf(url)) ? "ogg" : VGM.test(pathOf(url)) ? "vgm" : "mp3",
-        file: null, seeking: false, view: null, seek: null, block: 0, granule: 0, warm: 0, head: 0 };
+          : DSD.test(pathOf(url)) ? "dsd" : OGG.test(pathOf(url)) ? "ogg" : AAC.test(pathOf(url)) ? "aac"
+          : VGM.test(pathOf(url)) ? "vgm" : "mp3",
+        file: null, seeking: false, view: null, seek: null, block: 0, granule: 0, warm: 0, head: 0,
+        jump: -1, epoch: 0 };
       if (from) Object.assign(t, { rate: from.rate, total: from.total, bitrate: from.bitrate,
         start: from.start, padding: from.padding, size: from.size, file: from.file, seek: from.seek, block: from.block,
         granule: from.granule, warm: from.warm });
@@ -1013,6 +1108,8 @@ ${lookCss}
         if (out === 0 && t.kind === "dsd" && cfg.tags) dsdTail(t, new Uint8Array(buf, 0, Math.min(buf.byteLength, 64 << 10)));
         // Ogg: its length is at its end (the last page's granule position)
         if (out === 0 && t.kind === "ogg" && t.total <= 0) oggTail(t, new Uint8Array(buf, 0, Math.min(buf.byteLength, 64 << 10)));
+        // MP4: its tags are in its `moov` box, which may be after the samples
+        if (out === 0 && t.kind === "aac" && cfg.tags) m4aTail(t, new Uint8Array(buf.slice(0, 64 << 10)));
         if (t.kind === "vgm" && cfg.tags) {
           const b = new Uint8Array(buf);
           if (out === 0 && b.length >= 0x18 && le32(b, 0x14)) gd3At = 0x14 + le32(b, 0x14);
@@ -1075,10 +1172,15 @@ ${lookCss}
         }
       }
       while (t.kind !== "mod" && !ctrl.signal.aborted) {
-        while ((ahead(t) > (t.bitrate ? PACE : 1) || t.pending > AHEAD) && !ctrl.signal.aborted) await tick();
+        while (t.jump < 0 && (ahead(t) > (t.bitrate ? PACE : 1) || t.pending > AHEAD) && !ctrl.signal.aborted) await tick();
         if (ctrl.signal.aborted) return;
+        // AAC in MP4: the bytes from where the engine asked (`want`); it was told (`jump`)
+        if (t.jump >= 0) { pos = out = t.jump; t.jump = -1; }
+        const epoch = t.epoch;
         try {
           const res = await getBytes(t.url, pos, pos + chunkOf(t) - 1, ctrl.signal);
+          // asked elsewhere meanwhile: these bytes are not wanted
+          if (epoch !== t.epoch) { await res.arrayBuffer().catch(() => {}); continue; }
           if (res.status === 416) break;                  // asked past the end
           if (!res.ok) throw new Error(`HTTP ${res.status}`);
           if (res.status !== 206) {
@@ -1090,7 +1192,9 @@ ${lookCss}
           }
           const range = /\/(\d+)$/.exec(res.headers.get("Content-Range") || "");
           if (range) t.size = Number(range[1]);
-          const n = give(await res.arrayBuffer());
+          const body = await res.arrayBuffer();
+          if (epoch !== t.epoch) continue;
+          const n = give(body);
           tries = 0;
           if (!n || (t.size && pos >= t.size)) break;
         } catch (e) {
@@ -1134,6 +1238,18 @@ ${lookCss}
           if (t === cur) fire("durationchange");
         }
       } catch { /* no length: it is guessed from the bitrate */ }
+    }
+    // AAC in MP4: the tags in its `moov` box; after the samples, one request for it
+    async function m4aTail(t, b) {
+      const where = mp4Moov(b);
+      if (where.moov) { cfg.tags(t.url, m4aTags(null, where.moov)); return; }
+      if (!where.at || !t.size || where.at >= t.size) return;
+      try {
+        const res = await getBytes(t.url, where.at, Math.min(t.size, where.at + (4 << 20)) - 1, t.ctrl && t.ctrl.signal);
+        if (!res.ok) return;
+        const m = mp4Moov(new Uint8Array(await res.arrayBuffer()));
+        if (m.moov) cfg.tags(t.url, m4aTags(null, m.moov));
+      } catch { /* no tags: the file's name stays */ }
     }
     // MIDI: the SoundFont's parts a piece asks for ([offset, length] each), downloaded
     // once and kept for the next pieces, handed to the worklet, then "fonted": it asks again
@@ -1370,6 +1486,19 @@ ${lookCss}
           post({ t: "open", id: cur.id, kind: "ogg", target, seek: !!offset });
           post({ t: "play", id: cur.id });
           pump(cur, offset);
+        } else if (cur.kind === "aac") {
+          // AAC: MP4 — from the file's start, the engine asks for the bytes of the sample
+          // before the time (its sample table says where) and drops up to the time; ADTS —
+          // the byte for the time at the average bitrate (no index), its first frame dropped
+          let target = 0;
+          if (at && from && from.rate) {
+            target = Math.floor(at * from.rate);
+            offset = ADTS.test(pathOf(url)) ? offset : 0;
+            cur.seeking = true;
+          } else offset = 0;
+          post({ t: "open", id: cur.id, kind: "aac", target, seek: !!target });
+          post({ t: "play", id: cur.id });
+          pump(cur, offset);
         } else if (cur.kind === "vgm") {
           // VGM: from the file's start again, the commands before the time run silently
           post({ t: "open", id: cur.id, kind: "vgm", at: at || 0, seek: !!at });
@@ -1430,8 +1559,25 @@ ${lookCss}
           // MIDI: parts of its SoundFont, downloaded (or from those kept) and handed over
           if (byId(m.id)) fontParts(m.id, m.ranges);
           break;
+        case "want": {
+          // AAC in MP4: the download goes on from where the engine asks
+          const t = byId(m.id);
+          if (t) {
+            t.epoch++;
+            post({ t: "jump", id: t.id, at: m.at });
+            if (t.done) { t.done = false; pump(t, m.at); }   // the download had ended: again
+            else t.jump = m.at;
+            ticks.splice(0).forEach((r) => r());
+          }
+          break;
+        }
         case "seeked":
           if (cur && m.id === cur.id) { Object.assign(cur, { base: m.at, frames: 0, seeking: false }); fire("timeupdate"); }
+          break;
+        case "unsupported":
+          // the engine was built without this format: the browser's <audio> plays it all
+          global.console.warn(`textplayer: the engine has no ${m.kind}, playing with <audio>`);
+          if (!dead) { api.destroy(); cfg.fail(); }
           break;
         case "error": {
           // a file the engine can't play: it ends at once (the next track follows)
@@ -1607,7 +1753,7 @@ ${lookCss}
     // engine fails to load (old browser, blocked file), the element takes over.
     const canEngine = o.engine && o.engine.wasm && o.engine.worklet && sameOrigin
       && global.AudioWorkletNode && global.WebAssembly
-      && links.every((a) => /\.mp3$/i.test(pathOf(a.href)) || FLAC.test(pathOf(a.href)) || WAV.test(pathOf(a.href)) || DSD.test(pathOf(a.href)) || OGG.test(pathOf(a.href)) || VGM.test(pathOf(a.href)) || whole(a.href));
+      && links.every((a) => /\.mp3$/i.test(pathOf(a.href)) || FLAC.test(pathOf(a.href)) || WAV.test(pathOf(a.href)) || DSD.test(pathOf(a.href)) || OGG.test(pathOf(a.href)) || AAC.test(pathOf(a.href)) || VGM.test(pathOf(a.href)) || whole(a.href));
     let audio = canEngine ? wasmAudio({
       // the visitor's choice from the options (cookie) over the page's default
       wasm: o.engine.wasm, worklet: o.engine.worklet, silence: o.engine.silence,
@@ -2922,7 +3068,7 @@ ${lookCss}
     for (const t of ["fullscreenchange", "webkitfullscreenchange"]) doc.addEventListener(t, () => { if (!overlay.hidden) { render(); fitFont(); } });
     global.addEventListener("resize", () => { if (!overlay.hidden) fitFont(); });
 
-    return { open, close, audio, setLinks };
+    return { open, close, get audio() { return audio; }, setLinks };
   }
 
   /**

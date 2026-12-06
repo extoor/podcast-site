@@ -215,6 +215,7 @@ allows git sources of this account only):
 | claxon (FLAC) | github.com/ruuda/claxon (a GitHub fork) | github.com/extoor/claxon | `master` (the tag `v0.4.3`) |
 | ymfm (OPL) | github.com/aaronsgiles/ymfm (a GitHub fork) | github.com/extoor/ymfm | ported from `81aec25` |
 | rustysynth (MIDI) | github.com/sinshu/rustysynth (a GitHub fork) | github.com/extoor/rustysynth | `main` (`8aa60af`, 1.3.8) |
+| lewton (Ogg Vorbis) | github.com/RustAudio/lewton (a GitHub fork) | github.com/extoor/lewton | the tag `0.10.2` (`9e377e1`) |
 
 ymfm is C++: not a dependency but ported to Rust in `audiocore/src/fm/` (its notice in
 `mod.rs`); the copy keeps the source the port follows. A newer ymfm is brought in by
@@ -238,7 +239,7 @@ git switch podcast-site && git rebase upstream/main && git push --force-with-lea
 git rev-parse HEAD
 ```
 
-For nanomp3, claxon and rustysynth, `gh repo sync extoor/<name>` does the same. A new library of the
+For nanomp3, claxon, rustysynth and lewton, `gh repo sync extoor/<name>` does the same. A new library of the
 engine is copied the same way first, and used from the copy, never straight from crates.io. Then put the new commit into
 `rev` in the root `Cargo.toml`, run `cargo update -p xmrsplayer` (`-p nanomp3`,
 `-p xmrs`), and check as for any update: tests, `cargo deny check`, `cargo audit`, the
