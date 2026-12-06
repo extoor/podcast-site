@@ -2,6 +2,10 @@
 
 # Deploying to Kubernetes
 
+<a href="cluster.svg"><img src="cluster.svg" alt="The release in the cluster: namespaces, pods, volumes, network policies" width="100%"></a>
+
+<sub>Click to open it alone and zoom with the browser.</sub>
+
 The Helm chart `deploy/helm/podcast-site` deploys everything:
 
 - the domain is written once, `domain` (plus optional `extraDomains`); the cert-manager

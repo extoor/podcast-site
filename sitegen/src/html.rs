@@ -143,9 +143,11 @@ a.lf-dir:hover, a.lf-dir:focus-visible { background: var(--hi); color: var(--bg)
   box-shadow: 0 .4rem 1.2rem rgba(0, 0, 0, .7); }
 .acct-line { white-space: pre; }
 /* a sign-in way's mark, two columns wide whatever font draws it (the frame stays put) */
-.acct-ic { display: inline-block; width: 2ch; height: 1lh; overflow: hidden; vertical-align: bottom; text-align: center; }
+.acct-ic { display: inline-flex; align-items: center; justify-content: center; width: 2ch; height: 1lh;
+  overflow: hidden; vertical-align: bottom; }
 /* a bigger glyph of another font must not make its row taller: the frame's │ would break */
-.acct-ic.ic-k span { display: block; font-family: "Noto Sans Symbols 2", "JetBrains Mono Box", sans-serif; font-size: 1.25em; line-height: 1; }
+.acct-ic.ic-k span { font-family: "Noto Sans Symbols 2", "JetBrains Mono Box", sans-serif; font-size: 1.25em; line-height: 1;
+  transform: translateY(.16em); }
 .acct-menu .acct-btn { color: var(--fg); }
 .acct-btn:hover, .acct-btn:focus-visible { background: var(--link); color: var(--bg); outline: none; }
 .lead { margin: 0 0 .5rem; }

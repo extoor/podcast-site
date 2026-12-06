@@ -29,11 +29,9 @@ pages and M3U8 playlists that the servers only hand out.
 
 ## How it works
 
-```
-/media/podcasts ──podscan──► build/catalog.json ──sitegen──► build/gopher/**/gophermap ──► gopherd (Gopher)
-   (MP3 files)        └────► build/playlists/*.m3u8      └──► build/www/**/index.html  ──► Caddy (HTTP/S)
-                                                                                     audio and playlists ─┘
-```
+<a href="docs/architecture.svg"><img src="docs/architecture.svg" alt="How the site works: sources, build, serving, listening, delivery" width="100%"></a>
+
+<sub>Click the picture to open it alone and zoom with the browser (it is vector, sharp at any size). The same in the cluster: [docs/cluster.svg](docs/cluster.svg).</sub>
 
 One set of data, two outputs. The generators run on demand or on a schedule,
 never per request; the servers only read files.
@@ -43,7 +41,7 @@ never per request; the servers only read files.
 | [`podscan`](podscan/) | Scans the media library. Reads the ID3 tag and the first MPEG frame of each file (version, bitrate, CBR/VBR, sample rate, channels, duration) in one small read, without downloading the file. Without tags, artist and title are parsed from the file name. Writes `catalog.json` and the playlists. |
 | [`podcasts.toml`](podcasts.toml) | Rules that assign episodes to podcasts (shows): spellings of the album tag and file name prefixes. |
 | [`sitegen`](sitegen/) | Builds the Gopher menus and the HTML pages from `catalog.json`. |
-| [`siteapp`](siteapp/) | The site as an application (axum): builds the site as `sitegen --scan` does, again on a schedule and on SIGHUP, and serves the pages from memory (ETag, gzip); Caddy hands it the page requests (`PAGES=app`). The base of the dynamic site. |
+| [`siteapp`](siteapp/) | The site as an application (axum): builds the site as `sitegen --scan` does, again on a schedule and on SIGHUP, and writes the pages to the site volume, which Caddy serves as files (ETag, gzip); Caddy hands it sign-in and the admin pages (`PAGES=app`). The base of the dynamic site. |
 | [`gopherd`](gopherd/) | Read-only Gopher server (Rust, tokio). |
 | [`caddy/Caddyfile`](caddy/Caddyfile) | Web server config: pages, playlists, audio with Range requests (seeking). |
 | [`web/textplayer`](web/textplayer/) | The DOS-style audio player; a standalone module with no dependencies, usable in other projects. |

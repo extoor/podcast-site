@@ -1,0 +1,284 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1600" height="1080" viewBox="0 0 1600 1080" role="img" aria-labelledby="t d">
+<title id="t">Quasar Radio: how the site works</title>
+<desc id="d">Media libraries are scanned by siteapp into a catalog, rendered into files on the site volume and served by Caddy over HTTPS and by gopherd over Gopher; the browser plays everything with the audiocore engine. Below: the delivery pipeline from git to Kubernetes.</desc>
+<defs>
+  <linearGradient id="bg" x1="0" y1="0" x2="1" y2="1">
+    <stop offset="0" stop-color="#090d1c"/><stop offset="1" stop-color="#101833"/>
+  </linearGradient>
+  <radialGradient id="glowA" cx=".5" cy=".5" r=".5">
+    <stop offset="0" stop-color="#7c3aed" stop-opacity=".28"/><stop offset="1" stop-color="#7c3aed" stop-opacity="0"/>
+  </radialGradient>
+  <radialGradient id="glowB" cx=".5" cy=".5" r=".5">
+    <stop offset="0" stop-color="#06b6d4" stop-opacity=".22"/><stop offset="1" stop-color="#06b6d4" stop-opacity="0"/>
+  </radialGradient>
+  <linearGradient id="rainbow" x1="0" y1="0" x2="1" y2="0">
+    <stop offset="0" stop-color="#ff4d4d"/><stop offset=".2" stop-color="#ffa53d"/>
+    <stop offset=".4" stop-color="#ffe14d"/><stop offset=".6" stop-color="#5cf08a"/>
+    <stop offset=".8" stop-color="#4dc8ff"/><stop offset="1" stop-color="#8a5cff"/>
+  </linearGradient>
+  <linearGradient id="card" x1="0" y1="0" x2="0" y2="1">
+    <stop offset="0" stop-color="#18213f"/><stop offset="1" stop-color="#121a33"/>
+  </linearGradient>
+  <linearGradient id="panel" x1="0" y1="0" x2="0" y2="1">
+    <stop offset="0" stop-color="#1a2140" stop-opacity=".9"/><stop offset="1" stop-color="#141b36" stop-opacity=".9"/>
+  </linearGradient>
+  <pattern id="dots" width="24" height="24" patternUnits="userSpaceOnUse">
+    <circle cx="2" cy="2" r="1" fill="#ffffff" fill-opacity=".05"/>
+  </pattern>
+  <filter id="shadow" x="-20%" y="-20%" width="140%" height="140%">
+    <feDropShadow dx="0" dy="8" stdDeviation="10" flood-color="#000" flood-opacity=".45"/>
+  </filter>
+  <filter id="soft" x="-50%" y="-50%" width="200%" height="200%">
+    <feGaussianBlur stdDeviation="3"/>
+  </filter>
+  <marker id="aO" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" fill="#ffa53d"/></marker>
+  <marker id="aG" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" fill="#5cf08a"/></marker>
+  <marker id="aC" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" fill="#4dc8ff"/></marker>
+  <marker id="aV" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" fill="#a78bfa"/></marker>
+  <style>
+    text:where(:not([fill])) { fill: #e7ecff; }
+    text { font-family: Inter, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif; }
+    .mono { font-family: "JetBrains Mono", Menlo, Consolas, "DejaVu Sans Mono", monospace; }
+    .h { font-size: 18px; font-weight: 700; }
+    .s { font-size: 13px; fill: #9aa6cc; }
+    .b { font-size: 13px; fill: #c3cbe6; }
+    .k { font-size: 11px; font-weight: 700; letter-spacing: .22em; fill: #6f7aa3; }
+    .chip { font-size: 11.5px; fill: #dfe5ff; }
+    .lbl { font-size: 11.5px; fill: #9aa6cc; }
+    .card { fill: url(#card); stroke: #ffffff; stroke-opacity: .09; }
+    .flow { fill: none; stroke-width: 2.2; stroke-dasharray: 7 7; animation: run 1.1s linear infinite; }
+    .still { fill: none; stroke-width: 2; stroke-dasharray: 3 6; opacity: .8; }
+    @keyframes run { to { stroke-dashoffset: -28; } }
+    @media (prefers-reduced-motion: reduce) { .flow { animation: none; } }
+  </style>
+</defs>
+
+<!-- background -->
+<rect width="1600" height="1080" fill="url(#bg)"/>
+<rect width="1600" height="1080" fill="url(#dots)"/>
+<circle cx="640" cy="420" r="420" fill="url(#glowA)"/>
+<circle cx="1300" cy="380" r="380" fill="url(#glowB)"/>
+
+<!-- title -->
+<text x="48" y="72" font-size="36" font-weight="800" letter-spacing="2" fill="url(#rainbow)" class="mono">QUASAR / RADIO</text>
+<text x="48" y="104" font-size="16" fill="#9aa6cc">one catalog, two outputs: the web over HTTPS and Gopher for retro clients</text>
+<rect x="48" y="118" width="360" height="3" rx="1.5" fill="url(#rainbow)"/>
+
+<!-- column captions -->
+<text x="48" y="160" class="k">01 · SOURCES</text>
+<text x="420" y="160" class="k">02 · BUILD</text>
+<text x="920" y="160" class="k">03 · SERVE</text>
+<text x="1325" y="160" class="k">04 · LISTEN</text>
+
+<!-- ============ 01 sources ============ -->
+<g filter="url(#shadow)">
+  <rect class="card" x="48" y="175" width="300" height="118" rx="16"/>
+  <rect class="card" x="48" y="313" width="300" height="118" rx="16"/>
+  <rect class="card" x="48" y="451" width="300" height="140" rx="16"/>
+</g>
+<rect x="48" y="175" width="5" height="118" rx="2.5" fill="#ff4d4d"/>
+<rect x="48" y="313" width="5" height="118" rx="2.5" fill="#ff7a45"/>
+<rect x="48" y="451" width="5" height="140" rx="2.5" fill="#ffa53d"/>
+<text x="72" y="208" class="h">Podcasts</text>
+<text x="72" y="231" class="s mono">/media/podcasts</text>
+<text x="72" y="262" class="b">MP3 · ID3 tags · one folder = one show</text>
+<text x="72" y="346" class="h">Tracker modules</text>
+<text x="72" y="369" class="s mono">/media/trackers</text>
+<text x="72" y="400" class="b">MOD · XM · S3M · IT · MIDI · VGM</text>
+<text x="72" y="484" class="h">ZX Spectrum music</text>
+<text x="72" y="507" class="s mono">/media/ay</text>
+<text x="72" y="538" class="b">PT3 · PT2 · PT1 · STC · STP · SQT</text>
+<text x="72" y="560" class="b">ASC · TurboSound · TFC · SAA</text>
+<g>
+  <rect x="48" y="611" width="300" height="80" rx="14" fill="none" stroke="#ffa53d" stroke-opacity=".45" stroke-dasharray="5 5"/>
+  <text x="66" y="640" class="lbl">rclone CSI · S3 behind crypt</text>
+  <text x="66" y="660" class="lbl">read-only, cache in memory only,</text>
+  <text x="66" y="680" class="lbl">never a whole file read to scan</text>
+</g>
+
+<!-- ============ 02 build: siteapp ============ -->
+<rect x="420" y="175" width="430" height="470" rx="20" fill="url(#panel)" stroke="#5cf08a" stroke-opacity=".35" filter="url(#shadow)"/>
+<text x="444" y="208" class="h">siteapp</text>
+<text x="524" y="208" class="s">Rust · axum · the only writer</text>
+<text x="444" y="230" class="lbl">at start · every N hours · SIGHUP · “Rescan” in the admin</text>
+
+<g filter="url(#shadow)">
+  <rect class="card" x="444" y="250" width="250" height="84" rx="14"/>
+  <rect class="card" x="444" y="364" width="250" height="70" rx="14"/>
+  <rect class="card" x="444" y="464" width="250" height="100" rx="14"/>
+  <rect class="card" x="714" y="250" width="116" height="214" rx="14"/>
+  <rect class="card" x="714" y="484" width="116" height="80" rx="14"/>
+</g>
+<circle cx="466" cy="273" r="11" fill="#5cf08a" fill-opacity=".18"/><text x="466" y="277.5" text-anchor="middle" font-size="12" font-weight="700" fill="#5cf08a">1</text>
+<text x="486" y="278" font-size="15" font-weight="700">scan</text>
+<text x="462" y="302" class="b">tags + 16 KB after them</text>
+<text x="462" y="321" class="s">MPEG frame, Xing, module headers</text>
+
+<circle cx="466" cy="387" r="11" fill="#5cf08a" fill-opacity=".18"/><text x="466" y="391.5" text-anchor="middle" font-size="12" font-weight="700" fill="#5cf08a">2</text>
+<text x="486" y="392" font-size="15" font-weight="700" class="mono">catalog.json</text>
+<text x="462" y="419" class="s">sections · folders · shows · episodes</text>
+
+<circle cx="466" cy="487" r="11" fill="#5cf08a" fill-opacity=".18"/><text x="466" y="491.5" text-anchor="middle" font-size="12" font-weight="700" fill="#5cf08a">3</text>
+<text x="486" y="492" font-size="15" font-weight="700">render</text>
+<text x="462" y="516" class="b">HTML in EN · UA · RU</text>
+<text x="462" y="535" class="b">gophermaps · M3U8 / M3U</text>
+<text x="462" y="554" class="s">gzip copies, hashed assets</text>
+
+<text x="732" y="278" font-size="15" font-weight="700">SQLite</text>
+<text x="732" y="306" class="b">users</text>
+<text x="732" y="330" class="b">sessions</text>
+<text x="732" y="354" class="b">passkeys</text>
+<text x="732" y="378" class="b">sections</text>
+<text x="732" y="402" class="b">sign-in log</text>
+<text x="732" y="440" class="s">admin pages</text>
+<text x="732" y="510" font-size="13" font-weight="700">sign-in</text>
+<text x="732" y="531" class="s">Google</text>
+<text x="732" y="550" class="s">passkeys</text>
+
+<path class="flow" stroke="#5cf08a" d="M569 334 V362" marker-end="url(#aG)"/>
+<path class="flow" stroke="#5cf08a" d="M569 434 V462" marker-end="url(#aG)"/>
+
+<!-- site volume -->
+<g filter="url(#shadow)">
+  <path d="M450 712 a119 18 0 0 1 238 0 v74 a119 18 0 0 1 -238 0z" fill="#16203d" stroke="#5cf08a" stroke-opacity=".5"/>
+  <ellipse cx="569" cy="712" rx="119" ry="18" fill="#1d2a4d" stroke="#5cf08a" stroke-opacity=".5"/>
+</g>
+<text x="569" y="760" text-anchor="middle" font-size="15" font-weight="700">site volume</text>
+<text x="569" y="782" text-anchor="middle" class="s mono">www/ · gopher/ · playlists/</text>
+<path class="flow" stroke="#5cf08a" d="M569 564 V688" marker-end="url(#aG)"/>
+<text x="580" y="640" class="lbl">files on disk</text>
+
+<!-- library arrows into the scan -->
+<path class="flow" stroke="#ffa53d" d="M348 234 C392 234 400 272 442 272" marker-end="url(#aO)"/>
+<path class="flow" stroke="#ffa53d" d="M348 372 C396 372 400 292 442 292" marker-end="url(#aO)"/>
+<path class="flow" stroke="#ffa53d" d="M348 521 C404 521 400 314 442 314" marker-end="url(#aO)"/>
+
+<!-- ============ 03 serve ============ -->
+<g filter="url(#shadow)">
+  <rect class="card" x="920" y="175" width="320" height="248" rx="16"/>
+  <rect class="card" x="920" y="443" width="320" height="92" rx="16"/>
+  <rect class="card" x="920" y="555" width="320" height="150" rx="16"/>
+</g>
+<rect x="920" y="175" width="5" height="248" rx="2.5" fill="#4dc8ff"/>
+<rect x="920" y="443" width="5" height="92" rx="2.5" fill="#38bdf8"/>
+<rect x="920" y="555" width="5" height="150" rx="2.5" fill="#22d3ee"/>
+<text x="944" y="208" class="h">Caddy</text>
+<text x="1010" y="208" class="s">HTTPS side</text>
+<text x="944" y="238" class="b">pages as files · ETag · 304</text>
+<text x="944" y="262" class="b">audio straight from the libraries, Range</text>
+<text x="944" y="286" class="b">precompressed gzip · immutable assets</text>
+<text x="944" y="310" class="b">strict CSP · no external resources</text>
+<text x="944" y="334" class="b">error pages in the site’s style</text>
+<rect x="944" y="352" width="272" height="50" rx="10" fill="#4dc8ff" fill-opacity=".08" stroke="#4dc8ff" stroke-opacity=".3"/>
+<text x="958" y="373" class="chip mono">/auth · /admin · /account</text>
+<text x="958" y="392" class="lbl">proxied to siteapp</text>
+
+<text x="944" y="476" class="h">SoundFonts</text>
+<text x="944" y="500" class="b">for MIDI, from a GitHub release</text>
+<text x="944" y="520" class="s">a Job checks sha256 before use</text>
+
+<text x="944" y="588" class="h">gopherd</text>
+<text x="1030" y="588" class="s">Rust · tokio · port 70</text>
+<text x="944" y="618" class="b">menus, playlists and audio</text>
+<text x="944" y="642" class="b">checked selectors ≤ 255 bytes</text>
+<text x="944" y="666" class="b">read-only, no unsafe code</text>
+<text x="944" y="690" class="s">text fits CP866 for the Spectrum</text>
+
+<!-- volume to the servers, proxy back -->
+<path class="flow" stroke="#4dc8ff" d="M688 740 C900 740 880 300 918 300" marker-end="url(#aC)"/>
+<path class="flow" stroke="#4dc8ff" d="M688 758 C820 758 830 630 918 630" marker-end="url(#aC)"/>
+<path class="still" stroke="#a78bfa" d="M918 377 C880 377 880 377 852 377" marker-end="url(#aV)"/>
+<path class="flow" stroke="#4dc8ff" d="M1080 443 V425" marker-end="url(#aC)"/>
+
+<!-- Traefik -->
+<rect x="1262" y="175" width="40" height="330" rx="20" fill="#4dc8ff" fill-opacity=".08" stroke="#4dc8ff" stroke-opacity=".4"/>
+<text transform="translate(1287 340) rotate(-90)" text-anchor="middle" font-size="13" font-weight="700" letter-spacing=".12em" fill="#9fdcff">TRAEFIK · TLS</text>
+<path class="flow" stroke="#4dc8ff" d="M1240 300 H1260" marker-end="url(#aC)"/>
+<path class="flow" stroke="#4dc8ff" d="M1302 300 H1323" marker-end="url(#aC)"/>
+
+<!-- ============ 04 listen ============ -->
+<g filter="url(#shadow)">
+  <rect class="card" x="1325" y="175" width="230" height="330" rx="16"/>
+  <rect class="card" x="1325" y="525" width="230" height="90" rx="16"/>
+  <rect class="card" x="1325" y="635" width="230" height="70" rx="16"/>
+</g>
+<rect x="1325" y="175" width="5" height="330" rx="2.5" fill="#8a5cff"/>
+<rect x="1325" y="525" width="5" height="90" rx="2.5" fill="#a78bfa"/>
+<rect x="1325" y="635" width="5" height="70" rx="2.5" fill="#c084fc"/>
+<text x="1349" y="208" class="h">Browser</text>
+<text x="1349" y="236" class="b">retro pages, keyboard nav</text>
+<text x="1349" y="258" class="b">DOS-style text player</text>
+<text x="1349" y="286" font-size="13" font-weight="700" class="mono" fill="#c4b5fd">audiocore.wasm</text>
+<text x="1349" y="306" class="s">AudioWorklet · gapless</text>
+<text x="1349" y="324" class="s">streams in chunks</text>
+<g class="chip mono">
+  <rect x="1349" y="340" width="44" height="22" rx="11" fill="#8a5cff" fill-opacity=".18"/><text x="1371" y="355" text-anchor="middle">MP3</text>
+  <rect x="1399" y="340" width="50" height="22" rx="11" fill="#8a5cff" fill-opacity=".18"/><text x="1424" y="355" text-anchor="middle">FLAC</text>
+  <rect x="1455" y="340" width="44" height="22" rx="11" fill="#8a5cff" fill-opacity=".18"/><text x="1477" y="355" text-anchor="middle">WAV</text>
+  <rect x="1349" y="368" width="44" height="22" rx="11" fill="#8a5cff" fill-opacity=".18"/><text x="1371" y="383" text-anchor="middle">MOD</text>
+  <rect x="1399" y="368" width="34" height="22" rx="11" fill="#8a5cff" fill-opacity=".18"/><text x="1416" y="383" text-anchor="middle">XM</text>
+  <rect x="1439" y="368" width="34" height="22" rx="11" fill="#8a5cff" fill-opacity=".18"/><text x="1456" y="383" text-anchor="middle">IT</text>
+  <rect x="1479" y="368" width="40" height="22" rx="11" fill="#8a5cff" fill-opacity=".18"/><text x="1499" y="383" text-anchor="middle">S3M</text>
+  <rect x="1349" y="396" width="44" height="22" rx="11" fill="#8a5cff" fill-opacity=".18"/><text x="1371" y="411" text-anchor="middle">PT3</text>
+  <rect x="1399" y="396" width="44" height="22" rx="11" fill="#8a5cff" fill-opacity=".18"/><text x="1421" y="411" text-anchor="middle">STC</text>
+  <rect x="1449" y="396" width="44" height="22" rx="11" fill="#8a5cff" fill-opacity=".18"/><text x="1471" y="411" text-anchor="middle">VGM</text>
+  <rect x="1349" y="424" width="50" height="22" rx="11" fill="#8a5cff" fill-opacity=".18"/><text x="1374" y="439" text-anchor="middle">MIDI</text>
+  <rect x="1405" y="424" width="44" height="22" rx="11" fill="#8a5cff" fill-opacity=".18"/><text x="1427" y="439" text-anchor="middle">TFC</text>
+  <rect x="1455" y="424" width="44" height="22" rx="11" fill="#8a5cff" fill-opacity=".18"/><text x="1477" y="439" text-anchor="middle">SAA</text>
+</g>
+<text x="1349" y="478" class="s">analyzer · Media Session</text>
+<text x="1349" y="495" class="s">local folders too</text>
+
+<text x="1349" y="557" class="h">Gopher clients</text>
+<text x="1349" y="581" class="b">down to a ZX Spectrum</text>
+<text x="1349" y="600" class="s">menus in CP866-safe text</text>
+
+<text x="1349" y="665" class="h">Media players</text>
+<text x="1349" y="688" class="s">VLC &amp; co. · M3U8 / M3U</text>
+
+<path class="flow" stroke="#a78bfa" d="M1240 620 C1285 620 1285 570 1323 570" marker-end="url(#aV)"/>
+<text x="1250" y="560" class="lbl">:70</text>
+<path class="still" stroke="#a78bfa" d="M1282 505 C1282 600 1290 670 1323 670" marker-end="url(#aV)"/>
+
+<!-- ============ delivery ============ -->
+<text x="48" y="850" class="k">05 · DELIVERY</text>
+<rect x="48" y="866" width="1504" height="168" rx="22" fill="url(#panel)" stroke="#ffffff" stroke-opacity=".08" filter="url(#shadow)"/>
+<rect x="48" y="866" width="1504" height="3" rx="1.5" fill="url(#rainbow)" opacity=".7"/>
+
+<g filter="url(#shadow)">
+  <rect class="card" x="76" y="898" width="230" height="106" rx="14"/>
+  <rect class="card" x="356" y="898" width="290" height="106" rx="14"/>
+  <rect class="card" x="696" y="898" width="250" height="106" rx="14"/>
+  <rect class="card" x="996" y="898" width="230" height="106" rx="14"/>
+  <rect class="card" x="1276" y="898" width="248" height="106" rx="14"/>
+</g>
+<text x="96" y="930" font-size="15" font-weight="700">git push</text>
+<text x="96" y="955" class="b">signed commits</text>
+<text x="96" y="977" class="s">branch → beta → PR → main</text>
+
+<text x="376" y="930" font-size="15" font-weight="700">GitHub Actions</text>
+<text x="376" y="955" class="b">fmt · clippy · tests</text>
+<text x="376" y="977" class="s">audit · deny · gitleaks · helm · JS</text>
+
+<text x="716" y="930" font-size="15" font-weight="700">GHCR images</text>
+<text x="716" y="955" class="b">amd64 + arm64 · static musl</text>
+<text x="716" y="977" class="s">distroless · rootless · read-only</text>
+
+<text x="1016" y="930" font-size="15" font-weight="700">Argo CD</text>
+<text x="1016" y="955" class="b">Helm chart · Image Updater</text>
+<text x="1016" y="977" class="s">new digest → rollout</text>
+
+<text x="1296" y="930" font-size="15" font-weight="700">Kubernetes</text>
+<text x="1296" y="955" class="b">beta and production</text>
+<text x="1296" y="977" class="s">deny-by-default network · restricted</text>
+
+<path class="flow" stroke="#ffe14d" d="M306 951 H352"/>
+<path class="flow" stroke="#ffe14d" d="M646 951 H692"/>
+<path class="flow" stroke="#ffe14d" d="M946 951 H992"/>
+<path class="flow" stroke="#ffe14d" d="M1226 951 H1272"/>
+<g fill="#ffe14d">
+  <path d="M352 946 l8 5 -8 5z"/><path d="M692 946 l8 5 -8 5z"/><path d="M992 946 l8 5 -8 5z"/><path d="M1272 946 l8 5 -8 5z"/>
+</g>
+
+<text x="1552" y="1062" text-anchor="end" font-size="11" fill="#566088">Quasar Radio · architecture</text>
+</svg>
