@@ -689,7 +689,8 @@ ${lookCss}
       at += len;
     }
     const kbps = n ? Math.round(bytes * 8 * rate / (n * 1024) / 1000) : 0;
-    return `${profile === 2 ? "AAC LC" : `AAC (${profile})`}  ${kbps ? `${kbps} kbps  ` : ""}${rate / 1000} kHz  ${channelsName(channels)}`;
+    // channel configuration 0: the channels are in a program config element
+    return `${profile === 2 ? "AAC LC" : `AAC (${profile})`}  ${kbps ? `${kbps} kbps  ` : ""}${rate / 1000} kHz${channels ? `  ${channelsName(channels)}` : ""}`;
   }
   // MP4 boxes in b[from, to): [type, body start, body end] each, those that fit
   function mp4Boxes(b, from = 0, to = b.length) {
@@ -740,11 +741,29 @@ ${lookCss}
         const [tag, body] = desc(at);
         if (tag === 4) {
           kbps = Math.round(be32(d, body + 9) / 1000);
-          const [t5, asc] = desc(body + 13);
+          const [t5, asc, ascLen] = desc(body + 13);
           if (t5 === 5) {
-            const object = d[asc] >> 3, index = ((d[asc] & 7) << 1) | (d[asc + 1] >> 7);
-            rate = AAC_RATES[index] || 0;
-            format = object === 2 ? "AAC LC" : object === 5 ? "HE-AAC" : object === 29 ? "HE-AAC v2" : `AAC (${object})`;
+            // AudioSpecificConfig: SBR and PS signalled before the core's config, or
+            // after it (a sync extension); with SBR the rate is the extension's
+            let pos = asc * 8;
+            const end = Math.min(d.length, asc + ascLen) * 8;
+            const bits = (n) => { let v = 0; for (let i = 0; i < n; i++, pos++) v = v * 2 + (pos < end ? (d[pos >> 3] >> (7 - (pos & 7))) & 1 : 0); return v; };
+            const objectOf = () => { const o = bits(5); return o === 31 ? 32 + bits(6) : o; };
+            const rateOf = () => { const i = bits(4); return i === 15 ? bits(24) : AAC_RATES[i] || 0; };
+            let object = objectOf();
+            rate = rateOf();
+            const config = bits(4);
+            let sbr = object === 5 || object === 29, ps = object === 29;
+            if (sbr) { rate = rateOf(); object = objectOf(); }
+            else if (object === 2 && config) {
+              bits(1); if (bits(1)) bits(14); bits(1);
+              if (end - pos >= 16 && bits(11) === 0x2b7 && objectOf() === 5 && bits(1)) {
+                sbr = true;
+                rate = rateOf() || 2 * rate;
+                if (end - pos >= 12 && bits(11) === 0x548) ps = bits(1) === 1;
+              }
+            }
+            format = sbr ? (ps ? "HE-AAC v2" : "HE-AAC") : object === 2 ? "AAC LC" : `AAC (${object})`;
           }
         }
       }
@@ -1490,13 +1509,14 @@ ${lookCss}
           // AAC: MP4 — from the file's start, the engine asks for the bytes of the sample
           // before the time (its sample table says where) and drops up to the time; ADTS —
           // the byte for the time at the average bitrate (no index), its first frame dropped
+          // (with SBR the engine asks for bytes before it: the frames to its next header)
           let target = 0;
           if (at && from && from.rate) {
             target = Math.floor(at * from.rate);
             offset = ADTS.test(pathOf(url)) ? offset : 0;
             cur.seeking = true;
           } else offset = 0;
-          post({ t: "open", id: cur.id, kind: "aac", target, seek: !!target });
+          post({ t: "open", id: cur.id, kind: "aac", target, at: offset, seek: !!target });
           post({ t: "play", id: cur.id });
           pump(cur, offset);
         } else if (cur.kind === "vgm") {
@@ -1531,6 +1551,12 @@ ${lookCss}
               granule: m.granule || 0, warm: m.warm || 0 });
             if (t === cur) { fire("durationchange"); fire("loadedmetadata"); }
           }
+          break;
+        }
+        case "tools": {
+          // AAC: the tools of HE-AAC the engine found (the header may not say)
+          const t = byId(m.id);
+          if (t && cfg.heAac) cfg.heAac(t.url, m.tools, m.rate);
           break;
         }
         case "time":
@@ -1767,6 +1793,10 @@ ${lookCss}
       next: () => (cur + 1 < links.length ? links[cur + 1].href : null),
       head: (url, bytes) => learn(url, bytes),
       tags: (url, info) => learn(url, null, info),
+      heAac: (url, tools, rate) => {
+        heAac.set(url, [tools, rate]);
+        if (heAacFix(url) && cur >= 0 && links[cur].href === url) { render(); nowPlaying(); }
+      },
       fail: () => {
         audio = new Audio();
         bind(audio);
@@ -2630,6 +2660,24 @@ ${lookCss}
     }
 
 
+    // HE-AAC signalled implicitly (ADTS, or MP4 without the extension): the header says
+    // AAC LC at the core's rate, the engine knows better once it plays (`tools`: 1 SBR,
+    // 2 parametric stereo; the output's rate); the format line learned is put right
+    const heAac = new Map();
+    function heAacFix(url) {
+      const [tools, rate] = heAac.get(url) || [];
+      if (!tools) return false;
+      let changed = false;
+      for (const a of links) {
+        // parametric stereo may come after SBR: a line put right once is put right again
+        if (a.href !== url || !/^(AAC LC|HE-AAC) /.test(a.dataset.format || "")) continue;
+        const f = a.dataset.format.replace(/^(AAC LC|HE-AAC( v2)?)/, tools & 2 ? "HE-AAC v2" : "HE-AAC").replace(/[\d.]+ kHz/, `${rate / 1000} kHz`);
+        a.dataset.format = tools & 2 ? `${f.replace(/\s+(Mono|Stereo|\d+ channels)$/, "")}  Stereo` : f;
+        changed = true;
+      }
+      return changed;
+    }
+
     // What a file's own tags say, for the links that don't say it (data-*): the engine
     // hands over the first bytes it downloads; behind <audio>, they are asked for here.
     const TAGS = ["title", "artist", "podcast", "date", "format"];
@@ -2639,6 +2687,7 @@ ${lookCss}
       if (!same.length) return;
       const info = tags || tagsOf(bytes, pathOf(url));
       for (const a of same) for (const k of TAGS) if (info[k] && !a.dataset[k]) a.dataset[k] = info[k];
+      heAacFix(url);
       if (cur >= 0 && same.includes(links[cur])) { render(); nowPlaying(); }
     }
     function open(i) {

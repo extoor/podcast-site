@@ -10,9 +10,10 @@
  * a seek `first`, the frame of the seek unit the bytes start at, and `skip`, the frames
  * the engine drops from there), Ogg Vorbis (`kind: "ogg"`; after a seek `target`, the frame
  * to start at: the engine finds a page in the bytes after the head and drops up to it), AAC
- * (`kind: "aac"`, ADTS or MP4; after a seek `target`, the frame to start at; an MP4 stream
- * asks for the bytes it needs, its `moov` box or a sample, with { t: "want" }, and the page
- * answers { t: "jump" } and then those bytes) or VGM (`kind: "vgm"`, the bytes from the
+ * (`kind: "aac"`, ADTS or MP4; after a seek `target`, the frame to start at, and for ADTS
+ * `at`, the file offset of the bytes; a stream asks for the bytes it needs, an MP4 its
+ * `moov` box or a sample, with SBR one earlier, with { t: "want" }, and the page answers
+ * { t: "jump" } and then those bytes) or VGM (`kind: "vgm"`, the bytes from the
  * file's start; after a seek `at`, the seconds it plays from), decoded as the bytes
  * come, or a tracker
  * module, `kind: "mod"` (MOD,
@@ -97,11 +98,14 @@ class TextPlayerProcessor extends AudioWorkletProcessor {
         // and the page is told where it landed once the first frame is decoded
         // (DSD, Ogg and AAC drop their own: where they say they start is the target already)
         if (flac && !dsd && !ogg && !aac && m.skip) w.flac_skip(h, m.skip);
+        // ADTS after a seek: the file offset its bytes start at (with SBR the engine asks
+        // for earlier ones, to its next header)
+        if (aac && m.at > 0) w.aac_jump(h, m.at);
         // frames: output frames played (context rate); rs: the engine's converter to the
         // context's rate (-1: none yet)
         this.streams.set(m.id, { id: m.id, mod, flac, h, frames: 0, rate: 0, told: false, rs: -1,
           parts: [], size: 0, failed: false, seekTo: -1, machine: m.machine | 0, format: m.format | 0, font: m.font | 0,
-          seek: !!m.seek, skip: dsd || ogg || aac ? 0 : m.skip || 0, aac, wanted: -1 });
+          seek: !!m.seek, skip: dsd || ogg || aac ? 0 : m.skip || 0, aac, wanted: -1, tools: 0 });
         break;
       }
       case "jump":
@@ -306,6 +310,11 @@ class TextPlayerProcessor extends AudioWorkletProcessor {
         // frame found after the byte guessed; WAV: the frame it was opened at)
         const first = w.flac_first_sample(st.h);
         if (st.seek && first >= 0) this.port.postMessage({ t: "seeked", id: st.id, at: (first + st.skip) / st.rate });
+      }
+      // AAC: the tools of HE-AAC as they show (parametric stereo may start later)
+      if (st.aac && got && w.aac_tools) {
+        const tools = w.aac_tools(st.h);
+        if (tools & ~st.tools) { st.tools |= tools; this.port.postMessage({ t: "tools", id: st.id, tools: st.tools, rate: st.rate }); }
       }
       return [new Float32Array(w.memory.buffer, w.output_buffer(n), got * 2), got];
     }

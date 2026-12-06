@@ -16,6 +16,15 @@ CI checks that every change to the file bumps it and that this file has an entry
   Stereo`) from the ADTS header or the MP4 sample entry; the title, artist, album and year
   from iTunes' `ilst` (an MP4 file with `moov` at the end: one request for it) or an ID3v2
   tag before ADTS. About lists AAC.
+- HE-AAC and HE-AAC v2 too (the engine decodes SBR and parametric stereo). After a seek
+  in ADTS the worklet is told the offset its bytes start at (`at` in `open`), and the
+  engine may ask for earlier ones with `want` (SBR needs the frames before). The MP4
+  format line reads SBR and PS signalled in the AudioSpecificConfig, before the core's
+  config or after it (a sync extension), and gives the output's rate; a stream that does
+  not say so (ADTS, MP4 without the extension: `AAC LC` at the core's rate by the header)
+  is put right once the engine finds them: the worklet posts `tools`, the line becomes
+  `HE-AAC v2  32 kbps  32 kHz  Stereo`. An ADTS header with channel configuration 0 (the
+  channels in a PCE) shows no channel count instead of `0 channels`.
 - An engine built without a format (audiocore's Cargo features): the worklet answers
   `unsupported` instead of making a stream (it used to make an MP3 one), and the player
   goes on with the browser's `<audio>`. `attach(...).audio` is the element in use now,

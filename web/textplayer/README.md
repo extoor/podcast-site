@@ -186,12 +186,15 @@ cut the encoder's lead-in and the tail exactly). A seek asks for the head and th
 from about 2 s before the time at the average bitrate; the engine finds its place by the
 pages' granules and drops the frames up to it, exact to the sample. Opus is not played.
 
-**AAC** (`.aac`, `.m4a`, `.m4b`, `.mp4`; AAC-LC, audiocore's own decoder) plays as it
-downloads, gapless (an MP4 file by its edit list). The engine may ask for bytes elsewhere
-in the file: the `moov` box of an MP4 file that has it after the samples, the sample a
-seek starts from; the worklet posts `want`, the page answers `jump` and downloads on from
-there. A seek in MP4 is exact to the sample; ADTS has no index, so it takes the bytes at
-the average bitrate. HE-AAC plays its AAC core only.
+**AAC** (`.aac`, `.m4a`, `.m4b`, `.mp4`; AAC-LC, HE-AAC and HE-AAC v2, audiocore's own
+decoder) plays as it downloads, gapless (an MP4 file by its edit list). The engine may ask
+for bytes elsewhere in the file: the `moov` box of an MP4 file that has it after the
+samples, the sample a seek starts from; the worklet posts `want`, the page answers `jump`
+and downloads on from there. A seek in MP4 is exact to the sample; ADTS has no index, so it
+takes the bytes at the average bitrate (with SBR the engine asks for some before them too).
+A stream that does not say it is HE-AAC (ADTS, an MP4 file without the extension) gets its
+format line put right once the engine finds SBR or parametric stereo (the worklet posts
+`tools`).
 
 And **VGM** of the OPL chips (`.vgm`, `.vgz`): YMF262 (OPL3), YM3812 (OPL2), YM3526
 (OPL), on audiocore's port of ymfm, played as it downloads, in chunks like FLAC (a `.vgz`
