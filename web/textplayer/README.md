@@ -152,7 +152,10 @@ bit-exact with minimp3. What it adds:
   the LAME tag), the next track is downloaded once the current one is, and it starts on
   the very next sample; with `gapless: false` it starts when the current one has ended;
 - seeking is a new range request from the byte for that time (constant bitrate), and the
-  end of the track stays exact after it.
+  end of the track stays exact after it;
+- the audio context runs at the device's own rate: a file at another rate is converted
+  once, by the engine's windowed-sinc filter (flat to 19.8 kHz at 44.1 kHz, aliasing down
+  by about 120 dB), not again by the browser; at the device's rate it plays bit for bit.
 
 The engine also plays **tracker modules** — MOD, XM, S3M, IT (xmrsplayer inside audiocore):
 a module is downloaded whole in one request and rendered at the audio context's rate; a

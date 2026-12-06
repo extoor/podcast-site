@@ -5,6 +5,14 @@ MAJOR for incompatible changes to options, the API or the CSS variables, MINOR f
 features, PATCH for fixes. The version lives in one place, `VERSION` in `textplayer.js`;
 CI checks that every change to the file bumps it and that this file has an entry for it.
 
+## 0.15.0
+
+- The audio context runs at the device's own rate (it was 44.1 kHz): a stream at another
+  rate is converted once, by the engine's windowed-sinc converter (`rs_*`), instead of
+  linear interpolation in the worklet (treble lost, everything above the new Nyquist
+  folded back into the band) followed by the browser's own conversion to the device.
+  The first frames of a stream, decoded before its rate is known, are converted too.
+
 ## 0.14.0
 
 - `TextPlayer.message({ title, text, ok })`: a message in a window of the player's look

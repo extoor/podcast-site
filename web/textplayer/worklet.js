@@ -79,8 +79,9 @@ class TextPlayerProcessor extends AudioWorkletProcessor {
         // FLAC after a seek: the samples from the seek point to the target are dropped,
         // and the page is told where it landed once the first frame is decoded
         if (flac && m.skip) w.flac_skip(h, m.skip);
-        // frames: output frames played (context rate); pos/prev: the resampler
-        this.streams.set(m.id, { id: m.id, mod, flac, h, frames: 0, rate: 0, told: false, pos: 0, prev: [0, 0], cur: [0, 0],
+        // frames: output frames played (context rate); rs: the engine's converter to the
+        // context's rate (-1: none yet)
+        this.streams.set(m.id, { id: m.id, mod, flac, h, frames: 0, rate: 0, told: false, rs: -1,
           parts: [], size: 0, failed: false, seekTo: -1, machine: m.machine | 0, format: m.format | 0, font: m.font | 0,
           seek: !!m.seek, skip: m.skip || 0 });
         break;
@@ -197,18 +198,26 @@ class TextPlayerProcessor extends AudioWorkletProcessor {
     this.cut = true;
     const landed = this.w.mod_seek(st.h, at);
     st.frames = 0;
-    // the resampler starts afresh at the new place (FLAC at another rate)
-    st.pos = 0;
-    st.prev = [0, 0];
-    st.cur = [0, 0];
+    // the converter starts afresh at the new place (FLAC at another rate)
+    this.unconvert(st);
     this.port.postMessage({ t: "seeked", id: st.id, at: landed });
   }
 
   // the stream has played out (or can't play at all)
   ended(st) {
+    return this.decoded(st) && (st.rs < 0 || !!this.w.rs_ended(st.rs));
+  }
+
+  // the stream's decoder has given everything
+  decoded(st) {
     if (st.mod) return st.failed || (st.h >= 0 && !!this.w.mod_ended(st.h));
     if (st.flac) return !!this.w.flac_ended(st.h);
     return !!this.w.mp3_ended(st.h);
+  }
+
+  unconvert(st) {
+    if (st.rs >= 0) this.w.rs_free(st.rs);
+    st.rs = -1;
   }
 
   // compressed bytes not decoded yet (a module: none once loaded)
@@ -222,6 +231,7 @@ class TextPlayerProcessor extends AudioWorkletProcessor {
     if (st.flac) this.w.flac_free(st.h);
     else if (!st.mod) this.w.mp3_free(st.h);
     else if (st.h >= 0) this.w.mod_free(st.h);
+    this.unconvert(st);
     this.streams.delete(st.id);
     if (this.cur === st) this.cur = null;
     if (this.next === st) this.next = null;
@@ -276,33 +286,43 @@ class TextPlayerProcessor extends AudioWorkletProcessor {
   }
 
   // Fills L/R from `off` with frames of `st`; returns how many were written. A stream at
-  // another rate than the context is resampled linearly (the files here are 44.1 kHz,
-  // the context too, so this is the rare case).
+  // another rate than the context goes through the engine's sample-rate converter (a
+  // windowed sinc): the context runs at the device's own rate, so this is the only
+  // conversion the sound gets.
   fill(st, L, R, off) {
-    const want = L.length - off;
-    if (!st.rate || st.rate === sampleRate) {
-      const [pcm, got] = this.pull(st, want);
-      for (let i = 0; i < got; i++) { L[off + i] = pcm[2 * i]; R[off + i] = pcm[2 * i + 1]; }
-      if (st.rate && st.rate !== sampleRate) st.cur = [pcm[2 * got - 2], pcm[2 * got - 1]];
-      return got;
-    }
-    const step = st.rate / sampleRate;
-    let i = 0;
-    while (i < want) {
-      while (st.pos >= 1) {
-        const [pcm, got] = this.pull(st, 1);
-        if (!got) return i;
-        st.prev = st.cur;
-        st.cur = [pcm[0], pcm[1]];
-        st.pos -= 1;
+    const w = this.w, want = L.length - off;
+    const copy = (pcm, got) => { for (let i = 0; i < got; i++) { L[off + i] = pcm[2 * i]; R[off + i] = pcm[2 * i + 1]; } };
+    if (st.rs < 0) {
+      // the rate is known once the first frames are decoded: those go through the
+      // converter too when it is another
+      const fresh = !st.rate;
+      if (!fresh && st.rate === sampleRate) {
+        const [pcm, got] = this.pull(st, want);
+        copy(pcm, got);
+        return got;
       }
-      const f = st.pos;
-      L[off + i] = st.prev[0] + (st.cur[0] - st.prev[0]) * f;
-      R[off + i] = st.prev[1] + (st.cur[1] - st.prev[1]) * f;
-      st.pos += step;
-      i++;
+      if (fresh) {
+        const [pcm, got] = this.pull(st, want);
+        if (!got) return 0;
+        if (st.rate === sampleRate) { copy(pcm, got); return got; }
+        st.rs = w.rs_new(st.rate, sampleRate);
+        w.rs_push(st.rs, got);
+      } else st.rs = w.rs_new(st.rate, sampleRate);
     }
-    return i;
+    for (let need = w.rs_need(st.rs, want); need > 0;) {
+      const [, got] = this.pull(st, Math.min(need, 4096));
+      if (!got) {
+        if (this.decoded(st)) w.rs_finish(st.rs);
+        break;
+      }
+      w.rs_push(st.rs, got);
+      need -= got;
+    }
+    w.output_buffer(want);
+    const got = w.rs_read(st.rs, want);
+    // the buffer's address after the call: the memory may have grown
+    copy(new Float32Array(w.memory.buffer, w.output_buffer(want), got * 2), got);
+    return got;
   }
 
   process(inputs, outputs) {

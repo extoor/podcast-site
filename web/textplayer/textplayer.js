@@ -15,7 +15,7 @@
 
   // Semantic version of this module, its only copy: the title and TextPlayer.version
   // show it. Bump it with every change and add a CHANGELOG.md entry (CI checks).
-  const VERSION = "0.14.0";
+  const VERSION = "0.15.0";
 
   const DEFAULTS = {
     links: "a[data-tp]",                 // CSS selector or an array of <a> elements
@@ -795,8 +795,9 @@ ${lookCss}
     const fire = (type) => ev.dispatchEvent(new Event(type));
     const AC = global.AudioContext || global.webkitAudioContext;
     let ctx;
-    // the library is 44.1 kHz: a context at that rate needs no resampling in the worklet
-    try { ctx = new AC({ sampleRate: 44100, latencyHint: "playback" }); } catch { ctx = new AC(); }
+    // the device's own rate: a stream at another one is converted once, by the engine
+    // (a windowed sinc), not again by the browser on its way to the device
+    try { ctx = new AC({ latencyHint: "playback" }); } catch { ctx = new AC(); }
     const gain = ctx.createGain();
     gain.connect(ctx.destination);
     // Media keys and the system's "now playing" go to the page's media session, which
