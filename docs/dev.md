@@ -140,10 +140,10 @@ Notes:
 
 ## The mounts in the container
 
-`.devcontainer/devcontainer.json` binds the three directories read-only with
-`bind-propagation=rslave`: a mount made on the host after the container started shows up
-in it too. The directories themselves must exist when the container starts (the step
-above makes them). After changing `devcontainer.json`, rebuild the container (Dev
+`.devcontainer/devcontainer.json` binds the host's whole `/media` read-only with
+`bind-propagation=rslave`: every library under it is seen, and a mount made on the host
+after the container started shows up in it too. `/media` must exist when the container
+starts (the step above makes it). After changing `devcontainer.json`, rebuild the container (Dev
 Containers: Rebuild Container); the work tree is not lost.
 
 ## Running the site
