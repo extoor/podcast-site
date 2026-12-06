@@ -8,7 +8,8 @@
  * A stream is MP3, FLAC (`kind: "flac"`), WAV (`kind: "wav"`; after a seek `first`,
  * the frame the bytes after its head start at), DSD (`kind: "dsd"`, DSF or DSDIFF; after
  * a seek `first`, the frame of the seek unit the bytes start at, and `skip`, the frames
- * the engine drops from there) or VGM (`kind: "vgm"`, the bytes from the
+ * the engine drops from there), Ogg Vorbis (`kind: "ogg"`; after a seek `target`, the frame
+ * to start at: the engine finds a page in the bytes after the head and drops up to it) or VGM (`kind: "vgm"`, the bytes from the
  * file's start; after a seek `at`, the seconds it plays from), decoded as the bytes
  * come, or a tracker
  * module, `kind: "mod"` (MOD,
@@ -72,23 +73,23 @@ class TextPlayerProcessor extends AudioWorkletProcessor {
     switch (m.t) {
       case "open": {
         const mod = m.kind === "mod", wav = m.kind === "wav" && !!w.wav_new, vgm = m.kind === "vgm" && !!w.vgm_new;
-        const dsd = m.kind === "dsd" && !!w.dsd_new;
-        // FLAC, WAV, DSD and VGM: streams the flac_* functions play
-        const flac = wav || vgm || dsd || (m.kind === "flac" && !!w.flac_new);
+        const dsd = m.kind === "dsd" && !!w.dsd_new, ogg = m.kind === "ogg" && !!w.ogg_new;
+        // FLAC, WAV, DSD, Ogg and VGM: streams the flac_* functions play
+        const flac = wav || vgm || dsd || ogg || (m.kind === "flac" && !!w.flac_new);
         // a module gets its handle once all of it is in (h -1 until then); MP3, FLAC and
         // WAV stream as they download
-        const h = mod ? -1 : wav ? w.wav_new(m.first || 0) : dsd ? w.dsd_new(m.first || 0, m.skip || 0)
+        const h = mod ? -1 : wav ? w.wav_new(m.first || 0) : dsd ? w.dsd_new(m.first || 0, m.skip || 0) : ogg ? w.ogg_new(m.target || 0)
           : vgm ? w.vgm_new(m.at || 0) : flac ? w.flac_new() : w.mp3_new();
         if (!mod && !flac && m.trim) w.mp3_trim_end(h, m.trim);
         // FLAC after a seek: the samples from the seek point to the target are dropped,
         // and the page is told where it landed once the first frame is decoded
-        // (DSD drops its own: where it says it starts is the target already)
-        if (flac && !dsd && m.skip) w.flac_skip(h, m.skip);
+        // (DSD and Ogg drop their own: where they say they start is the target already)
+        if (flac && !dsd && !ogg && m.skip) w.flac_skip(h, m.skip);
         // frames: output frames played (context rate); rs: the engine's converter to the
         // context's rate (-1: none yet)
         this.streams.set(m.id, { id: m.id, mod, flac, h, frames: 0, rate: 0, told: false, rs: -1,
           parts: [], size: 0, failed: false, seekTo: -1, machine: m.machine | 0, format: m.format | 0, font: m.font | 0,
-          seek: !!m.seek, skip: dsd ? 0 : m.skip || 0 });
+          seek: !!m.seek, skip: dsd || ogg ? 0 : m.skip || 0 });
         break;
       }
       case "data":

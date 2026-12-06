@@ -54,7 +54,7 @@ Taken from the link's `data-*` attributes. All of them are optional.
 What the page leaves out the player reads from the file itself, from the first bytes it
 downloads anyway (a module: the whole file), and sets on the link: ID3v2 and the first
 MPEG frame of MP3, STREAMINFO and the Vorbis comment of FLAC, `fmt ` and LIST INFO (or
-an `id3 ` chunk) of WAV, the head of DSD (its tags after the samples: one more request), the GD3 tag of VGM, the header of a module or an AY piece. The page's attributes
+an `id3 ` chunk) of WAV, the head of DSD (its tags after the samples: one more request), the Vorbis comment of Ogg Vorbis (its length from the last page: one more request), the GD3 tag of VGM, the header of a module or an AY piece. The page's attributes
 always win. Behind `<audio>` (no engine) the player asks for the file's first 64 KB
 itself, same origin only.
 
@@ -180,6 +180,11 @@ like WAV: audiocore turns the bits into PCM at 88.2 kHz (96 kHz) with its own fi
 then the worklet converts that to the device's rate. A seek asks for the head and the
 bytes from a seek unit a little before the time; the engine drops the frames up to it, so
 it lands on the sample. DSD64 is 5.6 Mbit/s: the 32 MB ahead are about 45 s of it.
+
+**Ogg Vorbis** (`.ogg`, `.oga`) plays as it downloads, gapless (the granule positions
+cut the encoder's lead-in and the tail exactly). A seek asks for the head and the bytes
+from about 2 s before the time at the average bitrate; the engine finds its place by the
+pages' granules and drops the frames up to it, exact to the sample. Opus is not played.
 
 And **VGM** of the OPL chips (`.vgm`, `.vgz`): YMF262 (OPL3), YM3812 (OPL2), YM3526
 (OPL), on audiocore's port of ymfm, played as it downloads, in chunks like FLAC (a `.vgz`

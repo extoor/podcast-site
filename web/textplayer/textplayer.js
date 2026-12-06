@@ -15,7 +15,7 @@
 
   // Semantic version of this module, its only copy: the title and TextPlayer.version
   // show it. Bump it with every change and add a CHANGELOG.md entry (CI checks).
-  const VERSION = "0.16.0";
+  const VERSION = "0.17.0";
 
   const DEFAULTS = {
     links: "a[data-tp]",                 // CSS selector or an array of <a> elements
@@ -129,9 +129,9 @@
       lines: (engine, browser) => [
         `Browser Player ${VERSION}: a text-mode (DOS-style) audio player for web pages, with no dependencies.`,
         engine
-          ? `Engine: audiocore ${engine} (Rust, WebAssembly): MP3 (gapless), FLAC, WAV, DSD (DSF, DFF), tracker modules MOD, XM, S3M, IT, ZX Spectrum AY music PT3 (TurboSound too), PT2, PT1, STC, ST3, STP, SQT, ASC, TurboFM music TFC (two YM2203), SAM Coupé E-Tracker music (SAA1099), VGM of the OPL chips (OPL3, OPL2, OPL), MIDI on a SoundFont.`
+          ? `Engine: audiocore ${engine} (Rust, WebAssembly): MP3 (gapless), FLAC, WAV, DSD (DSF, DFF), Ogg Vorbis, tracker modules MOD, XM, S3M, IT, ZX Spectrum AY music PT3 (TurboSound too), PT2, PT1, STC, ST3, STP, SQT, ASC, TurboFM music TFC (two YM2203), SAM Coupé E-Tracker music (SAA1099), VGM of the OPL chips (OPL3, OPL2, OPL), MIDI on a SoundFont.`
           : `Engine: the browser's own <audio> (${browser}).`,
-        "Inside: nanomp3 (minimp3), xmrs and xmrsplayer, claxon, psg (Ayumi by Peter Sovietov), the PT3 player after Sergey Bulba (Volutar's C version), ymfm by Aaron Giles (the FM chips, BSD-3-Clause), SAASound by Dave Hooper and Simon Owen (the SAA1099, BSD-3-Clause), rustysynth by Nobuaki Tanaka (MIDI). SoundFonts: GeneralUser GS by S. Christian Collins, FluidR3 GM by Frank Wen (MIT).",
+        "Inside: nanomp3 (minimp3), xmrs and xmrsplayer, claxon, lewton (Vorbis), psg (Ayumi by Peter Sovietov), the PT3 player after Sergey Bulba (Volutar's C version), ymfm by Aaron Giles (the FM chips, BSD-3-Clause), SAASound by Dave Hooper and Simon Owen (the SAA1099, BSD-3-Clause), rustysynth by Nobuaki Tanaka (MIDI). SoundFonts: GeneralUser GS by S. Christian Collins, FluidR3 GM by Frank Wen (MIT).",
         `License: MIT. Source: ${HOME}`,
         "Ctrl+A or a click on the title opens and closes this; Esc closes it.",
       ],
@@ -141,9 +141,9 @@
       lines: (engine, browser) => [
         `Browser Player ${VERSION}: текстовый аудиоплеер в стиле DOS для веб-страниц, без зависимостей.`,
         engine
-          ? `Движок: audiocore ${engine} (Rust, WebAssembly): MP3 (бесшовно), FLAC, WAV, DSD (DSF, DFF), трекерные модули MOD, XM, S3M, IT, AY-музыка ZX Spectrum PT3 (в том числе TurboSound), PT2, PT1, STC, ST3, STP, SQT, ASC, музыка TurboFM TFC (два YM2203), музыка E-Tracker для SAM Coupé (SAA1099), VGM для чипов OPL (OPL3, OPL2, OPL), MIDI на SoundFont.`
+          ? `Движок: audiocore ${engine} (Rust, WebAssembly): MP3 (бесшовно), FLAC, WAV, DSD (DSF, DFF), Ogg Vorbis, трекерные модули MOD, XM, S3M, IT, AY-музыка ZX Spectrum PT3 (в том числе TurboSound), PT2, PT1, STC, ST3, STP, SQT, ASC, музыка TurboFM TFC (два YM2203), музыка E-Tracker для SAM Coupé (SAA1099), VGM для чипов OPL (OPL3, OPL2, OPL), MIDI на SoundFont.`
           : `Движок: встроенный <audio> браузера (${browser}).`,
-        "Внутри: nanomp3 (minimp3), xmrs и xmrsplayer, claxon, psg (Ayumi Петра Советова), плеер PT3 по Сергею Бульбе (C-версия Volutar), ymfm Аарона Джайлса (FM-чипы, BSD-3-Clause), SAASound Дейва Хупера и Саймона Оуэна (SAA1099, BSD-3-Clause), rustysynth Нобуаки Танаки (MIDI). SoundFont: GeneralUser GS С. Кристиана Коллинза, FluidR3 GM Фрэнка Вена (MIT).",
+        "Внутри: nanomp3 (minimp3), xmrs и xmrsplayer, claxon, lewton (Vorbis), psg (Ayumi Петра Советова), плеер PT3 по Сергею Бульбе (C-версия Volutar), ymfm Аарона Джайлса (FM-чипы, BSD-3-Clause), SAASound Дейва Хупера и Саймона Оуэна (SAA1099, BSD-3-Clause), rustysynth Нобуаки Танаки (MIDI). SoundFont: GeneralUser GS С. Кристиана Коллинза, FluidR3 GM Фрэнка Вена (MIT).",
         `Лицензия: MIT. Исходники: ${HOME}`,
         "Ctrl+A или клик по заголовку открывают и закрывают это окно; Esc закрывает.",
       ],
@@ -153,9 +153,9 @@
       lines: (engine, browser) => [
         `Browser Player ${VERSION}: текстовий аудіоплеєр у стилі DOS для вебсторінок, без залежностей.`,
         engine
-          ? `Рушій: audiocore ${engine} (Rust, WebAssembly): MP3 (безшовно), FLAC, WAV, DSD (DSF, DFF), трекерні модулі MOD, XM, S3M, IT, AY-музика ZX Spectrum PT3 (зокрема TurboSound), PT2, PT1, STC, ST3, STP, SQT, ASC, музика TurboFM TFC (два YM2203), музика E-Tracker для SAM Coupé (SAA1099), VGM для чипів OPL (OPL3, OPL2, OPL), MIDI на SoundFont.`
+          ? `Рушій: audiocore ${engine} (Rust, WebAssembly): MP3 (безшовно), FLAC, WAV, DSD (DSF, DFF), Ogg Vorbis, трекерні модулі MOD, XM, S3M, IT, AY-музика ZX Spectrum PT3 (зокрема TurboSound), PT2, PT1, STC, ST3, STP, SQT, ASC, музика TurboFM TFC (два YM2203), музика E-Tracker для SAM Coupé (SAA1099), VGM для чипів OPL (OPL3, OPL2, OPL), MIDI на SoundFont.`
           : `Рушій: вбудований <audio> браузера (${browser}).`,
-        "Усередині: nanomp3 (minimp3), xmrs і xmrsplayer, claxon, psg (Ayumi Петра Совєтова), плеєр PT3 за Сергієм Бульбою (C-версія Volutar), ymfm Аарона Джайлса (FM-чипи, BSD-3-Clause), SAASound Дейва Гупера і Саймона Оуена (SAA1099, BSD-3-Clause), rustysynth Нобуакі Танаки (MIDI). SoundFont: GeneralUser GS С. Крістіана Коллінза, FluidR3 GM Френка Вена (MIT).",
+        "Усередині: nanomp3 (minimp3), xmrs і xmrsplayer, claxon, lewton (Vorbis), psg (Ayumi Петра Совєтова), плеєр PT3 за Сергієм Бульбою (C-версія Volutar), ymfm Аарона Джайлса (FM-чипи, BSD-3-Clause), SAASound Дейва Гупера і Саймона Оуена (SAA1099, BSD-3-Clause), rustysynth Нобуакі Танаки (MIDI). SoundFont: GeneralUser GS С. Крістіана Коллінза, FluidR3 GM Френка Вена (MIT).",
         `Ліцензія: MIT. Сирці: ${HOME}`,
         "Ctrl+A або клік по заголовку відкривають і закривають це вікно; Esc закриває.",
       ],
@@ -602,6 +602,78 @@ ${lookCss}
     }
     return null;
   }
+  // Ogg: the pages' packets of the first Vorbis stream, from the file's first bytes (at
+  // most `max` of them, none longer than 1 MB)
+  function oggPackets(b, max) {
+    const out = [];
+    let serial = null, cur = [], len = 0;
+    for (let at = 0; at + 27 <= b.length && out.length < max;) {
+      if (ascii(b, at, at + 4) !== "OggS") break;
+      const n = b[at + 26], body = at + 27 + n;
+      let p = body;
+      const s = le32(b, at + 14);
+      if (serial === null && b[at + 5] & 2 && ascii(b, body + 1, body + 7) === "vorbis") serial = s;
+      for (let i = 0; i < n; i++) {
+        const lace = b[at + 27 + i];
+        if (s === serial && len < (1 << 20)) { cur.push(b.subarray(p, Math.min(b.length, p + lace))); len += lace; }
+        p += lace;
+        if (s === serial && lace < 255) {
+          const pk = new Uint8Array(len);
+          let o = 0;
+          for (const c of cur) { pk.set(c, o); o += c.length; }
+          out.push(pk);
+          cur = []; len = 0;
+          if (out.length >= max) break;
+        }
+      }
+      at = p;
+    }
+    return out;
+  }
+  const oggSerial = (b) => {
+    for (let at = 0; at + 34 <= b.length;) {
+      if (ascii(b, at, at + 4) !== "OggS") return null;
+      const n = b[at + 26], body = at + 27 + n;
+      if (b[at + 5] & 2 && ascii(b, body + 1, body + 7) === "vorbis") return le32(b, at + 14);
+      let len = 0;
+      for (let i = 0; i < n; i++) len += b[at + 27 + i];
+      at = body + len;
+    }
+    return null;
+  };
+  // the granule position of the last page of stream `serial` in `b` (a file's tail)
+  function oggLastGranule(b, serial) {
+    for (let at = b.length - 27; at >= 0; at--) {
+      if (b[at] !== 0x4f || ascii(b, at, at + 4) !== "OggS" || le32(b, at + 14) !== serial) continue;
+      const g = le32(b, at + 6) + le32(b, at + 10) * 2 ** 32;
+      if (g > 0 && g < 2 ** 53 && le32(b, at + 10) < 0x80000000) return g;
+    }
+    return 0;
+  }
+  // Ogg Vorbis: the format from the identification header, the tags from the comment one
+  // (a Vorbis comment, as FLAC's, after its "\x03vorbis")
+  function oggTags(b) {
+    const info = {};
+    const [ident, comment] = oggPackets(b, 2);
+    if (ident && ident.length >= 30 && ascii(ident, 1, 7) === "vorbis") {
+      const channels = ident[11], rate = le32(ident, 12), nominal = le32(ident, 20) | 0;
+      info.format = `Ogg Vorbis  ${nominal > 0 ? `${Math.round(nominal / 1000)} kbps  ` : ""}${rate / 1000} kHz  ${channelsName(channels)}`;
+    }
+    if (comment && ascii(comment, 1, 7) === "vorbis") {
+      const body = comment.subarray(7);
+      const want = { TITLE: "title", ARTIST: "artist", ALBUM: "podcast", DATE: "date" }, utf8 = new TextDecoder();
+      let p = 4 + le32(body, 0);
+      const n = le32(body, p);
+      p += 4;
+      for (let i = 0; i < n && p + 4 <= body.length; i++) {
+        const l = le32(body, p), c = utf8.decode(body.subarray(p + 4, p + 4 + l));
+        p += 4 + l;
+        const eq = c.indexOf("="), key = want[c.slice(0, eq).toUpperCase()];
+        if (key && !info[key]) info[key] = clean(c.slice(eq + 1));
+      }
+    }
+    return info;
+  }
   // The tags after a DSD file's samples (`b` from where dsdHead says)
   function dsdTailTags(b, dff) {
     const info = {};
@@ -723,6 +795,7 @@ ${lookCss}
       else if (ascii(b, 0, 4) === "Vgm ") info = vgmTags(b);
       else if (ascii(b, 0, 4) === "MThd") info = midiTags(b);
       else if (ascii(b, 0, 4) === "DSD " || ascii(b, 0, 4) === "FRM8") info = { format: (dsdHead(b) || {}).format };
+      else if (ascii(b, 0, 4) === "OggS") info = oggTags(b);
       else if (/\.(mod|xm|s3m|it|pt3|ts|pt2|pt1|stc|stp|st3|sqt|asc|tfc|saa)$/i.test(name)) info = moduleTags(b, name);
       else {
         const t = id3v2(b);
@@ -789,6 +862,10 @@ ${lookCss}
   // DSD (DSF, DSDIFF): the same way, turned into PCM by the engine; a seek asks for its
   // head and the bytes from a seek unit a little before the time (the engine drops those)
   const DSD = /\.(dsf|dff)$/i;
+  // Ogg Vorbis: the same way; a seek asks for its head and the bytes from a little before
+  // the time (the engine finds a page there and drops up to the time); the length is the
+  // last page's granule position, read from the file's tail
+  const OGG = /\.(ogg|oga)$/i;
   // VGM (OPL chips): a log of register writes, played as it downloads; a .vgz unpacked on
   // the way (DecompressionStream). A seek downloads it again from the start: the chips'
   // state at a time is what the commands before it made (the files are small)
@@ -905,7 +982,7 @@ ${lookCss}
       const t = { id: ++seq, url, base, frames: 0, pending: 0, received: 0, done: false,
         rate: 0, total: -1, bitrate: 0, start: 0, padding: 0, size: 0, ctrl: null,
         kind: whole(url) ? "mod" : FLAC.test(pathOf(url)) ? "flac" : WAV.test(pathOf(url)) ? "wav"
-          : DSD.test(pathOf(url)) ? "dsd" : VGM.test(pathOf(url)) ? "vgm" : "mp3",
+          : DSD.test(pathOf(url)) ? "dsd" : OGG.test(pathOf(url)) ? "ogg" : VGM.test(pathOf(url)) ? "vgm" : "mp3",
         file: null, seeking: false, view: null, seek: null, block: 0, granule: 0, warm: 0, head: 0 };
       if (from) Object.assign(t, { rate: from.rate, total: from.total, bitrate: from.bitrate,
         start: from.start, padding: from.padding, size: from.size, file: from.file, seek: from.seek, block: from.block,
@@ -934,6 +1011,8 @@ ${lookCss}
         // DSD: its tags are at the end (DSF: ID3v2, DSDIFF: DIIN or ID3 chunks): asked for
         // once, as soon as the head says where
         if (out === 0 && t.kind === "dsd" && cfg.tags) dsdTail(t, new Uint8Array(buf, 0, Math.min(buf.byteLength, 64 << 10)));
+        // Ogg: its length is at its end (the last page's granule position)
+        if (out === 0 && t.kind === "ogg" && t.total <= 0) oggTail(t, new Uint8Array(buf, 0, Math.min(buf.byteLength, 64 << 10)));
         if (t.kind === "vgm" && cfg.tags) {
           const b = new Uint8Array(buf);
           if (out === 0 && b.length >= 0x18 && le32(b, 0x14)) gd3At = 0x14 + le32(b, 0x14);
@@ -964,7 +1043,7 @@ ${lookCss}
       };
       // FLAC, WAV or DSD from the middle (a seek): the file's head first, the bytes from
       // `offset` on after it (not counted: the download goes on from `offset`)
-      while ((t.kind === "flac" || t.kind === "wav" || t.kind === "dsd") && t.head && !ctrl.signal.aborted) {
+      while ((t.kind === "flac" || t.kind === "wav" || t.kind === "dsd" || t.kind === "ogg") && t.head && !ctrl.signal.aborted) {
         try {
           const res = await getBytes(t.url, 0, t.head - 1, ctrl.signal);
           if (!res.ok) throw new Error(`HTTP ${res.status}`);
@@ -1039,6 +1118,22 @@ ${lookCss}
         const res = await getBytes(t.url, h.tags, Math.min(h.end, h.tags + (1 << 20)) - 1, t.ctrl && t.ctrl.signal);
         if (res.ok) cfg.tags(t.url, dsdTailTags(new Uint8Array(await res.arrayBuffer()), h.dff));
       } catch { /* no tags: the file's name stays */ }
+    }
+    // Ogg: the length, from the last page of its Vorbis stream (one request for the file's
+    // last 64 KB once its size is known)
+    async function oggTail(t, b) {
+      const serial = oggSerial(b);
+      if (serial === null || !t.size) return;
+      try {
+        const from = Math.max(0, t.size - (64 << 10));
+        const res = await getBytes(t.url, from, t.size - 1, t.ctrl && t.ctrl.signal);
+        if (!res.ok) return;
+        const g = oggLastGranule(new Uint8Array(await res.arrayBuffer()), serial);
+        if (g > 0 && !(t.total > 0)) {
+          t.total = g;
+          if (t === cur) fire("durationchange");
+        }
+      } catch { /* no length: it is guessed from the bitrate */ }
     }
     // MIDI: the SoundFont's parts a piece asks for ([offset, length] each), downloaded
     // once and kept for the next pieces, handed to the worklet, then "fonted": it asks again
@@ -1260,6 +1355,21 @@ ${lookCss}
           post({ t: "open", id: cur.id, kind: "dsd", first, skip, seek: !!offset });
           post({ t: "play", id: cur.id });
           pump(cur, offset);
+        } else if (cur.kind === "ogg") {
+          // Ogg: its head first, then the bytes from about two seconds before the time (at
+          // the average bitrate); the engine finds the next page, learns where it is from
+          // its granule position and drops up to the time, and says where it landed
+          let target = 0;
+          if (offset && from.start > 0) {
+            target = Math.floor(at * from.rate);
+            const d = duration(from);
+            offset = Math.floor(from.start + Math.max(0, at - 2) / d * (from.size - from.start));
+            cur.head = from.start;
+            cur.seeking = true;
+          } else offset = 0;
+          post({ t: "open", id: cur.id, kind: "ogg", target, seek: !!offset });
+          post({ t: "play", id: cur.id });
+          pump(cur, offset);
         } else if (cur.kind === "vgm") {
           // VGM: from the file's start again, the commands before the time run silently
           post({ t: "open", id: cur.id, kind: "vgm", at: at || 0, seek: !!at });
@@ -1288,7 +1398,7 @@ ${lookCss}
         case "format": {
           const t = byId(m.id);
           if (t && !t.rate) {
-            Object.assign(t, { rate: m.rate, total: m.total, bitrate: m.bitrate, start: m.start, padding: m.padding, seek: m.seek || null, block: m.block || 0,
+            Object.assign(t, { rate: m.rate, total: t.total > 0 ? t.total : m.total, bitrate: m.bitrate, start: m.start, padding: m.padding, seek: m.seek || null, block: m.block || 0,
               granule: m.granule || 0, warm: m.warm || 0 });
             if (t === cur) { fire("durationchange"); fire("loadedmetadata"); }
           }
@@ -1497,7 +1607,7 @@ ${lookCss}
     // engine fails to load (old browser, blocked file), the element takes over.
     const canEngine = o.engine && o.engine.wasm && o.engine.worklet && sameOrigin
       && global.AudioWorkletNode && global.WebAssembly
-      && links.every((a) => /\.mp3$/i.test(pathOf(a.href)) || FLAC.test(pathOf(a.href)) || WAV.test(pathOf(a.href)) || DSD.test(pathOf(a.href)) || VGM.test(pathOf(a.href)) || whole(a.href));
+      && links.every((a) => /\.mp3$/i.test(pathOf(a.href)) || FLAC.test(pathOf(a.href)) || WAV.test(pathOf(a.href)) || DSD.test(pathOf(a.href)) || OGG.test(pathOf(a.href)) || VGM.test(pathOf(a.href)) || whole(a.href));
     let audio = canEngine ? wasmAudio({
       // the visitor's choice from the options (cookie) over the page's default
       wasm: o.engine.wasm, worklet: o.engine.worklet, silence: o.engine.silence,

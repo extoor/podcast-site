@@ -5,6 +5,15 @@ MAJOR for incompatible changes to options, the API or the CSS variables, MINOR f
 features, PATCH for fixes. The version lives in one place, `VERSION` in `textplayer.js`;
 CI checks that every change to the file bumps it and that this file has an entry for it.
 
+## 0.17.0
+
+- Ogg Vorbis (`.ogg`, `.oga`) plays through the engine, as it downloads (`kind: "ogg"`),
+  gapless; the length from the last page's granule position (one request for the file's
+  last 64 KB once the head is in); a seek asks for the head and the bytes from about 2 s
+  before the time at the average bitrate, the engine finds its place by the granules,
+  exact to the sample. The format line (`Ogg Vorbis  160 kbps  44.1 kHz  Stereo`), the
+  title and artist from the Vorbis comment. About lists Ogg Vorbis and lewton.
+
 ## 0.16.0
 
 - DSD (`.dsf`, `.dff`) plays through the engine, as it downloads (`kind: "dsd"`); a seek

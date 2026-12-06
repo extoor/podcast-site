@@ -5,6 +5,12 @@ Versions follow [Semantic Versioning](https://semver.org/). The version lives in
 place, `VERSION` in `localfiles.js`; CI checks that every change to the file raises it
 and that this file starts with it.
 
+## 0.6.0
+
+- Ogg Vorbis (`.ogg`, `.oga`): in the list, played by the engine; the format and bitrate
+  from the identification header, the title and artist from the Vorbis comment, the
+  length from the last page's granule position (the head and the last 64 KB are read).
+
 ## 0.5.0
 
 - DSD (`.dsf`, `.dff`): in the list, played by the engine; the format, length and bitrate

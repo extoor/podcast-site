@@ -18,10 +18,10 @@
   "use strict";
 
   // the module's version (semver); every change raises it, see CHANGELOG.md
-  const VERSION = "0.5.0";
+  const VERSION = "0.6.0";
 
   // what the player plays
-  const PLAYABLE = /\.(mp3|flac|wav|dsf|dff|mod|xm|s3m|it|pt3|ts|pt2|pt1|stc|stp|st3|sqt|asc|tfc|saa|vgm|vgz|mid|midi|kar)$/i;
+  const PLAYABLE = /\.(mp3|flac|wav|dsf|dff|ogg|oga|mod|xm|s3m|it|pt3|ts|pt2|pt1|stc|stp|st3|sqt|asc|tfc|saa|vgm|vgz|mid|midi|kar)$/i;
 
   // --- the remembered folder (IndexedDB keeps a directory handle) -------------------
   const DB = "localfiles", STORE = "folders", KEY = "folder";
@@ -441,6 +441,63 @@
       }
       return info;
     }
+    // Ogg Vorbis: the identification and comment headers from the first pages (format,
+    // tags), the length from the last page of the stream (its granule position)
+    async function readOgg(file) {
+      const get = async (at, len) => new Uint8Array(await file.slice(at, at + len).arrayBuffer());
+      const b = await get(0, 256 << 10);
+      const u32 = (x, i) => (x[i] | (x[i + 1] << 8) | (x[i + 2] << 16)) + x[i + 3] * 2 ** 24;
+      if (ascii(b, 0, 4) !== "OggS") return {};
+      // the first stream's first two packets (identification, comment)
+      const packets = [];
+      let serial = null, cur = [], len = 0;
+      for (let at = 0; at + 27 <= b.length && packets.length < 2 && ascii(b, at, at + 4) === "OggS";) {
+        const n = b[at + 26], body = at + 27 + n, s = u32(b, at + 14);
+        if (serial === null && b[at + 5] & 2 && ascii(b, body + 1, body + 7) === "vorbis") serial = s;
+        let p = body;
+        for (let i = 0; i < n && packets.length < 2; i++) {
+          const lace = b[at + 27 + i];
+          if (s === serial && len < (1 << 20)) { cur.push(b.subarray(p, Math.min(b.length, p + lace))); len += lace; }
+          p += lace;
+          if (s === serial && lace < 255) {
+            const pk = new Uint8Array(len);
+            let o = 0;
+            for (const c of cur) { pk.set(c, o); o += c.length; }
+            packets.push(pk);
+            cur = []; len = 0;
+          }
+        }
+        at = p;
+      }
+      const [ident, comment] = packets;
+      if (!ident || ident.length < 30 || ascii(ident, 1, 7) !== "vorbis") return {};
+      const channels = ident[11], rate = u32(ident, 12), nominal = u32(ident, 20) | 0;
+      const info = { column: "OGG" };
+      if (comment && ascii(comment, 1, 7) === "vorbis") {
+        const body = comment.subarray(7), utf8 = new TextDecoder();
+        const want = { TITLE: "title", ARTIST: "artist", ALBUM: "album", DATE: "date" };
+        let p = 4 + u32(body, 0);
+        const n = u32(body, p);
+        p += 4;
+        for (let i = 0; i < n && p + 4 <= body.length; i++) {
+          const l = u32(body, p), c = utf8.decode(body.subarray(p + 4, p + 4 + l));
+          p += 4 + l;
+          const eq = c.indexOf("="), key = want[c.slice(0, eq).toUpperCase()];
+          if (key && !info[key]) info[key] = clean(c.slice(eq + 1));
+        }
+      }
+      // the length: the last page of the stream, in the file's last 64 KB
+      const tail = await get(Math.max(0, file.size - (64 << 10)), 64 << 10);
+      for (let at = tail.length - 27; at >= 0; at--) {
+        if (tail[at] !== 0x4f || ascii(tail, at, at + 4) !== "OggS" || u32(tail, at + 14) !== serial) continue;
+        const g = u32(tail, at + 6) + u32(tail, at + 10) * 2 ** 32;
+        if (g > 0 && u32(tail, at + 10) < 0x80000000) { info.secs = Math.floor(g / rate); break; }
+      }
+      const kbps = info.secs ? Math.round(file.size * 8 / info.secs / 1000) : Math.round(nominal / 1000);
+      const ch = channels === 1 ? "Mono" : channels === 2 ? "Stereo" : `${channels} channels`;
+      info.format = `Ogg Vorbis  ${rate / 1000} kHz  ${ch}${kbps > 0 ? `  ${kbps} kbps` : ""}`;
+      return info;
+    }
     // VGM: the length (44.1 kHz samples) and the chips from the header, the tags from GD3
     // (UTF-16LE: track, game, system, author, each English then Japanese, then the date);
     // a .vgz is gzipped: unpacked whole (VGM files are small)
@@ -506,6 +563,7 @@
       if (/\.flac$/i.test(file.name)) return readFlac(file);
       if (/\.wav$/i.test(file.name)) return readWav(file);
       if (/\.(dsf|dff)$/i.test(file.name)) return readDsd(file);
+      if (/\.(ogg|oga)$/i.test(file.name)) return readOgg(file);
       if (/\.vg[mz]$/i.test(file.name)) return readVgm(file);
       if (/\.(mid|midi|kar)$/i.test(file.name)) return readMidi(file, length);
       return MODULE.test(file.name) || AY.test(file.name) || TFC.test(file.name) || SAA.test(file.name) ? readModule(file, length) : readMp3(file);
