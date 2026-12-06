@@ -18,10 +18,10 @@
   "use strict";
 
   // the module's version (semver); every change raises it, see CHANGELOG.md
-  const VERSION = "0.4.0";
+  const VERSION = "0.5.0";
 
   // what the player plays
-  const PLAYABLE = /\.(mp3|flac|wav|mod|xm|s3m|it|pt3|ts|pt2|pt1|stc|stp|st3|sqt|asc|tfc|saa|vgm|vgz|mid|midi|kar)$/i;
+  const PLAYABLE = /\.(mp3|flac|wav|dsf|dff|mod|xm|s3m|it|pt3|ts|pt2|pt1|stc|stp|st3|sqt|asc|tfc|saa|vgm|vgz|mid|midi|kar)$/i;
 
   // --- the remembered folder (IndexedDB keeps a directory handle) -------------------
   const DB = "localfiles", STORE = "folders", KEY = "folder";
@@ -376,6 +376,71 @@
       if (info.title && !info.artist) delete info.title;
       return info;
     }
+    // DSD: DSF (little-endian; ID3v2 at the end, where the head points) and DSDIFF
+    // (big-endian IFF; DIIN with DITI and DIAR, or an ID3 chunk, after the samples):
+    // the head and the tail read, the samples skipped
+    async function readDsd(file) {
+      const get = async (at, len) => new Uint8Array(await file.slice(at, at + len).arrayBuffer());
+      const b = await get(0, 64 << 10);
+      const u32 = (i, be) => (be ? ((b[i] << 24) >>> 0) + (b[i + 1] << 16) + (b[i + 2] << 8) + b[i + 3]
+        : (b[i] | (b[i + 1] << 8) | (b[i + 2] << 16)) + b[i + 3] * 2 ** 24);
+      const u64 = (i, be) => (be ? u32(i, true) * 2 ** 32 + u32(i + 4, true) : u32(i) + u32(i + 4) * 2 ** 32);
+      let dff = false, rate = 0, channels = 0, samples = 0, tags = 0, dst = false;
+      if (ascii(b, 0, 4) === "DSD ") {
+        const at = u64(4);
+        if (ascii(b, at, at + 4) !== "fmt ") return {};
+        channels = u32(at + 24); rate = u32(at + 28); samples = u64(at + 36); tags = u64(20);
+      } else if (ascii(b, 0, 4) === "FRM8" && ascii(b, 12, 16) === "DSD ") {
+        dff = true;
+        for (let at = 16; at + 12 <= b.length;) {
+          const id = ascii(b, at, at + 4), len = u64(at + 4, true), body = at + 12;
+          if (id === "PROP") {
+            for (let p = body + 4; p + 12 <= Math.min(b.length, body + len);) {
+              const sid = ascii(b, p, p + 4), l = u64(p + 4, true);
+              if (sid === "FS  ") rate = u32(p + 12, true);
+              else if (sid === "CHNL") channels = (b[p + 12] << 8) | b[p + 13];
+              else if (sid === "CMPR") dst = ascii(b, p + 12, p + 16) !== "DSD ";
+              p += 12 + l + (l & 1);
+            }
+          } else if (id === "DSD " || id === "DST ") {
+            samples = channels ? Math.floor(len / channels) * 8 : 0;
+            tags = body + len + (len & 1);
+            break;
+          }
+          at = body + len + (len & 1);
+        }
+      } else return {};
+      if (!rate || !channels) return {};
+      const ch = channels === 1 ? "Mono" : channels === 2 ? "Stereo" : `${channels} channels`;
+      const name = rate % 44100 === 0 ? `DSD${rate / 44100}` : `DSD${rate / 48000} (48 kHz)`;
+      const info = { column: name, secs: Math.floor(samples / rate),
+        format: `${dff ? "DFF" : "DSF"}  ${name}  ${rate / 1e6} MHz  ${ch}${dst ? "  DST" : ""}  ${Math.round(rate * channels / 1000)} kbps` };
+      if (tags && tags < file.size) {
+        const t = await get(tags, Math.min(file.size - tags, 1 << 20));
+        const id3 = (body) => {
+          const tag = id3v2(body);
+          if (tag) for (const [key, v] of Object.entries(tag.tags)) if (!info[key]) info[key] = v;
+        };
+        if (!dff) id3(t);
+        else {
+          const be32 = (x, i) => ((x[i] << 24) >>> 0) + (x[i + 1] << 16) + (x[i + 2] << 8) + x[i + 3];
+          const be64 = (x, i) => be32(x, i) * 2 ** 32 + be32(x, i + 4);
+          for (let at = 0, k = 0; k < 64 && at + 12 <= t.length; k++) {
+            const id = ascii(t, at, at + 4), len = be64(t, at + 4), body = t.subarray(at + 12, at + 12 + len);
+            if (id === "DIIN") {
+              const want = { DITI: "title", DIAR: "artist" };
+              for (let p = 0; p + 16 <= body.length;) {
+                const key = want[ascii(body, p, p + 4)], l = be64(body, p + 4);
+                if (key && !info[key]) info[key] = text8(body, p + 16, p + 16 + be32(body, p + 12)).split("\u0000")[0];
+                p += 12 + l + (l & 1);
+              }
+            } else if (id === "ID3 ") id3(body);
+            at += 12 + len + (len & 1);
+          }
+        }
+      }
+      return info;
+    }
     // VGM: the length (44.1 kHz samples) and the chips from the header, the tags from GD3
     // (UTF-16LE: track, game, system, author, each English then Japanese, then the date);
     // a .vgz is gzipped: unpacked whole (VGM files are small)
@@ -440,6 +505,7 @@
       if (wasm && !length) length = engineLength({ wasm });
       if (/\.flac$/i.test(file.name)) return readFlac(file);
       if (/\.wav$/i.test(file.name)) return readWav(file);
+      if (/\.(dsf|dff)$/i.test(file.name)) return readDsd(file);
       if (/\.vg[mz]$/i.test(file.name)) return readVgm(file);
       if (/\.(mid|midi|kar)$/i.test(file.name)) return readMidi(file, length);
       return MODULE.test(file.name) || AY.test(file.name) || TFC.test(file.name) || SAA.test(file.name) ? readModule(file, length) : readMp3(file);

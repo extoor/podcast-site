@@ -5,6 +5,19 @@ MAJOR for incompatible changes to options, the API or the CSS variables, MINOR f
 features, PATCH for fixes. The version lives in one place, `VERSION` in `textplayer.js`;
 CI checks that every change to the file bumps it and that this file has an entry for it.
 
+## 0.16.0
+
+- DSD (`.dsf`, `.dff`) plays through the engine, as it downloads (`kind: "dsd"`); a seek
+  asks for the file's head and the bytes from a seek unit a little before the time (the
+  engine drops the frames up to it), exact to the sample. The format line from the head
+  (`DSF  DSD64  2.8224 MHz  Stereo`), the title and artist from the tags after the
+  samples (DSF: ID3v2, DSDIFF: DIIN or an ID3 chunk): one request for them once the head
+  is in. About lists DSD among the engine's formats.
+- The download keeps at most 32 MB ahead, besides the two minutes (DSD64 is 5.6 Mbit/s:
+  two minutes of it were 85 MB in the worklet's memory, more for hi-res FLAC too); a
+  request asks for about 20 s of the file, at least 512 KB and at most 4 MB (it was
+  always 512 KB: a tenth of a second of DSD512).
+
 ## 0.15.0
 
 - The audio context runs at the device's own rate (it was 44.1 kHz): a stream at another

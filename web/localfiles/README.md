@@ -12,7 +12,7 @@ the site's `local/` section. The folder is read in the browser; nothing is uploa
   opens a new one any time; "Close the folder" stops the player, empties the list and
   forgets the folder (the next visit doesn't open it). The page's notes (`hints`) are
   hidden while a folder is open.
-- **The list**: every playable file of the folder and its subfolders (MP3, FLAC, WAV, MOD, XM,
+- **The list**: every playable file of the folder and its subfolders (MP3, FLAC, WAV, DSF, DFF, MOD, XM,
   S3M, IT, PT3/TS, PT2, PT1, STC, ST3, STP, SQT, ASC, TFC, SAA, VGM/VGZ, MIDI) as a tree: at each level the folder's own files first, then
   its subfolders, each a closed header (`▸ NAME/ (tracks)`) that a click or Enter opens
   (`▾`), → and ← with [keynav](../keynav/keynav.js) (it moves only through what is

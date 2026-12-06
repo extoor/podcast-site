@@ -6,7 +6,9 @@
  * in processorOptions. Streams are fed with bytes by the page (see textplayer.js) and
  * played one after another; with `gapless` the next one starts on the very next sample.
  * A stream is MP3, FLAC (`kind: "flac"`), WAV (`kind: "wav"`; after a seek `first`,
- * the frame the bytes after its head start at) or VGM (`kind: "vgm"`, the bytes from the
+ * the frame the bytes after its head start at), DSD (`kind: "dsd"`, DSF or DSDIFF; after
+ * a seek `first`, the frame of the seek unit the bytes start at, and `skip`, the frames
+ * the engine drops from there) or VGM (`kind: "vgm"`, the bytes from the
  * file's start; after a seek `at`, the seconds it plays from), decoded as the bytes
  * come, or a tracker
  * module, `kind: "mod"` (MOD,
@@ -23,8 +25,8 @@
  * when it has none),
  * { t: "ay", chip, stereo } (AY music: 0 AY / 1 YM; 0 ABC, 1 ACB, 2 mono;
  * at once, also for what is playing).
- * To the page: { t: "format", id, rate, total, bitrate, start, padding } (FLAC and WAV
- * also `seek`, `block`),
+ * To the page: { t: "format", id, rate, total, bitrate, start, padding } (FLAC, WAV and
+ * DSD also `seek`, `block`; DSD `granule` and `warm`),
  * { t: "time", id, frames, pending, nextId, nextPending }, { t: "waiting", id },
  * { t: "seeked", id, at }, { t: "error", id }, { t: "ended", id, next },
  * { t: "need", id, ranges } (MIDI: the SoundFont's parts, [offset, length] each);
@@ -70,20 +72,23 @@ class TextPlayerProcessor extends AudioWorkletProcessor {
     switch (m.t) {
       case "open": {
         const mod = m.kind === "mod", wav = m.kind === "wav" && !!w.wav_new, vgm = m.kind === "vgm" && !!w.vgm_new;
-        // FLAC, WAV and VGM: streams the flac_* functions play
-        const flac = wav || vgm || (m.kind === "flac" && !!w.flac_new);
+        const dsd = m.kind === "dsd" && !!w.dsd_new;
+        // FLAC, WAV, DSD and VGM: streams the flac_* functions play
+        const flac = wav || vgm || dsd || (m.kind === "flac" && !!w.flac_new);
         // a module gets its handle once all of it is in (h -1 until then); MP3, FLAC and
         // WAV stream as they download
-        const h = mod ? -1 : wav ? w.wav_new(m.first || 0) : vgm ? w.vgm_new(m.at || 0) : flac ? w.flac_new() : w.mp3_new();
+        const h = mod ? -1 : wav ? w.wav_new(m.first || 0) : dsd ? w.dsd_new(m.first || 0, m.skip || 0)
+          : vgm ? w.vgm_new(m.at || 0) : flac ? w.flac_new() : w.mp3_new();
         if (!mod && !flac && m.trim) w.mp3_trim_end(h, m.trim);
         // FLAC after a seek: the samples from the seek point to the target are dropped,
         // and the page is told where it landed once the first frame is decoded
-        if (flac && m.skip) w.flac_skip(h, m.skip);
+        // (DSD drops its own: where it says it starts is the target already)
+        if (flac && !dsd && m.skip) w.flac_skip(h, m.skip);
         // frames: output frames played (context rate); rs: the engine's converter to the
         // context's rate (-1: none yet)
         this.streams.set(m.id, { id: m.id, mod, flac, h, frames: 0, rate: 0, told: false, rs: -1,
           parts: [], size: 0, failed: false, seekTo: -1, machine: m.machine | 0, format: m.format | 0, font: m.font | 0,
-          seek: !!m.seek, skip: m.skip || 0 });
+          seek: !!m.seek, skip: dsd ? 0 : m.skip || 0 });
         break;
       }
       case "data":
@@ -264,7 +269,9 @@ class TextPlayerProcessor extends AudioWorkletProcessor {
         this.port.postMessage({
           t: "format", id: st.id, rate: st.rate, total: w.flac_total_frames(st.h),
           bitrate: w.flac_bitrate(st.h), start: w.flac_audio_start(st.h), padding: 0, seek,
-          block: w.wav_block ? w.wav_block(st.h) : 0,   // WAV: bytes per frame (its seeks)
+          block: w.wav_block ? w.wav_block(st.h) : 0,   // WAV: bytes per frame (its seeks); DSD: per seek unit
+          granule: w.dsd_granule ? w.dsd_granule(st.h) : 0,   // DSD: frames per seek unit
+          warm: w.dsd_warmup ? w.dsd_warmup(st.h) : 0,        // DSD: frames a seek drops at least
         });
         // after a seek: where it landed (a seek point and the skip: the target; else the
         // frame found after the byte guessed; WAV: the frame it was opened at)

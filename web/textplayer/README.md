@@ -54,7 +54,7 @@ Taken from the link's `data-*` attributes. All of them are optional.
 What the page leaves out the player reads from the file itself, from the first bytes it
 downloads anyway (a module: the whole file), and sets on the link: ID3v2 and the first
 MPEG frame of MP3, STREAMINFO and the Vorbis comment of FLAC, `fmt ` and LIST INFO (or
-an `id3 ` chunk) of WAV, the GD3 tag of VGM, the header of a module or an AY piece. The page's attributes
+an `id3 ` chunk) of WAV, the head of DSD (its tags after the samples: one more request), the GD3 tag of VGM, the header of a module or an AY piece. The page's attributes
 always win. Behind `<audio>` (no engine) the player asks for the file's first 64 KB
 itself, same origin only.
 
@@ -143,8 +143,8 @@ the analyzer names the new one (`─ Fire ─`). Each colors the segments by the
 ## WebAssembly engine
 
 With the `engine` option MP3 plays through Web Audio instead of an `<audio>` element. The
-page downloads the file itself, in range requests of 512 KB as needed to stay about two
-minutes ahead (a failed request is retried), and an AudioWorklet
+page downloads the file itself, in range requests of about 20 s of it (512 KB to 4 MB) as
+needed to stay about two minutes ahead, 32 MB at most (a failed request is retried), and an AudioWorklet
 (`worklet.js`) decodes it with [audiocore](../../audiocore) — Rust built to WebAssembly,
 bit-exact with minimp3. What it adds:
 
@@ -174,6 +174,12 @@ And **MIDI** (`.mid`, `.midi`, `.kar`) on a SoundFont the visitor picks in the o
 the file is downloaded whole (it is small), and of the SoundFont (tens or hundreds of MB)
 only the parts its notes need — the head, the preset tables, then the samples — by
 Range, kept for the next pieces. Without `engine.soundfonts` a MIDI file is skipped.
+
+**DSD** (`.dsf`, `.dff`; not DST-compressed DSDIFF) plays as it downloads too, in chunks
+like WAV: audiocore turns the bits into PCM at 88.2 kHz (96 kHz) with its own filters,
+then the worklet converts that to the device's rate. A seek asks for the head and the
+bytes from a seek unit a little before the time; the engine drops the frames up to it, so
+it lands on the sample. DSD64 is 5.6 Mbit/s: the 32 MB ahead are about 45 s of it.
 
 And **VGM** of the OPL chips (`.vgm`, `.vgz`): YMF262 (OPL3), YM3812 (OPL2), YM3526
 (OPL), on audiocore's port of ymfm, played as it downloads, in chunks like FLAC (a `.vgz`
