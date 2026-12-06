@@ -96,7 +96,39 @@ pub fn scan_folders(o: &Options) -> Result<Vec<Folder>> {
             eprintln!("медиатеки {id} {} нет, пропущено", dir.display());
         }
     }
-    scan::scan(&roots, &o.base_url, &rules)
+    // the files read last time, as they were: only new and changed ones are read now
+    let path = o.out.join(CACHE);
+    let rules_text = fs::read(&o.rules).unwrap_or_default();
+    let stamp = format!(
+        "{FORMAT_VERSION} {:016x} {}",
+        fnv1a(&rules_text),
+        o.base_url
+    );
+    let cache = scan::Cache::load(&path, &stamp);
+    let had = cache.len();
+    let (folders, cache, read) = scan::scan_cached(&roots, &o.base_url, &rules, cache)?;
+    eprintln!(
+        "файлов: {}, прочитано {read} (в кэше было {had})",
+        cache.len()
+    );
+    if let Err(e) = fs::create_dir_all(&o.out)
+        .map_err(anyhow::Error::from)
+        .and_then(|()| cache.save(&path))
+    {
+        // not fatal: the next scan reads everything again
+        eprintln!("кэш скана не записан: {e:#}");
+    }
+    Ok(folders)
+}
+
+/// The scan's cache in the build folder (the files read, for the next scan).
+pub const CACHE: &str = "scan-cache.json";
+
+/// FNV-1a, 64 bits: a cheap fingerprint (of the podcast rules).
+fn fnv1a(b: &[u8]) -> u64 {
+    b.iter().fold(0xcbf2_9ce4_8422_2325, |h, &x| {
+        (h ^ u64::from(x)).wrapping_mul(0x100_0000_01b3)
+    })
 }
 
 /// Checks the added libraries: ids `[a-z0-9-]`, unique, none a built-in one's.
