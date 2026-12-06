@@ -76,7 +76,11 @@ attestation:'none',timeout:120000}})}).then(function(c){var r=c.response;
 return post('/auth/passkey/register',{csrf:csrf,id:b64(c.rawId),clientDataJSON:b64(r.clientDataJSON),
 authenticatorData:b64(r.getAuthenticatorData()),publicKey:b64(r.getPublicKey()),alg:r.getPublicKeyAlgorithm()})})
 .then(function(){location.href='/account?m=pk-added'},function(e){add.disabled=false;
-if(e&&(e.name=='NotAllowedError'||e.name=='AbortError'))return;say(e&&e.message||'?')})})}
+if(e&&(e.name=='NotAllowedError'||e.name=='AbortError'))return;
+fail(e&&e.name=='InvalidStateError'?add.getAttribute('data-exists'):e&&e.name&&e.name!='Error'?add.getAttribute('data-failed')+' ('+e.name+')':e&&e.message||add.getAttribute('data-failed'))})})}
+function fail(t){var show=function(){TextPlayer.message({title:add.getAttribute('data-title'),text:t,ok:'OK'})},
+src=add.getAttribute('data-player');if(window.TextPlayer&&TextPlayer.message){show();return}
+if(!src){say(t);return}var sc=d.createElement('script');sc.src=src;sc.onload=show;sc.onerror=function(){say(t)};d.head.append(sc)}
 })();
 "#;
 
@@ -449,6 +453,8 @@ pub struct PkText {
     pub unsupported: &'static str,
     pub failed: &'static str,
     pub limit: &'static str,
+    /// The browser refused: this authenticator has a passkey here already.
+    pub exists: &'static str,
     pub unknown: &'static str,
     pub sign_in_failed: &'static str,
 }
@@ -581,6 +587,7 @@ pub const TEXTS: [Text; 3] = [
             unsupported: "This browser has no passkeys.",
             failed: "Could not add the passkey.",
             limit: "Ten passkeys at most, or this one is added already.",
+            exists: "This device already has a passkey for this site.",
             unknown: "This passkey is not known here: sign in with Google and add it in the profile.",
             sign_in_failed: "Could not sign in with the passkey.",
         },
@@ -724,6 +731,7 @@ pub const TEXTS: [Text; 3] = [
             unsupported: "Цей браузер не вміє passkey.",
             failed: "Не вдалося додати passkey.",
             limit: "Не більше десяти passkey, або цей уже додано.",
+            exists: "На цьому пристрої вже є passkey для цього сайту.",
             unknown: "Цей passkey тут невідомий: увійдіть через Google і додайте його в профілі.",
             sign_in_failed: "Не вдалося увійти з passkey.",
         },
@@ -867,6 +875,7 @@ pub const TEXTS: [Text; 3] = [
             unsupported: "Этот браузер не умеет passkey.",
             failed: "Не удалось добавить passkey.",
             limit: "Не больше десяти passkey, или этот уже добавлен.",
+            exists: "На этом устройстве уже есть passkey для этого сайта.",
             unknown: "Этот passkey здесь неизвестен: войдите через Google и добавьте его в профиле.",
             sign_in_failed: "Не удалось войти с passkey.",
         },

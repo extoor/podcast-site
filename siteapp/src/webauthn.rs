@@ -100,6 +100,8 @@ pub struct Assertion {
     signature: String,
     #[serde(rename = "userHandle")]
     user_handle: Option<String>,
+    /// The page's language (`<html lang>`), for the message.
+    lang: Option<String>,
 }
 
 /// `POST /auth/passkey/login`: checks the assertion, opens a session. A blocked account:
@@ -113,7 +115,7 @@ pub async fn login(
         Ok(a) => a,
         Err(r) => return r,
     };
-    let (t, _) = ui::language(&headers, None);
+    let (t, _) = ui::language(&headers, a.lang.as_deref());
     let clear = auth.passkey_cookie("", 0);
     let h = headers.clone();
     let a2 = auth.clone();

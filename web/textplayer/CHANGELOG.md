@@ -5,8 +5,11 @@ MAJOR for incompatible changes to options, the API or the CSS variables, MINOR f
 features, PATCH for fixes. The version lives in one place, `VERSION` in `textplayer.js`;
 CI checks that every change to the file bumps it and that this file has an entry for it.
 
-## 0.13.1
+## 0.14.0
 
+- `TextPlayer.message({ title, text, ok })`: a message in a window of the player's look
+  (the visitor's from the look cookie), the text wrapped by words, closed by Enter, Space,
+  Esc, its button or a click outside; a Promise.
 - The dark looks' glass a little less transparent (the dark under the tint +10%): the
   page behind showed through too much.
 

@@ -908,9 +908,17 @@ async fn account(
         _ => String::new(),
     };
     let passkeys = format!(
-        r#"{pk_note}{rows}<div class="actions"><button type="button" data-passkey-add data-csrf="{}" data-unsupported="{}" hidden>{}</button></div><p class="bad msg" data-passkey-msg hidden></p><p class="note">{}</p>"#,
+        r#"{pk_note}{rows}<div class="actions"><button type="button" data-passkey-add data-csrf="{}" data-unsupported="{}" data-player="{}" data-title="{}" data-failed="{}" data-exists="{}" hidden>{}</button></div><p class="bad msg" data-passkey-msg hidden></p><p class="note">{}</p>"#,
         esc(&s.csrf),
         esc(t.pk.unsupported),
+        app.pages
+            .get()
+            .and_then(|p| p.player_js)
+            .map(|p| esc(&format!("/{p}")))
+            .unwrap_or_default(),
+        esc(t.pk.title),
+        esc(t.pk.failed),
+        esc(t.pk.exists),
         esc(t.pk.add),
         esc(t.pk.hint),
     );

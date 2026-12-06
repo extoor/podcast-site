@@ -24,6 +24,9 @@ pub struct Published {
     /// The site's font stylesheet (`fonts/fonts.<hash>.css`), for the application's own
     /// pages.
     pub fonts_css: Option<String>,
+    /// The player's script (`player/textplayer.<hash>.js`): its message window shows the
+    /// application's pages' errors.
+    pub player_js: Option<String>,
 }
 
 /// What the server shares: the last build (none before the first one).

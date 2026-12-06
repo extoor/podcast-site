@@ -15,7 +15,7 @@
 
   // Semantic version of this module, its only copy: the title and TextPlayer.version
   // show it. Bump it with every change and add a CHANGELOG.md entry (CI checks).
-  const VERSION = "0.13.1";
+  const VERSION = "0.14.0";
 
   const DEFAULTS = {
     links: "a[data-tp]",                 // CSS selector or an array of <a> elements
@@ -335,6 +335,11 @@ ${lookCss}
   user-select: none; font: bold var(--tp-font-size, min(16px, calc((100vw - 2rem) / 46))) / normal
   var(--tp-font, "DejaVu Sans Mono", Menlo, Consolas, "Liberation Mono", monospace); }
 .tp-win:focus { outline: none; }
+/* a message's button */
+.tp-win .tp-ok { color: var(--tp-value, #ff5); cursor: pointer; }
+.tp-win .tp-ok:focus, .tp-win .tp-ok:hover { background: var(--tp-title-bg, #fff); color: var(--tp-title, #555); outline: none; }
+/* a message is a few lines: its window as wide as its text, not the player's width */
+.tp-overlay.tp-message { z-index: calc(var(--tp-z, 1000) + 1); }
 .tp-win .tp-fr { color: var(--tp-frame, #fff); font-weight: normal; }
 .tp-win .tp-ttl { background: var(--tp-title-bg, #fff); color: var(--tp-title, #555); }
 .tp-win .tp-va { color: var(--tp-value, #ff5); }
@@ -2714,8 +2719,70 @@ ${lookCss}
     return { open, close, audio, setLinks };
   }
 
+  /**
+   * A message in a window of the player's look (the visitor's, from the look cookie):
+   *   TextPlayer.message({ title: "Passkey", text: "...", ok: "OK" }) → Promise, resolved
+   * when it is closed (Enter, Space, Esc, the button or a click outside). The text is
+   * wrapped by words; nothing in it is HTML.
+   */
+  function message(opts) {
+    const o = Object.assign({ title: "", text: "", ok: "OK", lookCookie: DEFAULTS.lookCookie }, opts);
+    const doc = global.document;
+    injectStyle(doc);
+    const look = [readCookie(o.lookCookie)]
+      .map((id) => LOOKS.findIndex((l) => l.id === (LOOK_ALIASES[id] || id)))
+      .find((i) => i >= 0) ?? 0;
+    const esc = (t) => String(t).replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
+    const lines = [];
+    for (const para of String(o.text).split("\n")) {
+      let cur = "";
+      for (const w of para.split(/\s+/).filter(Boolean)) {
+        if (cur && [...cur].length + 1 + [...w].length > 44) { lines.push(cur); cur = w; }
+        else cur = cur ? `${cur} ${w}` : w;
+      }
+      lines.push(cur);
+    }
+    const button = `[ ${o.ok} ]`;
+    const title = o.title ? ` ${o.title} ` : "";
+    const W = Math.max(24, [...title].length + 6, [...button].length + 4, ...lines.map((l) => [...l].length + 4));
+    const fr = (t) => `<span class="tp-fr">${t}</span>`;
+    const pad = (t, n) => t + " ".repeat(Math.max(0, n - [...t].length));
+    const left = Math.floor((W - [...title].length) / 2);
+    const top = fr(`╔${"═".repeat(left)}`) + (title ? `<span class="tp-ttl">${esc(title)}</span>` : "")
+      + fr(`${"═".repeat(W - left - [...title].length)}╗`);
+    const blank = fr(`║${" ".repeat(W)}║`);
+    const body = lines.map((l) => `${fr("║")}  <span class="tp-va">${esc(pad(l, W - 4))}</span>  ${fr("║")}`);
+    const bl = Math.floor((W - [...button].length) / 2);
+    const okRow = `${fr("║")}${" ".repeat(bl)}<span class="tp-ok" data-ok role="button" tabindex="0">${esc(button)}</span>${" ".repeat(W - bl - [...button].length)}${fr("║")}`;
+    const overlay = doc.createElement("div");
+    overlay.className = `tp-overlay tp-message tp-look-${LOOKS[look].id}${LOOKS[look].base ? " tp-dark" : ""}`;
+    overlay.innerHTML = `<pre class="tp-win" role="alertdialog" aria-modal="true" tabindex="-1">${
+      [top, blank, ...body, blank, okRow, fr(`╚${"═".repeat(W)}╝`)].join("\n")}</pre>`;
+    overlay.querySelector(".tp-win").setAttribute("aria-label", o.title || "Message");
+    const before = doc.activeElement;
+    doc.body.append(overlay);
+    const ok = overlay.querySelector("[data-ok]");
+    ok.focus({ preventScroll: true });
+    return new Promise((resolve) => {
+      const done = () => {
+        doc.removeEventListener("keydown", key, true);
+        overlay.remove();
+        if (before && before.focus) before.focus({ preventScroll: true });
+        resolve();
+      };
+      // its keys only while it is open: the page's (and the player's) wait
+      const key = (e) => {
+        if (["Escape", "Enter", " "].includes(e.key)) done();
+        e.preventDefault();
+        e.stopPropagation();
+      };
+      doc.addEventListener("keydown", key, true);
+      overlay.addEventListener("click", (e) => { if (e.target === overlay || e.target === ok) done(); });
+    });
+  }
+
   global.TextPlayer = {
-    attach, version: VERSION,
+    attach, message, version: VERSION,
     themes: THEMES.map(({ id, name }) => ({ id, name })),
     visualizers: VISUALIZERS.map(({ id, name }) => ({ id, name })),
     // the local files behind blob: links, for the engine to read (see getBytes)

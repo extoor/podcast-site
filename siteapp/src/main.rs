@@ -236,8 +236,18 @@ fn publish(
         .map(|(p, _)| p)
         .find(|p| p.starts_with("fonts/") && p.ends_with(".css"))
         .cloned();
+    let player_js = built
+        .www
+        .iter()
+        .map(|(p, _)| p)
+        .find(|p| p.starts_with("player/textplayer.") && p.ends_with(".js"))
+        .cloned();
     let pages = built.pages.len();
-    app.pages.set(Published { pages, fonts_css });
+    app.pages.set(Published {
+        pages,
+        fonts_css,
+        player_js,
+    });
     Ok(pages)
 }
 

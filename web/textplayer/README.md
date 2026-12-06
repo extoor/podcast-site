@@ -105,6 +105,11 @@ file's name after `#` (`blob:…#song.mp3`): the player knows its kind from the 
 reads it by slices, not by Range requests.
 `TextPlayer.themes` lists the analyzer themes as `{ id, name }`.
 
+`TextPlayer.message({ title, text, ok })` shows a message in a window of the player's look
+(the visitor's, from the look cookie), without a player on the page: the text wrapped by
+words, `[ OK ]` under it; Enter, Space, Esc, the button or a click outside close it. It
+returns a Promise resolved then.
+
 ### Analyzer modes
 
 `V` switches to the next mode, `Shift+V` to the previous one (or the options, `O`):

@@ -137,14 +137,15 @@ a.lf-dir:hover, a.lf-dir:focus-visible { background: var(--hi); color: var(--bg)
 .acct-btn { font: inherit; color: var(--link); background: none; border: 0; padding: 0; cursor: pointer; white-space: pre; }
 /* the account menu: over the page under its button (nothing moves), a text frame */
 .acct-menu { position: absolute; right: 0; top: calc(100% + .2rem); z-index: 20; display: flex;
-  flex-direction: column; background: var(--bg); color: var(--dim); line-height: 1.25;
+  flex-direction: column; background: var(--bg); color: var(--dim); line-height: normal;
+  /* the frame's lines from the font whose metrics give the line its height: they meet */
+  font-family: "JetBrains Mono Box", "JetBrains Mono", "DejaVu Sans Mono", Menlo, Consolas, monospace;
   box-shadow: 0 .4rem 1.2rem rgba(0, 0, 0, .7); }
 .acct-line { white-space: pre; }
 /* a sign-in way's mark, two columns wide whatever font draws it (the frame stays put) */
-.acct-ic { display: inline-block; width: 2ch; overflow: hidden; vertical-align: bottom; text-align: center; }
-.acct-ic.ic-k span { font-family: "Noto Sans Symbols 2", "JetBrains Mono Box", sans-serif; font-size: 1.25em; line-height: 1; }
-/* why the last passkey sign-in did not work, under the menu's frame */
-.acct-menu .acct-note { white-space: normal; max-width: 32ch; color: #e07a85; padding: .2rem 1ch 0; }
+.acct-ic { display: inline-block; width: 2ch; height: 1lh; overflow: hidden; vertical-align: bottom; text-align: center; }
+/* a bigger glyph of another font must not make its row taller: the frame's │ would break */
+.acct-ic.ic-k span { display: block; font-family: "Noto Sans Symbols 2", "JetBrains Mono Box", sans-serif; font-size: 1.25em; line-height: 1; }
 .acct-menu .acct-btn { color: var(--fg); }
 .acct-btn:hover, .acct-btn:focus-visible { background: var(--link); color: var(--bg); outline: none; }
 .lead { margin: 0 0 .5rem; }
@@ -237,6 +238,8 @@ fn account_script(lang: &Lang) -> String {
     let text = serde_json::json!({
         "in": sign_in, "profile": profile, "admin": admin, "out": sign_out,
         "google": google, "passkey": passkey, "failed": failed,
+        // the player's file: its message window shows what went wrong
+        "player": crate::assets::assets().textplayer.url,
     })
     .to_string()
     .replace('<', "\\u003c");
@@ -249,21 +252,24 @@ var T=__TEXT__,d=document,el=d.getElementById("acct");if(!el||!window.fetch)retu
 var me=null,menu=null;
 function paused(){return!!d.querySelector(".tp-overlay:not([hidden])")||d.documentElement.hasAttribute("data-tp-detached")}
 function google(){location.href="/auth/google?return="+encodeURIComponent(location.pathname+location.search)}
-var note="";
 function b64(b){var s="",a=new Uint8Array(b);for(var i=0;i<a.length;i++)s+=String.fromCharCode(a[i]);
 return btoa(s).replace(/\+/g,"-").replace(/\//g,"_").replace(/=+$/,"")}
 function unb64(s){var r=atob(s.replace(/-/g,"+").replace(/_/g,"/")),a=new Uint8Array(r.length);
 for(var i=0;i<r.length;i++)a[i]=r.charCodeAt(i);return a}
 function post(u,body){return fetch(u,{method:"POST",credentials:"same-origin",headers:{"Content-Type":"application/json"},body:body?JSON.stringify(body):"{}"})}
-function passkey(){close(false);note="";
+function passkey(){close(false);
 post("/auth/passkey/options").then(function(r){if(!r.ok)throw 0;return r.json()}).then(function(o){
 return navigator.credentials.get({publicKey:{challenge:unb64(o.challenge),rpId:o.rpId,userVerification:"preferred",timeout:120000}})})
 .then(function(c){var r=c.response;return post("/auth/passkey/login",{id:b64(c.rawId),clientDataJSON:b64(r.clientDataJSON),
-authenticatorData:b64(r.authenticatorData),signature:b64(r.signature),userHandle:r.userHandle?b64(r.userHandle):null})})
+authenticatorData:b64(r.authenticatorData),signature:b64(r.signature),userHandle:r.userHandle?b64(r.userHandle):null,lang:d.documentElement.lang})})
 .then(function(r){if(r.ok){location.reload();return}
 if(r.status==403){location.href="/auth/blocked";return}
-return r.json().catch(function(){return{}}).then(function(j){note=j.error||T.failed;open()})},
-function(e){if(e&&(e.name=="NotAllowedError"||e.name=="AbortError"))return;note=T.failed;open()})}
+return r.json().catch(function(){return{}}).then(function(j){fail(j.error||T.failed)})},
+function(e){if(e&&(e.name=="NotAllowedError"||e.name=="AbortError"))return;
+if(window.console)console.warn("passkey",e);fail(T.failed+(e&&e.name?" ("+e.name+")":""))})}
+function fail(text){var show=function(){TextPlayer.message({title:T.passkey,text:text,ok:"OK"})};
+if(window.TextPlayer&&TextPlayer.message){show();return}
+var sc=d.createElement("script");sc.src=T.player;sc.onload=show;sc.onerror=function(){alert(text)};d.head.append(sc)}
 var canPasskey=!!(window.PublicKeyCredential&&navigator.credentials);
 function go(u){location.href=u}
 function logout(){var back=function(){location.reload()};
@@ -287,7 +293,6 @@ var b=btn(" "+i[0]+new Array(w-i[0].length+2).join(" "),i[1]);b.setAttribute("ro
 if(ic){var g=d.createElement("span"),m=d.createElement("span");g.className="acct-ic "+(i[3]||"");m.textContent=i[2]||"";g.append(m);g.setAttribute("aria-hidden","true");
 b.textContent=" "+i[0]+new Array(w-i[0].length-3+2).join(" ");b.prepend(" ",g)}
 row.append("│",b,"│");menu.append(row)});
-if(note){var n=d.createElement("span");n.className="acct-line acct-note";n.textContent=note;menu.append(n)}
 menu.append(line("└"+rule+"┘"));
 el.append(menu);draw();menu.querySelector("button").focus({preventScroll:true})}
 function toggle(){if(menu)close(true);else open()}
@@ -1552,8 +1557,9 @@ mod tests {
         .page(&LANGS[2], MP3, "podcast/x/", "t", "<!--nav-->");
         assert!(page.contains(r#"<span class="acct" id="acct" hidden></span><nav class="lang""#));
         assert!(page.contains(
-            r#"var T={"admin":"админка","failed":"passkey: не получилось","google":"Google","in":"войти","out":"выйти","passkey":"Passkey","profile":"профиль"}"#
+            r#"var T={"admin":"админка","failed":"passkey: не получилось","google":"Google","in":"войти","out":"выйти","passkey":"Passkey","player":"/player/textplayer."#
         ));
+        assert!(page.contains(r#".js","profile":"профиль"}"#));
         let js = account_script(&LANGS[0]);
         assert!(js.ends_with("</script>") && js.matches("</script").count() == 1);
     }
