@@ -110,7 +110,12 @@ async fn main() -> Result<()> {
         auth,
         rescan: rebuild.clone(),
         resplit: Arc::new(Notify::new()),
-        library: Default::default(),
+        library: std::sync::RwLock::new(siteapp::routes::Library {
+            added: (settings.scan.iter())
+                .flat_map(|o| o.libraries.iter().map(|(id, _)| id.clone()))
+                .collect(),
+            ..Default::default()
+        }),
     });
 
     let pages = TcpListener::bind(app.listen)
@@ -252,16 +257,16 @@ fn publish(
 }
 
 /// What the admin pages show of a scan: the folders and their files by kind.
-fn library_of(folders: &[Folder]) -> Vec<(String, String, [usize; 3])> {
+fn library_of(folders: &[Folder]) -> Vec<(String, String, [usize; KINDS.len()])> {
     folders
         .iter()
         .map(|f| {
             let lib = f
                 .episodes
                 .first()
-                .and_then(|e| e.path.split('/').next())
+                .map(|e| podscan::catalog::library_of(&e.path))
                 .unwrap_or_default();
-            let mut kinds = [0; 3];
+            let mut kinds = [0; KINDS.len()];
             for e in &f.episodes {
                 if let Some(i) = podscan::catalog::kind_of(&e.path)
                     .and_then(|k| KINDS.iter().position(|x| *x == k))

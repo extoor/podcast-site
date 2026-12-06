@@ -161,7 +161,10 @@ caddy run --config caddy/Caddyfile --adapter caddyfile
 собирает сайт в `build/`; `--engine` кладёт на него движок плеера на WebAssembly (без него
 MP3 играет через `<audio>`, а модули не играют вовсе). Движок пересобирается при каждой
 правке `audiocore` или worklet. У gopherd и Caddy те же пути по умолчанию
-(`/media/podcasts`, `/media/trackers`, `/media/ay`).
+(`/media/podcasts`, `/media/trackers`, `/media/ay`). `--library <id>=<папка>` (можно несколько
+раз или строки `<id>=<папка>` в `$LIBRARIES`) добавляет медиатеку альбомов (FLAC, DSF, MP3):
+папка с файлами — альбом, папки `CD1`/`Disc 2` — его диски, папка с папками — исполнитель; её
+файлы — по `/lib/<id>/…` и только в разделах, где она указана (админка).
 
 Сайт как приложение вместо статических страниц: `cargo run --release -p siteapp -- --scan
 --base-url http://<host>:8080 --gopher-host <host> --engine <wasm>` принимает параметры sitegen

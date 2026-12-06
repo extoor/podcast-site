@@ -3,7 +3,7 @@
 use serde::{Deserialize, Serialize};
 
 /// Current `catalog.json` format version. Bump on incompatible changes.
-pub const FORMAT_VERSION: u32 = 4;
+pub const FORMAT_VERSION: u32 = 5;
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct Catalog {
@@ -18,10 +18,35 @@ pub struct Catalog {
 }
 
 /// The kinds of files: a section takes some of them (see [`kind_of`]).
-pub const KINDS: &[&str] = &["mp3", "trackers", "zx"];
+pub const KINDS: &[&str] = &["mp3", "trackers", "zx", "flac", "dsd"];
 
-/// The libraries (scan roots), by the prefix of their paths on the site.
+/// The built-in libraries (scan roots), by the prefix of their paths on the site. Others
+/// are given at the start (`--library <id>=<dir>`): their files are under `lib/<id>/`,
+/// and only a section that names them takes them.
 pub const LIBRARIES: &[&str] = &["media", "modules", "ay"];
+
+/// The site's prefix of an added library's files: `lib/<id>/…`.
+pub const ADDED: &str = "lib";
+
+/// The library of a file by its path on the site: `media` of `media/KissFM/a.mp3`, `<id>`
+/// of `lib/<id>/…`.
+pub fn library_of(path: &str) -> &str {
+    let mut seg = path.split('/');
+    match seg.next() {
+        Some(ADDED) => seg.next().unwrap_or_default(),
+        first => first.unwrap_or_default(),
+    }
+}
+
+/// Whether `id` can name a library: `[a-z0-9-]`, at most 32; an added one may not be a
+/// built-in one's.
+pub fn library_id(id: &str) -> bool {
+    !id.is_empty()
+        && id.len() <= 32
+        && id
+            .bytes()
+            .all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || b == b'-')
+}
 
 /// Path segments a section cannot have: the site's own folders and the languages'.
 const RESERVED: &[&str] = &[
@@ -37,6 +62,7 @@ const RESERVED: &[&str] = &[
     "media",
     "modules",
     "ay",
+    "lib",
     "soundfonts",
     "auth",
     "admin",
@@ -63,7 +89,8 @@ pub struct SectionDef {
     /// The kinds of files it takes ([`KINDS`]).
     #[serde(default)]
     pub kinds: Vec<String>,
-    /// From these libraries ([`LIBRARIES`]); empty: all.
+    /// From these libraries (by id: [`LIBRARIES`] or an added one); empty: the built-in
+    /// ones (an added library is only in a section that names it).
     #[serde(default)]
     pub libraries: Vec<String>,
     /// Only these folders (`<library>/<directory>`); empty: all.
@@ -156,16 +183,12 @@ impl SectionDef {
         if self.kinds.is_empty() || self.kinds.iter().any(|k| !KINDS.contains(&k.as_str())) {
             return Err("kinds");
         }
-        if self
-            .libraries
-            .iter()
-            .any(|l| !LIBRARIES.contains(&l.as_str()))
-        {
+        if self.libraries.iter().any(|l| !library_id(l)) {
             return Err("libraries");
         }
         if self.folders.iter().any(|f| {
             f.split_once('/').is_none_or(|(lib, dir)| {
-                !LIBRARIES.contains(&lib) || dir.is_empty() || dir.chars().any(char::is_control)
+                !library_id(lib) || dir.is_empty() || dir.chars().any(char::is_control)
             })
         }) {
             return Err("folders");
@@ -199,13 +222,13 @@ pub fn kind_of(name: &str) -> Option<&'static str> {
         Some("zx")
     } else if crate::tracker::is_module(name) {
         Some("trackers")
-    } else if std::path::Path::new(name)
-        .extension()
-        .is_some_and(|e| e.eq_ignore_ascii_case("mp3"))
-    {
-        Some("mp3")
     } else {
-        None
+        let ext = std::path::Path::new(name).extension()?.to_str()?;
+        ["mp3", "flac", "dsf"]
+            .into_iter()
+            .zip(["mp3", "flac", "dsd"])
+            .find(|(e, _)| ext.eq_ignore_ascii_case(e))
+            .map(|(_, kind)| kind)
     }
 }
 
@@ -294,6 +317,9 @@ pub struct Episode {
     /// Tracker module info (MOD, XM, S3M, IT); `None` for MP3.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub module: Option<ModuleInfo>,
+    /// A FLAC or DSD stream (see `podscan::lossless`).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub lossless: Option<LosslessInfo>,
     /// File size in bytes.
     pub size: u64,
     /// Path on the site, without the leading `/`: the library's prefix, the folder and
@@ -319,6 +345,17 @@ pub struct AudioInfo {
     pub sample_rate_hz: u32,
     /// `Stereo`, `Joint Stereo`, `Dual Channel` or `Mono`.
     pub channel_mode: String,
+}
+
+/// A FLAC or DSD stream (see `podscan::lossless`).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct LosslessInfo {
+    /// `FLAC`, `DSD64`, `DSD128` …
+    pub format: String,
+    pub sample_rate_hz: u32,
+    /// Bits per sample (1 for DSD).
+    pub bits: u32,
+    pub channels: u32,
 }
 
 /// A tracker module (see `podscan::tracker`).

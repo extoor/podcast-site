@@ -185,7 +185,7 @@ fn render(
         ),
     );
 
-    let form = form(t, s, draft, new, &lib.folders);
+    let form = form(t, s, draft, new, &lib.folders, &lib.added);
     let title = if new {
         esc(st.new_title)
     } else {
@@ -217,7 +217,8 @@ fn form(
     s: &crate::db::Session,
     d: &SectionDef,
     new: bool,
-    folders: &[(String, String, [usize; 3])],
+    folders: &[(String, String, [usize; KINDS.len()])],
+    added: &[String],
 ) -> String {
     let st = &t.s;
     let checked = |on: bool| if on { " checked" } else { "" };
@@ -251,13 +252,20 @@ fn form(
             )
         })
         .collect();
-    let libraries: String = LIBRARIES
+    // the built-in libraries, the added ones, and any the section names that are gone
+    let mut libs: Vec<&str> = LIBRARIES.to_vec();
+    libs.extend(added.iter().map(String::as_str));
+    for l in &d.libraries {
+        if !libs.contains(&l.as_str()) {
+            libs.push(l);
+        }
+    }
+    let libraries: String = libs
         .iter()
         .map(|l| {
-            format!(
-                r#"<label><input type="checkbox" name="lib" value="{l}"{}> {l}</label>"#,
-                checked(d.libraries.iter().any(|x| x == l))
-            )
+            let on = checked(d.libraries.iter().any(|x| x == l));
+            let l = esc(l);
+            format!(r#"<label><input type="checkbox" name="lib" value="{l}"{on}> {l}</label>"#)
         })
         .collect();
     // the folders of the last scan, and any the section names that the scan did not find
@@ -511,6 +519,27 @@ pub async fn save(
     if !draft.banner.iter().all(|l| sitegen::banner::drawable(l)) {
         return error("banner-chars", &draft, &listed());
     }
+    // libraries: the built-in, the added (or ones the section had already)
+    let before = || {
+        auth.db
+            .sections()
+            .ok()
+            .and_then(|d| d.into_iter().find(|d| d.id == orig))
+    };
+    let added = app
+        .library
+        .read()
+        .unwrap_or_else(|e| e.into_inner())
+        .added
+        .clone();
+    let had = before().map(|d| d.libraries).unwrap_or_default();
+    if draft
+        .libraries
+        .iter()
+        .any(|l| !LIBRARIES.contains(&l.as_str()) && !added.contains(l) && !had.contains(l))
+    {
+        return error("libraries", &draft, &listed());
+    }
     // folders the last scan found (or the section had already)
     let known: Vec<String> = app
         .library
@@ -520,13 +549,7 @@ pub async fn save(
         .iter()
         .map(|(k, _, _)| k.clone())
         .collect();
-    let before: Vec<String> = auth
-        .db
-        .sections()
-        .ok()
-        .and_then(|d| d.into_iter().find(|d| d.id == orig))
-        .map(|d| d.folders)
-        .unwrap_or_default();
+    let before: Vec<String> = before().map(|d| d.folders).unwrap_or_default();
     if !known.is_empty()
         && draft
             .folders

@@ -10,6 +10,7 @@ use axum::extract::{Form, Query, State as Shared};
 use axum::http::{HeaderMap, HeaderValue, StatusCode, header};
 use axum::response::{IntoResponse, Response};
 use axum::routing::{get, post};
+use podscan::catalog::KINDS;
 use serde::Deserialize;
 use std::sync::Arc;
 
@@ -30,7 +31,9 @@ pub struct App {
 #[derive(Debug, Clone, Default)]
 pub struct Library {
     /// Folders: `<library>/<directory>`, its name, its files by kind (`KINDS` order).
-    pub folders: Vec<(String, String, [usize; 3])>,
+    pub folders: Vec<(String, String, [usize; KINDS.len()])>,
+    /// The ids of the added libraries (`--library`), besides `LIBRARIES`.
+    pub added: Vec<String>,
     /// When the last scan finished (Unix seconds; 0: none yet).
     pub scanned: i64,
     /// A scan is under way.

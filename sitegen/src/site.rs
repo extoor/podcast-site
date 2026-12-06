@@ -21,6 +21,10 @@ pub const OPTIONS_HELP: &str = "\
                         (по умолчанию /media/ay; нет папки — пропускается)
   --modules <ПАПКА>     с --scan: медиатека трекерных модулей, ссылки /modules/…
                         (по умолчанию /media/trackers; нет папки — пропускается)
+  --library <ID>=<ПАПКА>
+                        с --scan: ещё медиатека альбомов, ссылки /lib/<ID>/… (можно
+                        несколько раз; по умолчанию — строки ID=ПАПКА из $LIBRARIES);
+                        её файлы только в разделах, где она указана
   --rules <ФАЙЛ>        с --scan: правила подкастов (по умолчанию podcasts.toml)
   --base-url <URL>      с --scan: базовый URL сайта для плейлистов
                         (по умолчанию $PODCAST_BASE_URL или http://localhost:8080)
@@ -68,6 +72,7 @@ impl Settings {
         let mut media = PathBuf::from("/media/podcasts");
         let mut modules = PathBuf::from("/media/trackers");
         let mut ay = PathBuf::from("/media/ay");
+        let mut libraries = Vec::new();
         let mut rules = PathBuf::from("podcasts.toml");
         let mut base_url = std::env::var("PODCAST_BASE_URL").ok();
         let mut engine = std::env::var_os("AUDIOCORE_WASM").map(PathBuf::from);
@@ -84,6 +89,7 @@ impl Settings {
                 "--media" => media = value()?.into(),
                 "--modules" => modules = value()?.into(),
                 "--ay" => ay = value()?.into(),
+                "--library" => libraries.push(build::parse_library(&value()?)?),
                 "--rules" => rules = value()?.into(),
                 "--base-url" => base_url = Some(value()?),
                 "--engine" => engine = Some(value()?.into()),
@@ -120,6 +126,10 @@ impl Settings {
             .ok()
             .filter(|&p| p > 0)
             .with_context(|| format!("некорректный --gopher-port: {port:?}"))?;
+        if libraries.is_empty() {
+            libraries = build::libraries_from_env()?;
+        }
+        build::check_libraries(&libraries)?;
         let scan = if scan {
             let base_url = base_url.unwrap_or_else(|| {
                 eprintln!(
@@ -131,6 +141,7 @@ impl Settings {
                 media,
                 modules: Some(modules),
                 ay: Some(ay),
+                libraries,
                 out: build.clone(),
                 rules,
                 base_url: build::base_url(&base_url)?,

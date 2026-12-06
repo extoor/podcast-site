@@ -10,7 +10,7 @@ use crate::banner;
 use crate::engine::Engine;
 use crate::gopher::Server;
 use anyhow::{Context, Result};
-use podscan::catalog::{AudioInfo, Catalog, Episode, ModuleInfo, Section};
+use podscan::catalog::{AudioInfo, Catalog, Episode, LosslessInfo, ModuleInfo, Section};
 use podscan::text::encode_path;
 use std::collections::HashMap;
 use std::fmt::Write;
@@ -353,6 +353,33 @@ fn module_line(m: &ModuleInfo) -> String {
     }
 }
 
+/// `FLAC  24 bit  96 kHz  Stereo`, `DSD128 (DSF)  5.6448 MHz  Stereo` — the player's
+/// stream line for a lossless file.
+fn lossless_line(l: &LosslessInfo) -> String {
+    let channels = match l.channels {
+        1 => "Mono".to_owned(),
+        2 => "Stereo".to_owned(),
+        n => format!("{n} channels"),
+    };
+    if l.format.starts_with("DSD") {
+        let mhz = f64::from(l.sample_rate_hz) / 1e6;
+        format!("{} (DSF)  {mhz} MHz  {channels}", l.format)
+    } else {
+        let khz = f64::from(l.sample_rate_hz) / 1000.0;
+        format!("{}  {} bit  {khz} kHz  {channels}", l.format, l.bits)
+    }
+}
+
+/// A lossless file in the list's narrow column: `24/96` (bits / kHz), `DSD128`.
+fn lossless_column(l: &LosslessInfo) -> String {
+    if l.format.starts_with("DSD") {
+        l.format.clone()
+    } else {
+        let khz = f64::from(l.sample_rate_hz) / 1000.0;
+        format!("{}/{khz}", l.bits)
+    }
+}
+
 /// A module's format in the list's narrow column: `MOD`, `XM`, `PT3`, `TS` (TurboSound).
 fn format_column(m: &ModuleInfo) -> String {
     if m.format == "PT3 TS" {
@@ -367,10 +394,11 @@ fn format_column(m: &ModuleInfo) -> String {
 
 /// The player's stream line of an episode (blank if nothing is known).
 fn format_line(ep: &Episode) -> String {
-    match (&ep.audio, &ep.module) {
-        (Some(a), _) => audio_line(a),
-        (None, Some(m)) => module_line(m),
-        (None, None) => String::new(),
+    match (&ep.audio, &ep.module, &ep.lossless) {
+        (Some(a), _, _) => audio_line(a),
+        (None, Some(m), _) => module_line(m),
+        (None, None, Some(l)) => lossless_line(l),
+        (None, None, None) => String::new(),
     }
 }
 
@@ -1276,7 +1304,7 @@ impl Layout {
         // and their dots run on up to the duration
         let dated = episodes.iter().any(|e| e.date.is_some());
         // Each episode's columns, unpadded: date, duration (up to 9:59:59), bitrate (`192k`;
-        // for VBR the average; a module: its format), size (up to 999 MB; under 1 MB in
+        // for VBR the average; a module: its format; FLAC: `24/96`; DSD: `DSD128`), size (up to 999 MB; under 1 MB in
         // KB). Each is a span of its own (`m-date`, `m-dur`, `m-col`, `m-size`), as wide as
         // the column's longest value on the page (`--w-*`, below): a missing value keeps
         // its column blank, so the columns line up; a phone shows only the last two.
@@ -1293,10 +1321,11 @@ impl Layout {
                 m.push(("dur", ep.duration_secs.map(duration).unwrap_or_default()));
                 m.push((
                     "col",
-                    match (&ep.audio, &ep.module) {
-                        (Some(a), _) => format!("{}k", a.bitrate_kbps),
-                        (None, Some(m)) => format_column(m),
-                        (None, None) => String::new(),
+                    match (&ep.audio, &ep.module, &ep.lossless) {
+                        (Some(a), _, _) => format!("{}k", a.bitrate_kbps),
+                        (None, Some(m), _) => format_column(m),
+                        (None, None, Some(l)) => lossless_column(l),
+                        (None, None, None) => String::new(),
                     },
                 ));
                 m.push((
@@ -1586,6 +1615,23 @@ mod tests {
             esc(r#"<img src=x onerror="a('b')">&"#),
             "&lt;img src=x onerror=&quot;a(&#39;b&#39;)&quot;&gt;&amp;"
         );
+    }
+
+    #[test]
+    fn lossless_lines() {
+        let l = |format: &str, rate: u32, bits: u32| LosslessInfo {
+            format: format.into(),
+            sample_rate_hz: rate,
+            bits,
+            channels: 2,
+        };
+        let flac = l("FLAC", 96_000, 24);
+        assert_eq!(lossless_line(&flac), "FLAC  24 bit  96 kHz  Stereo");
+        assert_eq!(lossless_column(&flac), "24/96");
+        assert_eq!(lossless_column(&l("FLAC", 44_100, 16)), "16/44.1");
+        let dsd = l("DSD128", 5_644_800, 1);
+        assert_eq!(lossless_line(&dsd), "DSD128 (DSF)  5.6448 MHz  Stereo");
+        assert_eq!(lossless_column(&dsd), "DSD128");
     }
 
     #[test]

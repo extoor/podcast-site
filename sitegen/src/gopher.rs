@@ -305,16 +305,20 @@ fn episode_menu<'a>(
             "{date}{:>7} | {:>8} | {:>5}",
             ep.duration_secs.map(duration).unwrap_or_default(),
             size(ep.size),
-            // a module: its format in the bitrate column
-            match (&ep.audio, &ep.module) {
-                (Some(a), _) => bitrate(a),
-                (None, Some(m)) =>
+            // a module or a lossless file: its format in the bitrate column
+            match (&ep.audio, &ep.module, &ep.lossless) {
+                (Some(a), _, _) => bitrate(a),
+                (None, Some(m), _) =>
                     if m.format == "PT3 TS" {
                         "TS".to_owned()
                     } else {
                         m.format.trim_end_matches(" TS").to_owned()
                     },
-                (None, None) => String::new(),
+                (None, None, Some(l)) => {
+                    let dsd = l.format.starts_with("DSD");
+                    if dsd { "DSD" } else { l.format.as_str() }.to_owned()
+                }
+                (None, None, None) => String::new(),
             },
         );
         m.binary(

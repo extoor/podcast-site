@@ -1,7 +1,10 @@
 //! The whole scan: media library → playlists (`.m3u8` and `.m3u`) and `catalog.json`.
 //! Used by the `podscan` CLI and by `sitegen --scan` (one command for a container).
 
-use crate::catalog::{Catalog, Episode, FORMAT_VERSION, Folder, Section, SectionDef, kind_of};
+use crate::catalog::{
+    ADDED, Catalog, Episode, FORMAT_VERSION, Folder, LIBRARIES, Section, SectionDef, kind_of,
+    library_id, library_of,
+};
 use crate::podcasts::{self, PodcastRules};
 use crate::{m3u, scan};
 use anyhow::{Context, Result, bail};
@@ -20,6 +23,9 @@ pub struct Options {
     pub modules: Option<PathBuf>,
     /// The ZX Spectrum (AY) music library, the same way, served under `/ay/`.
     pub ay: Option<PathBuf>,
+    /// Added libraries of albums (`--library <id>=<dir>`), under `lib/<id>/`: only in the
+    /// sections that name them.
+    pub libraries: Vec<(String, PathBuf)>,
     /// Build directory: `catalog.json` and `playlists/` go there.
     pub out: PathBuf,
     /// Podcast rules (`podcasts.toml`); a missing file is not an error.
@@ -49,10 +55,12 @@ pub fn run(o: &Options) -> Result<Catalog> {
 /// Scans the libraries: their folders, every file the site serves in them.
 pub fn scan_folders(o: &Options) -> Result<Vec<Folder>> {
     let rules = PodcastRules::load(&o.rules)?;
+    check_libraries(&o.libraries)?;
     let mut roots = vec![scan::Root {
         prefix: "media",
         dir: &o.media,
         artist_folders: false,
+        albums: false,
     }];
     // the other libraries: their folders are artists
     for (prefix, dir, what) in [
@@ -65,12 +73,61 @@ pub fn scan_folders(o: &Options) -> Result<Vec<Folder>> {
                 prefix,
                 dir,
                 artist_folders: true,
+                albums: false,
             });
         } else {
             eprintln!("медиатеки {what} {} нет, пропущено", dir.display());
         }
     }
+    let prefixes: Vec<String> = o
+        .libraries
+        .iter()
+        .map(|(id, _)| format!("{ADDED}/{id}"))
+        .collect();
+    for ((id, dir), prefix) in o.libraries.iter().zip(&prefixes) {
+        if dir.is_dir() {
+            roots.push(scan::Root {
+                prefix,
+                dir,
+                artist_folders: false,
+                albums: true,
+            });
+        } else {
+            eprintln!("медиатеки {id} {} нет, пропущено", dir.display());
+        }
+    }
     scan::scan(&roots, &o.base_url, &rules)
+}
+
+/// Checks the added libraries: ids `[a-z0-9-]`, unique, none a built-in one's.
+pub fn check_libraries(libraries: &[(String, PathBuf)]) -> Result<()> {
+    for (i, (id, _)) in libraries.iter().enumerate() {
+        if !library_id(id) || LIBRARIES.contains(&id.as_str()) {
+            bail!("некорректный id медиатеки: {id:?} (a–z, 0–9, -; не media, modules, ay)");
+        }
+        if libraries[..i].iter().any(|(o, _)| o == id) {
+            bail!("медиатека {id:?} задана дважды");
+        }
+    }
+    Ok(())
+}
+
+/// The added libraries of `$LIBRARIES`: `<id>=<dir>` by line (or space); none if unset.
+pub fn libraries_from_env() -> Result<Vec<(String, PathBuf)>> {
+    std::env::var("LIBRARIES")
+        .unwrap_or_default()
+        .split_whitespace()
+        .map(parse_library)
+        .collect()
+}
+
+/// `<id>=<dir>` of `--library`.
+pub fn parse_library(v: &str) -> Result<(String, PathBuf)> {
+    let (id, dir) = v
+        .split_once('=')
+        .filter(|(id, d)| library_id(id) && !d.is_empty())
+        .with_context(|| format!("медиатека — <id>=<папка> (id: a–z, 0–9, -), не {v:?}"))?;
+    Ok((id.to_owned(), PathBuf::from(dir)))
 }
 
 /// The catalog from scanned folders and the sections (`o.sections`): writes the playlists
@@ -161,11 +218,11 @@ pub fn assemble(o: &Options, folders: Vec<Folder>) -> Result<Catalog> {
     Ok(catalog)
 }
 
-/// The library of a folder: the first segment of its files' paths on the site.
+/// The library of a folder, by its files' paths on the site ([`library_of`]).
 fn library(f: &Folder) -> &str {
     f.episodes
         .first()
-        .and_then(|e| e.path.split('/').next())
+        .map(|e| library_of(&e.path))
         .unwrap_or_default()
 }
 
@@ -194,9 +251,13 @@ fn sections(folders: Vec<Folder>, defs: &[SectionDef]) -> Vec<Section> {
             .iter()
             .filter(|f| {
                 let lib = library(f);
-                (d.libraries.is_empty() || d.libraries.iter().any(|l| l == lib))
-                    && (d.folders.is_empty()
-                        || d.folders.iter().any(|k| *k == format!("{lib}/{}", f.dir)))
+                // an added library only where it is named
+                (if d.libraries.is_empty() {
+                    LIBRARIES.contains(&lib)
+                } else {
+                    d.libraries.iter().any(|l| l == lib)
+                }) && (d.folders.is_empty()
+                    || d.folders.iter().any(|k| *k == format!("{lib}/{}", f.dir)))
             })
             .filter_map(|f| {
                 let episodes: Vec<Episode> = f
@@ -333,6 +394,7 @@ mod tests {
             date: None,
             audio: None,
             module: None,
+            lossless: None,
             size: 1,
             url: String::new(),
             path: path.to_owned(),
@@ -355,8 +417,11 @@ mod tests {
     fn folders_split_by_kind() {
         let s = sections(
             vec![
-                folder("mixed", &["mixed/a.mp3", "mixed/b.XM", "mixed/c.mod"]),
-                folder("music", &["music/d.it"]),
+                folder(
+                    "mixed",
+                    &["media/mixed/a.mp3", "media/mixed/b.XM", "media/mixed/c.mod"],
+                ),
+                folder("music", &["modules/music/d.it"]),
             ],
             &presets(),
         );
@@ -383,12 +448,12 @@ mod tests {
 
     #[test]
     fn no_modules_no_trackers_section() {
-        let s = sections(vec![folder("f", &["f/a.mp3"])], &presets());
+        let s = sections(vec![folder("f", &["media/f/a.mp3"])], &presets());
         assert_eq!(s.len(), 2);
         assert_eq!(s[0].id, "mp3");
         // the MP3 section stays even when empty: the site's root
         assert_eq!(
-            sections(vec![folder("f", &["f/a.xm"])], &presets())[0].id,
+            sections(vec![folder("f", &["media/f/a.xm"])], &presets())[0].id,
             "mp3"
         );
     }
@@ -428,6 +493,56 @@ mod tests {
         assert_eq!(kiss.folders[0].playlist, "playlists/kiss/dir/kiss.m3u8");
         assert!(kiss.podcasts.is_empty());
         assert_eq!(s[1].folders.len(), 2, "trackers: from both libraries");
+    }
+
+    /// An added library: only in a section that names it, never in the presets.
+    #[test]
+    fn added_libraries_only_where_named() {
+        let folders = vec![
+            folder("kiss", &["media/kiss/a.mp3"]),
+            folder(
+                "album",
+                &["lib/hi/Band/Album/a.flac", "lib/hi/Band/Album/b.mp3"],
+            ),
+        ];
+        let mut defs = presets();
+        defs.push(SectionDef {
+            id: "hi".into(),
+            path: "hi/".into(),
+            label: "HI".into(),
+            banner: ["HI".into(), "RES".into()],
+            local: false,
+            kinds: vec!["flac".into(), "mp3".into()],
+            libraries: vec!["hi".into()],
+            folders: vec![],
+            podcasts: false,
+            visible: true,
+        });
+        assert_eq!(check_sections(&defs), Ok(()));
+        let s = sections(folders, &defs);
+        let hi = s.iter().find(|s| s.id == "hi").unwrap();
+        assert_eq!((hi.folders.len(), hi.folders[0].episodes.len()), (1, 2));
+        let mp3 = &s[0];
+        assert_eq!(mp3.folders.len(), 1);
+        assert_eq!(
+            mp3.folders[0].slug, "kiss",
+            "the MP3 of an added library stays out"
+        );
+    }
+
+    #[test]
+    fn library_options() {
+        assert_eq!(
+            parse_library("hi=/x/y").unwrap(),
+            ("hi".to_owned(), PathBuf::from("/x/y"))
+        );
+        for bad in ["hi", "=/x", "Hi=/x", "hi="] {
+            assert!(parse_library(bad).is_err(), "{bad}");
+        }
+        let l = |id: &str| (id.to_owned(), PathBuf::from("/x"));
+        assert!(check_libraries(&[l("a"), l("b")]).is_ok());
+        assert!(check_libraries(&[l("a"), l("a")]).is_err());
+        assert!(check_libraries(&[l("media")]).is_err());
     }
 
     #[test]
