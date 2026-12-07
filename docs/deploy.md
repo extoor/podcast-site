@@ -24,7 +24,7 @@ The Helm chart `deploy/helm/podcast-site` deploys everything:
   than the program (an image rolled back) stops it with an error instead of being used.
   A database on the site volume from before is copied over on the first start;
 - with `app.auth.enabled: true` the application signs people in with Google (any Google
-  account) and serves the admin pages (`/admin`: the users, the sign-in log) to the e-mails
+  account) and serves the admin pages (`/admin`: the users, the sign-in log, sections, the player; see [admin.md](admin.md)) to the e-mails
   in `app.auth.admins` (at least one, or the chart does not render; signing in never makes
   anyone an administrator). The OAuth client (Google Cloud Console, "Web application",
   redirect URI `https://<domain>/auth/google/callback`) is in a Secret made outside the
@@ -63,6 +63,20 @@ The Helm chart `deploy/helm/podcast-site` deploys everything:
   application and in web only, and its files are served at `/lib/<id>/…` through the
   application, which checks who may have them; a new library gets a section of its own
   after its first scan, closed (nobody sees it until users are ticked in the admin pages);
+- Audius (audius.co, an open music platform) is one more library, `audius`, with
+  `app.audius.appName` (the name its API is told; needs `app.enabled`): its charts
+  (trending of the week, the month, all time, underground), a chart for each of a few
+  genres, the week's trending playlists and the charts' first artists become folders at
+  every scan, each group under its heading; the section's page has a search of Audius's
+  tracks (`/audius/search/<words>/`, made when asked for). The application checks every
+  request for a track (`/lib/audius/<id>.mp3`) as for any library (the section, the
+  limits, the log) and redirects the browser to Audius's storage: the visitors fetch the
+  media themselves, not all of them through the server's one address (the catalog, the
+  search and the checks stay on the server). The pages allow the player that storage
+  (`app.audius.mediaSources`, web's `MEDIA_SOURCES`: CSP `connect-src`, `media-src`);
+  storage elsewhere is streamed on through the application. Its section, `/audius/`, is
+  made after the first scan, closed; the application then needs HTTPS out (the chart's
+  network policy allows it);
 - `gopherd` gets its own address through Multus (`gopher.network`) and listens on
   port 70 without root (the pod sysctl `net.ipv4.ip_unprivileged_port_start=0`); menus
   point to `gopher.host` (default: `domain`, the same name as the web);
@@ -130,6 +144,9 @@ libraries:                 # optional: album libraries (needs app.enabled)
     csi:
       volumeAttributes: { remote: <remote>, remotePath: <path/to/albums> }
       nodePublishSecretRef: { name: <secret> }   # optional: media's by default
+app:
+  audius:
+    appName: <app-name>    # optional: Audius as the library "audius"
 ```
 
 All settings with comments are in `deploy/helm/podcast-site/values.yaml`.

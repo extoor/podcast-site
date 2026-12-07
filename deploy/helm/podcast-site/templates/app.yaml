@@ -61,6 +61,14 @@ spec:
                 {{ .id }}={{ printf "/libraries/%s" .id }}
                 {{- end }}
             {{- end }}
+            {{- with .Values.app.audius.appName }}
+            {{- if not (regexMatch "^[A-Za-z0-9._-]{1,64}$" .) }}
+            {{- fail "app.audius.appName: letters, digits, \"-\", \"_\", \".\", at most 64" }}
+            {{- end }}
+            # Audius as the library "audius" (see values)
+            - name: AUDIUS_APP_NAME
+              value: {{ . | quote }}
+            {{- end }}
             {{- if .Values.app.auth.enabled }}
             - name: SITE_PUBLIC_URL
               value: {{ printf "https://%s" (include "ps.domain" .) | quote }}

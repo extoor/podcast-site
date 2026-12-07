@@ -42,6 +42,9 @@ const APP_HELP: &str = "\
                         в админке — свои для всех и для каждого пользователя)
   --limit-gb <N>        гигабайт добавленных медиатек на пользователя в сутки
                         (по умолчанию 100; 0 — без лимита; так же в админке)
+  --audius <ИМЯ>        Audius медиатекой audius: его подборки (тренды) — папки при
+                        каждом скане, треки — через приложение; ИМЯ — имя приложения
+                        для API Audius (по умолчанию $AUDIUS_APP_NAME; пусто — выкл.)
 
 Вход через Google включается, когда заданы --public-url, $GOOGLE_CLIENT_ID и
 $GOOGLE_CLIENT_SECRET; $SITE_ADMINS — e-mail администраторов через запятую.";
@@ -53,6 +56,7 @@ struct App {
     rescan: Option<Duration>,
     public_url: Option<String>,
     db: Option<PathBuf>,
+    audius: Option<String>,
 }
 
 fn parse() -> Result<Option<(Settings, App)>> {
@@ -72,6 +76,9 @@ fn parse() -> Result<Option<(Settings, App)>> {
     let mut db = None;
     let mut limit_files = "60".to_owned();
     let mut limit_gb = "100".to_owned();
+    let mut audius = std::env::var("AUDIUS_APP_NAME")
+        .ok()
+        .filter(|v| !v.is_empty());
     let settings = Settings::parse(std::env::args().skip(1), &usage, &mut |arg, value| {
         match arg {
             "--listen" => listen = value()?,
@@ -81,6 +88,7 @@ fn parse() -> Result<Option<(Settings, App)>> {
             "--db" => db = Some(PathBuf::from(value()?)),
             "--limit-files" => limit_files = value()?,
             "--limit-gb" => limit_gb = value()?,
+            "--audius" => audius = Some(value()?).filter(|v| !v.is_empty()),
             _ => return Ok(false),
         }
         Ok(true)
@@ -115,6 +123,7 @@ fn parse() -> Result<Option<(Settings, App)>> {
         rescan: (hours > 0.0).then(|| Duration::from_secs_f64(hours * 3600.0)),
         public_url: public_url.map(|u| origin(&u)).transpose()?,
         db,
+        audius,
     };
     if app.listen == app.health {
         bail!("--listen и --health должны различаться");
@@ -128,6 +137,23 @@ async fn main() -> Result<()> {
         return Ok(());
     };
     let auth = sign_in(&app, &settings)?;
+    let audius = match &app.audius {
+        Some(name) => {
+            let ids = settings.scan.iter().flat_map(|o| &o.libraries);
+            if ids
+                .into_iter()
+                .any(|(id, _)| id == siteapp::audius::LIBRARY)
+            {
+                bail!("медиатека {} занята Audius", siteapp::audius::LIBRARY);
+            }
+            if settings.scan.is_none() {
+                bail!("--audius — только со сканом (--scan)");
+            }
+            println!("Audius: медиатека {}", siteapp::audius::LIBRARY);
+            Some(Arc::new(siteapp::audius::Audius::new(name)?))
+        }
+        None => None,
+    };
     // every page and playlist handed out by this application (it checks who sees what)
     let mut settings = settings;
     settings.app = true;
@@ -139,11 +165,17 @@ async fn main() -> Result<()> {
         limits: app.limits,
         usage: Default::default(),
         auth,
+        audius: audius.clone(),
         rescan: rebuild.clone(),
         resplit: Arc::new(Notify::new()),
         library: std::sync::RwLock::new(siteapp::routes::Library {
             added: (settings.scan.iter())
                 .flat_map(|o| o.libraries.iter().map(|(id, _)| id.clone()))
+                .chain(
+                    audius
+                        .is_some()
+                        .then(|| siteapp::audius::LIBRARY.to_owned()),
+                )
                 .collect(),
             ..Default::default()
         }),
@@ -252,11 +284,13 @@ fn origin(url: &str) -> Result<String> {
 
 /// The catalog with who sees each section as the sections say now (`catalog.json` of an
 /// earlier scan may be older than a change in the admin pages).
-fn with_access(mut catalog: Catalog, defs: &[SectionDef]) -> Catalog {
+fn with_access(mut catalog: Catalog, defs: &[SectionDef], audius: bool) -> Catalog {
     for s in &mut catalog.sections {
         if let Some(d) = defs.iter().find(|d| d.id == s.id) {
             s.access = d.access;
             s.visible = d.visible;
+            // Audius's tracks in it: a search of them on its page
+            s.search = audius && d.libraries.iter().any(|l| l == siteapp::audius::LIBRARY);
         }
     }
     catalog
@@ -283,7 +317,7 @@ fn reaccess(settings: &Settings, app: &AppState) -> Option<Result<()>> {
     if !same_but_access(old, &defs) {
         return None;
     }
-    let catalog = with_access(catalog.clone(), &defs);
+    let catalog = with_access(catalog.clone(), &defs, app.audius.is_some());
     let done =
         site::gopher_files(&catalog, settings).and_then(|m| site::write_gopher(settings, &m));
     if done.is_ok() {
@@ -296,7 +330,7 @@ fn reaccess(settings: &Settings, app: &AppState) -> Option<Result<()>> {
 /// files in the build folder.
 fn publish(settings: &Settings, app: &AppState, catalog: Catalog) -> Result<usize> {
     let defs = section_defs(app);
-    let built = site::render(with_access(catalog, &defs), settings)?;
+    let built = site::render(with_access(catalog, &defs, app.audius.is_some()), settings)?;
     site::write(settings, &built)?;
     let fonts_css = built
         .www
@@ -322,6 +356,7 @@ fn publish(settings: &Settings, app: &AppState, catalog: Catalog) -> Result<usiz
             .map(|s| s.id.clone())
             .collect(),
         files: Arc::new(library_files(&built.catalog)),
+        renderer: Some(Arc::new(built.renderer)),
     });
     *app.last.lock().unwrap_or_else(|e| e.into_inner()) = Some((defs, built.catalog));
     Ok(pages)
@@ -452,11 +487,25 @@ async fn builder(
             o.sections = section_defs(&a);
             let scanned = match known {
                 Some(f) if !full => f,
-                _ => Arc::new(build::scan_folders(&o)?),
+                _ => {
+                    let mut f = build::scan_folders(&o)?;
+                    // Audius: its charts as of now (it failing leaves them out, the rest goes on)
+                    if let Some(au) = &a.audius {
+                        match au.folders(&o.base_url) {
+                            Ok(more) => f.extend(more),
+                            Err(e) => eprintln!("Audius: {e:#}"),
+                        }
+                    }
+                    Arc::new(f)
+                }
             };
             // a new added library: a section of its own, closed, once
             if full && let Some(auth) = &a.auth {
-                let found = library_kinds(&o.libraries, &scanned);
+                let mut ids = o.libraries.clone();
+                if a.audius.is_some() {
+                    ids.push((siteapp::audius::LIBRARY.to_owned(), PathBuf::new()));
+                }
+                let found = library_kinds(&ids, &scanned);
                 o.sections = siteapp::sections::add_library_sections(auth, o.sections, &found);
             }
             let catalog = build::assemble(&o, scanned.as_ref().clone())?;

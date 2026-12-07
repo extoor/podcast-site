@@ -25,6 +25,8 @@ pub struct App {
     pub usage: crate::usage::Usage,
     /// Sign-in, if configured (the OAuth client and the public origin are known).
     pub auth: Option<Arc<Auth>>,
+    /// Audius as a library (`--audius`): its charts in the scan, its tracks streamed on.
+    pub audius: Option<Arc<crate::audius::Audius>>,
     /// Asks the builder to scan the libraries again (the admin pages' button).
     pub rescan: Arc<tokio::sync::Notify>,
     /// Tells the builder the sections changed: split the scanned folders again.
@@ -89,7 +91,7 @@ pub fn router(app: Arc<App>) -> Router {
             .route("/admin/users/{id}", get(admin))
             .route("/admin/log", get(admin_log))
             .route("/admin/log/{id}", get(admin_log))
-            .route("/admin/admin.js", get(admin_js))
+            .route(ui::admin_js_url(), get(admin_js))
             .route("/admin/users/block", post(block))
             .route("/admin/users/nick", post(admin_nick))
             .route("/admin/sections", get(crate::sections::page))
@@ -979,7 +981,8 @@ async fn admin_log(
     .respond(&app)
 }
 
-/// The script of the application's pages (not secret: no session needed).
+/// The script of the application's pages (not secret: no session needed); its name changes
+/// with it, so it is kept for a year.
 async fn admin_js() -> Response {
     let mut r = ui::ADMIN_JS.into_response();
     let h = r.headers_mut();
@@ -989,7 +992,7 @@ async fn admin_js() -> Response {
     );
     h.insert(
         header::CACHE_CONTROL,
-        HeaderValue::from_static("public, max-age=3600"),
+        HeaderValue::from_static("public, max-age=31536000, immutable"),
     );
     r
 }
@@ -1048,11 +1051,16 @@ fn files_taken(auth: &Auth, t: &Text, user: i64) -> String {
         let name: Vec<&str> = r.path.rsplit('/').take(2).collect();
         let name = name.into_iter().rev().collect::<Vec<_>>().join(" / ");
         out.push_str(&format!(
-            r#"<span>{}</span><span class="name" title="{}">{}</span><span class="size dim">{:.0} MB</span><span class="from dim">{} · {}</span>"#,
+            r#"<span>{}</span><span class="name" title="{}">{}</span><span class="size dim">{}</span><span class="from dim">{} · {}</span>"#,
             ui::time(r.hour * 3600),
             esc(&r.path),
             esc(&name),
-            r.bytes as f64 / 1e6,
+            // nothing went through the site (a redirect to the storage): no size
+            if r.bytes > 0 {
+                format!("{:.0} MB", r.bytes as f64 / 1e6)
+            } else {
+                String::new()
+            },
             esc(&r.ip),
             esc(&ui::device(&r.agent)),
         ));

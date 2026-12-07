@@ -6,6 +6,7 @@
 
 #![forbid(unsafe_code)]
 
+pub mod audius;
 pub mod auth;
 pub mod db;
 pub mod passkey;
@@ -35,6 +36,8 @@ pub struct Published {
     /// The files of the added libraries (`lib/<id>/…`, as the catalog has them): the
     /// sections each one is in (who may have it) and its size.
     pub files: std::sync::Arc<std::collections::HashMap<String, (Vec<String>, u64)>>,
+    /// What drew the pages: a search's page is drawn with it when asked for.
+    pub renderer: Option<std::sync::Arc<sitegen::html::Renderer>>,
 }
 
 /// What the server shares: the last build (none before the first one).

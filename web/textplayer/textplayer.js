@@ -15,7 +15,7 @@
 
   // Semantic version of this module, its only copy: the title and TextPlayer.version
   // show it. Bump it with every change and add a CHANGELOG.md entry (CI checks).
-  const VERSION = "0.18.2";
+  const VERSION = "0.19.0";
 
   const DEFAULTS = {
     links: "a[data-tp]",                 // CSS selector or an array of <a> elements
@@ -54,6 +54,8 @@
     fullscreenCookie: "tp_fullscreen",   // cookie that keeps the choice in the options
     look: "grey",                        // the window: "grey" or a dark neon look ("synthwave", "cyberpunk", "acid", "sunset", "midnight", "edge")
     lookCookie: "tp_look",               // cookie that keeps the choice in the options
+    cover: true,                         // with the engine: the file's own picture (ID3, FLAC) beside the analyzer
+    coverCookie: "tp_cover",             // cookie that keeps the choice in the options
   };
 
   // The H key help, in the page's language. Each row: the keys, what they do (wrapped
@@ -205,13 +207,13 @@
   HELP.ua = HELP.uk;                    // the country code is a common mistake for the language
   // The O key options, in the page's language.
   const OPTIONS = {
-    en: { title: "Options", font: "MIDI SoundFont", machine: "AY machine", chip: "AY chip", stereo: "AY stereo", gapless: "Gapless playback", spectrum: "Analyzer", mode: "Analyzer mode", theme: "Analyzer theme", fullscreen: "Full screen on open", look: "Window",
+    en: { title: "Options", font: "MIDI SoundFont", machine: "AY machine", chip: "AY chip", stereo: "AY stereo", gapless: "Gapless playback", spectrum: "Analyzer", mode: "Analyzer mode", theme: "Analyzer theme", fullscreen: "Full screen on open", look: "Window", cover: "Cover",
       on: "on", off: "off", shown: "shown", hidden: "hidden", na: "not available",
       keys: "↑↓ select   ←→ Space change   O Esc close" },
-    ru: { title: "Настройки", font: "SoundFont для MIDI", machine: "Машина для AY", chip: "Чип AY", stereo: "Стерео AY", gapless: "Бесшовное воспроизведение", spectrum: "Анализатор", mode: "Режим анализатора", theme: "Тема анализатора", fullscreen: "Открывать на весь экран", look: "Окно",
+    ru: { title: "Настройки", font: "SoundFont для MIDI", machine: "Машина для AY", chip: "Чип AY", stereo: "Стерео AY", gapless: "Бесшовное воспроизведение", spectrum: "Анализатор", mode: "Режим анализатора", theme: "Тема анализатора", fullscreen: "Открывать на весь экран", look: "Окно", cover: "Обложка",
       on: "вкл", off: "выкл", shown: "показан", hidden: "скрыт", na: "недоступно",
       keys: "↑↓ выбор   ←→ пробел изменить   O Esc закрыть" },
-    uk: { title: "Налаштування", font: "SoundFont для MIDI", machine: "Машина для AY", chip: "Чип AY", stereo: "Стерео AY", gapless: "Безшовне відтворення", spectrum: "Аналізатор", mode: "Режим аналізатора", theme: "Тема аналізатора", fullscreen: "Відкривати на весь екран", look: "Вікно",
+    uk: { title: "Налаштування", font: "SoundFont для MIDI", machine: "Машина для AY", chip: "Чип AY", stereo: "Стерео AY", gapless: "Безшовне відтворення", spectrum: "Аналізатор", mode: "Режим аналізатора", theme: "Тема аналізатора", fullscreen: "Відкривати на весь екран", look: "Вікно", cover: "Обкладинка",
       on: "увімк", off: "вимк", shown: "показано", hidden: "приховано", na: "недоступно",
       keys: "↑↓ вибір   ←→ пробіл змінити   O Esc закрити" },
   };
@@ -379,6 +381,13 @@ ${lookCss}
    lines, not padding). The gaps differ: the separator below draws its line in the
    middle of its own line, so the space under the drawing looks larger than its gap. */
 .tp-win .tp-specin { display: inline-block; vertical-align: top; }
+/* a file's cover at the analyzer's left, square, the same space on its four sides; its
+   place and size set by coverFit, its pixels the screen's own (coverDraw); the
+   analyzer's lines squeezed into the columns beside it */
+.tp-win .tp-hascover { position: relative; }
+.tp-win .tp-cover { position: absolute; left: 1ch; top: 0; display: block; }
+.tp-win .tp-hascover .tp-spec { display: inline-block; vertical-align: top;
+  transform: scaleX(var(--tp-cover-k, 1)); transform-origin: right; }
 /* a pattern line in a smaller font (many channels): exactly a line high, as every other
    line of the analyzer (the small text on the line's baseline would make it taller and
    the window grow by a line over eight) */
@@ -558,6 +567,188 @@ ${lookCss}
       if (last) break;
     }
     return info;
+  }
+  // --- covers: the picture a file carries (an ID3 tag's APIC or PIC, FLAC's PICTURE) ----
+  // How many bytes from the file's start its metadata take (an ID3 tag, FLAC's blocks):
+  // what must be in to find its picture. 0: none of those; -1: not known yet (more bytes).
+  const COVER_MAX = 16 << 20;           // a tag bigger than this: its picture is left out
+  function metaEnd(b) {
+    if (b.length < 10) return -1;
+    if (ascii(b, 0, 3) === "ID3") return 10 + syncsafe(b, 6) + (b[5] & 0x10 ? 10 : 0);
+    if (ascii(b, 0, 4) !== "fLaC") return 0;
+    for (let at = 4, k = 0; k < 128; k++) {
+      if (at + 4 > b.length) return -1;
+      const last = b[at] & 0x80;
+      at += 4 + ((b[at + 1] << 16) | (b[at + 2] << 8) | b[at + 3]);
+      if (last) return at;
+    }
+    return 0;
+  }
+  const syncsafe = (b, i) => ((b[i] & 127) << 21) | ((b[i + 1] & 127) << 14) | ((b[i + 2] & 127) << 7) | (b[i + 3] & 127);
+  // ID3's unsynchronisation undone: every 0xFF 0x00 back to 0xFF
+  function resync(b) {
+    const out = new Uint8Array(b.length);
+    let n = 0;
+    for (let i = 0; i < b.length; i++) {
+      out[n++] = b[i];
+      if (b[i] === 0xff && b[i + 1] === 0) i++;
+    }
+    return out.subarray(0, n);
+  }
+  // The picture in `b` (the file's metadata, from its start; or a DSF's ID3 tail): the
+  // front cover if there is one, else the first; { mime, data } or null. A link instead
+  // of a picture ("-->") does not count.
+  function pictureOf(b) {
+    const found = [];                     // [picture type, MIME type, bytes]
+    const add = (type, mime, data) => { if (data.length > 16 && mime !== "-->") found.push([type, mime, data]); };
+    if (ascii(b, 0, 3) === "ID3") {
+      const v = b[3];
+      if (v < 2 || v > 4) return null;
+      let tag = b.subarray(0, Math.min(b.length, 10 + syncsafe(b, 6)));
+      // the whole tag unsynchronised (2.2, 2.3): undone first (2.4 says so per frame)
+      if (v < 4 && b[5] & 0x80) tag = concat([tag.subarray(0, 10), resync(tag.subarray(10))]);
+      let at = 10;
+      if (v > 2 && tag[5] & 0x40) at += v === 4 ? syncsafe(tag, 10) : 4 + be32(tag, 10);
+      const head = v === 2 ? 6 : 10;
+      while (at + head <= tag.length) {
+        const id = ascii(tag, at, at + (v === 2 ? 3 : 4));
+        if (!/^[A-Z0-9]+$/.test(id)) break;
+        const len = v === 2 ? (tag[at + 3] << 16) | (tag[at + 4] << 8) | tag[at + 5] : v === 4 ? syncsafe(tag, at + 4) : be32(tag, at + 4);
+        const body = at + head, flags = v === 2 ? 0 : tag[at + 9];
+        at = body + len;
+        if ((id !== "APIC" && id !== "PIC") || at > tag.length) continue;
+        // compressed or encrypted (2.3: 0x80 0x40; 2.4: 0x08 0x04): left out
+        if (v === 3 ? flags & 0xc0 : v === 4 ? flags & 0x0c : 0) continue;
+        let f = tag.subarray(body, at);
+        if (v === 4 && flags & 0x01) f = f.subarray(4);           // its length in front
+        if (v === 4 && flags & 0x02) f = resync(f);
+        const enc = f[0];
+        let p = 1, mime;
+        if (id === "PIC") {
+          mime = ascii(f, 1, 4).toUpperCase() === "PNG" ? "image/png" : "image/jpeg";
+          p = 4;
+        } else {
+          const z = f.indexOf(0, 1);
+          if (z < 0) continue;
+          mime = ascii(f, 1, z).toLowerCase();
+          p = z + 1;
+        }
+        const type = f[p++];
+        // the description, ended by a zero (two in UTF-16)
+        if (enc === 1 || enc === 2) { while (p + 1 < f.length && (f[p] || f[p + 1])) p += 2; p += 2; }
+        else { while (p < f.length && f[p]) p++; p++; }
+        if (p < f.length) add(type, mime, f.subarray(p));
+      }
+    } else if (ascii(b, 0, 4) === "fLaC") {
+      for (let at = 4, k = 0; k < 128 && at + 4 <= b.length; k++) {
+        const last = b[at] & 0x80, kind = b[at] & 0x7f, len = (b[at + 1] << 16) | (b[at + 2] << 8) | b[at + 3];
+        const f = b.subarray(at + 4, at + 4 + len);
+        if (kind === 6 && f.length === len && len > 32) {
+          const ml = be32(f, 4), dl = be32(f, 8 + ml), p = 8 + ml + 4 + dl + 16;
+          const size = be32(f, p);
+          if (p + 4 + size <= f.length) add(be32(f, 0), ascii(f, 8, 8 + ml).toLowerCase(), f.subarray(p + 4, p + 4 + size));
+        }
+        at += 4 + len;
+        if (last) break;
+      }
+    }
+    const best = found.find((x) => x[0] === 3) || found[0];
+    if (!best) return null;
+    const mime = /^image\/[a-z0-9.+-]+$/.test(best[1]) ? best[1] : best[1] === "png" ? "image/png" : "image/jpeg";
+    return { mime, data: best[2] };
+  }
+  function concat(parts) {
+    const out = new Uint8Array(parts.reduce((n, p) => n + p.length, 0));
+    let at = 0;
+    for (const p of parts) { out.set(p, at); at += p.length; }
+    return out;
+  }
+  // A picture as the window keeps it: its middle square decoded by the browser from the
+  // bytes in memory (no address is loaded), at most COVER_SRC pixels a side (bigger:
+  // scaled down here, never up); { px: RGBA, m: its side }. Drawn at the size it is shown
+  // at, in the screen's own pixels, by coverDraw.
+  const COVER_SRC = 1024;
+  const COVER_DECODE = 4096;            // a picture bigger than this: halved by the browser first
+  async function coverSource(pic) {
+    const whole = await global.createImageBitmap(new Blob([pic.data], { type: pic.mime }));
+    const side = Math.min(whole.width, whole.height);
+    if (!side) return null;
+    const d = Math.min(side, COVER_DECODE);
+    const bmp = await global.createImageBitmap(whole, (whole.width - side) >> 1, (whole.height - side) >> 1, side, side,
+      d < side ? { resizeWidth: d, resizeHeight: d, resizeQuality: "high" } : {});
+    if (whole.close) whole.close();
+    const c = global.OffscreenCanvas ? new global.OffscreenCanvas(d, d)
+      : Object.assign(global.document.createElement("canvas"), { width: d, height: d });
+    const g = c.getContext("2d");
+    g.drawImage(bmp, 0, 0);
+    if (bmp.close) bmp.close();
+    const px = g.getImageData(0, 0, d, d).data;
+    const m = Math.min(d, COVER_SRC);
+    return { px: m < d ? coverScale(px, d, m) : px, m };
+  }
+  // sRGB and linear light: the picture is averaged as light, not as its stored numbers
+  // (fine dark and bright detail keeps its brightness, edges no dark fringes)
+  const SRGB_LINEAR = Float32Array.from({ length: 256 }, (_, i) => {
+    const c = i / 255;
+    return c <= 0.04045 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4;
+  });
+  const toSrgb = (v) => {
+    const c = Math.min(1, Math.max(0, v));
+    return Math.round(255 * (c <= 0.0031308 ? c * 12.92 : 1.055 * c ** (1 / 2.4) - 0.055));
+  };
+  // Lanczos, three lobes
+  const lanczos3 = (x) => {
+    if (x === 0) return 1;
+    if (x <= -3 || x >= 3) return 0;
+    const p = Math.PI * x;
+    return (3 * Math.sin(p) * Math.sin(p / 3)) / (p * p);
+  };
+  // For each of `to` samples from `from` (fewer): its first source sample and weights,
+  // the kernel stretched by the ratio (each output takes in all it stands for, no aliasing)
+  function lanczosTaps(from, to) {
+    const scale = from / to, reach = 3 * Math.max(1, scale), taps = [];
+    for (let i = 0; i < to; i++) {
+      const centre = (i + 0.5) * scale;
+      const lo = Math.max(0, Math.floor(centre - reach)), hi = Math.min(from - 1, Math.ceil(centre + reach));
+      const w = new Float32Array(hi - lo + 1);
+      let sum = 0;
+      for (let j = lo; j <= hi; j++) sum += w[j - lo] = lanczos3((j + 0.5 - centre) / Math.max(1, scale));
+      for (let k = 0; k < w.length; k++) w[k] /= sum;
+      taps.push([lo, w]);
+    }
+    return taps;
+  }
+  // A square RGBA picture of `m` × `m` scaled to `n` × `n`: separable Lanczos-3 in linear
+  // light, back to sRGB; RGBA bytes
+  function coverScale(px, m, n) {
+    const lin = new Float32Array(m * m * 3);
+    for (let i = 0; i < m * m; i++) for (let k = 0; k < 3; k++) lin[i * 3 + k] = SRGB_LINEAR[px[i * 4 + k]];
+    const taps = lanczosTaps(m, n);
+    const rows = new Float32Array(m * n * 3);           // each row across, `n` wide
+    for (let y = 0; y < m; y++) {
+      for (let x = 0; x < n; x++) {
+        const [lo, w] = taps[x];
+        let r = 0, g = 0, b = 0;
+        for (let k = 0, at = (y * m + lo) * 3; k < w.length; k++, at += 3) {
+          r += lin[at] * w[k]; g += lin[at + 1] * w[k]; b += lin[at + 2] * w[k];
+        }
+        const o = (y * n + x) * 3;
+        rows[o] = r; rows[o + 1] = g; rows[o + 2] = b;
+      }
+    }
+    const out = new Uint8ClampedArray(n * n * 4);
+    for (let y = 0; y < n; y++) {
+      const [lo, w] = taps[y];
+      for (let x = 0; x < n; x++) {
+        let r = 0, g = 0, b = 0;
+        for (let k = 0, at = (lo * n + x) * 3; k < w.length; k++, at += n * 3) {
+          r += rows[at] * w[k]; g += rows[at + 1] * w[k]; b += rows[at + 2] * w[k];
+        }
+        const o = (y * n + x) * 4;
+        out[o] = toSrgb(r); out[o + 1] = toSrgb(g); out[o + 2] = toSrgb(b); out[o + 3] = 255;
+      }
+    }
+    return out;
   }
   function wavTags(b) {
     const info = {};
@@ -1111,7 +1302,7 @@ ${lookCss}
       abort: () => { w.abort().catch(() => {}); },
     };
   }
-  function wasmAudio(cfg) {             // cfg: { wasm, worklet, silence, gapless, buffering, machine, chip, stereo, next(), rate(url), fail(), head(url, bytes) }
+  function wasmAudio(cfg) {             // cfg: { wasm, worklet, silence, gapless, buffering, machine, chip, stereo, next(), rate(url), fail(), head(url, bytes), cover(url, bytes), coverWanted(url) }
     const ev = new EventTarget();
     const fire = (type) => ev.dispatchEvent(new Event(type));
     const AC = global.AudioContext || global.webkitAudioContext;
@@ -1156,6 +1347,10 @@ ${lookCss}
     const duration = (t) => !t ? NaN : t.total > 0 ? t.total / t.rate
       : t.bitrate && t.size ? (t.size - t.start) * 8 / (t.bitrate * 1000) : NaN;
     const ahead = (t) => (rateOf(t) ? t.pending / rateOf(t) : t.pending / 2e5);
+    // the bytes of sound after the head: from the size, else (a size not told: a file of
+    // another origin whose Content-Range the page may not read, as a redirect to a
+    // storage gives) from the length and the bitrate
+    const body = (t) => (t.size > t.start ? t.size - t.start : rateOf(t) * duration(t) || 0);
     const params = (t) => cfg.buffering.of(t.kind);
     const maxBytes = (t) => params(t).maxMb * 1048576;
     // the seconds to have ahead now (see Buffering): only what plays grows it, so a track
@@ -1207,6 +1402,20 @@ ${lookCss}
       // are its tags, for the player
       const deliver = (buf) => {
         if (out === 0 && cfg.head) cfg.head(t.url, new Uint8Array(buf.slice(0, 256 << 10)));
+        // the picture: the file's metadata kept as it passes (copies: the buffer goes on),
+        // until all of it is in (an ID3 tag, FLAC's blocks; at most COVER_MAX)
+        if (out === 0 && cfg.cover && cfg.coverWanted(t.url)) t.meta = { parts: [], got: 0, need: -1 };
+        if (t.meta && out === t.meta.got) {
+          const m = t.meta;
+          m.parts.push(new Uint8Array(buf.slice(0)));
+          m.got += buf.byteLength;
+          if (m.need < 0) { m.parts = [concat(m.parts)]; m.need = metaEnd(m.parts[0]); }
+          if (m.need === 0 || m.need > COVER_MAX) t.meta = null;
+          else if (m.need > 0 && m.got >= m.need) {
+            t.meta = null;
+            cfg.cover(t.url, concat(m.parts).subarray(0, m.need));
+          }
+        } else t.meta = null;
         // DSD: its tags are at the end (DSF: ID3v2, DSDIFF: DIIN or ID3 chunks): asked for
         // once, as soon as the head says where
         if (out === 0 && t.kind === "dsd" && cfg.tags) dsdTail(t, new Uint8Array(buf, 0, Math.min(buf.byteLength, 64 << 10)));
@@ -1320,13 +1529,19 @@ ${lookCss}
       post({ t: "end", id: t.id });
       if (t === cur) { fire("progress"); preload(); }
     }
-    // DSD: the tags after the samples, one request (at most 1 MB) once the head is in
+    // DSD: the tags after the samples, one request (at most 1 MB; its picture wanted: the
+    // whole tag) once the head is in
     async function dsdTail(t, b) {
       const h = dsdHead(b);
       if (!h || !h.tags || !h.end || h.tags >= h.end) return;
       try {
-        const res = await getBytes(t.url, h.tags, Math.min(h.end, h.tags + (1 << 20)) - 1, t.ctrl && t.ctrl.signal);
-        if (res.ok) cfg.tags(t.url, dsdTailTags(new Uint8Array(await res.arrayBuffer()), h.dff));
+        // the whole tag if its picture is wanted (at most COVER_MAX), else 1 MB of it
+        const most = cfg.cover && cfg.coverWanted(t.url) ? COVER_MAX : 1 << 20;
+        const res = await getBytes(t.url, h.tags, Math.min(h.end, h.tags + most) - 1, t.ctrl && t.ctrl.signal);
+        if (!res.ok) return;
+        const tail = new Uint8Array(await res.arrayBuffer());
+        cfg.tags(t.url, dsdTailTags(tail, h.dff));
+        if (cfg.cover && ascii(tail, 0, 3) === "ID3") cfg.cover(t.url, tail);
       } catch { /* no tags: the file's name stays */ }
     }
     // Ogg: the length, from the last page of its Vorbis stream (one request for the file's
@@ -1533,7 +1748,7 @@ ${lookCss}
         next = null;
         cur = track(url, at, from);
         // a seek: the byte for that time (constant bitrate), and the end cut kept exact
-        let offset = at && from ? Math.floor(from.start + (at / duration(from)) * (from.size - from.start)) : 0;
+        let offset = at && from ? Math.floor(from.start + (at / duration(from)) * body(from)) : 0;
         if (cur.kind === "flac") {
           // FLAC: its head first, then the bytes from the last seek point before the time
           // (SEEKTABLE), the samples between dropped; without one, the byte guessed, and
@@ -1586,7 +1801,7 @@ ${lookCss}
           if (offset && from.start > 0) {
             target = Math.floor(at * from.rate);
             const d = duration(from);
-            offset = Math.floor(from.start + Math.max(0, at - 2) / d * (from.size - from.start));
+            offset = Math.floor(from.start + Math.max(0, at - 2) / d * body(from));
             cur.head = from.start;
             cur.seeking = true;
           } else offset = 0;
@@ -1915,6 +2130,9 @@ ${lookCss}
       next: () => (cur + 1 < links.length ? links[cur + 1].href : null),
       head: (url, bytes) => learn(url, bytes),
       tags: (url, info) => learn(url, null, info),
+      // the file's picture: its metadata, once, while the option shows covers
+      coverWanted: (url) => coverShown && !covers.has(url) && !coverLink(url),
+      cover: (url, bytes) => coverLearn(url, bytes),
       heAac: (url, tools, rate) => {
         heAac.set(url, [tools, rate]);
         if (heAacFix(url) && cur >= 0 && links[cur].href === url) { render(); nowPlaying(); }
@@ -1938,6 +2156,53 @@ ${lookCss}
     const overlay = doc.createElement("div");
     overlay.className = touch ? "tp-overlay tp-touch" : "tp-overlay";
     // the window's look: the remembered one, else the option's, else grey
+    // The covers: the picture each file carries, drawn as cells beside the analyzer (with
+    // the engine: it has the file's first bytes). By link: its cells' HTML, or null (none,
+    // or not readable); the last COVERS kept. The option (O) shows or hides them.
+    const COVERS = 8;                   // a picture kept is up to 4 MB
+    const covers = new Map();
+    let coverShown = readCookie(o.coverCookie) ? readCookie(o.coverCookie) === "1" : o.cover;
+    function coverLearn(url, bytes) {
+      if (covers.has(url)) return;
+      covers.set(url, null);
+      while (covers.size > COVERS) covers.delete(covers.keys().next().value);
+      let pic = null;
+      try { pic = pictureOf(bytes); } catch { /* a damaged tag: no picture */ }
+      if (!pic || !global.createImageBitmap) return;
+      coverSource(pic).then((src) => {
+        if (!src || !covers.has(url)) return;
+        covers.set(url, src);
+        if (cur >= 0 && links[cur].href === url) render();
+      }).catch(() => { /* not a picture the browser reads */ });
+    }
+    // A picture the page gives for a link (`data-cover`: a file without its own, as
+    // Audius's tracks), fetched from the page's own site when the track plays: over the
+    // file's own (then not looked for).
+    const coverLink = (url) => {
+      const a = links.find((l) => l.href === url);
+      return a && a.dataset.cover ? a.dataset.cover : "";
+    };
+    function coverFetch() {
+      if (!coverShown || !spec.on || cur < 0 || !global.createImageBitmap) return;
+      const url = links[cur].href, src = coverLink(url);
+      if (!src || covers.has(url)) return;
+      covers.set(url, null);
+      while (covers.size > COVERS) covers.delete(covers.keys().next().value);
+      let target;
+      try { target = new URL(src, global.location.href); } catch { return; }
+      if (target.origin !== global.location.origin) return;     // the page's own site only
+      global.fetch(target.href, { credentials: "same-origin" })
+        .then((r) => (r.ok && /^image\//.test(r.headers.get("Content-Type") || "") ? r.arrayBuffer().then((b) => [r.headers.get("Content-Type"), b]) : null))
+        .then((got) => got && coverSource({ mime: got[0].split(";")[0], data: new Uint8Array(got[1]) }))
+        .then((src) => {
+          if (!src || !covers.has(url)) return;
+          covers.set(url, src);
+          if (cur >= 0 && links[cur].href === url) render();
+        })
+        .catch(() => { /* no picture */ });
+    }
+    // the playing file's cover cells, if shown and it has one
+    const coverNow = () => (coverShown && spec.on && cur >= 0 && covers.get(links[cur].href)) || null;
     let look = [readCookie(o.lookCookie), o.look]
       .map((id) => LOOKS.findIndex((l) => l.id === (LOOK_ALIASES[id] || id)))
       .find((i) => i >= 0) ?? 0;
@@ -2051,7 +2316,8 @@ ${lookCss}
         row(L("Artist:  "), V(fit(a.artist, W - 11))),
         row(L("Podcast: "), V(fit(a.podcast, W - 11))),
         row(L("Date:    "), V((a.date || "").padEnd(14)), L("Track: "), V(`${cur + 1}/${links.length}`.padEnd(10)),
-            L("Size: "), V(size >= 1e6 ? `${Math.round(size / 1e6)} MB` : size > 0 ? `${Math.max(1, Math.round(size / 1e3))} KB` : "")),
+            // no size told (a stream's track): no label either
+            ...(size > 0 ? [L("Size: "), V(size >= 1e6 ? `${Math.round(size / 1e6)} MB` : `${Math.max(1, Math.round(size / 1e3))} KB`)] : [])),
         sep(),
         // stream info from the page (e.g. parsed from the MPEG header); else an estimate
         // and on the right, with the engine, the rate it all leaves the browser at
@@ -2085,7 +2351,9 @@ ${lookCss}
         // the analyzer belongs to the playback section: no separator above it
         // the analyzer: a gap line (frame only), the drawing, a gap line: the same space
         // above it as below
-        ...(spec.on && spec.shown ? [`<span class="tp-specbox">${gapLine(gaps()[0])}\n<span class="tp-specin" style="line-height:${spec.lineHeight()}em">${spec.draw().map((l) =>
+        // the cover at its left, the analyzer narrowed beside it (coverFit); the analyzer
+        // hidden (A): the cover alone
+        ...(spec.on && (spec.shown || coverNow()) ? [`<span class="tp-specbox${coverNow() ? " tp-hascover" : ""}">${coverNow() ? '<canvas class="tp-cover"></canvas>' : ""}${gapLine(gaps()[0])}\n<span class="tp-specin" style="line-height:${spec.lineHeight()}em">${(spec.shown ? spec.draw() : Array.from({ length: spec.lines() }, () => " ".repeat(W - 2))).map((l) =>
           `<span class="tp-fr">║</span> <span class="tp-spec">${l}</span> <span class="tp-fr">║</span>`).join("\n")}</span>\n${gapLine(gaps()[1])}</span>`] : []),
         // above the help or the options their title; for a second after T, the theme's name
         sepWith(helpShown === "viz" ? `${vizHelp.title}: ${spec.viz.name}` : helpShown === "about" ? about.title : helpShown ? help.title : optsShown ? optsText.title : "",
@@ -2097,6 +2365,7 @@ ${lookCss}
         `<span class="tp-fr">╚${"═".repeat(W)}╝</span>`,
       ].join("\n");
       win.innerHTML = html;
+      coverFit();
       lines = html.split("\n").length;
       if (pip) pipFollow();
       // a window of more or fewer lines: the font fitted again
@@ -2145,12 +2414,14 @@ ${lookCss}
         return fits(v, playing()) ? v : VISUALIZERS[0];
       },
       lines() { return this.viz.rows || this.rows; },
+      lead: Infinity,                       // blank columns left of the drawing (center), this mode
       // every mode fills the height of the spectrum's thin lines
       lineHeight() { return this.viz.rows ? (this.rows * 0.42) / this.viz.rows : 0.42; },
       color(f) { return THEMES[this.theme].color(Math.min(1, Math.max(0, f))); },
       // the current mode as HTML lines of W - 2 columns
       draw() {
         const n = this.lines();
+        if (this.viz.id !== this.leadOf) { this.lead = Infinity; this.leadOf = this.viz.id; }
         if (!this.an) return Array.from({ length: n }, () => " ".repeat(W - 2));
         return DRAW[this.viz.id](this, n);
       },
@@ -2159,6 +2430,7 @@ ${lookCss}
     const span = (color, text) => (text.trim() ? `<span style="color:${color}">${esc(text)}</span>` : text);
     const center = (html, len) => {           // `len` visible columns centered in W - 2
       const left = Math.floor((COLS - len) / 2);
+      spec.lead = Math.min(spec.lead, left);  // the drawing's blank columns on the left (coverFit)
       return " ".repeat(left) + html + " ".repeat(Math.max(0, COLS - len - left));
     };
     // A line of cells, each a character and a level 0..1 (its color from the theme):
@@ -2658,6 +2930,44 @@ ${lookCss}
     };
     // A: show / hide the analyzer, remembered in a cookie for a year. The window is
     // drawn anew, so it grows or shrinks to fit.
+    // The cover: square, the same space on its four sides — from the progress line above,
+    // from the separator's line below (half a line under the box), from the frame's inner
+    // line on the left and from the analyzer on the right (its lines squeezed, scaleX from
+    // the right, into the columns left) — drawn in the screen's own pixels (coverDraw).
+    function coverFit() {
+      const box = win.querySelector(".tp-hascover");
+      if (!box) return;
+      const cover = box.querySelector(".tp-cover"), line = box.querySelector(".tp-spec"), frame = win.querySelector(".tp-fr");
+      if (!cover || !line || !frame || !box.offsetHeight || !line.offsetWidth) return;
+      const lh = frame.offsetHeight, w = line.offsetWidth, ch = w / (W - 2);
+      const margin = lh * 0.3, size = Math.max(lh, box.offsetHeight + lh / 2 - 2 * margin);
+      // the frame's ║: its inner stroke about seven tenths of its cell
+      const left = ch * 0.7 + margin;
+      Object.assign(cover.style, { left: `${left.toFixed(1)}px`, top: `${margin.toFixed(1)}px`,
+        width: `${size.toFixed(1)}px`, height: `${size.toFixed(1)}px` });
+      // the analyzer's lines start two columns in: what they keep, after the cover's right
+      // side and the same space again
+      // a centred drawing's blank columns on the left (the spectrum) are left out of that
+      // space: its first column, not its line, comes the same space after the cover (the
+      // line starts two columns in; scaleX from the right moves a point x of it to
+      // 2ch + w - (w - x) * k)
+      const lead = Number.isFinite(spec.lead) && spec.shown ? spec.lead * ch : 0;
+      const k = (2 * ch + w - left - size - margin) / (w - lead);
+      box.style.setProperty("--tp-cover-k", Math.max(0.3, Math.min(1, k)).toFixed(4));
+      coverDraw(cover, size);
+    }
+    // The playing file's picture at `size` CSS pixels, in the screen's pixels (Lanczos-3
+    // from the kept square, scaled once per size: kept with it)
+    function coverDraw(canvas, size) {
+      const src = coverNow();
+      if (!src) return;
+      const view = canvas.ownerDocument.defaultView || global;
+      const n = Math.max(1, Math.round(size * (view.devicePixelRatio || 1)));
+      if (!src.shown || src.shown.n !== n) src.shown = { n, px: n === src.m ? src.px : coverScale(src.px, src.m, n) };
+      canvas.width = canvas.height = n;
+      const g = canvas.getContext("2d");
+      if (g) g.putImageData(new ImageData(src.shown.px, n, n), 0, 0);
+    }
     function specToggle() {
       if (!spec.on) return;
       spec.shown = !spec.shown;
@@ -2769,6 +3079,7 @@ ${lookCss}
       }
       if (id === "vu") specVu(now, dt);
       const html = spec.draw();
+      if (win.querySelector(".tp-hascover") && spec.leadFit !== spec.lead) { spec.leadFit = spec.lead; coverFit(); }
       win.querySelectorAll(".tp-spec").forEach((el, r) => { el.innerHTML = html[r] ?? ""; });
       spec.raf = frame(specTick);
     }
@@ -2907,6 +3218,13 @@ ${lookCss}
         change: () => {
           audio.gapless = !audio.gapless;
           writeCookie(o.gaplessCookie, audio.gapless ? "1" : "0");
+        } },
+      { label: optsText.cover, can: () => spec.on && !!audio.tap,
+        value: () => (coverShown ? `[■] ${optsText.shown}` : `[ ] ${optsText.hidden}`),
+        change: () => {
+          coverShown = !coverShown;
+          writeCookie(o.coverCookie, coverShown ? "1" : "0");
+          coverFetch();
         } },
       { label: optsText.spectrum, can: () => spec.on,
         value: () => (spec.shown ? `[■] ${optsText.shown}` : `[ ] ${optsText.hidden}`),
@@ -3123,6 +3441,7 @@ ${lookCss}
     // playing so that the page has a session).
     const ms = global.navigator && global.navigator.mediaSession;
     function nowPlaying() {
+      coverFetch();
       if (!ms || cur < 0 || !global.MediaMetadata) return;
       const a = links[cur].dataset;
       try {
@@ -3181,19 +3500,8 @@ ${lookCss}
         }
         return;
       }
+      // a click on the analyzer does nothing (its modes and themes: V, T, the options)
       const t = e.target.closest("[data-act]");
-      // the analyzer (it lets the pointer through to the progress bar under its edge, so
-      // it is found by place): a click is the next mode, Shift+click the next theme
-      const box = !t && win.querySelector(".tp-specbox");
-      if (box) {
-        const r = box.getBoundingClientRect();
-        if (e.clientX >= r.left && e.clientX < r.right && e.clientY >= r.top && e.clientY < r.bottom) {
-          e.preventDefault();
-          if (e.shiftKey) specTheme(false);
-          else specMode(false);
-          return;
-        }
-      }
       if (!t) return;
       e.preventDefault();
       const r = t.getBoundingClientRect();
@@ -3233,6 +3541,19 @@ ${lookCss}
       if (act) { e.preventDefault(); act(); }
     };
     doc.addEventListener("keydown", onKey);
+    // Back to the browser (from another app, another tab, a minimised window): the focus
+    // on the player again, not on the page under it (a link there showed as picked, as a
+    // second playing track). Not while it is detached (D: its own window), nor away from
+    // the player's own element or a field the visitor types in. A turn later: the browser
+    // puts its own focus back first.
+    const refocus = () => global.setTimeout(() => {
+      if (overlay.hidden || pip || doc.visibilityState === "hidden") return;
+      const a = doc.activeElement;
+      if (a && a !== doc.body && (win.contains(a) || a.isContentEditable || /^(INPUT|TEXTAREA|SELECT)$/.test(a.tagName))) return;
+      win.focus({ preventScroll: true });
+    }, 0);
+    global.addEventListener("focus", refocus);
+    doc.addEventListener("visibilitychange", refocus);
 
     // D: the player detached into a window over all others (Document Picture-in-Picture,
     // Chrome and Edge 116+): the same window moved there with the page's styles and

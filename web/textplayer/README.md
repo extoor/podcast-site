@@ -48,6 +48,7 @@ Taken from the link's `data-*` attributes. All of them are optional.
 | `data-size`    | Size (bytes) | empty                         |
 | `data-duration` | — (seconds; with the size, how many bytes a few seconds are before the first byte comes) | empty |
 | `data-format`  | Codec        | read from the file, else bitrate estimated from size and duration |
+| `data-cover`   | the cover    | a picture's URL on the same site, for a file without its own (it wins over the file's) |
 
 `data-format` is a ready-made string such as `MPEG-1 Layer III  192 kbps CBR  44.1 kHz  Stereo`
 (in podcast-site `podscan` makes it, module `mpeg.rs`).
@@ -58,6 +59,20 @@ MPEG frame of MP3, STREAMINFO and the Vorbis comment of FLAC, `fmt ` and LIST IN
 an `id3 ` chunk) of WAV, the head of DSD (its tags after the samples: one more request), the Vorbis comment of Ogg Vorbis (its length from the last page: one more request), the ADTS header or the MP4 sample entry and iTunes' `ilst` of AAC (a `moov` at the end: one more request), the GD3 tag of VGM, the header of a module or an AY piece. The page's attributes
 always win. Behind `<audio>` (no engine) the player asks for the file's first 64 KB
 itself, same origin only.
+
+**The cover.** With the engine, the picture the file carries — the front cover of an ID3v2
+tag (`APIC`, `PIC`; MP3, and DSF's tag after the samples) or FLAC's `PICTURE` block, else
+its first picture — or a link's `data-cover` (a picture on the same site, fetched when the
+track plays; it wins over the file's) is shown at the analyzer's left, square, with the
+same space on its four sides (the progress line, the separator, the frame, the analyzer
+squeezed into the columns beside it; the analyzer hidden: the cover alone). It is drawn on
+a canvas in the screen's own pixels: the browser decodes the picture from the bytes in
+memory (`createImageBitmap`: no address is loaded, so the page's CSP needs nothing for
+it), the player keeps its middle square at up to 1024 pixels (a bigger one scaled down,
+never up) and scales that to the size shown, with Lanczos-3 in linear light. The player
+keeps the file's metadata as the bytes pass (an ID3 tag, FLAC's blocks: downloaded anyway
+before the sound; at most 16 MB), with nothing asked for twice. On by default; "Cover" in
+the options (`O`) turns it off (then no metadata is kept).no metadata is kept).
 
 ## `attach` options
 
@@ -98,6 +113,8 @@ itself, same origin only.
 | `fullscreenCookie` | `"tp_fullscreen"`   | cookie that keeps the choice made in the options; it wins over `fullscreen` |
 | `look`         | `"grey"`                | the window: `"grey"` (the DOS window) or a dark neon look: `"synthwave"`, `"cyberpunk"`, `"acid"`, `"sunset"`, `"midnight"`, `"edge"` (tinted dark glass, the page blurred behind it; `"night"` is taken for `"midnight"`) |
 | `lookCookie`   | `"tp_look"`             | cookie that keeps the choice made in the options (`O`); it wins over `look` |
+| `cover`        | `true`                  | with the engine: the picture the file carries beside the analyzer (see below) |
+| `coverCookie`  | `"tp_cover"`            | cookie that keeps the choice made in the options (`O`); it wins over `cover` |
 
 `attach` returns `{ open(index), close(), audio, setLinks(links) }`, or `null` if there are
 no links. `setLinks` gives the player another list (a selector or an array of links; a page
@@ -251,10 +268,11 @@ touch screen the `[↗]` in the top border is this button, as a phone can't deta
 keeps the player open), `Shift+H` — in the same
 place, what the analyzer's current mode shows (its own text for each mode; it follows a
 change of mode), `O` — the options in its
-  place: the window (Grey or a dark neon look: Synthwave, Cyberpunk, Acid, Sunset, Midnight, Black edge), gapless playback, the analyzer and its theme (`↑↓` pick, `←→` / Space / Enter
+  place: the window (Grey or a dark neon look: Synthwave, Cyberpunk, Acid, Sunset, Midnight, Black edge), gapless playback, the cover, the analyzer and its theme (`↑↓` pick, `←→` / Space / Enter
   change; each choice is kept in a cookie), `Esc` or
   Backspace — close (with the help open: close the help). Keys are matched by `e.code`, so they
-  work in any keyboard layout.
+  work in any keyboard layout. Back to the browser (from another app or tab), the focus is
+  on the player again, not on the page under it.
 - Mouse: click or drag on the progress and volume bars; a click outside the window closes it.
 - Touch screens (phones, tablets): taps are clicks; the window's font is fitted to the
   screen, and the first track opens it full screen, sideways (Android; an iPhone has no
@@ -262,7 +280,7 @@ change of mode), `O` — the options in its
   The key hints in the bottom line are buttons that do what their keys do (in `←→↑↓` and
   `+-` each sign is a button of its own); a click on the title of the help or the options
   closes them, a click on an option changes it; Shift+click on `H` is `Shift+H`. A click
-  on the analyzer is its next mode (`V`), Shift+click its next theme (`T`).
+  on the analyzer does nothing (its modes and themes: `V`, `T`, the options).
 
 **Seeking requires the server to support Range requests (status 206).** Without them the
 browser cannot jump to a position in the file.

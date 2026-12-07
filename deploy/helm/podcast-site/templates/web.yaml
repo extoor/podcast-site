@@ -32,6 +32,15 @@ spec:
           env:
             - name: TRUSTED_PROXIES
               value: {{ join " " .Values.web.trustedProxies | quote }}
+            {{- if and .Values.app.enabled .Values.app.audius.appName }}
+            {{- range .Values.app.audius.mediaSources }}
+            {{- if not (regexMatch "^https://(\\*\\.)?[A-Za-z0-9.-]+$" .) }}
+            {{- fail (printf "app.audius.mediaSources: %q — нужен https://<хост> или https://*.<хост>" .) }}
+            {{- end }}
+            {{- end }}
+            - name: MEDIA_SOURCES
+              value: {{ join " " .Values.app.audius.mediaSources | quote }}
+            {{- end }}
             - name: LOG_PROBES
               value: {{ .Values.web.logProbes | toString | quote }}
             - name: RATE_LIMIT

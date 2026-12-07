@@ -8,7 +8,9 @@
 //! The same for the added libraries' files (`/lib/<id>/…`, every request of the player's,
 //! Range included): a file the visitor may have (in a section they see) — `X-Accel-Redirect`
 //! to it under the libraries' folder; not signed in (a session ended) — 401, so the player
-//! asks to sign in again; signed in without access, or no such file — 404.
+//! asks to sign in again; signed in without access, or no such file — 404. Audius's tracks
+//! (`/lib/audius/<id>.mp3`, see `audius`) the same, then a redirect to Audius's storage
+//! (or streamed on from Audius); a search's page of them is drawn here (`search`).
 
 use crate::auth::Client;
 use crate::db::Event;
@@ -46,6 +48,30 @@ pub async fn handout(
     if method != Method::GET && method != Method::HEAD {
         return error_page(StatusCode::NOT_FOUND);
     }
+    // an Audius track's picture: to whoever sees a section with Audius's tracks (not a
+    // file: no limits, no log)
+    if let Some(au) = app.audius.clone()
+        && let Some(id) = uri
+            .path()
+            .strip_prefix("/lib/audius/")
+            .and_then(|f| f.strip_suffix(".jpg"))
+    {
+        let defs = crate::routes::section_defs(&app);
+        let ids = audius_sections(&defs);
+        let viewer = viewer(&app, &headers);
+        if !defs
+            .iter()
+            .filter(|d| ids.contains(&d.id))
+            .any(|d| can_see(d, viewer))
+        {
+            return error_page(if viewer.is_none() {
+                StatusCode::UNAUTHORIZED
+            } else {
+                StatusCode::NOT_FOUND
+            });
+        }
+        return au.cover(id.to_owned()).await;
+    }
     if uri.path().starts_with("/lib/") {
         let mut headers = headers;
         // none from outside: only this mark says HEAD
@@ -53,7 +79,26 @@ pub async fn handout(
         if method == Method::HEAD {
             headers.insert(HEAD_MARK, HeaderValue::from_static("1"));
         }
-        return library_file(&app, uri.path(), &headers);
+        let rel = match library_check(&app, uri.path(), &headers) {
+            Ok(rel) => rel,
+            Err(r) => return r,
+        };
+        // Audius's tracks: streamed on from there (see `audius`)
+        if let Some(au) = app.audius.clone()
+            && let Some(id) = rel
+                .strip_prefix("lib/audius/")
+                .and_then(|f| f.strip_suffix(".mp3"))
+        {
+            let range = headers
+                .get(header::RANGE)
+                .and_then(|v| v.to_str().ok())
+                .map(str::to_owned);
+            return au.send(id.to_owned(), range, method == Method::HEAD).await;
+        }
+        return library_file(&rel);
+    }
+    if let Some(r) = search(&app, uri.path(), &headers).await {
+        return r;
     }
     match page_file(&app, uri.path(), &headers) {
         Page::Send { to, open } => {
@@ -87,14 +132,14 @@ pub async fn handout(
     }
 }
 
-/// An added library's file: `X-Accel-Redirect` (`/<id>/<path>` under the libraries'
-/// folder) and its type, or the error page of why not.
-fn library_file(app: &App, path: &str, headers: &HeaderMap) -> Response {
+/// Whether the visitor may have an added library's file (its path as the catalog has it),
+/// counted and logged if so; else the error page of why not.
+fn library_check(app: &App, path: &str, headers: &HeaderMap) -> Result<String, Response> {
     let Some(rel) = decode(path.trim_start_matches('/')).filter(|p| plain_file(p)) else {
-        return error_page(StatusCode::NOT_FOUND);
+        return Err(error_page(StatusCode::NOT_FOUND));
     };
     let viewer = viewer(app, headers);
-    let (sections, size) = app
+    let (mut sections, size) = app
         .pages
         .get()
         .and_then(|p| p.files.get(&rel).cloned())
@@ -104,6 +149,10 @@ fn library_file(app: &App, path: &str, headers: &HeaderMap) -> Response {
         .as_ref()
         .and_then(|a| a.db.sections().ok())
         .unwrap_or_default();
+    // an Audius track not in the catalog (a search found it): Audius's sections'
+    if sections.is_empty() && app.audius.is_some() && rel.starts_with("lib/audius/") {
+        sections = audius_sections(&defs);
+    }
     let mine = defs
         .iter()
         .filter(|d| sections.contains(&d.id))
@@ -116,11 +165,11 @@ fn library_file(app: &App, path: &str, headers: &HeaderMap) -> Response {
         } else {
             StatusCode::NOT_FOUND
         };
-        return error_page(status);
+        return Err(error_page(status));
     }
-    let Some(inside) = rel.strip_prefix("lib/") else {
-        return error_page(StatusCode::NOT_FOUND);
-    };
+    if !rel.starts_with("lib/") {
+        return Err(error_page(StatusCode::NOT_FOUND));
+    }
     // how much: limited (not the administrators) and logged
     if let (Some((user, admin)), Some(auth)) = (viewer, app.auth.as_ref()) {
         let range = headers.get(header::RANGE).and_then(|v| v.to_str().ok());
@@ -148,7 +197,7 @@ fn library_file(app: &App, path: &str, headers: &HeaderMap) -> Response {
                     .and_then(|u| u.into_iter().find(|u| u.id == user));
                 auth.log(Event::Limit, u.as_ref(), detail, &client);
             }
-            return error_page(StatusCode::TOO_MANY_REQUESTS);
+            return Err(error_page(StatusCode::TOO_MANY_REQUESTS));
         }
         if let Err(e) = auth
             .db
@@ -157,6 +206,69 @@ fn library_file(app: &App, path: &str, headers: &HeaderMap) -> Response {
             eprintln!("журнал файлов: {e:#}");
         }
     }
+    Ok(rel)
+}
+
+/// The sections with Audius's tracks in them.
+fn audius_sections(defs: &[SectionDef]) -> Vec<String> {
+    defs.iter()
+        .filter(|d| d.libraries.iter().any(|l| l == crate::audius::LIBRARY))
+        .map(|d| d.id.clone())
+        .collect()
+}
+
+/// A search's page (`/<section>search/<words>/`, the language's folder in front if
+/// Caddy put it there): drawn for a visitor who may see the section, with what Audius
+/// finds; `None`: not a search's path (or not this visitor's: the 404 of any page).
+async fn search(app: &Arc<App>, path: &str, headers: &HeaderMap) -> Option<Response> {
+    let au = app.audius.clone()?;
+    let rest = path.strip_prefix('/')?.strip_suffix('/')?;
+    let (at, words) = rest.rsplit_once("/search/")?;
+    let at = format!("{at}/search/");
+    let renderer = app.pages.get()?.renderer?;
+    let (section, _) = renderer.search_section(&at)?;
+    let defs = crate::routes::section_defs(app);
+    let def = defs.iter().find(|d| d.id == section.id)?;
+    if !can_see(def, viewer(app, headers)) {
+        return Some(error_page(StatusCode::NOT_FOUND));
+    }
+    // the words as the page's script made them: no slash, dot or `% # ? ;` in them
+    let term = decode(words)
+        .map(|w| w.split_whitespace().collect::<Vec<_>>().join(" "))
+        .filter(|w| {
+            !w.is_empty()
+                && w.chars().count() <= crate::audius::SEARCH_MAX
+                && !w.chars().any(|c| {
+                    c.is_control() || matches!(c, '/' | '\\' | '.' | '%' | '#' | '?' | ';')
+                })
+        });
+    let Some(term) = term else {
+        return Some(error_page(StatusCode::NOT_FOUND));
+    };
+    let asked = term.clone();
+    let found = match tokio::task::spawn_blocking(move || au.search(&asked)).await {
+        Ok(Ok(found)) => found,
+        Ok(Err(e)) => {
+            eprintln!("Audius: поиск: {e:#}");
+            return Some(error_page(StatusCode::BAD_GATEWAY));
+        }
+        Err(_) => return Some(error_page(StatusCode::BAD_GATEWAY)),
+    };
+    let page = renderer.search_page(&at, &term, &found)?;
+    let mut r = axum::response::Html(page).into_response();
+    r.headers_mut().insert(
+        header::CACHE_CONTROL,
+        HeaderValue::from_static("private, no-cache"),
+    );
+    Some(r)
+}
+
+/// An added library's file the visitor may have: `X-Accel-Redirect` (`/<id>/<path>`
+/// under the libraries' folder) and its type.
+fn library_file(rel: &str) -> Response {
+    let Some(inside) = rel.strip_prefix("lib/") else {
+        return error_page(StatusCode::NOT_FOUND);
+    };
     let mut r = StatusCode::OK.into_response();
     let h = r.headers_mut();
     let to = format!("/{}", podscan::text::encode_path(inside));
@@ -166,7 +278,7 @@ fn library_file(app: &App, path: &str, headers: &HeaderMap) -> Response {
     h.insert(ACCEL, to);
     h.insert(
         "x-content-type",
-        HeaderValue::from_static(content_type(&rel)),
+        HeaderValue::from_static(content_type(rel)),
     );
     h.insert(header::CACHE_CONTROL, HeaderValue::from_static("no-store"));
     r

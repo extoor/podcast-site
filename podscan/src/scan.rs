@@ -455,6 +455,7 @@ fn add_album(
         dir: dir.to_owned(),
         total_duration_secs,
         episodes,
+        group: None,
     });
     Ok(())
 }
@@ -493,6 +494,7 @@ fn add_folder(
         dir: dir.to_owned(),
         total_duration_secs,
         episodes,
+        group: None,
     });
     Ok(())
 }
@@ -908,6 +910,7 @@ fn mp3_episode(
         url: format!("{base_url}/{}", encode_path(rel)),
         path: rel.to_owned(),
         tagged,
+        cover: None,
         lossless: None,
     })
 }
@@ -955,6 +958,7 @@ fn lossless_episode(
         url: format!("{base_url}/{}", encode_path(rel)),
         path: rel.to_owned(),
         tagged,
+        cover: None,
     };
     Some((episode, p.tags.album_artist.as_deref().and_then(clean)))
 }
@@ -1014,6 +1018,7 @@ fn module_episode(
         url: format!("{base_url}/{}", encode_path(rel)),
         path: rel.to_owned(),
         tagged,
+        cover: None,
         lossless: None,
     })
 }
@@ -1089,6 +1094,7 @@ mod tests {
             path: path.to_owned(),
             url: String::new(),
             tagged,
+            cover: None,
         }
     }
 
@@ -1100,6 +1106,7 @@ mod tests {
             playlist: String::new(),
             total_duration_secs: 0,
             episodes,
+            group: None,
         }]
     }
 

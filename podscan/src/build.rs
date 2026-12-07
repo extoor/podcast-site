@@ -263,6 +263,7 @@ fn sections(folders: Vec<Folder>, defs: &[SectionDef]) -> Vec<Section> {
             podcasts,
             access: d.access,
             visible: d.visible,
+            search: false,
         };
         if d.local {
             out.push(section(Vec::new(), Vec::new()));
@@ -457,6 +458,7 @@ mod tests {
             url: String::new(),
             path: path.to_owned(),
             tagged: false,
+            cover: None,
         }
     }
 
@@ -468,6 +470,7 @@ mod tests {
             playlist: String::new(),
             total_duration_secs: 0,
             episodes: paths.iter().map(|p| ep(p)).collect(),
+            group: None,
         }
     }
 

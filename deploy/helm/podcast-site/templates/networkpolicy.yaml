@@ -96,10 +96,10 @@ spec:
         - port: 8082
           protocol: TCP
     {{- include "ps.dnsEgress" . | nindent 4 }}
-{{- if .Values.app.auth.enabled }}
+{{- if or .Values.app.auth.enabled .Values.app.audius.appName }}
 ---
-# The site application with sign-in: Google's token endpoint (DNS, HTTPS to public
-# addresses).
+# The site application with sign-in or Audius: Google's token endpoint, Audius's API and
+# its storage (DNS, HTTPS to public addresses).
 apiVersion: networking.k8s.io/v1
 kind: NetworkPolicy
 metadata:

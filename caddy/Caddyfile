@@ -85,11 +85,13 @@
 		# module and the audio (connect-src). blob: is the visitor's own files on the local
 		# page (read in the browser, never sent anywhere): the engine reads them (connect-src),
 		# <audio> plays them without the engine (media-src); their tags are read in a worker
-		# the page makes from its own code (worker-src blob:).
+		# the page makes from its own code (worker-src blob:). MEDIA_SOURCES (none by
+		# default): where else the player may fetch audio from, the site application's
+		# redirects (Audius's storage: the browser fetches its media itself).
 		-Server
 	}
 	# The site's pages: no forms at all (the matchers: csp_matchers)
-	header @csp_site Content-Security-Policy "default-src 'none'; script-src 'unsafe-inline' 'self' 'wasm-unsafe-eval'; connect-src 'self' blob:; style-src 'unsafe-inline' 'self'; font-src 'self'; img-src 'self'; media-src 'self' blob:; worker-src blob:; base-uri 'none'; form-action 'none'; frame-ancestors 'none'"
+	header @csp_site Content-Security-Policy "default-src 'none'; script-src 'unsafe-inline' 'self' 'wasm-unsafe-eval'; connect-src 'self' blob: {$MEDIA_SOURCES:}; style-src 'unsafe-inline' 'self'; font-src 'self'; img-src 'self'; media-src 'self' blob: {$MEDIA_SOURCES:}; worker-src blob:; base-uri 'none'; form-action 'none'; frame-ancestors 'none'"
 	# The site application's own pages (sign-in, the admin pages, PAGES=app): only their
 	# own script files (local time, adding a passkey: fetch to the site), no inline scripts;
 	# forms post back to the site only
@@ -406,7 +408,8 @@
 		import playlist_{$PAGES:static}
 	}
 
-	# The player's engine (sitegen --engine) and the fonts: file names carry a hash of
+	# The player's engine (sitegen --engine), its scripts, the site's styles, the icons the
+	# pages link to (copies of the ones in the root) and the fonts: file names carry a hash of
 	# their contents, so a file never changes under its name and browsers may keep it for
 	# good. The fonts (woff2) are compressed already; their stylesheet has a gzip copy.
 	@immutable path /player/* /fonts/*
@@ -421,7 +424,8 @@
 
 	# Generated pages. no-cache: revalidated on every visit (cheap with the ETag), so a
 	# rebuilt page and the new engine and font names it points at are seen at once. The
-	# icons and robots.txt keep their names and hardly change: a day.
+	# icons in the root (browsers ask for them by themselves) and robots.txt keep their
+	# names and hardly change: a day.
 	# The pages are files of the build folder; PAGES=app: the site application's own pages
 	# (siteapp, APP_UPSTREAM) as well.
 	handle {

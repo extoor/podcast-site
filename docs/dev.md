@@ -164,6 +164,11 @@ whenever `audiocore` or the worklet changes. gopherd and Caddy take the same def
 or lines `<id>=<dir>` in `$LIBRARIES`) adds a library of albums (FLAC, DSF, MP3): a folder
 with files is an album, `CD1`/`Disc 2` folders are its discs, a folder of folders is an
 artist; its files are at `/lib/<id>/…` and only in sections that name it (admin pages).
+siteapp's `--audius <app name>` (or `$AUDIUS_APP_NAME`) adds Audius as the library
+`audius`: its charts, genres, playlists and artists as folders at every scan, a search
+on its section's page, its tracks checked by the application (`/lib/audius/<id>.mp3`)
+and fetched by the browser from Audius's storage — run Caddy with
+`MEDIA_SOURCES='https://*.r2.cloudflarestorage.com'`, or the pages' CSP stops the player.
 A scan reads only new and changed files (size and time of change): the rest comes from
 `build/scan-cache.json`; delete it to read everything again.
 

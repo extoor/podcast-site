@@ -126,6 +126,23 @@ app:
     # administrator, the first one included; with sign-in on, the chart refuses to render
     # without at least one. Real addresses go in your own values (deploy/local), not here.
     admins: []
+  # Audius (audius.co, an open music platform) as one more library, "audius": its charts,
+  # a chart a genre, the week's trending playlists and the charts' first artists become
+  # folders at every scan; its section's page has a search of Audius's tracks. The
+  # application checks every track's request (the section's access, the limits, the log)
+  # and sends the browser on to Audius's storage: the visitors fetch the media themselves
+  # (not all of them from this server's one address); storage not in mediaSources: the
+  # application streams the track on. The first scan makes its section, closed
+  # (/audius/: tick the users in the admin pages). appName: the name Audius's API is told
+  # (letters, digits, "-", "_", "."); empty: off. The application then reaches Audius
+  # over HTTPS (networkPolicy: 443 to public addresses).
+  audius:
+    appName: ""
+    # Where the pages' player may fetch Audius's media from (CSP connect-src and
+    # media-src, web's MEDIA_SOURCES), with appName set: the storage the application
+    # redirects to (siteapp's DIRECT).
+    mediaSources:
+      - "https://*.r2.cloudflarestorage.com"
   # The application's database (SQLite, /data/siteapp.db) on a volume of its own: the
   # site volume holds what a scan rebuilds, this one what nothing rebuilds. keep: the
   # volume outlives the release (helm uninstall, an Argo CD application deleted or

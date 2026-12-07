@@ -854,7 +854,7 @@ const AUTO_KEY: &str = "auto_sections";
 
 /// A section for every added library (`--library`) that no section names yet and that
 /// has files: the library's id as its path (`<id>/`), its label and banner (upper case;
-/// "ALBUMS" under it), the kinds its files are of, closed (`users`, none ticked: nobody
+/// "ALBUMS" under it, Audius's "TRACKS"), the kinds its files are of, closed (`users`, none ticked: nobody
 /// sees it until an administrator ticks the users). `found`: the added libraries and
 /// their kinds of files ([`KINDS`] ids); `done`: those made before. Returns the new list
 /// (none: nothing to add) and the libraries handled now (a section made, or one that
@@ -879,7 +879,16 @@ pub fn auto_sections(
             id: id.clone(),
             path: format!("{id}/"),
             label: name.chars().take(16).collect(),
-            banner: [name.chars().take(12).collect(), "ALBUMS".to_owned()],
+            // Audius gives tracks, the other libraries albums
+            banner: [
+                name.chars().take(12).collect(),
+                if id == crate::audius::LIBRARY {
+                    "TRACKS"
+                } else {
+                    "ALBUMS"
+                }
+                .to_owned(),
+            ],
             local: false,
             kinds: kinds.clone(),
             libraries: vec![id.clone()],

@@ -173,6 +173,8 @@ impl Settings {
 /// A built site, in memory.
 pub struct Site {
     pub catalog: Catalog,
+    /// What drew the pages: the site application draws its own (a search's) with it.
+    pub renderer: html::Renderer,
     /// Gopher menus (and robots.txt, the open sections' playlists): path under `gopher/` →
     /// text.
     pub menus: Vec<(String, String)>,
@@ -272,6 +274,7 @@ pub fn render(catalog: Catalog, s: &Settings) -> Result<Site> {
     www.extend(data.files);
     Ok(Site {
         catalog: data.renderer.catalog().clone(),
+        renderer: data.renderer,
         menus: data.menus,
         pages,
         www,

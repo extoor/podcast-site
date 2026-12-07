@@ -293,12 +293,14 @@ mod tests {
             path: path.into(),
             url: String::new(),
             tagged: false,
+            cover: None,
         }
     }
 
     #[test]
     fn group_merges_spellings() {
         let mut folders = vec![Folder {
+            group: None,
             slug: "p".into(),
             title: "P".into(),
             dir: "P".into(),

@@ -5,6 +5,32 @@ MAJOR for incompatible changes to options, the API or the CSS variables, MINOR f
 features, PATCH for fixes. The version lives in one place, `VERSION` in `textplayer.js`;
 CI checks that every change to the file bumps it and that this file has an entry for it.
 
+## 0.19.0
+
+- The cover: the picture the file carries (the front cover of an ID3v2 tag, `APIC` or
+  `PIC`, in MP3 and in DSF's tag after the samples; FLAC's `PICTURE` block), or the one
+  the page gives for its link (`data-cover`, from the page's own site, over the file's
+  own: a file without one, as Audius's tracks), at the analyzer's left, square, the same
+  space on its four sides (the progress line, the separator, the frame's inner line, the
+  analyzer); the analyzer is squeezed into the columns beside it (`scaleX`), and with the
+  analyzer hidden the cover shows alone. Drawn on a canvas in the screen's own pixels (its
+  size times `devicePixelRatio`): the browser decodes the picture from the bytes in memory
+  (`createImageBitmap`: no address loaded, nothing for the CSP), the player keeps its
+  middle square at up to 1024 pixels (a bigger one scaled down, never up) and scales that
+  to the size shown, both with Lanczos-3 in linear light. The file's metadata is kept as
+  its bytes pass (at most 16 MB), nothing is asked for twice (DSF: its tail request takes
+  the whole tag). With the engine; "Cover" in the options (`O`), options `cover` and
+  `coverCookie` (`tp_cover`), on by default.
+- A seek in a file whose size the page may not read (another origin's `Content-Range`, as
+  after a redirect to a storage) went to the start: the byte now comes from the length
+  and the bitrate.
+- No "Size:" in the window when the size is not known.
+- A click on the analyzer does nothing any more (it was the next mode, Shift+click the
+  next theme): its modes and themes are `V`, `T` and the options.
+- Back to the browser (from another app, another tab, a minimised window) with the player
+  open, the focus is on the player again, not on the page under it (not while it is
+  detached, nor taken from a text field).
+
 ## 0.18.2
 
 - The codec line shows, on the right (under it "Vol:" starts in the same column), the rate the sound leaves the browser at

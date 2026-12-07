@@ -18,8 +18,20 @@ pub fn esc(s: &str) -> String {
     out
 }
 
-/// The script of the application's pages, served as `/admin/admin.js` (they allow only
-/// their own script files, no inline ones):
+/// Where [`ADMIN_JS`] is served: `/admin/admin.<hash>.js`, named once.
+pub fn admin_js_url() -> &'static str {
+    static URL: std::sync::LazyLock<String> = std::sync::LazyLock::new(|| {
+        format!(
+            "/{}",
+            sitegen::engine::content_name("admin", "admin", "js", ADMIN_JS.as_bytes())
+        )
+    });
+    &URL
+}
+
+/// The script of the application's pages, served as `/admin/admin.<hash>.js` (they allow
+/// only their own script files, no inline ones; the hash of the contents in the name, so a
+/// browser keeps it for a year and takes a new one at once, see [`admin_js_url`]):
 /// - every `<time datetime>` in the browser's time zone (the visitor's computer's), as
 ///   `ДД.ММ.ГГГГ ЧЧ:ММ`, the zone's name as its title;
 /// - keys, as in a text-mode program: ↑↓ move through the list (`.row`), Home/End to its
@@ -31,7 +43,10 @@ pub fn esc(s: &str) -> String {
 /// - a folded list (`details[data-filter]`): its find field filters the lines, the
 ///   number ticked in its summary follows the boxes;
 /// - a form with `data-watch` changed and not saved: the browser asks before leaving;
-/// - a form with `data-confirm` asks before it is sent.
+/// - a form with `data-confirm` asks before it is sent;
+/// - a page of two columns gets a bar between them (`.split`): dragged, or ←→ on it
+///   (Shift — by tenths), it moves the border (15–75% of the width), a double click puts it
+///   back; the place is kept in the browser (`localStorage`, `admin_split`).
 pub const ADMIN_JS: &str = r#"(function(){
 var d=document,p=function(n){return(n<10?'0':'')+n};
 d.querySelectorAll('time[datetime]').forEach(function(t){
@@ -133,6 +148,24 @@ fail(e&&e.name=='InvalidStateError'?add.getAttribute('data-exists'):e&&e.name&&e
 function fail(t){var show=function(){TextPlayer.message({title:add.getAttribute('data-title'),text:t,ok:'OK'})},
 src=add.getAttribute('data-player');if(window.TextPlayer&&TextPlayer.message){show();return}
 if(!src){say(t);return}var sc=d.createElement('script');sc.src=src;sc.onload=show;sc.onerror=function(){say(t)};d.head.append(sc)}
+var main=d.querySelector('main:not(.single)');
+if(main&&main.children.length==2){var bar=d.createElement('div'),KEY='admin_split',grab=0;
+bar.className='split';bar.tabIndex=0;bar.setAttribute('role','separator');bar.setAttribute('aria-orientation','vertical');
+main.insertBefore(bar,main.children[1]);main.classList.add('split2');
+var width=function(){var cs=getComputedStyle(main),r=main.getBoundingClientRect(),l=parseFloat(cs.paddingLeft)||0;
+return{left:r.left+l,w:r.width-l-(parseFloat(cs.paddingRight)||0)}},
+now=function(){var g=width();return g.w>0?main.firstElementChild.getBoundingClientRect().width/g.w:.38},
+set=function(f,keep){f=Math.max(.15,Math.min(.75,f));main.style.setProperty('--left',(f*100).toFixed(2)+'%');
+bar.setAttribute('aria-valuenow',Math.round(f*100));if(keep)try{localStorage.setItem(KEY,String(f))}catch(e){}};
+var saved=NaN;try{saved=parseFloat(localStorage.getItem(KEY))}catch(e){}if(saved>0)set(saved);
+bar.addEventListener('pointerdown',function(e){if(e.button)return;e.preventDefault();
+grab=e.clientX-bar.getBoundingClientRect().left;bar.setPointerCapture(e.pointerId);bar.classList.add('drag');d.body.classList.add('dragging')});
+bar.addEventListener('pointermove',function(e){if(!bar.hasPointerCapture(e.pointerId))return;var g=width();set((e.clientX-grab-g.left)/g.w)});
+var drop=function(e){if(!bar.classList.contains('drag'))return;bar.classList.remove('drag');d.body.classList.remove('dragging');set(now(),true)};
+bar.addEventListener('pointerup',drop);bar.addEventListener('lostpointercapture',drop);
+bar.addEventListener('dblclick',function(){main.style.removeProperty('--left');bar.removeAttribute('aria-valuenow');try{localStorage.removeItem(KEY)}catch(e){}});
+bar.addEventListener('keydown',function(e){var n=e.key=='ArrowLeft'?-1:e.key=='ArrowRight'?1:0;if(!n)return;
+e.preventDefault();e.stopPropagation();set(now()+n*(e.shiftKey?.1:.02),true)})}
 })();
 "#;
 
@@ -356,11 +389,12 @@ impl Page<'_> {
 {body}
 </main>
 <footer class="keys">{keys}</footer>
-<script src="/admin/admin.js" defer></script>
+<script src="{script}" defer></script>
 </body>
 </html>
 "#,
             code = t.code,
+            script = admin_js_url(),
             title = esc(self.title),
             single = if self.single {
                 r#" class="single""#
@@ -475,6 +509,14 @@ form.inline { display: flex; gap: .6rem; flex-wrap: wrap; align-items: center; }
    e-mail, a path, a name without spaces) break, a line kept whole (a list row) is cut
    with "…", and whatever still does not fit scrolls inside its own frame. */
 main { grid-template-columns: minmax(min(18rem, 100%), 38%) minmax(0, 1fr); }
+/* the bar between the two columns (`ADMIN_JS` puts it there): the border moves; unseen
+   until the pointer is over it (or it is dragged, or has the keyboard) */
+main.split2 { grid-template-columns: minmax(min(12rem, 100%), var(--left, 38%)) .6rem minmax(0, 1fr); column-gap: 0; }
+.split { position: relative; cursor: col-resize; touch-action: none; }
+.split::before { content: ""; position: absolute; top: 0; bottom: 0; left: calc(50% - 1px); width: 2px; border-radius: 1px; }
+.split:hover::before, .split:focus-visible::before, .split.drag::before { background: var(--cyan); }
+.split:focus-visible { outline: none; }
+body.dragging { cursor: col-resize; user-select: none; }
 /* the keyboard: the frame being worked in, the field in it (a box with its label) */
 .pane.on { border-color: var(--cyan); }
 .pane.on > legend { color: var(--cyan); }
@@ -494,7 +536,8 @@ dl.kv { grid-template-columns: minmax(0, max-content) minmax(0, 1fr); }
 .entries { grid-template-columns: max-content minmax(0, 1fr) minmax(9ch, max-content); }
 .row > span { overflow: hidden; text-overflow: ellipsis; }
 @media (max-width: 44rem) {
-  main { grid-template-columns: minmax(0, 1fr); }
+  main, main.split2 { grid-template-columns: minmax(0, 1fr); }
+  .split { display: none; }
   .keys { display: none; }
   /* narrow: time and event, the address on a line of its own under them */
   .entries { grid-template-columns: max-content minmax(0, 1fr); }

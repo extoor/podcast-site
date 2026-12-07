@@ -106,7 +106,7 @@ fn silent_wav() -> Vec<u8> {
 
 /// `<dir>/<stem>.<hash>.<ext>`: 64-bit FNV-1a of the contents, in hex. Not a security
 /// hash: it only has to change when the contents do.
-pub(crate) fn content_name(dir: &str, stem: &str, ext: &str, bytes: &[u8]) -> String {
+pub fn content_name(dir: &str, stem: &str, ext: &str, bytes: &[u8]) -> String {
     let hash = bytes.iter().fold(0xcbf2_9ce4_8422_2325u64, |h, &b| {
         (h ^ u64::from(b)).wrapping_mul(0x0000_0100_0000_01b3)
     });

@@ -5,3 +5,7 @@ libraries:
     csi:
       volumeAttributes: { remote: example, remotePath: music/albums }
       nodePublishSecretRef: { name: podcast-site-rclone-albums }
+# Audius as a library: its app name in the application's environment, HTTPS out
+app:
+  audius:
+    appName: example-app

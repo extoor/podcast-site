@@ -287,6 +287,10 @@ pub struct Section {
     /// a switch), but nobody gets it, and it is in no switcher and not in Gopher.
     #[serde(default = "shown")]
     pub visible: bool,
+    /// Its index page has a search box: a search of the site application's own (Audius's
+    /// tracks), its results a page `<path>search/<words>/` drawn when asked for.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub search: bool,
 }
 
 impl Section {
@@ -333,6 +337,10 @@ pub struct Folder {
     /// Total duration of episodes with a known duration, seconds.
     pub total_duration_secs: u64,
     pub episodes: Vec<Episode>,
+    /// The heading it is listed under on its section's page (folders of one group
+    /// together, groups in the order they first come); none: under "Folders".
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub group: Option<String>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -369,6 +377,10 @@ pub struct Episode {
     /// `true` if the title comes from a tag; `false` if title and artist
     /// were parsed from the file name.
     pub tagged: bool,
+    /// A picture of it served by the site (its path, as `path`), for a file without one
+    /// of its own (Audius's tracks); the player shows it beside the analyzer.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub cover: Option<String>,
 }
 
 /// MPEG audio stream parameters (see `podscan::mpeg`).
