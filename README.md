@@ -8,6 +8,7 @@
 <p align="center">
   <a href="https://github.com/extoor/podcast-site/actions/workflows/ci.yml?query=branch%3Amain"><img src="https://github.com/extoor/podcast-site/actions/workflows/ci.yml/badge.svg?branch=main" alt="CI"></a>
   <a href="https://github.com/extoor/podcast-site/actions/workflows/images.yml?query=branch%3Amain"><img src="https://github.com/extoor/podcast-site/actions/workflows/images.yml/badge.svg?branch=main" alt="Docker images"></a>
+  <a href="https://github.com/extoor/podcast-site/actions/workflows/audit.yml?query=branch%3Amain"><img src="https://github.com/extoor/podcast-site/actions/workflows/audit.yml/badge.svg?branch=main" alt="Security audit"></a>
   <a href="LICENSE"><img src="https://img.shields.io/badge/license-MIT-blue" alt="License: MIT"></a>
   <img src="https://img.shields.io/badge/Rust-stable-orange?logo=rust" alt="Rust">
   <img src="https://img.shields.io/badge/protocols-Gopher%20%7C%20HTTPS-8a2be2" alt="Gopher | HTTPS">

@@ -133,8 +133,10 @@ app:
   # application copies the database beside it (siteapp.db.v<N>.bak, siteapp.db.daily.bak).
   # A database of the site volume's (/site/siteapp.db, before this volume) is copied over
   # on the first start.
+  # storageClass: empty takes site.storageClass (all pods of the release live on one node:
+  # with a replicated class there, the database volume must move with them)
   data:
-    storageClass: openebs-hostpath
+    storageClass: ""
     size: 1Gi
     keep: true
   resources:

@@ -1,0 +1,39 @@
+# Known vulnerabilities in the dependencies, every day: an advisory published after the
+# last push (RustSEC) turns this red the same day, without a commit. ci.yml checks the
+# same on every push and pull request; this one also watches what is already released.
+# A schedule runs on the default branch only: the job checks out main and beta itself.
+# The README badge shows the last run on main.
+name: security audit
+
+on:
+  schedule:
+    - cron: '17 5 * * *'   # every day, 05:17 UTC
+  push:
+    branches: [main, beta]
+    paths: [Cargo.lock, deny.toml, .github/workflows/audit.yml]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: audit-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  audit:
+    name: advisories (${{ matrix.branch }})
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        branch: [main, beta]
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          ref: ${{ matrix.branch }}
+      - uses: taiki-e/install-action@v2
+        with:
+          tool: cargo-audit,cargo-deny
+      - run: cargo audit
+      - run: cargo deny check advisories

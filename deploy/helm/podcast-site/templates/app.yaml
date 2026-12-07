@@ -109,7 +109,7 @@ metadata:
   {{- end }}
 spec:
   accessModes: [ReadWriteOnce]
-  {{- with .Values.app.data.storageClass }}
+  {{- with .Values.app.data.storageClass | default .Values.site.storageClass }}
   storageClassName: {{ . | quote }}
   {{- end }}
   resources:

@@ -17,7 +17,7 @@ The Helm chart `deploy/helm/podcast-site` deploys everything:
   `app.rescanHours` into the site volume (web serves the pages from there), with the
   sections from its database (the admin pages); web hands it sign-in and the admin pages;
   the database (users, sessions, sections, limits, the logs) is on a volume of its own
-  (`app.data`: `<release>-data`, `openebs-hostpath` by default) that outlives the release:
+  (`app.data`: `<release>-data`, the class of the site volume (`site.storageClass`) by default) that outlives the release:
   `helm uninstall` and a deleted or pruned Argo CD application leave it (`app.data.keep`;
   delete it by hand). Before a schema change and once a day the application copies the
   database beside it (`siteapp.db.v<N>.bak`, `siteapp.db.daily.bak`); a database newer

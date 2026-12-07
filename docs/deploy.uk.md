@@ -16,7 +16,7 @@
   образі generator): Deployment, що збирає сайт під час запуску й кожні `app.rescanHours` і
   пише його в том сайту (сторінки віддає веб), з розділами зі своєї бази (адмінка); веб
   передає йому вхід і сторінки адмінки; база (користувачі, сесії, розділи, ліміти, журнали)
-  — на окремому томі (`app.data`: `<release>-data`, типово `openebs-hostpath`), який
+  — на окремому томі (`app.data`: `<release>-data`, типово клас тому сайту (`site.storageClass`)), який
   переживає реліз: `helm uninstall` і видалений або прибраний (prune) застосунок Argo CD
   його лишають (`app.data.keep`; видаляйте вручну). Перед зміною схеми й раз на добу
   застосунок копіює базу поруч (`siteapp.db.v<N>.bak`, `siteapp.db.daily.bak`); база, новіша
@@ -80,7 +80,7 @@
 - cert-manager і видавець сертифікатів (`certificate.issuerRef`, типово ClusterIssuer
   `zerossl-production`);
 - rclone CSI-драйвер [veloxpack/csi-driver-rclone](https://github.com/veloxpack/csi-driver-rclone);
-- StorageClass для зібраного сайту (`site.storageClass`, типово `openebs-hostpath`);
+- StorageClass для зібраного сайту (`site.storageClass`, типово клас тому сайту (`site.storageClass`));
 - для Gopher — Multus із CNI-плагінами macvlan і static (NetworkAttachmentDefinition створює
   чарт), або `gopher.enabled: false`;
 - CNI, що виконує NetworkPolicy (k3s — так, вбудованим kube-router; сам flannel — ні);
