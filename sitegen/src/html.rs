@@ -79,6 +79,7 @@ main { max-width: 52rem; margin: 0 auto; padding: 2rem 1rem 4rem; }
 .sections { font: 12px/1.6 "Press Start 2P", monospace; text-align: center; color: var(--dim);
   margin: -1rem 0 2rem; }
 .sections .cur { color: var(--hi); }
+.sections.pending { visibility: hidden; }
 .sections .sep { white-space: pre; }
 
 h2 { font: 12px/1.6 "Press Start 2P", monospace; color: var(--hi); margin: 2.5rem 0 1rem; }
@@ -315,10 +316,13 @@ var cur=nav.getAttribute("data-cur");nav.textContent="";
 list.forEach(function(s,i){if(i){var p=d.createElement("span");p.className="sep";p.textContent=" | ";nav.append(p)}
 var a;if(s.id==cur){a=d.createElement("span");a.className="cur";a.setAttribute("aria-current","true")}
 else{a=d.createElement("a");a.href="/"+s.path}a.textContent=s.label;nav.append(a)});
-nav.hidden=list.length<2}
+nav.hidden=list.length<2;nav.classList.remove("pending")}
+function keep(list){try{sessionStorage.setItem("sections",JSON.stringify(list||[]))}catch(e){}}
+try{var nav0=d.querySelector("nav.sections"),kept=JSON.parse(sessionStorage.getItem("sections")||"null");
+if(nav0&&kept&&kept.some(function(s){return s.id==nav0.getAttribute("data-cur")}))sections(kept)}catch(e){}
 fetch("/auth/me",{credentials:"same-origin",cache:"no-store"}).then(function(r){
-if(r.status==200)return r.json().then(function(j){me=j;draw();sections(j.sections)});
-if(r.status==401)return r.json().then(function(j){draw();sections(j.sections)},function(){draw()})}).catch(function(){});
+if(r.status==200)return r.json().then(function(j){me=j;draw();keep(j.sections);sections(j.sections)});
+if(r.status==401)return r.json().then(function(j){draw();keep(j.sections);sections(j.sections)},function(){draw()})}).catch(function(){});
 d.addEventListener("click",function(e){if(menu&&e.composedPath().indexOf(el)<0)close(false)});
 d.addEventListener("keydown",function(e){
 if(el.hidden||e.ctrlKey||e.metaKey||e.altKey||e.defaultPrevented||paused())return;
@@ -1260,19 +1264,28 @@ impl Layout {
     /// The section switcher under the banner (`MP3 | TRACKER`): to the other sections'
     /// index. The open sections and this one; the account script redraws it with the
     /// sections the visitor may see (`data-cur`). Hidden with a single section. Drawn by
-    /// the script alone (`drawn_switcher`): only this one, hidden, in the page.
+    /// the script alone (`drawn_switcher`): only this one in the page, unseen (`pending`)
+    /// but taking its line.
     fn switcher(&self, sec: Sec) -> String {
         let shown: Vec<&SecLook> = self
             .sections
             .iter()
             .filter(|s| (s.open && !self.drawn_switcher) || s.id == sec.id)
             .collect();
+        // drawn by the script: its line is kept (unseen, only this section) until the
+        // script fills it, so nothing under the banner moves when it does
+        let pending = self.drawn_switcher && self.sections.len() > 1;
         let mut out = format!(
-            r#"<nav class="sections" aria-label="Section" data-cur="{}"{}>"#,
+            r#"<nav class="sections{}" aria-label="Section" data-cur="{}"{}>"#,
+            if pending { " pending" } else { "" },
             esc(sec.id),
-            if shown.len() < 2 { " hidden" } else { "" }
+            if shown.len() < 2 && !pending {
+                " hidden"
+            } else {
+                ""
+            }
         );
-        if shown.len() < 2 {
+        if shown.len() < 2 && !pending {
             out.push_str("</nav>\n");
             return out;
         }
@@ -1686,10 +1699,15 @@ mod tests {
                 .all(|(p, t)| !p.contains("trackers/") && !t.contains("TRACKER"))
         );
         assert!(menus.iter().any(|(p, _)| p == "playlists/zx/all.m3u"));
-        // drawn by the script: the page has only its own section
+        // drawn by the script: the page has only its own section, unseen but in its line
+        // (nothing moves when the script fills it)
         r.drawn_switcher(true);
         let root = r.render("index.html").unwrap();
-        assert!(!root.contains(r#">ZX</a>"#) && root.contains(r#"data-cur="mp3" hidden"#));
+        assert!(!root.contains(r#">ZX</a>"#));
+        assert!(
+            root.contains(r#"<nav class="sections pending" aria-label="Section" data-cur="mp3">"#)
+        );
+        assert!(root.contains(r#"aria-current="true">MP3</span>"#));
     }
 
     /// A section with a search (Audius's): its folders under their groups' headings, the
