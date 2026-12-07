@@ -75,7 +75,7 @@ class TextPlayerProcessor extends AudioWorkletProcessor {
     this.next = null;                  // the one to follow it seamlessly (gapless)
     this.paused = false;
     this.quanta = 0;
-    this.waiting = false;
+    this.waiting = 0;   // the stream it said "waiting" for (once a stall, per stream)
     this.last = [0, 0];                // the last frame sent out, while the sound goes on
     this.sounding = false;
     this.held = [0, 0, 0];             // the frame fading out, frames left of it
@@ -411,8 +411,8 @@ class TextPlayerProcessor extends AudioWorkletProcessor {
         if (st.hold) {
           if (st.all || this.pending(st) >= this.prime(st)) st.hold = false;
           else {
-            if (!this.waiting) this.port.postMessage({ t: "waiting", id: st.id });
-            this.waiting = true;
+            if (this.waiting !== st.id) this.port.postMessage({ t: "waiting", id: st.id });
+            this.waiting = st.id;
             break;
           }
         }
@@ -423,8 +423,8 @@ class TextPlayerProcessor extends AudioWorkletProcessor {
         if (!this.ended(st)) {
           // the bytes ran out before the end: wait for the network, until a few
           // seconds are in again (not on with every piece that comes)
-          if (!this.waiting) this.port.postMessage({ t: "waiting", id: st.id });
-          this.waiting = true;
+          if (this.waiting !== st.id) this.port.postMessage({ t: "waiting", id: st.id });
+          this.waiting = st.id;
           st.hold = !st.mod;
           break;
         }
@@ -437,7 +437,7 @@ class TextPlayerProcessor extends AudioWorkletProcessor {
         // gapless: it goes on at once, with what it has
         if (next) next.hold = false;
       }
-      if (off === L.length) this.waiting = false;
+      if (off === L.length) this.waiting = 0;
     }
     L.fill(0, off);
     if (R !== L) R.fill(0, off);

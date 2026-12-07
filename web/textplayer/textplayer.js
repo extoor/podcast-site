@@ -15,7 +15,7 @@
 
   // Semantic version of this module, its only copy: the title and TextPlayer.version
   // show it. Bump it with every change and add a CHANGELOG.md entry (CI checks).
-  const VERSION = "0.18.0";
+  const VERSION = "0.18.1";
 
   const DEFAULTS = {
     links: "a[data-tp]",                 // CSS selector or an array of <a> elements
@@ -367,7 +367,8 @@ ${lookCss}
 .tp-win .tp-mark > .tp-pa {
   display: inline-block; margin-right: -1ch; transform: scale(0.5); transform-origin: 0 50%; }
 .tp-win .tp-mark > .tp-sn {
-  font-family: var(--tp-braille-font, "Noto Sans Symbols 2", "DejaVu Sans Mono", "DejaVu Sans", sans-serif); }
+  font-family: var(--tp-braille-font, "Noto Sans Symbols 2", "DejaVu Sans Mono", "DejaVu Sans", sans-serif);
+  display: inline-block; transform: translateY(var(--tp-sn-dy, 0)); }  /* snake.align() */
 /* spectrum analyzer: segments of LED bars. The whole analyzer is one inline block
    with its own, tight line height: a segment is "▂" (a quarter of a cell), so the
    segments come thick with thin gaps; the frame's "║" overlap and stay one line. */
@@ -1641,7 +1642,12 @@ ${lookCss}
         case "format": {
           const t = byId(m.id);
           if (t && !t.rate) {
-            Object.assign(t, { rate: m.rate, total: t.total > 0 ? t.total : m.total, bitrate: m.bitrate, start: m.start, padding: m.padding, seek: m.seek || null, block: m.block || 0,
+            // FLAC: the engine's bitrate is of the frames decoded so far (a quiet start
+            // says a fifth of the file's): the file's average once its size and length are known
+            const total = t.total > 0 ? t.total : m.total, size = t.size || 0;
+            const bitrate = t.kind === "flac" && total > 0 && size > m.start && m.rate
+              ? Math.round((size - m.start) * 8 * m.rate / total / 1000) : m.bitrate;
+            Object.assign(t, { rate: m.rate, total, bitrate, start: m.start, padding: m.padding, seek: m.seek || null, block: m.block || 0,
               granule: m.granule || 0, warm: m.warm || 0 });
             if (t === cur) { fire("durationchange"); fire("loadedmetadata"); }
           }
@@ -1658,8 +1664,10 @@ ${lookCss}
           if (cur && m.id === cur.id && !cur.seeking) {
             if (m.frames > cur.frames) cur.starved = false;      // it plays again
             cur.frames = m.frames;
-            cur.pending = m.pending;
           }
+          // the bytes it holds are its own, a seek or not: a FLAC seek decodes (and drops)
+          // up to a seek point's distance before a sound, and the page must see them go
+          if (cur && m.id === cur.id) cur.pending = m.pending;
           if (next && m.nextId === next.id) next.pending = m.nextPending;
           ticks.splice(0).forEach((r) => r());
           fire("timeupdate");
@@ -3003,6 +3011,39 @@ ${lookCss}
         return String.fromCharCode(0x2800 | r[i] | r[(i + 7) % 8] | r[(i + 6) % 8]);
       },
       html() { return `<span class="tp-sn">${this.frame()}</span>`; },
+      // Where a font puts the dots differs (on macOS the cell came a row of dots below the
+      // digits' baseline): the ink of a full cell and of a digit, as this browser draws them
+      // in the fonts it took, are measured once a document, and the snake moves by the
+      // difference of their middles (--tp-sn-dy, in em: the same at any font size).
+      aligned: null,
+      align() {
+        const sn = overlay.querySelector(".tp-mark > .tp-sn");
+        const doc = sn && sn.ownerDocument;
+        if (!sn || this.aligned === doc) return;
+        this.aligned = doc;
+        const font = (el) => {
+          const c = global.getComputedStyle(el);
+          return `${c.fontStyle} ${c.fontWeight} ${c.fontSize} ${c.fontFamily}`;
+        };
+        const fs = font(sn), fd = font(sn.parentNode), size = parseFloat(global.getComputedStyle(sn).fontSize);
+        const measure = () => {
+          const ctx = doc.createElement("canvas").getContext("2d");
+          if (!ctx || !size) return;
+          const middle = (f, ch) => {
+            ctx.font = f;
+            const m = ctx.measureText(ch);
+            return (m.actualBoundingBoxAscent - m.actualBoundingBoxDescent) / 2;
+          };
+          const dy = (middle(fs, "\u28FF") - middle(fd, "0")) / size;
+          if (Number.isFinite(dy) && Math.abs(dy) < 0.5) {
+            overlay.style.setProperty("--tp-sn-dy", `${dy.toFixed(3)}em`);
+          }
+        };
+        const fonts = doc.fonts;
+        if (fonts && fonts.load) {
+          Promise.all([fonts.load(fs, "\u28FF"), fonts.load(fd, "0")]).then(measure, measure);
+        } else measure();
+      },
       // looks at the time while it should play
       watch() {
         if (this.timer) return;
@@ -3022,6 +3063,7 @@ ${lookCss}
           this.n++;
           const el = overlay.querySelector(".tp-mark");
           if (el) el.innerHTML = this.html();
+          this.align();
         }
       },
       stop() {

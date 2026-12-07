@@ -5,6 +5,21 @@ MAJOR for incompatible changes to options, the API or the CSS variables, MINOR f
 features, PATCH for fixes. The version lives in one place, `VERSION` in `textplayer.js`;
 CI checks that every change to the file bumps it and that this file has an entry for it.
 
+## 0.18.1
+
+- A FLAC seek no longer hangs with a few seconds in "Buf" and no sound. Three causes,
+  each fixed: the bitrate is now the file's average (size and length), not the engine's
+  of the first frames decoded (a quiet start said a fifth of it, so a few hundred
+  kilobytes looked like ten seconds and the download stopped); the page takes the
+  worklet's count of the bytes it holds during a seek too (a FLAC seek starts at a seek
+  point up to ten seconds before the time and drops those before any sound); and the
+  worklet says it waits once per stream, not once per stall (after a stall before the
+  seek, the new stream's wait went unsaid and nothing more was fetched).
+- The snake sits in the middle of the digits whatever fonts the browser took (on macOS
+  the window's digits are Menlo and the cell came a row of dots low): the ink of a full
+  Braille cell and of a digit is measured once and the snake moved by the difference
+  (`--tp-sn-dy`).
+
 ## 0.18.0
 
 - The engine's download ahead grows instead of filling at once: 8 seconds after a start

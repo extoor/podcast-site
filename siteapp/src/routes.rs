@@ -7,7 +7,7 @@ use crate::db::{Event, LOG_DAYS, LogEntry, NickError, Session, User};
 use crate::ui::{self, Page, Tab, Text, esc};
 use crate::usage::{self, Limits};
 use axum::Router;
-use axum::extract::{Form, Query, State as Shared};
+use axum::extract::{Form, Path, Query, State as Shared};
 use axum::http::{HeaderMap, HeaderValue, StatusCode, header};
 use axum::response::{IntoResponse, Response};
 use axum::routing::{get, post};
@@ -86,11 +86,14 @@ pub fn router(app: Arc<App>) -> Router {
             .route("/auth/passkey/register", post(crate::webauthn::register))
             .route("/account/passkeys/delete", post(crate::webauthn::delete))
             .route("/admin", get(admin))
+            .route("/admin/users/{id}", get(admin))
             .route("/admin/log", get(admin_log))
+            .route("/admin/log/{id}", get(admin_log))
             .route("/admin/admin.js", get(admin_js))
             .route("/admin/users/block", post(block))
             .route("/admin/users/nick", post(admin_nick))
             .route("/admin/sections", get(crate::sections::page))
+            .route("/admin/sections/{id}", get(crate::sections::page))
             .route("/admin/sections/save", post(crate::sections::save))
             .route("/admin/sections/move", post(crate::sections::move_one))
             .route("/admin/sections/delete", post(crate::sections::delete))
@@ -103,16 +106,19 @@ pub fn router(app: Arc<App>) -> Router {
             .route("/admin/users/limits", post(user_limits))
             .route("/admin/limits", post(site_limits))
             .route("/admin/player", get(crate::player::page))
+            .route("/admin/player/{kind}", get(crate::player::page))
             .route("/admin/player/save", post(crate::player::save));
     }
     r.fallback(crate::private::handout)
         .layer(axum::middleware::from_fn_with_state(app.clone(), journal))
+        .layer(axum::middleware::from_fn(flash_seen))
         .with_state(app)
 }
 
 /// Every change made in the admin pages or the profile (a POST under /admin or /account)
 /// goes into the log: who (the user's id and nickname or name), what (the path) and how
-/// it ended (the query of the page it leads back to: `s=dsd&m=saved`, or the status).
+/// it ended (the page it leads back to and its note: `/admin/sections/dsd saved`, or the
+/// status).
 async fn journal(
     Shared(app): Shared<Arc<App>>,
     req: axum::extract::Request,
@@ -135,12 +141,18 @@ async fn journal(
         });
     let res = next.run(req).await;
     if watched {
-        let end = res
-            .headers()
-            .get(header::LOCATION)
-            .and_then(|l| l.to_str().ok())
-            .and_then(|l| l.split_once('?').map(|(_, q)| q.to_owned()))
-            .unwrap_or_else(|| res.status().as_u16().to_string());
+        let h = res.headers();
+        let note = h
+            .get_all(header::SET_COOKIE)
+            .iter()
+            .filter_map(|c| c.to_str().ok()?.strip_prefix(FLASH)?.strip_prefix('='))
+            .filter_map(|c| c.split(';').next())
+            .find(|m| !m.is_empty());
+        let end = match (h.get(header::LOCATION).and_then(|l| l.to_str().ok()), note) {
+            (Some(to), Some(m)) => format!("{to} {m}"),
+            (Some(to), None) => to.to_owned(),
+            _ => res.status().as_u16().to_string(),
+        };
         println!(
             "админка: {}: {path} → {end}",
             who.as_deref().unwrap_or("не вошёл")
@@ -188,6 +200,84 @@ pub(crate) fn see_other(to: &str, cookies: &[HeaderValue]) -> Response {
     r
 }
 
+/// The note a page shows once after a form (saved, why not): a cookie the redirect sets
+/// and the next page reads, not a query in the address (the site's URLs have none).
+pub(crate) const FLASH: &str = "__Host-flash";
+
+/// Back to `to` with the note `m` (letters, digits, `-`, `_`).
+pub(crate) fn back(to: &str, m: &str) -> Response {
+    let c = format!("{FLASH}={m}; Path=/; Max-Age=60; Secure; HttpOnly; SameSite=Strict");
+    see_other(
+        to,
+        &HeaderValue::from_str(&c).into_iter().collect::<Vec<_>>(),
+    )
+}
+
+/// The note this request brings (see [`back`]); anything else in the cookie is none.
+pub(crate) fn flash(headers: &HeaderMap) -> Option<String> {
+    auth::cookie(headers, FLASH).filter(|m| {
+        !m.is_empty()
+            && m.len() <= 32
+            && m.bytes()
+                .all(|b| b.is_ascii_alphanumeric() || b == b'-' || b == b'_')
+    })
+}
+
+/// A page shown with a note clears it: once, not again on a reload.
+async fn flash_seen(req: axum::extract::Request, next: axum::middleware::Next) -> Response {
+    let had =
+        req.method() == axum::http::Method::GET && auth::cookie(req.headers(), FLASH).is_some();
+    let mut res = next.run(req).await;
+    if had && !res.status().is_redirection() {
+        let c = format!("{FLASH}=; Path=/; Max-Age=0; Secure; HttpOnly; SameSite=Strict");
+        if let Ok(v) = HeaderValue::from_str(&c) {
+            res.headers_mut().append(header::SET_COOKIE, v);
+        }
+    }
+    res
+}
+
+/// Where sign-in comes back to: the page that sent the visitor there (its `Referer`, of
+/// this site: only the path is kept, and `auth::local_path` checks it again), else the
+/// page that asked for it (`SIGN_IN_BACK`, set with the redirect), else the site's root.
+fn return_path(app: &App, headers: &HeaderMap) -> String {
+    if let Some(back) = auth::cookie(headers, BACK) {
+        return back;
+    }
+    let Some(auth) = app.auth.as_ref() else {
+        return "/".to_owned();
+    };
+    let base = auth.origin.trim_end_matches('/');
+    headers
+        .get(header::REFERER)
+        .and_then(|r| r.to_str().ok())
+        .and_then(|r| r.strip_prefix(base))
+        .filter(|p| p.starts_with('/'))
+        .map(|p| p.split(['?', '#']).next().unwrap_or("/").to_owned())
+        .unwrap_or_else(|| "/".to_owned())
+}
+
+/// The page an admin or profile page sends a visitor who is not signed in to sign in
+/// from: kept for the sign-in (a cookie, not the URL), ten minutes.
+const BACK: &str = "__Host-back";
+
+fn sign_in_first(here: &str) -> Response {
+    // a path of the admin pages: plain characters, as a cookie value takes them
+    let here = if here
+        .bytes()
+        .all(|b| b.is_ascii_alphanumeric() || b"/._~%-".contains(&b))
+    {
+        here
+    } else {
+        "/"
+    };
+    let c = format!("{BACK}={here}; Path=/; Max-Age=600; Secure; HttpOnly; SameSite=Lax");
+    see_other(
+        "/auth/google",
+        &HeaderValue::from_str(&c).into_iter().collect::<Vec<_>>(),
+    )
+}
+
 fn fonts(app: &App) -> Option<String> {
     app.pages.get().and_then(|p| p.fonts_css)
 }
@@ -201,7 +291,7 @@ pub(crate) fn message(
     text: &str,
 ) -> Response {
     let inner = format!(
-        r#"<p>{}</p><div class="actions"><a href="/">{}</a><a href="/auth/google?return=%2F">{}</a></div>"#,
+        r#"<p>{}</p><div class="actions"><a href="/">{}</a><a href="/auth/google">{}</a></div>"#,
         esc(text),
         esc(t.to_site),
         esc(t.sign_in_again)
@@ -231,24 +321,19 @@ pub(crate) fn not_found() -> Response {
     r
 }
 
-#[derive(Deserialize)]
-struct LoginQuery {
-    #[serde(rename = "return")]
-    return_to: Option<String>,
-}
-
-async fn login(
-    Shared(app): Shared<Arc<App>>,
-    headers: HeaderMap,
-    Query(q): Query<LoginQuery>,
-) -> Response {
+async fn login(Shared(app): Shared<Arc<App>>, headers: HeaderMap) -> Response {
     let Some(auth) = app.auth.clone() else {
         return not_found();
     };
     let (t, _) = ui::language(&headers, None);
-    let to = q.return_to.unwrap_or_else(|| "/".into());
+    let to = return_path(&app, &headers);
     match tokio::task::spawn_blocking(move || auth.start(&to)).await {
-        Ok(Ok((url, cookie))) => see_other(&url, &[cookie]),
+        Ok(Ok((url, cookie))) => {
+            let gone = format!("{BACK}=; Path=/; Max-Age=0; Secure; HttpOnly; SameSite=Lax");
+            let mut cookies = vec![cookie];
+            cookies.extend(HeaderValue::from_str(&gone).ok());
+            see_other(&url, &cookies)
+        }
         Ok(Err(e)) => {
             eprintln!("вход: {e:#}");
             message(
@@ -402,10 +487,7 @@ pub(crate) fn admin_session(
     match auth.session(headers) {
         Some((s, _)) if auth.is_admin(&s.user.email) => Ok((auth, s)),
         Some(_) => Err(not_found()),
-        None => Err(see_other(
-            &format!("/auth/google?return={}", auth::encode(here)),
-            &[],
-        )),
+        None => Err(sign_in_first(here)),
     }
 }
 
@@ -420,14 +502,11 @@ fn user_session(
     };
     match auth.session(headers) {
         Some((s, _)) => Ok((auth, s)),
-        None => Err(see_other(
-            &format!("/auth/google?return={}", auth::encode(here)),
-            &[],
-        )),
+        None => Err(sign_in_first(here)),
     }
 }
 
-/// The note after a form was sent (`?m=`): saved, or why not.
+/// The note after a form was sent ([`flash`]): saved, or why not.
 fn notice(t: &Text, m: Option<&str>) -> String {
     match m {
         Some("saved") => format!(r#"<p class="ok">{}</p>"#, esc(t.saved)),
@@ -438,7 +517,7 @@ fn notice(t: &Text, m: Option<&str>) -> String {
     }
 }
 
-/// The `?m=` to come back with after setting a nickname.
+/// The note to come back with after setting a nickname.
 fn nick_result(r: anyhow::Result<std::result::Result<(), NickError>>) -> &'static str {
     match r {
         Ok(Ok(())) => "saved",
@@ -515,13 +594,13 @@ fn event_name(t: &Text, e: Event) -> &'static str {
     }
 }
 
-#[derive(Deserialize)]
+/// What an admin page shows: the user or log entry picked (in its path), the note after
+/// a form ([`flash`]).
 struct AdminQuery {
     /// The selected user.
     u: Option<i64>,
     /// The selected log entry.
     e: Option<i64>,
-    lang: Option<String>,
     /// After a form: how it went.
     m: Option<String>,
 }
@@ -529,22 +608,22 @@ struct AdminQuery {
 async fn admin(
     Shared(app): Shared<Arc<App>>,
     headers: HeaderMap,
-    Query(q): Query<AdminQuery>,
+    id: Option<Path<i64>>,
 ) -> Response {
+    let q = AdminQuery {
+        u: id.map(|Path(u)| u),
+        e: None,
+        m: flash(&headers),
+    };
     let here = match q.u {
-        Some(u) => format!("/admin?u={u}"),
+        Some(u) => format!("/admin/users/{u}"),
         None => "/admin".to_owned(),
     };
     let (auth, s) = match admin_session(&app, &headers, &here) {
         Ok(v) => v,
         Err(r) => return r,
     };
-    // a language picked (`?lang=`): keep it in the cookie and come back without it, so the
-    // address stays clean; the language then comes from the cookie
-    let (t, cookie) = ui::language(&headers, q.lang.as_deref());
-    if let Some(c) = cookie {
-        return see_other(&here, &[c]);
-    }
+    let (t, _) = ui::language(&headers, None);
     let users = match auth.db.users() {
         Ok(u) => u,
         Err(e) => {
@@ -573,7 +652,7 @@ async fn admin(
             r#"<span class="mark ok">●</span>"#
         };
         list.push_str(&format!(
-            r#"<a class="row{}" href="/admin?u={}"><span>· {}</span>{mark}</a>"#,
+            r#"<a class="row{}" href="/admin/users/{}"><span>· {}</span>{mark}</a>"#,
             if i == at { " sel" } else { "" },
             u.id,
             esc(&u.email),
@@ -682,7 +761,7 @@ async fn admin(
                 recent.push_str(r#"<div class="entries">"#);
                 for e in &entries {
                     recent.push_str(&format!(
-                        r#"<a href="/admin/log?e={}">{}</a><span>{} {}</span><span class="dim">{}</span>"#,
+                        r#"<a href="/admin/log/{}">{}</a><span>{} {}</span><span class="dim">{}</span>"#,
                         e.id,
                         ui::time(e.time),
                         event_mark(e.event),
@@ -755,7 +834,7 @@ async fn admin(
             ("1-5", t.key_menu, ""),
             ("Q", t.to_site.trim_start_matches("◄ "), "/"),
         ],
-        cookie,
+        cookie: None,
     }
     .respond(&app)
 }
@@ -766,22 +845,22 @@ const LOG_PAGE: i64 = 500;
 async fn admin_log(
     Shared(app): Shared<Arc<App>>,
     headers: HeaderMap,
-    Query(q): Query<AdminQuery>,
+    id: Option<Path<i64>>,
 ) -> Response {
+    let q = AdminQuery {
+        u: None,
+        e: id.map(|Path(e)| e),
+        m: flash(&headers),
+    };
     let here = match q.e {
-        Some(e) => format!("/admin/log?e={e}"),
+        Some(e) => format!("/admin/log/{e}"),
         None => "/admin/log".to_owned(),
     };
     let (auth, s) = match admin_session(&app, &headers, &here) {
         Ok(v) => v,
         Err(r) => return r,
     };
-    // a language picked (`?lang=`): keep it in the cookie and come back without it, so the
-    // address stays clean; the language then comes from the cookie
-    let (t, cookie) = ui::language(&headers, q.lang.as_deref());
-    if let Some(c) = cookie {
-        return see_other(&here, &[c]);
-    }
+    let (t, _) = ui::language(&headers, None);
     let entries: Vec<LogEntry> = match auth.db.log_entries(None, LOG_PAGE) {
         Ok(e) => e,
         Err(e) => {
@@ -807,7 +886,7 @@ async fn admin_log(
             .find(|v| !v.is_empty())
             .map_or("—", |v| v.as_str());
         list.push_str(&format!(
-            r#"<a class="row{}" href="/admin/log?e={}"><span>{} {}</span>{}</a>"#,
+            r#"<a class="row{}" href="/admin/log/{}"><span>{} {}</span>{}</a>"#,
             if i == at { " sel" } else { "" },
             e.id,
             ui::time(e.time),
@@ -838,7 +917,7 @@ async fn admin_log(
     let details = match entries.get(at) {
         Some(e) => {
             let user = match e.user_id {
-                Some(id) => format!(r#"<a href="/admin?u={id}">{}</a>"#, esc(&e.email)),
+                Some(id) => format!(r#"<a href="/admin/users/{id}">{}</a>"#, esc(&e.email)),
                 None => r#"<span class="dim">—</span>"#.to_owned(),
             };
             let why = if e.detail.is_empty() {
@@ -895,7 +974,7 @@ async fn admin_log(
             ("1-5", t.key_menu, ""),
             ("Q", t.to_site.trim_start_matches("◄ "), "/"),
         ],
-        cookie,
+        cookie: None,
     }
     .respond(&app)
 }
@@ -940,7 +1019,7 @@ async fn block(
     {
         eprintln!("админка: {e:#}");
     }
-    see_other(&format!("/admin?u={}", f.id), &[])
+    see_other(&format!("/admin/users/{}", f.id), &[])
 }
 
 /// The admin card's closed files of a user: the last day's count and bytes, the latest
@@ -990,7 +1069,7 @@ fn limit_texts(l: Limits) -> [String; 2] {
     ]
 }
 
-/// How a limits form went (`?m=`: `<prefix>saved`, `<prefix>bad`).
+/// How a limits form went ([`flash`]: `<prefix>saved`, `<prefix>bad`).
 fn limits_notice(t: &Text, m: Option<&str>, prefix: &str) -> String {
     match m.and_then(|m| m.strip_prefix(prefix)) {
         Some("saved") => format!(r#"<p class="ok">{}</p>"#, esc(t.saved)),
@@ -1116,7 +1195,7 @@ async fn user_limits(
         },
         _ => "lim_bad",
     };
-    see_other(&format!("/admin?u={id}&m={m}"), &[])
+    back(&format!("/admin/users/{id}"), m)
 }
 
 /// An administrator sets everyone's limits.
@@ -1133,11 +1212,10 @@ async fn site_limits(
         let (t, _) = ui::language(&headers, None);
         return message(&app, t, StatusCode::FORBIDDEN, t.admin, t.stale_form);
     }
-    let back =
+    let to =
         f.u.as_deref()
             .and_then(|u| u.parse::<i64>().ok())
-            .map(|u| format!("u={u}&"))
-            .unwrap_or_default();
+            .map_or_else(|| "/admin".to_owned(), |u| format!("/admin/users/{u}"));
     let m = match (limit_value(&f.files), limit_value(&f.gb)) {
         (Ok(files), Ok(gb)) => {
             let set = |key, v: Option<i64>| {
@@ -1154,7 +1232,7 @@ async fn site_limits(
         }
         _ => "site_bad",
     };
-    see_other(&format!("/admin?{back}m={m}"), &[])
+    back(&to, m)
 }
 
 /// The profile's sessions: each one's browser, address, sign-in and last use; end one (not
@@ -1242,7 +1320,7 @@ async fn end_session(
     if let Err(e) = auth.db.end_user_session(s.user.id, f.id) {
         eprintln!("сессии: {e:#}");
     }
-    see_other("/account?m=ended", &[])
+    back("/account", "ended")
 }
 
 /// Ends all the user's sessions but this browser's.
@@ -1270,7 +1348,7 @@ async fn end_others(
         Ok(_) => {}
         Err(e) => eprintln!("сессии: {e:#}"),
     }
-    see_other("/account?m=ended", &[])
+    back("/account", "ended")
 }
 
 #[derive(Deserialize)]
@@ -1312,7 +1390,7 @@ async fn admin_end_sessions(
             Err(e) => eprintln!("админка: {e:#}"),
         }
     }
-    see_other(&format!("/admin?u={}&m=ended", f.id), &[])
+    back(&format!("/admin/users/{}", f.id), "ended")
 }
 
 #[derive(Deserialize)]
@@ -1341,32 +1419,18 @@ async fn admin_nick(
         return message(&app, t, StatusCode::FORBIDDEN, t.admin, t.stale_form);
     }
     let m = nick_result(auth.db.set_nick(id, &f.nick));
-    see_other(&format!("/admin?u={id}&m={m}"), &[])
-}
-
-#[derive(Deserialize)]
-struct AccountQuery {
-    lang: Option<String>,
-    m: Option<String>,
+    back(&format!("/admin/users/{id}"), m)
 }
 
 /// The signed-in user's own page: the nickname.
-async fn account(
-    Shared(app): Shared<Arc<App>>,
-    headers: HeaderMap,
-    Query(q): Query<AccountQuery>,
-) -> Response {
+async fn account(Shared(app): Shared<Arc<App>>, headers: HeaderMap) -> Response {
+    let m = flash(&headers);
     let here = "/account".to_owned();
     let (auth, s) = match user_session(&app, &headers, &here) {
         Ok(v) => v,
         Err(r) => return r,
     };
-    // a language picked (`?lang=`): keep it in the cookie and come back without it, so the
-    // address stays clean; the language then comes from the cookie
-    let (t, cookie) = ui::language(&headers, q.lang.as_deref());
-    if let Some(c) = cookie {
-        return see_other(&here, &[c]);
-    }
+    let (t, _) = ui::language(&headers, None);
     let u = &s.user;
     let inner = format!(
         r#"<dl class="kv">
@@ -1381,7 +1445,7 @@ async fn account(
         esc(&u.name),
         esc(t.nick),
         ui::nick_form("/account/nick", &s.csrf, &[], t, &u.nick),
-        notice(t, q.m.as_deref()),
+        notice(t, m.as_deref()),
         esc(t.nick_hint),
         esc(t.first),
         ui::time(u.created),
@@ -1409,7 +1473,7 @@ async fn account(
     if keys_list.is_empty() {
         rows = format!(r#"<p class="dim">{}</p>"#, esc(t.pk.none));
     }
-    let pk_note = match q.m.as_deref() {
+    let pk_note = match m.as_deref() {
         Some("pk-added") => format!(r#"<p class="ok">{}</p>"#, esc(t.pk.added)),
         Some("pk-deleted") => format!(r#"<p class="ok">{}</p>"#, esc(t.pk.deleted)),
         _ => String::new(),
@@ -1436,7 +1500,7 @@ async fn account(
         ui::frame(
             "",
             &esc(t.sessions),
-            &sessions_list(&auth, &s, &headers, t, q.m.as_deref())
+            &sessions_list(&auth, &s, &headers, t, m.as_deref())
         )
     );
     let admin = auth.is_admin(&u.email);
@@ -1461,7 +1525,7 @@ async fn account(
         keys: if admin { keys } else { &keys[1..] },
     }
     .render();
-    own(StatusCode::OK, html, cookie)
+    own(StatusCode::OK, html, None)
 }
 
 /// A user sets their own nickname.
@@ -1479,5 +1543,5 @@ async fn account_nick(
         return message(&app, t, StatusCode::FORBIDDEN, t.profile, t.stale_form);
     }
     let m = nick_result(auth.db.set_nick(s.user.id, &f.nick));
-    see_other(&format!("/account?m={m}"), &[])
+    back("/account", m)
 }

@@ -302,7 +302,16 @@ pub async fn register(
     })
     .await;
     match result {
-        Ok(Ok(true)) => answer(StatusCode::OK, json!({ "ok": true }), &[clear]),
+        // the profile, loaded next by the page, says it was added (its note, see `back`)
+        Ok(Ok(true)) => {
+            let note = format!(
+                "{}=pk-added; Path=/; Max-Age=60; Secure; HttpOnly; SameSite=Strict",
+                crate::routes::FLASH
+            );
+            let mut cookies = vec![clear];
+            cookies.extend(HeaderValue::from_str(&note).ok());
+            answer(StatusCode::OK, json!({ "ok": true }), &cookies)
+        }
         Ok(Ok(false)) => answer(
             StatusCode::CONFLICT,
             json!({ "error": t.pk.limit }),
@@ -336,7 +345,7 @@ pub async fn delete(
         return not_found();
     };
     let Some((s, _)) = auth.session(&headers) else {
-        return see_other("/auth/google?return=%2Faccount", &[]);
+        return see_other("/auth/google", &[]);
     };
     if !auth.form_ok(&headers, &s, &f.csrf) {
         return error_page(StatusCode::FORBIDDEN);
@@ -344,7 +353,7 @@ pub async fn delete(
     if let Err(e) = auth.db.delete_passkey(s.user.id, f.id) {
         eprintln!("passkey: {e:#}");
     }
-    see_other("/account?m=pk-deleted", &[])
+    crate::routes::back("/account", "pk-deleted")
 }
 
 /// `GET /auth/blocked`: where the page goes when a blocked account signs in with a passkey.

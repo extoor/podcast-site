@@ -7,7 +7,7 @@
 
 use crate::routes::{AdminPage, App, admin_session, message, see_other};
 use crate::ui::{self, Tab, Text, esc};
-use axum::extract::{Form, Query, State as Shared};
+use axum::extract::{Form, Path, State as Shared};
 use axum::http::{HeaderMap, HeaderValue, StatusCode, header};
 use axum::response::{IntoResponse, Response};
 use serde::{Deserialize, Serialize};
@@ -168,32 +168,25 @@ fn number(v: f64) -> String {
     }
 }
 
-#[derive(Deserialize)]
-pub struct PlayerQuery {
-    k: Option<String>,
-    lang: Option<String>,
-    m: Option<String>,
-}
-
 /// The tab: the kinds on the left (every kind first), the form of the one picked on the
 /// right, under it how downloading works.
 pub async fn page(
     Shared(app): Shared<Arc<App>>,
     headers: HeaderMap,
-    Query(q): Query<PlayerQuery>,
+    kind: Option<Path<String>>,
 ) -> Response {
-    let kind =
-        q.k.filter(|k| KINDS.iter().any(|(id, _)| id == k))
-            .unwrap_or_else(|| "all".into());
-    let here = format!("/admin/player?k={kind}");
+    // the kind picked (in the path), the note after the form
+    let kind = kind
+        .map(|Path(k)| k)
+        .filter(|k| KINDS.iter().any(|(id, _)| id == k))
+        .unwrap_or_else(|| "all".into());
+    let m = crate::routes::flash(&headers);
+    let here = format!("/admin/player/{kind}");
     let (auth, s) = match admin_session(&app, &headers, &here) {
         Ok(v) => v,
         Err(r) => return r,
     };
-    let (t, cookie) = ui::language(&headers, q.lang.as_deref());
-    if let Some(c) = cookie {
-        return see_other(&here, &[c]);
-    }
+    let (t, _) = ui::language(&headers, None);
     let _ = auth;
     let pt = texts(t);
     let sets = load(&app);
@@ -202,7 +195,7 @@ pub async fn page(
     let mut list = String::new();
     let row = |id: &str, name: &str, own: bool| {
         format!(
-            r#"<a class="row{}" href="/admin/player?k={id}"><span>· {}</span>{}</a>"#,
+            r#"<a class="row{}" href="/admin/player/{id}"><span>· {}</span>{}</a>"#,
             if id == kind { " sel" } else { "" },
             esc(name),
             if own {
@@ -268,7 +261,7 @@ pub async fn page(
         esc(pt.no),
         esc(pt.wait.1)
     );
-    let note = match q.m.as_deref() {
+    let note = match m.as_deref() {
         Some("saved") => format!(r#"<p class="ok msg">{}</p>"#, esc(pt.saved)),
         Some(m) if m.starts_with("bad-") => {
             let name = &m[4..];
@@ -400,7 +393,7 @@ pub async fn save(
     if kind != "all" && !KINDS.iter().any(|(id, _)| *id == kind) {
         return see_other("/admin/player", &[]);
     }
-    let back = |m: &str| see_other(&format!("/admin/player?k={kind}&m={m}"), &[]);
+    let back = |m: &str| crate::routes::back(&format!("/admin/player/{kind}"), m);
     let mut sets = load(&app);
     if one("reset") == "1" {
         sets.remove(kind);

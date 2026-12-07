@@ -68,6 +68,7 @@ const RESERVED: &[&str] = &[
     "admin",
     "account",
     "health",
+    "lang",
 ];
 
 /// A section of the site as an administrator defines it: where it lives, how it looks
@@ -169,7 +170,8 @@ impl SectionDef {
                 && s.bytes()
                     .all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || b == b'-')
         };
-        if !slug(&self.id) {
+        // `new`: the admin pages' form of a new section (`/admin/sections/new`)
+        if !slug(&self.id) || self.id == "new" {
             return Err("id");
         }
         if !self.path.is_empty() {

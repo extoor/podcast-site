@@ -253,7 +253,7 @@ const ACCOUNT_JS: &str = r#"(function(){
 var T=__TEXT__,d=document,el=d.getElementById("acct");if(!el||!window.fetch)return;
 var me=null,menu=null;
 function paused(){return!!d.querySelector(".tp-overlay:not([hidden])")||d.documentElement.hasAttribute("data-tp-detached")}
-function google(){location.href="/auth/google?return="+encodeURIComponent(location.pathname+location.search)}
+function google(){location.href="/auth/google"}
 function b64(b){var s="",a=new Uint8Array(b);for(var i=0;i<a.length;i++)s+=String.fromCharCode(a[i]);
 return btoa(s).replace(/\+/g,"-").replace(/\//g,"_").replace(/=+$/,"")}
 function unb64(s){var r=atob(s.replace(/-/g,"+").replace(/_/g,"/")),a=new Uint8Array(r.length);
@@ -1180,8 +1180,8 @@ impl Layout {
     }
 
     /// A whole page of section `sec`. Its URL is the same in every language: the language
-    /// switcher sets the language cookie and loads it again (`?lang=` without scripts:
-    /// the web server sets the cookie and comes back to the URL without it).
+    /// switcher sets the language cookie and loads it again (`/lang/<code>` without
+    /// scripts: the web server sets the cookie and comes back to the page it came from).
     fn page(&self, lang: &Lang, sec: Sec, title: &str, body: &str) -> String {
         // the account buttons (drawn by `account_script` when sign-in is there), languages
         let mut switch = String::from(
@@ -1200,7 +1200,7 @@ impl Layout {
             } else {
                 let _ = write!(
                     switch,
-                    r#"<a href="?lang={}" hreflang="{}" lang="{}">{}</a>"#,
+                    r#"<a href="/lang/{}" hreflang="{}" lang="{}">{}</a>"#,
                     l.code, l.code, l.code, l.label
                 );
             }
@@ -1596,7 +1596,7 @@ mod tests {
         }
         // the language switcher stays on the same URL: only the cookie changes
         let page = layout.local_page(&LANGS[2], local).unwrap();
-        assert!(page.contains(r#"href="?lang=uk""#) && page.contains(r#"href="?lang=en""#));
+        assert!(page.contains(r#"href="/lang/uk""#) && page.contains(r#"href="/lang/en""#));
     }
 
     #[test]
@@ -1651,10 +1651,10 @@ mod tests {
         })
         .unwrap()
         .page(&LANGS[2], MP3, "t", "<!--nav-->");
-        // one URL for every language: the switcher sets the cookie (`?lang=` without JS)
+        // one URL for every language: the switcher sets the cookie (`/lang/<code>` without JS)
         assert!(page.contains(r#"me="ru""#));
         assert!(page.contains("document.cookie=k+"));
-        assert!(page.contains(r#"<a href="?lang=en" hreflang="en" lang="en">"#));
+        assert!(page.contains(r#"<a href="/lang/en" hreflang="en" lang="en">"#));
         assert!(!page.contains("/ru/") && !page.contains("/ua/"));
         assert!(!page.contains(r#"rel="alternate""#));
     }

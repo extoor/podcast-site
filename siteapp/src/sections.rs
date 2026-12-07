@@ -5,22 +5,19 @@
 
 use crate::routes::{AdminPage, App, admin_session, message, see_other};
 use crate::ui::{self, Tab, Text, esc};
-use axum::extract::{Form, Query, State as Shared};
+use axum::extract::{Form, Path, State as Shared};
 use axum::http::{HeaderMap, HeaderValue, StatusCode};
 use axum::response::Response;
 use podscan::catalog::{Access, KINDS, LIBRARIES, SectionDef, check_sections};
 use serde::Deserialize;
 use std::sync::Arc;
 
-#[derive(Deserialize)]
-pub struct SecQuery {
-    /// The selected section.
-    s: Option<String>,
-    /// A new section's form.
-    new: Option<u8>,
-    lang: Option<String>,
-    /// After a form: how it went.
-    m: Option<String>,
+/// The form `/admin/sections/new` shows: a new section's (no section's id is `new`).
+pub const NEW: &str = "new";
+
+/// The address of a section's form.
+fn form_url(id: &str) -> String {
+    format!("/admin/sections/{}", crate::auth::encode(id))
 }
 
 /// Whether a visitor sees a section (its pages, its place in the switcher, its files):
@@ -69,21 +66,21 @@ fn error_text(t: &Text, code: &str) -> String {
 pub async fn page(
     Shared(app): Shared<Arc<App>>,
     headers: HeaderMap,
-    Query(q): Query<SecQuery>,
+    id: Option<Path<String>>,
 ) -> Response {
-    let here = match (&q.s, q.new) {
-        (_, Some(_)) => "/admin/sections?new=1".to_owned(),
-        (Some(id), _) => format!("/admin/sections?s={}", crate::auth::encode(id)),
-        _ => "/admin/sections".to_owned(),
+    // the section picked (its id in the path, `new`: a new one's form), the note after a form
+    let picked = id.map(|Path(id)| id);
+    let fresh = picked.as_deref() == Some(NEW);
+    let m = crate::routes::flash(&headers);
+    let here = match &picked {
+        Some(id) => form_url(id),
+        None => "/admin/sections".to_owned(),
     };
     let (auth, s) = match admin_session(&app, &headers, &here) {
         Ok(v) => v,
         Err(r) => return r,
     };
-    let (t, cookie) = ui::language(&headers, q.lang.as_deref());
-    if let Some(c) = cookie {
-        return see_other(&here, &[c]);
-    }
+    let (t, _) = ui::language(&headers, None);
     let defs = match auth.db.sections() {
         Ok(d) => d,
         Err(e) => {
@@ -97,15 +94,15 @@ pub async fn page(
             );
         }
     };
-    let (draft, new) = match (q.new, &q.s) {
-        (Some(_), _) => (blank(), true),
+    let (draft, new) = match (fresh, &picked) {
+        (true, _) => (blank(), true),
         (_, Some(id)) => match defs.iter().find(|d| &d.id == id) {
             Some(d) => (d.clone(), false),
             None => (defs[0].clone(), false),
         },
         _ => (defs[0].clone(), false),
     };
-    let note = match q.m.as_deref() {
+    let note = match m.as_deref() {
         Some("saved") => format!(r#"<p class="ok msg">{}</p>"#, esc(t.s.saved)),
         Some("deleted") => format!(r#"<p class="ok msg">{}</p>"#, esc(t.s.deleted)),
         Some("rescan") => format!(r#"<p class="ok msg">{}</p>"#, esc(t.s.rescan_started)),
@@ -152,15 +149,15 @@ fn render(
             r#"<span class="mark ok">●</span>"#
         };
         list.push_str(&format!(
-            r#"<a class="row{}" href="/admin/sections?s={}"><span>· {}<span class="path">/{}</span></span>{mark}</a>"#,
+            r#"<a class="row{}" href="{}"><span>· {}<span class="path">/{}</span></span>{mark}</a>"#,
             if sel { " sel" } else { "" },
-            crate::auth::encode(&d.id),
+            esc(&form_url(&d.id)),
             esc(&d.label),
             esc(&d.path),
         ));
     }
     list.push_str(&format!(
-        r#"<a class="row{}" href="/admin/sections?new=1" data-key="n"><span>{}</span></a>"#,
+        r#"<a class="row{}" href="/admin/sections/new" data-key="n"><span>{}</span></a>"#,
         if new { " sel" } else { "" },
         esc(st.new)
     ));
@@ -629,11 +626,7 @@ pub async fn save(
     let new = orig.is_empty();
     let error = |code: &str, draft: &SectionDef, defs: &[SectionDef]| {
         let note = format!(r#"<p class="bad msg">{}</p>"#, esc(&error_text(t, code)));
-        let here = if new {
-            "/admin/sections?new=1".to_owned()
-        } else {
-            format!("/admin/sections?s={}", crate::auth::encode(&orig))
-        };
+        let here = form_url(if new { NEW } else { &orig });
         render(
             &app,
             t,
@@ -729,13 +722,7 @@ pub async fn save(
             t.db_error,
         );
     }
-    see_other(
-        &format!(
-            "/admin/sections?s={}&m=saved",
-            crate::auth::encode(&draft.id)
-        ),
-        &[],
-    )
+    crate::routes::back(&form_url(&draft.id), "saved")
 }
 
 #[derive(Deserialize)]
@@ -781,10 +768,7 @@ pub async fn move_one(
             }
         }
     }
-    see_other(
-        &format!("/admin/sections?s={}", crate::auth::encode(&f.id)),
-        &[],
-    )
+    see_other(&form_url(&f.id), &[])
 }
 
 #[derive(Deserialize)]
@@ -817,7 +801,7 @@ pub async fn delete(
     let left: Vec<SectionDef> = defs.iter().filter(|d| d.id != f.id).cloned().collect();
     if let Err((_, code)) = check_sections(&left) {
         let note = format!(r#"<p class="bad msg">{}</p>"#, esc(&error_text(t, code)));
-        let here = format!("/admin/sections?s={}", crate::auth::encode(&f.id));
+        let here = form_url(&f.id);
         return render(
             &app,
             t,
@@ -839,7 +823,7 @@ pub async fn delete(
             t.db_error,
         );
     }
-    see_other("/admin/sections?m=deleted", &[])
+    crate::routes::back("/admin/sections", "deleted")
 }
 
 #[derive(Deserialize)]
@@ -861,7 +845,7 @@ pub async fn rescan(
         .scanning = true;
     app.rescan.notify_one();
     let _: Option<HeaderValue> = None;
-    see_other("/admin/sections?m=rescan", &[])
+    crate::routes::back("/admin/sections", "rescan")
 }
 
 /// Settings key: the added libraries a section has been made for already (a JSON list):

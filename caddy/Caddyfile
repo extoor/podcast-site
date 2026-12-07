@@ -298,30 +298,26 @@
 	redir @old_uk /{re.old_uk.1}
 	redir @old_ru /{re.old_ru.1}
 
-	# ?lang=en|uk|ru (the switcher without scripts): the cookie, then the same URL without
-	# the query. Not for the application's own pages: they take ?lang= themselves. The
-	# cookie's value is fixed per matcher, the query never goes into it.
-	@set_en {
-		query lang=en
-		path_regexp set_en ^((?:/[A-Za-z0-9._~-]+)*/?)$
-		not path /auth/* /admin /admin/* /account /account/*
+	# /lang/en|uk|ru (the switcher without scripts; no URL of the site has a query): the
+	# cookie, then back. /lang/<code>/<page> (the application's pages) to that page;
+	# /lang/<code> (the site's pages: one file for every page) to the page it was clicked
+	# on, by the Referer (only its path, of plain segments: never off the site), else the
+	# root. The cookie's value is the code the matcher took (en, uk or ru, nothing else).
+	@lang_to path_regexp lang_to ^/lang/(en|uk|ru)((?:/[A-Za-z0-9._~-]+)+/?)$
+	@lang_back {
+		path_regexp lang_back ^/lang/(en|uk|ru)/?$
+		header_regexp lang_from Referer ^https?://[^/?#]+(/(?:[A-Za-z0-9._~-]+/?)*)$
 	}
-	@set_uk {
-		query lang=uk
-		path_regexp set_uk ^((?:/[A-Za-z0-9._~-]+)*/?)$
-		not path /auth/* /admin /admin/* /account /account/*
+	@lang_root {
+		path_regexp lang_root ^/lang/(en|uk|ru)/?$
+		not header_regexp Referer ^https?://[^/?#]+/(?:[A-Za-z0-9._~-]+/?)*$
 	}
-	@set_ru {
-		query lang=ru
-		path_regexp set_ru ^((?:/[A-Za-z0-9._~-]+)*/?)$
-		not path /auth/* /admin /admin/* /account /account/*
-	}
-	header @set_en Set-Cookie "lang=en; Path=/; Max-Age=31536000; SameSite=Lax"
-	header @set_uk Set-Cookie "lang=uk; Path=/; Max-Age=31536000; SameSite=Lax"
-	header @set_ru Set-Cookie "lang=ru; Path=/; Max-Age=31536000; SameSite=Lax"
-	redir @set_en {re.set_en.1}
-	redir @set_uk {re.set_uk.1}
-	redir @set_ru {re.set_ru.1}
+	header @lang_to Set-Cookie "lang={re.lang_to.1}; Path=/; Max-Age=31536000; SameSite=Lax"
+	header @lang_back Set-Cookie "lang={re.lang_back.1}; Path=/; Max-Age=31536000; SameSite=Lax"
+	header @lang_root Set-Cookie "lang={re.lang_root.1}; Path=/; Max-Age=31536000; SameSite=Lax"
+	redir @lang_to {re.lang_to.2}
+	redir @lang_back {re.lang_from.1}
+	redir @lang_root /
 }
 
 # A page (a folder's index.html) from the folder of the visitor's language (see

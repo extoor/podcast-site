@@ -64,7 +64,7 @@ The web and Gopher use the same paths:
 | `/trackers/…` | the same for tracker modules (MOD, XM, S3M, IT): a section of its own, switched under the banner (`MP3 \| TRACKER \| ZX \| LOCAL`) | the same, a link in the root menu |
 | `/zx/…` | the same for ZX Spectrum (AY) music (PT3, TurboSound too, PT2, PT1, STC and its ST3 compilation, STP, SQT, ASC) TurboFM music (TFC: two YM2203) and the SAM Coupé's E-Tracker music (SAA: the SAA1099) | the same |
 | `/local/` | a folder of the visitor's own computer, played in the browser (nothing is uploaded; Chrome and Edge remember it): [web/localfiles](web/localfiles/) | — |
-| `?lang=en`, `uk`, `ru` | the language: every page has one URL in all three, shown in the language chosen with the switcher in its corner (kept in a cookie), else in the browser's, else in English; the old `/ru/…` and `/ua/…` lead to the same page | — |
+| `/lang/en`, `uk`, `ru` | the language: every page has one URL in all three, shown in the language chosen with the switcher in its corner (kept in a cookie), else in the browser's, else in English (the switcher without scripts: `/lang/<code>` keeps it and comes back to the page; no URL of the site has a query); the old `/ru/…` and `/ua/…` lead to the same page | — |
 | `/playlists/…` | M3U8, downloaded as a file | M3U8 (type 9) |
 | `/media/<path>` | MP3 and modules (only `*.mp3`, `*.mod`, `*.xm`, `*.s3m`, `*.it`, `*.pt3`) | the same (type 9) |
 | `/modules/<path>` | the same from the second library, the tracker modules (`--modules`, default `/media/trackers`) | the same (type 9) |

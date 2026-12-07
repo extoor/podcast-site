@@ -127,7 +127,7 @@ authenticatorSelection:{residentKey:'required',requireResidentKey:true,userVerif
 attestation:'none',timeout:120000}})}).then(function(c){var r=c.response;
 return post('/auth/passkey/register',{csrf:csrf,id:b64(c.rawId),clientDataJSON:b64(r.clientDataJSON),
 authenticatorData:b64(r.getAuthenticatorData()),publicKey:b64(r.getPublicKey()),alg:r.getPublicKeyAlgorithm()})})
-.then(function(){location.href='/account?m=pk-added'},function(e){add.disabled=false;
+.then(function(){location.href='/account'},function(e){add.disabled=false;
 if(e&&(e.name=='NotAllowedError'||e.name=='AbortError'))return;
 fail(e&&e.name=='InvalidStateError'?add.getAttribute('data-exists'):e&&e.name&&e.name!='Error'?add.getAttribute('data-failed')+' ('+e.name+')':e&&e.message||add.getAttribute('data-failed'))})})}
 function fail(t){var show=function(){TextPlayer.message({title:add.getAttribute('data-title'),text:t,ok:'OK'})},
@@ -273,7 +273,6 @@ impl Page<'_> {
                 }
             })
             .collect();
-        let sep = if self.here.contains('?') { '&' } else { '?' };
         let langs: String = TEXTS
             .iter()
             .map(|l| {
@@ -283,10 +282,12 @@ impl Page<'_> {
                         l.label
                     )
                 } else {
+                    // the web server keeps the language in the cookie and comes back
+                    // to this page (`/lang/<code><page>`: no query in any URL)
                     format!(
-                        r#"<a href="{}{sep}lang={}" hreflang="{}" lang="{}">{}</a>"#,
-                        esc(self.here),
+                        r#"<a href="/lang/{}{}" hreflang="{}" lang="{}">{}</a>"#,
                         l.code,
+                        esc(self.here),
                         l.code,
                         l.code,
                         l.label
@@ -1264,8 +1265,9 @@ pub const TEXTS: [Text; 3] = [
 /// The cookie the site keeps the visitor's language in (the site's switcher sets it too).
 pub const LANG_COOKIE: &str = "lang";
 
-/// The language of a page: `?lang=` (then also the cookie to keep it, for the site as well),
-/// else the `lang` cookie, else the site's main one (English).
+/// The language of a page: `asked` (a passkey request's own; then also the cookie to keep
+/// it, for the site as well), else the `lang` cookie, else the site's main one (English).
+/// Links pick it through the web server (`/lang/<code><page>`), which sets the cookie.
 pub fn language(
     headers: &axum::http::HeaderMap,
     asked: Option<&str>,
@@ -1452,7 +1454,7 @@ mod tests {
             tab: Some(Tab::Log),
             admin: true,
             user: None,
-            here: "/admin/log?e=3",
+            here: "/admin/log/3",
             single: false,
             body: "<p>b</p>",
             keys: &[("Q", "сайт", "/"), ("B", "x", "press:b")],
@@ -1460,9 +1462,7 @@ mod tests {
         .render();
         assert!(p.contains("<title>&lt;T&gt; · Quasar Radio</title>") && p.contains("<p>b</p>"));
         assert!(!p.contains("<script>"), "no inline scripts");
-        assert!(
-            p.contains(r#"<html lang="ru">"#) && p.contains(r#"href="/admin/log?e=3&lang=en""#)
-        );
+        assert!(p.contains(r#"<html lang="ru">"#) && p.contains(r#"href="/lang/en/admin/log/3""#));
         assert!(p.contains(r#"<a data-menu="2" href="/admin/log" class="cur""#));
         assert!(
             p.contains(r#"<a class="back" href="/"><span class="num">Q</span>на сайт</a></nav>"#)
