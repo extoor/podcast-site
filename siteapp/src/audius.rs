@@ -290,7 +290,7 @@ impl Audius {
                 path: format!("/playlists/{}/tracks", p.id),
                 query: Vec::new(),
             })),
-            Err(e) => eprintln!("Audius: плейлисты: {e:#}"),
+            Err(e) => qlog::warn!("Audius: плейлисты: {e:#}"),
         }
         let mut results = run(&jobs, |j| self.tracks(&j.path, &j.query));
         // the artists: the first ones of the week's chart, then of the underground one
@@ -333,7 +333,7 @@ impl Audius {
                 }
                 Ok(_) => {}
                 Err(e) => {
-                    eprintln!("Audius: {}: {e:#}", job.title);
+                    qlog::warn!("Audius: {}: {e:#}", job.title);
                     failed += 1;
                 }
             }
@@ -341,7 +341,7 @@ impl Audius {
         if out.is_empty() && failed > 0 {
             bail!("Audius не ответил");
         }
-        println!(
+        qlog::info!(
             "скан {LIBRARY}: подборок {}, треков {} за {:.1} с",
             out.len(),
             out.iter().map(|f| f.episodes.len()).sum::<usize>(),
@@ -460,7 +460,7 @@ impl Audius {
             }
             Ok(Err(e)) => {
                 if e.downcast_ref::<Gone>().is_none() {
-                    eprintln!("Audius: картинка: {e:#}");
+                    qlog::error!("Audius: картинка: {e:#}");
                 }
                 crate::routes::error_page(StatusCode::NOT_FOUND)
             }
@@ -658,7 +658,7 @@ impl Audius {
                 return crate::routes::error_page(StatusCode::NOT_FOUND);
             }
             // the node did not answer: the stream tries again (another node may)
-            Ok(Err(e)) => eprintln!("Audius: трек {id}: {e:#}"),
+            Ok(Err(e)) => qlog::error!("Audius: трек {id}: {e:#}"),
             Err(_) => {}
         }
         self.stream(id, range, head).await
@@ -733,7 +733,7 @@ impl Audius {
             Ok(Ok(h)) => h,
             Ok(Err(e)) => {
                 let gone = e.downcast_ref::<Gone>().is_some();
-                eprintln!(
+                qlog::warn!(
                     "Audius: трек {}: {e:#}",
                     if gone {
                         "нет"
@@ -755,7 +755,7 @@ impl Audius {
             416 => StatusCode::RANGE_NOT_SATISFIABLE,
             404 | 410 => return crate::routes::error_page(StatusCode::NOT_FOUND),
             s => {
-                eprintln!("Audius: поток: ответ {s}");
+                qlog::error!("Audius: поток: ответ {s}");
                 return crate::routes::error_page(StatusCode::BAD_GATEWAY);
             }
         };

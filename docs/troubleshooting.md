@@ -42,6 +42,16 @@ kubectl -n podcasts create job --from=cronjob/podcast-site-generator podcast-sit
 kubectl -n podcasts logs -f job/podcast-site-build-now
 ```
 
+Every line of the generator, the application and gopherd is the time in UTC, a sign and the message (in Russian):
+`·` — news, `!` — a warning (the build goes on), `✗` — an error. In colour; `NO_COLOR=1` in the container's
+environment turns the colours off.
+
+```text
+2026-12-07 21:15:03  ·  скан media: /media
+2026-12-07 21:15:04  !  media/KissFM: пропущено не-аудио: 1
+2026-12-07 21:15:19  ✗  Audius: тренды: таймаут
+```
+
 The log ends with `Готово: … страниц HTML …`. The version of the built site is at the bottom of
 every page (`rev <commit>`) and in the Gopher root menu (`Версия:`): an old commit there means
 the image wasn't updated (`rollout restart` and a rebuild, see "Updates" in [deploy.md](deploy.md)).

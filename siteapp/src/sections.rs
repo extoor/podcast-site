@@ -84,7 +84,7 @@ pub async fn page(
     let defs = match auth.db.sections() {
         Ok(d) => d,
         Err(e) => {
-            eprintln!("разделы: {e:#}");
+            qlog::error!("разделы: {e:#}");
             return message(
                 &app,
                 t,
@@ -588,7 +588,7 @@ fn admin_form(
 fn store(app: &App, auth: &crate::auth::Auth, defs: &[SectionDef]) -> Result<(), ()> {
     auth.db
         .set_sections(defs)
-        .map_err(|e| eprintln!("разделы: {e:#}"))?;
+        .map_err(|e| qlog::error!("разделы: {e:#}"))?;
     app.resplit.notify_one();
     Ok(())
 }
@@ -902,13 +902,13 @@ pub fn auto_sections(
         next.push(def);
         match check_sections(&next) {
             Ok(()) => {
-                println!(
+                qlog::info!(
                     "Медиатека {id}: новый раздел /{id}/, закрыт — отметьте пользователей в админке"
                 );
                 out = next;
             }
             Err((_, e)) => {
-                eprintln!("медиатека {id}: раздел не создан ({e}), заведите его в админке")
+                qlog::warn!("медиатека {id}: раздел не создан ({e}), заведите его в админке")
             }
         }
     }
@@ -937,7 +937,7 @@ pub fn add_library_sections(
     if let Some(new) = &new
         && let Err(e) = auth.db.set_sections(new)
     {
-        eprintln!("разделы медиатек: {e:#}");
+        qlog::error!("разделы медиатек: {e:#}");
         return defs;
     }
     let all: Vec<String> = done.into_iter().chain(handled).collect();
@@ -945,7 +945,7 @@ pub fn add_library_sections(
         .map_err(anyhow::Error::from)
         .and_then(|v| auth.db.set_setting(AUTO_KEY, Some(&v)))
     {
-        eprintln!("разделы медиатек: {e:#}");
+        qlog::error!("разделы медиатек: {e:#}");
     }
     new.unwrap_or(defs)
 }

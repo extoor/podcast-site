@@ -119,7 +119,7 @@ async fn main() -> Result<()> {
     let listener = TcpListener::bind(&listen)
         .await
         .with_context(|| format!("не удалось слушать {listen}"))?;
-    eprintln!(
+    qlog::info!(
         "gopherd слушает {listen}: меню {}, плейлисты {}, медиа {}, модули {}, ZX {}",
         cfg.menus.display(),
         cfg.playlists.display(),
@@ -132,7 +132,7 @@ async fn main() -> Result<()> {
             .map_or_else(|| "нет".to_owned(), |m| m.display().to_string())
     );
     server::serve(listener, Arc::new(cfg), shutdown_signal()).await;
-    eprintln!("gopherd остановлен");
+    qlog::info!("gopherd остановлен");
     Ok(())
 }
 

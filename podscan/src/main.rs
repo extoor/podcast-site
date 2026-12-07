@@ -57,7 +57,7 @@ fn parse_args() -> Result<Option<Options>> {
         libraries = build::libraries_from_env()?;
     }
     let base_url = base_url.unwrap_or_else(|| {
-        eprintln!("предупреждение: --base-url не задан, используется http://localhost:8080");
+        qlog::warn!("--base-url не задан, используется http://localhost:8080");
         "http://localhost:8080".to_owned()
     });
     Ok(Some(Options {
@@ -77,6 +77,6 @@ fn main() -> Result<()> {
         return Ok(());
     };
     let catalog = build::run(&o)?;
-    println!("Готово: {} → {}", build::summary(&catalog), o.out.display());
+    qlog::info!("Готово: {} → {}", build::summary(&catalog), o.out.display());
     Ok(())
 }

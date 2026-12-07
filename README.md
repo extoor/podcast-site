@@ -44,6 +44,7 @@ never per request; the servers only read files.
 | [`sitegen`](sitegen/) | Builds the Gopher menus and the HTML pages from `catalog.json`. |
 | [`siteapp`](siteapp/) | The site as an application (axum): builds the site as `sitegen --scan` does, again on a schedule and on SIGHUP, and writes the pages to the site volume, which nginx serves as files (ETag, gzip); nginx hands it sign-in and the admin pages (`PAGES=app`). The base of the dynamic site. |
 | [`gopherd`](gopherd/) | Read-only Gopher server (Rust, tokio). |
+| [`qlog`](qlog/) | Log lines of the programs above: UTC time, a sign (`·` news, `!` warning, `✗` error), the message; in colour, `NO_COLOR` turns it off. |
 | [`nginx`](nginx/) | Web server config (nginx): pages, playlists, audio with Range requests (seeking), headers, limits. |
 | [`caddy/Caddyfile`](caddy/Caddyfile) | The same on Caddy, as it was on 07.12.2026: no longer maintained or built, kept for a possible return. |
 | [`web/textplayer`](web/textplayer/) | The DOS-style audio player; a standalone module with no dependencies, usable in other projects. |

@@ -76,7 +76,7 @@ pub fn scan_folders(o: &Options) -> Result<Vec<Folder>> {
                 albums: false,
             });
         } else {
-            eprintln!("медиатеки {what} {} нет, пропущено", dir.display());
+            qlog::warn!("медиатеки {what} {} нет, пропущено", dir.display());
         }
     }
     let prefixes: Vec<String> = o
@@ -93,7 +93,7 @@ pub fn scan_folders(o: &Options) -> Result<Vec<Folder>> {
                 albums: true,
             });
         } else {
-            eprintln!("медиатеки {id} {} нет, пропущено", dir.display());
+            qlog::warn!("медиатеки {id} {} нет, пропущено", dir.display());
         }
     }
     // the files read last time, as they were: only new and changed ones are read now
@@ -107,7 +107,7 @@ pub fn scan_folders(o: &Options) -> Result<Vec<Folder>> {
     let cache = scan::Cache::load(&path, &stamp);
     let had = cache.len();
     let (folders, cache, read) = scan::scan_cached(&roots, &o.base_url, &rules, cache)?;
-    eprintln!(
+    qlog::info!(
         "файлов: {}, прочитано {read} (в кэше было {had})",
         cache.len()
     );
@@ -116,7 +116,7 @@ pub fn scan_folders(o: &Options) -> Result<Vec<Folder>> {
         .and_then(|()| cache.save(&path))
     {
         // not fatal: the next scan reads everything again
-        eprintln!("кэш скана не записан: {e:#}");
+        qlog::warn!("кэш скана не записан: {e:#}");
     }
     Ok(folders)
 }
@@ -369,7 +369,7 @@ fn remove_gone_sections(dir: &Path, paths: &[&str]) -> Result<()> {
         {
             fs::remove_dir_all(entry.path())
                 .with_context(|| format!("не удалось удалить {}", entry.path().display()))?;
-            eprintln!("удалены плейлисты раздела, которого нет: {name}/");
+            qlog::info!("удалены плейлисты раздела, которого нет: {name}/");
         }
     }
     Ok(())
@@ -432,7 +432,7 @@ fn remove_stale(dir: &Path, keep: &HashSet<String>) -> Result<()> {
         if playlist && !keep.contains(name) {
             fs::remove_file(entry.path())
                 .with_context(|| format!("не удалось удалить {}", entry.path().display()))?;
-            eprintln!("удалён устаревший плейлист: {name}");
+            qlog::info!("удалён устаревший плейлист: {name}");
         }
     }
     Ok(())

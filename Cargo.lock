@@ -447,6 +447,7 @@ name = "gopherd"
 version = "0.1.0"
 dependencies = [
  "anyhow",
+ "qlog",
  "tokio",
 ]
 
@@ -839,6 +840,7 @@ dependencies = [
  "audiocore",
  "flate2",
  "id3",
+ "qlog",
  "serde",
  "serde_json",
  "toml",
@@ -868,6 +870,10 @@ checksum = "985e7ec9bb745e6ce6535b544d84d6cd6f7ad8bd711c398938ae983b91a766d9"
 dependencies = [
  "unicode-ident",
 ]
+
+[[package]]
+name = "qlog"
+version = "0.1.0"
 
 [[package]]
 name = "quote"
@@ -1101,6 +1107,7 @@ dependencies = [
  "futures-core",
  "getrandom 0.3.4",
  "podscan",
+ "qlog",
  "rusqlite",
  "serde",
  "serde_json",
@@ -1117,6 +1124,7 @@ dependencies = [
  "anyhow",
  "flate2",
  "podscan",
+ "qlog",
  "serde_json",
 ]
 

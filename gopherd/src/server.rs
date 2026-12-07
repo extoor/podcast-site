@@ -118,14 +118,14 @@ pub async fn serve(listener: TcpListener, cfg: Arc<Config>, shutdown: impl Futur
                 Ok(a) => a,
                 Err(e) => {
                     // e.g. too many open files: back off instead of spinning
-                    eprintln!("ошибка accept: {e}");
+                    qlog::error!("ошибка accept: {e}");
                     tokio::time::sleep(Duration::from_millis(100)).await;
                     continue;
                 }
             },
         };
         let Ok(permit) = Arc::clone(&slots).try_acquire_owned() else {
-            eprintln!("{peer} отклонено: лимит соединений");
+            qlog::warn!("{peer} отклонено: лимит соединений");
             // If even the reject slots are taken, the connection is just dropped.
             if let Ok(permit) = Arc::clone(&reject_slots).try_acquire_owned() {
                 tokio::spawn(async move {
@@ -148,11 +148,11 @@ async fn handle(mut stream: TcpStream, cfg: &Config, peer: std::net::SocketAddr)
         Ok(Ok(Some(line))) => line,
         Ok(Ok(None)) => return, // closed without a request
         Ok(Err(e)) => {
-            eprintln!("{peer} ошибка чтения: {e}");
+            qlog::warn!("{peer} ошибка чтения: {e}");
             return;
         }
         Err(_) => {
-            eprintln!("{peer} таймаут запроса");
+            qlog::warn!("{peer} таймаут запроса");
             return;
         }
     };
@@ -177,8 +177,8 @@ async fn handle(mut stream: TcpStream, cfg: &Config, peer: std::net::SocketAddr)
     };
     match result {
         Ok(_) if probe && !cfg.log_probes => {}
-        Ok(bytes) => eprintln!("{peer} {shown:?} {bytes}"),
-        Err(e) => eprintln!("{peer} {shown:?} прервано: {e}"),
+        Ok(bytes) => qlog::info!("{peer} {shown:?} {bytes}"),
+        Err(e) => qlog::warn!("{peer} {shown:?} прервано: {e}"),
     }
     let _ = timeout(cfg.io_timeout, stream.shutdown()).await;
 }

@@ -18,3 +18,5 @@ audiocore = { path = "../audiocore" }
 # tracker modules: the player engine's data model (title, length), only the importers
 xmrs = { version = "0.15.2", default-features = false, features = ["std", "import_mod", "import_xm", "import_s3m", "import_it"] }
 toml = { version = "1.2.3", default-features = false, features = ["parse", "serde"] }
+# log lines: UTC time, a sign, the message
+qlog = { path = "../qlog" }

@@ -159,7 +159,7 @@ pub fn scan_cached(
     };
     for root in roots {
         let started = std::time::Instant::now();
-        eprintln!("скан {}: {}", root.prefix, root.dir.display());
+        qlog::info!("скан {}: {}", root.prefix, root.dir.display());
         set_progress(|p| {
             *p = Progress {
                 library: root.prefix.to_owned(),
@@ -177,7 +177,7 @@ pub fn scan_cached(
         let p = progress();
         set_progress(|p| *p = Progress::default());
         done?;
-        eprintln!(
+        qlog::info!(
             "скан {}: файлов {}, прочитано {} за {:.1} с",
             root.prefix,
             p.files,
@@ -1063,7 +1063,7 @@ fn stem(name: &str) -> &str {
 }
 
 fn warn(msg: &str) {
-    eprintln!("предупреждение: {msg}");
+    qlog::warn!("{msg}");
 }
 
 #[cfg(test)]

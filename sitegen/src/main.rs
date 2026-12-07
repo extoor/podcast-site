@@ -17,7 +17,7 @@ fn main() -> Result<()> {
     };
     let built = site::build(&s)?;
     site::write(&s, &built)?;
-    println!(
+    qlog::info!(
         "Готово: меню Gopher {} → {} (сервер в меню: {}:{}), страниц HTML {} → {}",
         built.menus.len(),
         s.build.join("gopher").display(),
