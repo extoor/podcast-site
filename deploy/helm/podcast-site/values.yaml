@@ -189,7 +189,9 @@ media:
     driver: rclone.csi.veloxpack.io
     volumeHandle: podcast-site-media
     # the remote (a section of configData) and the path in it: both required, set them in
-    # your own values (e.g. remote: <remote>, remotePath: <path/to/podcasts>)
+    # your own values (e.g. remote: <remote>, remotePath: <path/to/podcasts>); any other
+    # attribute goes to the driver as it is (e.g. mount_type: mount2). A PV's attributes
+    # can't change: a change needs the PVC and the PV deleted and made again
     volumeAttributes:
       remote: ""
       remotePath: ""

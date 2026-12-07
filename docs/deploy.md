@@ -53,6 +53,12 @@ The Helm chart `deploy/helm/podcast-site` deploys everything:
   the read buffer is cut to `buffer-size=1M` per open file (rclone's default is 16M; all
   mounts of a node share one rclone process in the driver, so large buffers add up —
   override it in `mountOptions`);
+  `volumeAttributes` go to the driver as they are: besides `remote` and `remotePath` its own,
+  e.g. `mount_type: mount2` (the driver's mount method; its node pod's log then says
+  `Using mount method: mount2`). A PersistentVolume's attributes can't be changed: to
+  change them delete the claim and the volume (the files stay where they are) and sync
+  again, with Argo CD's automated sync off meanwhile (or selfHeal puts the old ones back)
+  and on again afterwards;
 - the tracker modules (MOD, XM, S3M, IT) can come from a second library, laid out the same
   way (a folder each, e.g. by artist): `modules.enabled: true` mounts it read-only at
   `/modules` in every pod (`<remote>:<path>` of its own, the same Secret as `media`); the
