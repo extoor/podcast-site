@@ -4,9 +4,36 @@
 
 Small helper scripts for the project. They are not part of the site build.
 
+## player-test.mjs: a test page of the player
+
+For development only. Serves a page with every file of a folder: the ones the player
+plays are links, played through the engine as on the site; the rest are listed greyed.
+It builds audiocore for wasm32 first and serves `web/textplayer` as it is, so a change
+to the player or the engine shows after a restart and a reload. Range requests work
+(seeking).
+
+```sh
+node utils/player-test.mjs                      # build/test-media, port 8088
+node utils/player-test.mjs path/to/folder --port 8090
+```
+
+Open `http://localhost:8088/`; in VS Code (Remote-SSH, the dev container) the port is
+forwarded to the Mac by itself (the Ports tab). The engine needs a secure context:
+`localhost` is one, a plain `http://<host>:8088` is not, and there the player falls
+back to `<audio>`.
+
+MIDI needs SoundFonts: put `.sf2` files into `build/soundfonts/` (not in git), the page
+offers each one in the player's options. The two the site uses: GeneralUser GS
+(github.com/mrbumpy409/GeneralUser-GS, `GeneralUser-GS.sf2`) and FluidR3_GM (in
+`fluid-soundfont_3.1.orig.tar.gz` from Debian's pool, `pool/main/f/fluid-soundfont/`);
+both are also assets of the release
+[`soundfonts-1`](https://github.com/extoor/podcast-site/releases/tag/soundfonts-1). For the
+dev site (nginx serves `build/soundfonts/` under `/soundfonts/`) give them to sitegen:
+`--soundfont GeneralUser-GS.sf2="GeneralUser GS 2.0"`, once per file.
+
 ## banner-svg.py: the site banner as SVG
 
-Draws a banner in the pixel font of the site («COSMIC / RADIO», «TRACKER / MUSIC» and
+Draws a banner in the pixel font of the site («QUASAR / RADIO», «TRACKER / MUSIC» and
 so on) as an SVG image, for the README or anywhere else a picture is needed. It looks
 like the banner on the site: bricks made of `█`, two box-drawing outlines and the
 rainbow gradient.
@@ -14,7 +41,10 @@ rainbow gradient.
 The image is plain vector shapes with no fonts, so it shows the same everywhere,
 GitHub included (an SVG in a README is shown through `<img>`, where fonts don't load).
 The letters come from `sitegen/src/banner.rs`, so after a change to the banner font
-the script draws the new letters.
+the script draws the new letters. The size and place of a brick in its cell come from
+the banner font itself (`sitegen/fonts/dejavu-sans-mono-banner.ttf`, its `█` and line
+metrics), so the gaps between the bricks are those on the site (`--ttf` for another
+font file).
 
 ### Requirements
 
@@ -27,7 +57,7 @@ have it. On Windows, install Python from python.org and run the script as
 Run it from anywhere in the repository; the font file is found relative to the script.
 
 ```sh
-utils/banner-svg.py                                  # COSMIC / RADIO -> banner.svg
+utils/banner-svg.py                                  # QUASAR / RADIO -> banner.svg
 utils/banner-svg.py "TRACKER/MUSIC" -o trackers.svg
 utils/banner-svg.py "ZX/SPECTRUM" -o zx.svg
 utils/banner-svg.py --transparent -o banner-transparent.svg
@@ -36,19 +66,20 @@ utils/banner-svg.py --help
 
 | Argument | Meaning |
 |---|---|
-| `text` | Banner lines separated by `/`, default `COSMIC/RADIO`. Letters are made upper case. |
+| `text` | Banner lines separated by `/`, default `QUASAR/RADIO`. Letters are made upper case. |
 | `-o`, `--output` | Output file, default `banner.svg` in the current directory. |
 | `--font` | The file with the banner glyphs, default `sitegen/src/banner.rs`. |
+| `--ttf` | The banner font, its `█` gives the bricks' size, default `sitegen/fonts/dejavu-sans-mono-banner.ttf`. |
 | `-t`, `--transparent` | Transparent background instead of the black one. |
 
-Only the letters of the banner font are available: `A C D E F I K L M O P R S T U X Z`
+Only the letters of the banner font are available: `A C D E F I K L M O P Q R S T U X Z`
 and the space. For any other character the script stops with an error naming it. To add
 a letter, add its glyph to `glyph()` in `sitegen/src/banner.rs`.
 
 ### In a README
 
 ```html
-<p align="center"><img src="docs/banner.svg" alt="COSMIC RADIO" width="720"></p>
+<p align="center"><img src="docs/banner.svg" alt="QUASAR RADIO" width="720"></p>
 ```
 
 By default the picture has a black background with rounded corners, so it looks the
@@ -97,7 +128,7 @@ utils/player-svg.py --help
 | `input` | The text drawing, default `web/textplayer/player.txt`. All lines the same length. |
 | `-o`, `--output` | Output file, default the input with `.svg`. |
 | `--version` | Version in the title instead of the one in `textplayer.js`; `""` keeps the drawing's top border. |
-| `--palette` | Colours: `window` (the player's grey window, the default), `night` (its night look, opaque: an image has nothing to blur) or `page` (no background; reads on a white page and on a dark one). |
+| `--palette` | Colours: `window` (the player's grey window, the default), `midnight` (its Midnight look, opaque: an image has nothing to blur) or `page` (no background; reads on a white page and on a dark one). |
 | `--no-spectrum` | No analyzer under the progress line. |
 | `--check` | Write nothing; exit 1 if the output file differs from what would be written. |
 

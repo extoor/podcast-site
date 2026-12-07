@@ -15,7 +15,7 @@
 
   // Semantic version of this module, its only copy: the title and TextPlayer.version
   // show it. Bump it with every change and add a CHANGELOG.md entry (CI checks).
-  const VERSION = "0.12.0";
+  const VERSION = "0.19.0";
 
   const DEFAULTS = {
     links: "a[data-tp]",                 // CSS selector or an array of <a> elements
@@ -24,7 +24,8 @@
     item: "li",                          // closest element that gets `playingClass`
     playingClass: "tp-playing",
     width: 70,                           // inner width of the window, in columns
-    bufferTarget: 60,                    // seconds buffered ahead that count as a full "Buf"
+    bufferTarget: 60,                    // seconds buffered ahead that count as a full "Buf" (<audio>)
+    buffering: null,                     // with the engine: a URL of the site's Buffering settings (JSON), else the defaults
     spectrum: true,                      // spectrum analyzer under "Buf" (same-origin audio only)
     spectrumRows: 18,                    // segments per bar (a segment is about a third of a line)
     spectrumCookie: "tp_spectrum",       // cookie that keeps the A key choice (shown / hidden)
@@ -36,7 +37,10 @@
     trackerVisualizerCookie: "tp_visualizer_tracker",
     ayVisualizer: "piano",               // and for AY music
     ayVisualizerCookie: "tp_visualizer_ay",
-    engine: null,                        // { wasm, worklet, silence }: URLs of the WebAssembly engine
+    engine: null,                        // { wasm, worklet, silence, soundfonts }: URLs of the WebAssembly engine;
+                                         // soundfonts: [{ id, name, url }] for MIDI, the visitor picks one
+    soundfont: "",                       // with the engine: the SoundFont MIDI plays on (an id; "" the first)
+    soundfontCookie: "tp_soundfont",
     gapless: true,                       // with the engine: the next track follows without a gap
     gaplessCookie: "tp_gapless",         // cookie that keeps the choice in the options (O key)
     ayMachine: "spectrum128",            // with the engine: AY music (PT3) as on "spectrum128" or "pentagon"
@@ -48,8 +52,10 @@
     artwork: "",                         // image URL for the system's "now playing" (media session)
     fullscreen: true,                    // on a touch screen (phone, tablet): open full screen
     fullscreenCookie: "tp_fullscreen",   // cookie that keeps the choice in the options
-    look: "grey",                        // the window: "grey" or "night" (dark glass, the page blurred behind)
+    look: "grey",                        // the window: "grey" or a dark neon look ("synthwave", "cyberpunk", "acid", "sunset", "midnight", "edge")
     lookCookie: "tp_look",               // cookie that keeps the choice in the options
+    cover: true,                         // with the engine: the file's own picture (ID3, FLAC) beside the analyzer
+    coverCookie: "tp_cover",             // cookie that keeps the choice in the options
   };
 
   // The H key help, in the page's language. Each row: the keys, what they do (wrapped
@@ -126,9 +132,9 @@
       lines: (engine, browser) => [
         `Browser Player ${VERSION}: a text-mode (DOS-style) audio player for web pages, with no dependencies.`,
         engine
-          ? `Engine: audiocore ${engine} (Rust, WebAssembly): MP3 (gapless), FLAC, tracker modules MOD, XM, S3M, IT, ZX Spectrum AY music PT3 (TurboSound too), PT2, STC.`
+          ? `Engine: audiocore ${engine} (Rust, WebAssembly): MP3 (gapless), FLAC, WAV, DSD (DSF, DFF), Ogg Vorbis, AAC (ADTS, M4A), tracker modules MOD, XM, S3M, IT, ZX Spectrum AY music PT3 (TurboSound too), PT2, PT1, STC, ST3, STP, SQT, ASC, TurboFM music TFC (two YM2203), SAM Coupé E-Tracker music (SAA1099), VGM of the OPL chips (OPL3, OPL2, OPL), MIDI on a SoundFont.`
           : `Engine: the browser's own <audio> (${browser}).`,
-        "Inside: nanomp3 (minimp3), xmrs and xmrsplayer, claxon, psg (Ayumi by Peter Sovietov), the PT3 player after Sergey Bulba (Volutar's C version).",
+        "Inside: nanomp3 (minimp3), xmrs and xmrsplayer, claxon, lewton (Vorbis), psg (Ayumi by Peter Sovietov), the PT3 player after Sergey Bulba (Volutar's C version), ymfm by Aaron Giles (the FM chips, BSD-3-Clause), SAASound by Dave Hooper and Simon Owen (the SAA1099, BSD-3-Clause), rustysynth by Nobuaki Tanaka (MIDI). SoundFonts: GeneralUser GS by S. Christian Collins, FluidR3 GM by Frank Wen (MIT).",
         `License: MIT. Source: ${HOME}`,
         "Ctrl+A or a click on the title opens and closes this; Esc closes it.",
       ],
@@ -138,9 +144,9 @@
       lines: (engine, browser) => [
         `Browser Player ${VERSION}: текстовый аудиоплеер в стиле DOS для веб-страниц, без зависимостей.`,
         engine
-          ? `Движок: audiocore ${engine} (Rust, WebAssembly): MP3 (бесшовно), FLAC, трекерные модули MOD, XM, S3M, IT, AY-музыка ZX Spectrum PT3 (в том числе TurboSound), PT2, STC.`
+          ? `Движок: audiocore ${engine} (Rust, WebAssembly): MP3 (бесшовно), FLAC, WAV, DSD (DSF, DFF), Ogg Vorbis, AAC (ADTS, M4A), трекерные модули MOD, XM, S3M, IT, AY-музыка ZX Spectrum PT3 (в том числе TurboSound), PT2, PT1, STC, ST3, STP, SQT, ASC, музыка TurboFM TFC (два YM2203), музыка E-Tracker для SAM Coupé (SAA1099), VGM для чипов OPL (OPL3, OPL2, OPL), MIDI на SoundFont.`
           : `Движок: встроенный <audio> браузера (${browser}).`,
-        "Внутри: nanomp3 (minimp3), xmrs и xmrsplayer, claxon, psg (Ayumi Петра Советова), плеер PT3 по Сергею Бульбе (C-версия Volutar).",
+        "Внутри: nanomp3 (minimp3), xmrs и xmrsplayer, claxon, lewton (Vorbis), psg (Ayumi Петра Советова), плеер PT3 по Сергею Бульбе (C-версия Volutar), ymfm Аарона Джайлса (FM-чипы, BSD-3-Clause), SAASound Дейва Хупера и Саймона Оуэна (SAA1099, BSD-3-Clause), rustysynth Нобуаки Танаки (MIDI). SoundFont: GeneralUser GS С. Кристиана Коллинза, FluidR3 GM Фрэнка Вена (MIT).",
         `Лицензия: MIT. Исходники: ${HOME}`,
         "Ctrl+A или клик по заголовку открывают и закрывают это окно; Esc закрывает.",
       ],
@@ -150,9 +156,9 @@
       lines: (engine, browser) => [
         `Browser Player ${VERSION}: текстовий аудіоплеєр у стилі DOS для вебсторінок, без залежностей.`,
         engine
-          ? `Рушій: audiocore ${engine} (Rust, WebAssembly): MP3 (безшовно), FLAC, трекерні модулі MOD, XM, S3M, IT, AY-музика ZX Spectrum PT3 (зокрема TurboSound), PT2, STC.`
+          ? `Рушій: audiocore ${engine} (Rust, WebAssembly): MP3 (безшовно), FLAC, WAV, DSD (DSF, DFF), Ogg Vorbis, AAC (ADTS, M4A), трекерні модулі MOD, XM, S3M, IT, AY-музика ZX Spectrum PT3 (зокрема TurboSound), PT2, PT1, STC, ST3, STP, SQT, ASC, музика TurboFM TFC (два YM2203), музика E-Tracker для SAM Coupé (SAA1099), VGM для чипів OPL (OPL3, OPL2, OPL), MIDI на SoundFont.`
           : `Рушій: вбудований <audio> браузера (${browser}).`,
-        "Усередині: nanomp3 (minimp3), xmrs і xmrsplayer, claxon, psg (Ayumi Петра Совєтова), плеєр PT3 за Сергієм Бульбою (C-версія Volutar).",
+        "Усередині: nanomp3 (minimp3), xmrs і xmrsplayer, claxon, lewton (Vorbis), psg (Ayumi Петра Совєтова), плеєр PT3 за Сергієм Бульбою (C-версія Volutar), ymfm Аарона Джайлса (FM-чипи, BSD-3-Clause), SAASound Дейва Гупера і Саймона Оуена (SAA1099, BSD-3-Clause), rustysynth Нобуакі Танаки (MIDI). SoundFont: GeneralUser GS С. Крістіана Коллінза, FluidR3 GM Френка Вена (MIT).",
         `Ліцензія: MIT. Сирці: ${HOME}`,
         "Ctrl+A або клік по заголовку відкривають і закривають це вікно; Esc закриває.",
       ],
@@ -201,20 +207,45 @@
   HELP.ua = HELP.uk;                    // the country code is a common mistake for the language
   // The O key options, in the page's language.
   const OPTIONS = {
-    en: { title: "Options", machine: "AY machine", chip: "AY chip", stereo: "AY stereo", gapless: "Gapless playback", spectrum: "Analyzer", mode: "Analyzer mode", theme: "Analyzer theme", fullscreen: "Full screen on open", look: "Window",
+    en: { title: "Options", font: "MIDI SoundFont", machine: "AY machine", chip: "AY chip", stereo: "AY stereo", gapless: "Gapless playback", spectrum: "Analyzer", mode: "Analyzer mode", theme: "Analyzer theme", fullscreen: "Full screen on open", look: "Window", cover: "Cover",
       on: "on", off: "off", shown: "shown", hidden: "hidden", na: "not available",
       keys: "↑↓ select   ←→ Space change   O Esc close" },
-    ru: { title: "Настройки", machine: "Машина для AY", chip: "Чип AY", stereo: "Стерео AY", gapless: "Бесшовное воспроизведение", spectrum: "Анализатор", mode: "Режим анализатора", theme: "Тема анализатора", fullscreen: "Открывать на весь экран", look: "Окно",
+    ru: { title: "Настройки", font: "SoundFont для MIDI", machine: "Машина для AY", chip: "Чип AY", stereo: "Стерео AY", gapless: "Бесшовное воспроизведение", spectrum: "Анализатор", mode: "Режим анализатора", theme: "Тема анализатора", fullscreen: "Открывать на весь экран", look: "Окно", cover: "Обложка",
       on: "вкл", off: "выкл", shown: "показан", hidden: "скрыт", na: "недоступно",
       keys: "↑↓ выбор   ←→ пробел изменить   O Esc закрыть" },
-    uk: { title: "Налаштування", machine: "Машина для AY", chip: "Чип AY", stereo: "Стерео AY", gapless: "Безшовне відтворення", spectrum: "Аналізатор", mode: "Режим аналізатора", theme: "Тема аналізатора", fullscreen: "Відкривати на весь екран", look: "Вікно",
+    uk: { title: "Налаштування", font: "SoundFont для MIDI", machine: "Машина для AY", chip: "Чип AY", stereo: "Стерео AY", gapless: "Безшовне відтворення", spectrum: "Аналізатор", mode: "Режим аналізатора", theme: "Тема аналізатора", fullscreen: "Відкривати на весь екран", look: "Вікно", cover: "Обкладинка",
       on: "увімк", off: "вимк", shown: "показано", hidden: "приховано", na: "недоступно",
       keys: "↑↓ вибір   ←→ пробіл змінити   O Esc закрити" },
   };
   OPTIONS.ua = OPTIONS.uk;
-  // The window's looks, switched in the options: the grey DOS window, or dark glass over
-  // the page (the class sets the colours, see .tp-night in the styles).
-  const LOOKS = [{ id: "grey", name: "Grey" }, { id: "night", name: "Night" }];
+  // The window's looks, switched in the options: the grey DOS window, or dark neon glass
+  // over the page (blurred behind it): a tint over a translucent dark, the frame and the
+  // title bar in the edge's colour (mixed into the dark: opaque, so where the box-drawing
+  // glyphs overlap no darker spots show), a glow around the window (classes .tp-dark and
+  // .tp-look-<id>, their CSS made from this list).
+  const LOOKS = [
+    { id: "grey", name: "Grey" },
+    { id: "synthwave", name: "Synthwave", tint: "linear-gradient(135deg, rgb(255 43 214 / .14), rgb(123 43 255 / .14))",
+      base: "8 0 20", alpha: .54, glow: "rgb(255 43 214 / .45)", edge: "255 43 214", edgeAlpha: .6 },
+    { id: "cyberpunk", name: "Cyberpunk", tint: "linear-gradient(135deg, rgb(0 240 255 / .12), rgb(0 102 255 / .12))",
+      base: "0 6 14", alpha: .56, glow: "rgb(0 240 255 / .45)", edge: "0 240 255", edgeAlpha: .6 },
+    { id: "acid", name: "Acid", tint: "linear-gradient(rgb(57 255 20 / .08), rgb(57 255 20 / .08))",
+      base: "0 10 4", alpha: .58, glow: "rgb(57 255 20 / .4)", edge: "57 255 20", edgeAlpha: .55 },
+    { id: "sunset", name: "Sunset", tint: "linear-gradient(135deg, rgb(255 46 136 / .14), rgb(255 140 40 / .1))",
+      base: "14 0 8", alpha: .56, glow: "rgb(255 94 58 / .45)", edge: "255 94 58", edgeAlpha: .6 },
+    { id: "midnight", name: "Midnight", tint: "radial-gradient(circle at 50% 50%, rgb(140 60 255 / .18), transparent 70%)",
+      base: "4 0 12", alpha: .62, glow: "rgb(140 60 255 / .35)", edge: "140 60 255", edgeAlpha: .5 },
+    { id: "edge", name: "Black edge", tint: "", base: "0 0 0", alpha: .66,
+      glow: "rgb(255 43 214 / .5)", edge: "255 43 214", edgeAlpha: .7 },
+  ];
+  // the look that was "night" before the neon ones (a kept cookie or option)
+  const LOOK_ALIASES = { night: "midnight" };
+  const lookCss = LOOKS.filter((l) => l.base).map((l) => {
+    const over = l.tint ? `${l.tint}, ` : "";
+    const edge = `color-mix(in srgb, rgb(${l.edge}) ${Math.round(l.edgeAlpha * 100)}%, rgb(${l.base}))`;
+    return `.tp-overlay.tp-look-${l.id} { --tp-bg: ${over}rgb(${l.base} / ${l.alpha}); --tp-solid: ${over}rgb(${l.base});
+  --tp-frame: ${edge}; --tp-title-bg: ${edge}; --tp-glow: ${l.glow}; }`;
+  }).join("\n");
   // Words of `text` in lines of at most `n` characters.
   const wrap = (text, n) => text.split(" ").reduce((lines, w) => {
     const last = lines[lines.length - 1];
@@ -283,14 +314,16 @@
   max(.5rem, env(safe-area-inset-bottom, 0)) max(.5rem, env(safe-area-inset-left, 0)); background: var(--tp-screen, #000); }
 /* detached (D): the window alone fills its own small window, the font fitted to it */
 .tp-overlay.tp-pip { position: fixed; padding: 0; background: var(--tp-bg, #aaa); }
-/* the night look: a translucent dark window, the page blurred behind it; its own colours
-   (they win over the page's --tp-* variables, which are for the grey window) */
-.tp-overlay.tp-night { --tp-bg: rgb(16 18 26 / .62); --tp-label: #7ab0ff; --tp-value: #ffd75f;
-  --tp-frame: #c8c8c8; --tp-title-bg: #c8c8c8; --tp-title: #16181f; --tp-help: #9aa0aa; }
-.tp-overlay.tp-night .tp-win { -webkit-backdrop-filter: blur(var(--tp-blur, 6px)) saturate(1.3);
-  backdrop-filter: blur(var(--tp-blur, 6px)) saturate(1.3); }
-/* detached there is no page behind: the same dark, opaque */
-.tp-overlay.tp-night.tp-pip { background: #15171e; }
+/* the dark looks: a translucent tinted window, the page blurred behind it, a glow around
+   it; their own colours (they win over the page's --tp-* variables, which
+   are for the grey window); each look's tint and edge below */
+.tp-overlay.tp-dark { --tp-backdrop: rgb(0 0 0 / .45); --tp-label: #8ab4ff; --tp-value: #ffd23f; --tp-title: #0b0d14; --tp-help: #9aa0aa; }
+.tp-overlay.tp-dark .tp-win { -webkit-backdrop-filter: blur(var(--tp-blur, 6px)) saturate(1.3);
+  backdrop-filter: blur(var(--tp-blur, 6px)) saturate(1.3);
+  box-shadow: 0 0 24px var(--tp-glow); }
+/* detached there is no page behind: the same tint over an opaque dark */
+.tp-overlay.tp-dark.tp-pip, .tp-overlay.tp-dark.tp-pip .tp-win { background: var(--tp-solid); }
+${lookCss}
 .tp-win .tp-pipbtn { cursor: pointer; }
 .tp-win .tp-cell { display: inline-block; width: 1ch; text-align: center; overflow: hidden; vertical-align: top; height: 1lh; }
 /* the detach button: three one-column cells, each glyph centred on the line (as the
@@ -305,6 +338,11 @@
   user-select: none; font: bold var(--tp-font-size, min(16px, calc((100vw - 2rem) / 46))) / normal
   var(--tp-font, "DejaVu Sans Mono", Menlo, Consolas, "Liberation Mono", monospace); }
 .tp-win:focus { outline: none; }
+/* a message's button */
+.tp-win .tp-ok { color: var(--tp-value, #ff5); cursor: pointer; }
+.tp-win .tp-ok:focus, .tp-win .tp-ok:hover { background: var(--tp-title-bg, #fff); color: var(--tp-title, #555); outline: none; }
+/* a message is a few lines: its window as wide as its text, not the player's width */
+.tp-overlay.tp-message { z-index: calc(var(--tp-z, 1000) + 1); }
 .tp-win .tp-fr { color: var(--tp-frame, #fff); font-weight: normal; }
 .tp-win .tp-ttl { background: var(--tp-title-bg, #fff); color: var(--tp-title, #555); }
 .tp-win .tp-va { color: var(--tp-value, #ff5); }
@@ -317,6 +355,22 @@
 /* the state glyph may come from a fallback font with a taller line (Menlo lacks
    some of these): keep it out of the line height, or the window jumps on pause */
 .tp-win .tp-st { line-height: 0; }
+/* the play/pause mark: one column, out of the line height, on the digits' baseline (an
+   inline block's baseline is its line's), drawn in fonts the page has, not the system's
+   (Menlo drew ► low and Braille with rings for the unlit dots), solid (thin lines caught
+   the eye): ▶ sits where the digits do, as wide as high: narrowed to an even (equilateral)
+   triangle; the pause is "▌▐" (two bars, a cell between them) halved both ways into one
+   column, about the middle of the line (the box of a line 0 high is there): the
+   triangle's height; the snake in the analyzer's Braille font, raised dots only */
+.tp-win .tp-mark { display: inline-block; width: 1ch; line-height: 0; }
+.tp-win .tp-mark > span {
+  font-family: var(--tp-mark-font, "JetBrains Mono Box", "JetBrains Mono", "DejaVu Sans Mono", monospace); }
+.tp-win .tp-mark > .tp-pl { display: inline-block; transform: scaleX(0.866); }
+.tp-win .tp-mark > .tp-pa {
+  display: inline-block; margin-right: -1ch; transform: scale(0.5); transform-origin: 0 50%; }
+.tp-win .tp-mark > .tp-sn {
+  font-family: var(--tp-braille-font, "Noto Sans Symbols 2", "DejaVu Sans Mono", "DejaVu Sans", sans-serif);
+  display: inline-block; transform: translateY(var(--tp-sn-dy, 0)); }  /* snake.align() */
 /* spectrum analyzer: segments of LED bars. The whole analyzer is one inline block
    with its own, tight line height: a segment is "▂" (a quarter of a cell), so the
    segments come thick with thin gaps; the frame's "║" overlap and stay one line. */
@@ -327,6 +381,13 @@
    lines, not padding). The gaps differ: the separator below draws its line in the
    middle of its own line, so the space under the drawing looks larger than its gap. */
 .tp-win .tp-specin { display: inline-block; vertical-align: top; }
+/* a file's cover at the analyzer's left, square, the same space on its four sides; its
+   place and size set by coverFit, its pixels the screen's own (coverDraw); the
+   analyzer's lines squeezed into the columns beside it */
+.tp-win .tp-hascover { position: relative; }
+.tp-win .tp-cover { position: absolute; left: 1ch; top: 0; display: block; }
+.tp-win .tp-hascover .tp-spec { display: inline-block; vertical-align: top;
+  transform: scaleX(var(--tp-cover-k, 1)); transform-origin: right; }
 /* a pattern line in a smaller font (many channels): exactly a line high, as every other
    line of the analyzer (the small text on the line's baseline would make it taller and
    the window grow by a line over eight) */
@@ -402,6 +463,667 @@
     catch { return href; }
   };
 
+  // --- tags from the file itself --------------------------------------------------------
+  // When a link doesn't say a track's title, artist, album, date or format (data-*), the
+  // player reads them from the file's first bytes, the ones it downloads anyway (a module:
+  // the whole file): ID3v2 and the first MPEG frame, FLAC's STREAMINFO and Vorbis
+  // comment, WAV's `fmt ` and LIST INFO (or an `id3 ` chunk), a module's or AY piece's
+  // header. The page's data always wins: only what is missing is filled in.
+  const ascii = (b, from, to) => {
+    let s = "";
+    for (let i = from; i < Math.min(to, b.length); i++) s += String.fromCharCode(b[i] || 32);
+    return s;
+  };
+  // 8-bit text: tags here are mostly Windows-1251 when not Unicode
+  const cp1251 = (() => { try { return new TextDecoder("windows-1251"); } catch { return new TextDecoder(); } })();
+  const clean = (s) => s.replace(/[\u0000-\u001f]+/g, " ").replace(/\s+/g, " ").trim();
+  const text8 = (b, from, to) => clean(cp1251.decode(b.subarray(from, Math.min(to, b.length))).split("\u0000")[0]);
+  const le32 = (b, i) => (b[i] | (b[i + 1] << 8) | (b[i + 2] << 16)) + b[i + 3] * 2 ** 24;
+  const channelsName = (n) => (n === 1 ? "Mono" : n === 2 ? "Stereo" : `${n} channels`);
+  function id3v2(b) {
+    if (ascii(b, 0, 3) !== "ID3") return null;
+    const v = b[3], size = ((b[6] & 127) << 21) | ((b[7] & 127) << 14) | ((b[8] & 127) << 7) | (b[9] & 127);
+    const end = Math.min(b.length, 10 + size), tags = {};
+    const want = v === 2 ? { TT2: "title", TP1: "artist", TAL: "podcast", TYE: "date" }
+      : { TIT2: "title", TPE1: "artist", TALB: "podcast", TDRC: "date", TYER: "date" };
+    let at = 10;
+    if (v > 2 && b[5] & 0x40) at += v === 4 ? (((b[10] & 127) << 21) | ((b[11] & 127) << 14) | ((b[12] & 127) << 7) | (b[13] & 127)) : 4 + ((b[10] << 24) | (b[11] << 16) | (b[12] << 8) | b[13]);
+    while (at + (v === 2 ? 6 : 10) <= end) {
+      const id = ascii(b, at, at + (v === 2 ? 3 : 4));
+      if (!/^[A-Z0-9]+$/.test(id)) break;
+      const len = v === 2 ? (b[at + 3] << 16) | (b[at + 4] << 8) | b[at + 5]
+        : v === 4 ? ((b[at + 4] & 127) << 21) | ((b[at + 5] & 127) << 14) | ((b[at + 6] & 127) << 7) | (b[at + 7] & 127)
+        : (b[at + 4] << 24) | (b[at + 5] << 16) | (b[at + 6] << 8) | b[at + 7];
+      const body = at + (v === 2 ? 6 : 10);
+      if (want[id] && len > 1 && body + len <= end) {
+        const enc = b[body], data = b.subarray(body + 1, body + len);
+        const bom = data[0] === 0xfe || data[0] === 0xff;
+        const t = enc === 1 || enc === 2
+          ? new TextDecoder(enc === 2 || data[0] === 0xfe ? "utf-16be" : "utf-16le").decode(bom ? data.subarray(2) : data)
+          : enc === 3 ? new TextDecoder().decode(data) : cp1251.decode(data);
+        const value = clean(t.split("\u0000")[0]);
+        if (value && !tags[want[id]]) tags[want[id]] = value;
+      }
+      at = body + len;
+    }
+    return { tags, end: 10 + size + (b[5] & 0x10 ? 10 : 0) };
+  }
+  // the first MPEG frame after `from` (confirmed by the next one): the format line
+  const MPEG_RATES = {
+    "1,1": [0, 32, 64, 96, 128, 160, 192, 224, 256, 288, 320, 352, 384, 416, 448],
+    "1,2": [0, 32, 48, 56, 64, 80, 96, 112, 128, 160, 192, 224, 256, 320, 384],
+    "1,3": [0, 32, 40, 48, 56, 64, 80, 96, 112, 128, 160, 192, 224, 256, 320],
+    "2,1": [0, 32, 48, 56, 64, 80, 96, 112, 128, 144, 160, 176, 192, 224, 256],
+    "2,x": [0, 8, 16, 24, 32, 40, 48, 56, 64, 80, 96, 112, 128, 144, 160],
+  };
+  function mpegHeader(b, i) {
+    if (b[i] !== 0xff || (b[i + 1] & 0xe0) !== 0xe0) return null;
+    const ver = [2.5, 0, 2, 1][(b[i + 1] >> 3) & 3], layer = [0, 3, 2, 1][(b[i + 1] >> 1) & 3];
+    if (!ver || !layer) return null;
+    const table = ver === 1 ? MPEG_RATES[`1,${layer}`] : layer === 1 ? MPEG_RATES["2,1"] : MPEG_RATES["2,x"];
+    const kbps = table[b[i + 2] >> 4], base = [44100, 48000, 32000][(b[i + 2] >> 2) & 3];
+    if (!kbps || !base) return null;
+    const rate = ver === 1 ? base : ver === 2 ? base / 2 : base / 4, pad = (b[i + 2] >> 1) & 1, mode = b[i + 3] >> 6;
+    const len = layer === 1 ? (Math.floor(12 * kbps * 1000 / rate) + pad) * 4
+      : layer === 3 && ver !== 1 ? Math.floor(72 * kbps * 1000 / rate) + pad : Math.floor(144 * kbps * 1000 / rate) + pad;
+    return { ver, layer, kbps, rate, mode, len };
+  }
+  function mpegFormat(b, from) {
+    for (let i = from; i + 4 < b.length; i++) {
+      const h = mpegHeader(b, i);
+      if (!h) continue;
+      const n = mpegHeader(b, i + h.len);
+      if (!(n && n.ver === h.ver && n.layer === h.layer && n.rate === h.rate) && i + h.len + 4 <= b.length) continue;
+      const xo = i + (h.ver === 1 ? (h.mode === 3 ? 21 : 36) : (h.mode === 3 ? 13 : 21));
+      const vbr = ascii(b, xo, xo + 4) === "Xing" || ascii(b, i + 36, i + 40) === "VBRI";
+      const ver = h.ver === 1 ? "MPEG-1" : h.ver === 2 ? "MPEG-2" : "MPEG-2.5";
+      return `${ver} Layer ${["", "I", "II", "III"][h.layer]}  ${vbr ? "VBR" : `${h.kbps} kbps CBR`}  ${h.rate / 1000} kHz  ${["Stereo", "Joint Stereo", "Dual Channel", "Mono"][h.mode]}`;
+    }
+    return "";
+  }
+  function flacTags(b) {
+    const info = {};
+    for (let at = 4, k = 0; k < 64 && at + 4 <= b.length; k++) {
+      const last = b[at] & 0x80, kind = b[at] & 0x7f, len = (b[at + 1] << 16) | (b[at + 2] << 8) | b[at + 3];
+      const body = b.subarray(at + 4, at + 4 + len);
+      if (kind === 0 && body.length >= 18) {
+        const rate = (body[10] << 12) | (body[11] << 4) | (body[12] >> 4);
+        const channels = ((body[12] >> 1) & 7) + 1, bits = (((body[12] & 1) << 4) | (body[13] >> 4)) + 1;
+        if (rate) info.format = `FLAC  ${bits} bit  ${rate / 1000} kHz  ${channelsName(channels)}`;
+      } else if (kind === 4 && body.length === len) {
+        // little-endian lengths: the vendor, the count, then "KEY=value" in UTF-8
+        const want = { TITLE: "title", ARTIST: "artist", ALBUM: "podcast", DATE: "date" }, utf8 = new TextDecoder();
+        let p = 4 + le32(body, 0);
+        const n = le32(body, p);
+        p += 4;
+        for (let i = 0; i < n && p + 4 <= body.length; i++) {
+          const l = le32(body, p), c = utf8.decode(body.subarray(p + 4, p + 4 + l));
+          p += 4 + l;
+          const eq = c.indexOf("="), key = want[c.slice(0, eq).toUpperCase()];
+          if (key && !info[key]) info[key] = clean(c.slice(eq + 1));
+        }
+      }
+      at += 4 + len;
+      if (last) break;
+    }
+    return info;
+  }
+  // --- covers: the picture a file carries (an ID3 tag's APIC or PIC, FLAC's PICTURE) ----
+  // How many bytes from the file's start its metadata take (an ID3 tag, FLAC's blocks):
+  // what must be in to find its picture. 0: none of those; -1: not known yet (more bytes).
+  const COVER_MAX = 16 << 20;           // a tag bigger than this: its picture is left out
+  function metaEnd(b) {
+    if (b.length < 10) return -1;
+    if (ascii(b, 0, 3) === "ID3") return 10 + syncsafe(b, 6) + (b[5] & 0x10 ? 10 : 0);
+    if (ascii(b, 0, 4) !== "fLaC") return 0;
+    for (let at = 4, k = 0; k < 128; k++) {
+      if (at + 4 > b.length) return -1;
+      const last = b[at] & 0x80;
+      at += 4 + ((b[at + 1] << 16) | (b[at + 2] << 8) | b[at + 3]);
+      if (last) return at;
+    }
+    return 0;
+  }
+  const syncsafe = (b, i) => ((b[i] & 127) << 21) | ((b[i + 1] & 127) << 14) | ((b[i + 2] & 127) << 7) | (b[i + 3] & 127);
+  // ID3's unsynchronisation undone: every 0xFF 0x00 back to 0xFF
+  function resync(b) {
+    const out = new Uint8Array(b.length);
+    let n = 0;
+    for (let i = 0; i < b.length; i++) {
+      out[n++] = b[i];
+      if (b[i] === 0xff && b[i + 1] === 0) i++;
+    }
+    return out.subarray(0, n);
+  }
+  // The picture in `b` (the file's metadata, from its start; or a DSF's ID3 tail): the
+  // front cover if there is one, else the first; { mime, data } or null. A link instead
+  // of a picture ("-->") does not count.
+  function pictureOf(b) {
+    const found = [];                     // [picture type, MIME type, bytes]
+    const add = (type, mime, data) => { if (data.length > 16 && mime !== "-->") found.push([type, mime, data]); };
+    if (ascii(b, 0, 3) === "ID3") {
+      const v = b[3];
+      if (v < 2 || v > 4) return null;
+      let tag = b.subarray(0, Math.min(b.length, 10 + syncsafe(b, 6)));
+      // the whole tag unsynchronised (2.2, 2.3): undone first (2.4 says so per frame)
+      if (v < 4 && b[5] & 0x80) tag = concat([tag.subarray(0, 10), resync(tag.subarray(10))]);
+      let at = 10;
+      if (v > 2 && tag[5] & 0x40) at += v === 4 ? syncsafe(tag, 10) : 4 + be32(tag, 10);
+      const head = v === 2 ? 6 : 10;
+      while (at + head <= tag.length) {
+        const id = ascii(tag, at, at + (v === 2 ? 3 : 4));
+        if (!/^[A-Z0-9]+$/.test(id)) break;
+        const len = v === 2 ? (tag[at + 3] << 16) | (tag[at + 4] << 8) | tag[at + 5] : v === 4 ? syncsafe(tag, at + 4) : be32(tag, at + 4);
+        const body = at + head, flags = v === 2 ? 0 : tag[at + 9];
+        at = body + len;
+        if ((id !== "APIC" && id !== "PIC") || at > tag.length) continue;
+        // compressed or encrypted (2.3: 0x80 0x40; 2.4: 0x08 0x04): left out
+        if (v === 3 ? flags & 0xc0 : v === 4 ? flags & 0x0c : 0) continue;
+        let f = tag.subarray(body, at);
+        if (v === 4 && flags & 0x01) f = f.subarray(4);           // its length in front
+        if (v === 4 && flags & 0x02) f = resync(f);
+        const enc = f[0];
+        let p = 1, mime;
+        if (id === "PIC") {
+          mime = ascii(f, 1, 4).toUpperCase() === "PNG" ? "image/png" : "image/jpeg";
+          p = 4;
+        } else {
+          const z = f.indexOf(0, 1);
+          if (z < 0) continue;
+          mime = ascii(f, 1, z).toLowerCase();
+          p = z + 1;
+        }
+        const type = f[p++];
+        // the description, ended by a zero (two in UTF-16)
+        if (enc === 1 || enc === 2) { while (p + 1 < f.length && (f[p] || f[p + 1])) p += 2; p += 2; }
+        else { while (p < f.length && f[p]) p++; p++; }
+        if (p < f.length) add(type, mime, f.subarray(p));
+      }
+    } else if (ascii(b, 0, 4) === "fLaC") {
+      for (let at = 4, k = 0; k < 128 && at + 4 <= b.length; k++) {
+        const last = b[at] & 0x80, kind = b[at] & 0x7f, len = (b[at + 1] << 16) | (b[at + 2] << 8) | b[at + 3];
+        const f = b.subarray(at + 4, at + 4 + len);
+        if (kind === 6 && f.length === len && len > 32) {
+          const ml = be32(f, 4), dl = be32(f, 8 + ml), p = 8 + ml + 4 + dl + 16;
+          const size = be32(f, p);
+          if (p + 4 + size <= f.length) add(be32(f, 0), ascii(f, 8, 8 + ml).toLowerCase(), f.subarray(p + 4, p + 4 + size));
+        }
+        at += 4 + len;
+        if (last) break;
+      }
+    }
+    const best = found.find((x) => x[0] === 3) || found[0];
+    if (!best) return null;
+    const mime = /^image\/[a-z0-9.+-]+$/.test(best[1]) ? best[1] : best[1] === "png" ? "image/png" : "image/jpeg";
+    return { mime, data: best[2] };
+  }
+  function concat(parts) {
+    const out = new Uint8Array(parts.reduce((n, p) => n + p.length, 0));
+    let at = 0;
+    for (const p of parts) { out.set(p, at); at += p.length; }
+    return out;
+  }
+  // A picture as the window keeps it: its middle square decoded by the browser from the
+  // bytes in memory (no address is loaded), at most COVER_SRC pixels a side (bigger:
+  // scaled down here, never up); { px: RGBA, m: its side }. Drawn at the size it is shown
+  // at, in the screen's own pixels, by coverDraw.
+  const COVER_SRC = 1024;
+  const COVER_DECODE = 4096;            // a picture bigger than this: halved by the browser first
+  async function coverSource(pic) {
+    const whole = await global.createImageBitmap(new Blob([pic.data], { type: pic.mime }));
+    const side = Math.min(whole.width, whole.height);
+    if (!side) return null;
+    const d = Math.min(side, COVER_DECODE);
+    const bmp = await global.createImageBitmap(whole, (whole.width - side) >> 1, (whole.height - side) >> 1, side, side,
+      d < side ? { resizeWidth: d, resizeHeight: d, resizeQuality: "high" } : {});
+    if (whole.close) whole.close();
+    const c = global.OffscreenCanvas ? new global.OffscreenCanvas(d, d)
+      : Object.assign(global.document.createElement("canvas"), { width: d, height: d });
+    const g = c.getContext("2d");
+    g.drawImage(bmp, 0, 0);
+    if (bmp.close) bmp.close();
+    const px = g.getImageData(0, 0, d, d).data;
+    const m = Math.min(d, COVER_SRC);
+    return { px: m < d ? coverScale(px, d, m) : px, m };
+  }
+  // sRGB and linear light: the picture is averaged as light, not as its stored numbers
+  // (fine dark and bright detail keeps its brightness, edges no dark fringes)
+  const SRGB_LINEAR = Float32Array.from({ length: 256 }, (_, i) => {
+    const c = i / 255;
+    return c <= 0.04045 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4;
+  });
+  const toSrgb = (v) => {
+    const c = Math.min(1, Math.max(0, v));
+    return Math.round(255 * (c <= 0.0031308 ? c * 12.92 : 1.055 * c ** (1 / 2.4) - 0.055));
+  };
+  // Lanczos, three lobes
+  const lanczos3 = (x) => {
+    if (x === 0) return 1;
+    if (x <= -3 || x >= 3) return 0;
+    const p = Math.PI * x;
+    return (3 * Math.sin(p) * Math.sin(p / 3)) / (p * p);
+  };
+  // For each of `to` samples from `from` (fewer): its first source sample and weights,
+  // the kernel stretched by the ratio (each output takes in all it stands for, no aliasing)
+  function lanczosTaps(from, to) {
+    const scale = from / to, reach = 3 * Math.max(1, scale), taps = [];
+    for (let i = 0; i < to; i++) {
+      const centre = (i + 0.5) * scale;
+      const lo = Math.max(0, Math.floor(centre - reach)), hi = Math.min(from - 1, Math.ceil(centre + reach));
+      const w = new Float32Array(hi - lo + 1);
+      let sum = 0;
+      for (let j = lo; j <= hi; j++) sum += w[j - lo] = lanczos3((j + 0.5 - centre) / Math.max(1, scale));
+      for (let k = 0; k < w.length; k++) w[k] /= sum;
+      taps.push([lo, w]);
+    }
+    return taps;
+  }
+  // A square RGBA picture of `m` × `m` scaled to `n` × `n`: separable Lanczos-3 in linear
+  // light, back to sRGB; RGBA bytes
+  function coverScale(px, m, n) {
+    const lin = new Float32Array(m * m * 3);
+    for (let i = 0; i < m * m; i++) for (let k = 0; k < 3; k++) lin[i * 3 + k] = SRGB_LINEAR[px[i * 4 + k]];
+    const taps = lanczosTaps(m, n);
+    const rows = new Float32Array(m * n * 3);           // each row across, `n` wide
+    for (let y = 0; y < m; y++) {
+      for (let x = 0; x < n; x++) {
+        const [lo, w] = taps[x];
+        let r = 0, g = 0, b = 0;
+        for (let k = 0, at = (y * m + lo) * 3; k < w.length; k++, at += 3) {
+          r += lin[at] * w[k]; g += lin[at + 1] * w[k]; b += lin[at + 2] * w[k];
+        }
+        const o = (y * n + x) * 3;
+        rows[o] = r; rows[o + 1] = g; rows[o + 2] = b;
+      }
+    }
+    const out = new Uint8ClampedArray(n * n * 4);
+    for (let y = 0; y < n; y++) {
+      const [lo, w] = taps[y];
+      for (let x = 0; x < n; x++) {
+        let r = 0, g = 0, b = 0;
+        for (let k = 0, at = (lo * n + x) * 3; k < w.length; k++, at += n * 3) {
+          r += rows[at] * w[k]; g += rows[at + 1] * w[k]; b += rows[at + 2] * w[k];
+        }
+        const o = (y * n + x) * 4;
+        out[o] = toSrgb(r); out[o + 1] = toSrgb(g); out[o + 2] = toSrgb(b); out[o + 3] = 255;
+      }
+    }
+    return out;
+  }
+  function wavTags(b) {
+    const info = {};
+    for (let at = 12, k = 0; k < 64 && at + 8 <= b.length; k++) {
+      const id = ascii(b, at, at + 4), len = le32(b, at + 4), body = b.subarray(at + 8, at + 8 + len);
+      if (id === "fmt " && body.length >= 16) {
+        let tag = body[0] | (body[1] << 8);
+        if (tag === 0xfffe && body.length >= 26) tag = body[24] | (body[25] << 8);
+        const channels = body[2] | (body[3] << 8), rate = le32(body, 4), bits = body[14] | (body[15] << 8);
+        info.format = `WAV  ${tag === 3 ? "float" : tag === 1 ? "PCM" : `format ${tag}`} ${bits} bit  ${rate / 1000} kHz  ${channelsName(channels)}`;
+      } else if (id === "LIST" && ascii(body, 0, 4) === "INFO") {
+        const want = { INAM: "title", IART: "artist", IPRD: "podcast", ICRD: "date" };
+        for (let p = 4; p + 8 <= body.length;) {
+          const key = want[ascii(body, p, p + 4)], l = le32(body, p + 4), v = text8(body, p + 8, p + 8 + l);
+          if (key && v && !info[key]) info[key] = v;
+          p += 8 + l + (l & 1);
+        }
+      } else if (id === "id3 " || id === "ID3 ") {
+        const t = id3v2(body);
+        if (t) for (const [key, v] of Object.entries(t.tags)) if (!info[key]) info[key] = v;
+      } else if (id === "data") break;            // tags after the samples are not read
+      at += 8 + len + (len & 1);
+    }
+    return info;
+  }
+  // a module's (or AY piece's) title, author and channels from its header
+  // DSD: DSF (little-endian) and DSDIFF (big-endian, IFF), sizes of 8 bytes
+  const le64 = (b, i) => le32(b, i) + le32(b, i + 4) * 2 ** 32;
+  const be32 = (b, i) => ((b[i] << 24) >>> 0) + (b[i + 1] << 16) + (b[i + 2] << 8) + b[i + 3];
+  const be64 = (b, i) => be32(b, i) * 2 ** 32 + be32(b, i + 4);
+  const dsdName = (rate) => (rate % 44100 === 0 ? `DSD${rate / 44100}` : `DSD${rate / 48000} (48 kHz)`);
+  // The head of a DSF or DSDIFF file: its format, and where its tags are (they come
+  // after the samples: DSF's ID3v2 at the head's pointer, DSDIFF's chunks after `DSD `)
+  function dsdHead(b) {
+    if (ascii(b, 0, 4) === "DSD " && b.length >= 92) {
+      const at = le64(b, 4);
+      if (ascii(b, at, at + 4) !== "fmt " || b.length < at + 52) return null;
+      const channels = le32(b, at + 24), rate = le32(b, at + 28);
+      return { format: `DSF  ${dsdName(rate)}  ${rate / 1e6} MHz  ${channelsName(channels)}`,
+        tags: le64(b, 20), end: le64(b, 12), dff: false };
+    }
+    if (ascii(b, 0, 4) !== "FRM8" || ascii(b, 12, 16) !== "DSD ") return null;
+    let rate = 0, channels = 0, cmpr = "DSD ";
+    for (let at = 16; at + 12 <= b.length;) {
+      const id = ascii(b, at, at + 4), len = be64(b, at + 4), body = at + 12;
+      if (id === "PROP") {
+        for (let p = body + 4; p + 12 <= Math.min(b.length, body + len);) {
+          const sid = ascii(b, p, p + 4), l = be64(b, p + 4);
+          if (sid === "FS  ") rate = be32(b, p + 12);
+          else if (sid === "CHNL") channels = (b[p + 12] << 8) | b[p + 13];
+          else if (sid === "CMPR") cmpr = ascii(b, p + 12, p + 16);
+          p += 12 + l + (l & 1);
+        }
+      } else if (id === "DSD " || id === "DST ") {
+        return { format: `DFF  ${dsdName(rate)}  ${rate / 1e6} MHz  ${channelsName(channels)}${cmpr === "DSD " ? "" : "  DST"}`,
+          tags: body + len + (len & 1), end: 12 + be64(b, 4), dff: true };
+      }
+      at = body + len + (len & 1);
+    }
+    return null;
+  }
+  // Ogg: the pages' packets of the first Vorbis stream, from the file's first bytes (at
+  // most `max` of them, none longer than 1 MB)
+  function oggPackets(b, max) {
+    const out = [];
+    let serial = null, cur = [], len = 0;
+    for (let at = 0; at + 27 <= b.length && out.length < max;) {
+      if (ascii(b, at, at + 4) !== "OggS") break;
+      const n = b[at + 26], body = at + 27 + n;
+      let p = body;
+      const s = le32(b, at + 14);
+      if (serial === null && b[at + 5] & 2 && ascii(b, body + 1, body + 7) === "vorbis") serial = s;
+      for (let i = 0; i < n; i++) {
+        const lace = b[at + 27 + i];
+        if (s === serial && len < (1 << 20)) { cur.push(b.subarray(p, Math.min(b.length, p + lace))); len += lace; }
+        p += lace;
+        if (s === serial && lace < 255) {
+          const pk = new Uint8Array(len);
+          let o = 0;
+          for (const c of cur) { pk.set(c, o); o += c.length; }
+          out.push(pk);
+          cur = []; len = 0;
+          if (out.length >= max) break;
+        }
+      }
+      at = p;
+    }
+    return out;
+  }
+  const oggSerial = (b) => {
+    for (let at = 0; at + 34 <= b.length;) {
+      if (ascii(b, at, at + 4) !== "OggS") return null;
+      const n = b[at + 26], body = at + 27 + n;
+      if (b[at + 5] & 2 && ascii(b, body + 1, body + 7) === "vorbis") return le32(b, at + 14);
+      let len = 0;
+      for (let i = 0; i < n; i++) len += b[at + 27 + i];
+      at = body + len;
+    }
+    return null;
+  };
+  // the granule position of the last page of stream `serial` in `b` (a file's tail)
+  function oggLastGranule(b, serial) {
+    for (let at = b.length - 27; at >= 0; at--) {
+      if (b[at] !== 0x4f || ascii(b, at, at + 4) !== "OggS" || le32(b, at + 14) !== serial) continue;
+      const g = le32(b, at + 6) + le32(b, at + 10) * 2 ** 32;
+      if (g > 0 && g < 2 ** 53 && le32(b, at + 10) < 0x80000000) return g;
+    }
+    return 0;
+  }
+  // Ogg Vorbis: the format from the identification header, the tags from the comment one
+  // (a Vorbis comment, as FLAC's, after its "\x03vorbis")
+  function oggTags(b) {
+    const info = {};
+    const [ident, comment] = oggPackets(b, 2);
+    if (ident && ident.length >= 30 && ascii(ident, 1, 7) === "vorbis") {
+      const channels = ident[11], rate = le32(ident, 12), nominal = le32(ident, 20) | 0;
+      info.format = `Ogg Vorbis  ${nominal > 0 ? `${Math.round(nominal / 1000)} kbps  ` : ""}${rate / 1000} kHz  ${channelsName(channels)}`;
+    }
+    if (comment && ascii(comment, 1, 7) === "vorbis") {
+      const body = comment.subarray(7);
+      const want = { TITLE: "title", ARTIST: "artist", ALBUM: "podcast", DATE: "date" }, utf8 = new TextDecoder();
+      let p = 4 + le32(body, 0);
+      const n = le32(body, p);
+      p += 4;
+      for (let i = 0; i < n && p + 4 <= body.length; i++) {
+        const l = le32(body, p), c = utf8.decode(body.subarray(p + 4, p + 4 + l));
+        p += 4 + l;
+        const eq = c.indexOf("="), key = want[c.slice(0, eq).toUpperCase()];
+        if (key && !info[key]) info[key] = clean(c.slice(eq + 1));
+      }
+    }
+    return info;
+  }
+  // AAC in ADTS: the format from the first frames' headers (the bitrate: their average)
+  const AAC_RATES = [96000, 88200, 64000, 48000, 44100, 32000, 24000, 22050, 16000, 12000, 11025, 8000];
+  function adtsFormat(b, from) {
+    if (!(b[from] === 0xff && (b[from + 1] & 0xf6) === 0xf0)) return "";
+    const profile = (b[from + 2] >> 6) + 1, rate = AAC_RATES[(b[from + 2] >> 2) & 15];
+    const channels = ((b[from + 2] & 1) << 2) | (b[from + 3] >> 6);
+    if (!rate) return "";
+    let at = from, n = 0, bytes = 0;
+    for (; n < 64 && at + 7 <= b.length && b[at] === 0xff && (b[at + 1] & 0xf6) === 0xf0; n++) {
+      const len = ((b[at + 3] & 3) << 11) | (b[at + 4] << 3) | (b[at + 5] >> 5);
+      if (len < 7) break;
+      bytes += len;
+      at += len;
+    }
+    const kbps = n ? Math.round(bytes * 8 * rate / (n * 1024) / 1000) : 0;
+    // channel configuration 0: the channels are in a program config element
+    return `${profile === 2 ? "AAC LC" : `AAC (${profile})`}  ${kbps ? `${kbps} kbps  ` : ""}${rate / 1000} kHz${channels ? `  ${channelsName(channels)}` : ""}`;
+  }
+  // MP4 boxes in b[from, to): [type, body start, body end] each, those that fit
+  function mp4Boxes(b, from = 0, to = b.length) {
+    const out = [];
+    for (let at = from; at + 8 <= to && out.length < 4096;) {
+      let len = be32(b, at), head = 8;
+      if (len === 1 && at + 16 <= to) { len = be64(b, at + 8); head = 16; }
+      else if (len === 0) len = to - at;
+      if (len < head) break;
+      out.push([ascii(b, at + 4, at + 8), at + head, Math.min(to, at + len), at + len]);
+      at += len;
+    }
+    return out;
+  }
+  const mp4Child = (b, box, type) => box && mp4Boxes(b, box[1], box[2]).find((x) => x[0] === type);
+  // The `moov` box at the top of an MP4 file's head: [its bytes], or where it is (after
+  // the samples: its offset), or nothing
+  function mp4Moov(b) {
+    for (const box of mp4Boxes(b)) {
+      if (box[0] === "moov") return box[3] <= b.length ? { moov: b.subarray(box[1], box[2]) } : {};
+      if (box[3] > b.length) return box[0] === "mdat" ? { at: box[3] } : {};
+    }
+    return {};
+  }
+  // AAC in MP4: the format from its sample entry, the tags from iTunes' `ilst`
+  function m4aTags(b, moovBody) {
+    const info = {};
+    const m = moovBody || mp4Moov(b).moov;
+    if (!m) return info;
+    const root = [null, 0, m.length];
+    for (const trak of mp4Boxes(m).filter((x) => x[0] === "trak")) {
+      const mdia = mp4Child(m, trak, "mdia");
+      const hdlr = mp4Child(m, mdia, "hdlr");
+      if (!hdlr || ascii(m, hdlr[1] + 8, hdlr[1] + 12) !== "soun") continue;
+      const stsd = mp4Child(m, mp4Child(m, mp4Child(m, mdia, "minf"), "stbl"), "stsd");
+      const entry = stsd && mp4Boxes(m, stsd[1] + 8, stsd[2])[0];
+      if (!entry || entry[0] !== "mp4a") break;
+      const channels = (m[entry[1] + 16] << 8) | m[entry[1] + 17];
+      const esds = mp4Boxes(m, entry[1] + 28, entry[2]).find((x) => x[0] === "esds");
+      let format = "AAC", rate = 0, kbps = 0;
+      if (esds) {
+        // ES descriptor > DecoderConfig (its average bitrate) > DecoderSpecificInfo
+        const d = m.subarray(esds[1] + 4, esds[2]);
+        const desc = (at) => { let len = 0, i = at + 1; for (let k = 0; k < 4; k++) { const v = d[i++]; len = (len << 7) | (v & 127); if (!(v & 128)) break; } return [d[at], i, len]; };
+        let [, at] = desc(0);
+        const flags = d[at + 2];
+        at += 3 + (flags & 0x80 ? 2 : 0) + (flags & 0x40 ? 1 + d[at + 3 + (flags & 0x80 ? 2 : 0)] : 0) + (flags & 0x20 ? 2 : 0);
+        const [tag, body] = desc(at);
+        if (tag === 4) {
+          kbps = Math.round(be32(d, body + 9) / 1000);
+          const [t5, asc, ascLen] = desc(body + 13);
+          if (t5 === 5) {
+            // AudioSpecificConfig: SBR and PS signalled before the core's config, or
+            // after it (a sync extension); with SBR the rate is the extension's
+            let pos = asc * 8;
+            const end = Math.min(d.length, asc + ascLen) * 8;
+            const bits = (n) => { let v = 0; for (let i = 0; i < n; i++, pos++) v = v * 2 + (pos < end ? (d[pos >> 3] >> (7 - (pos & 7))) & 1 : 0); return v; };
+            const objectOf = () => { const o = bits(5); return o === 31 ? 32 + bits(6) : o; };
+            const rateOf = () => { const i = bits(4); return i === 15 ? bits(24) : AAC_RATES[i] || 0; };
+            let object = objectOf();
+            rate = rateOf();
+            const config = bits(4);
+            let sbr = object === 5 || object === 29, ps = object === 29;
+            if (sbr) { rate = rateOf(); object = objectOf(); }
+            else if (object === 2 && config) {
+              bits(1); if (bits(1)) bits(14); bits(1);
+              if (end - pos >= 16 && bits(11) === 0x2b7 && objectOf() === 5 && bits(1)) {
+                sbr = true;
+                rate = rateOf() || 2 * rate;
+                if (end - pos >= 12 && bits(11) === 0x548) ps = bits(1) === 1;
+              }
+            }
+            format = sbr ? (ps ? "HE-AAC v2" : "HE-AAC") : object === 2 ? "AAC LC" : `AAC (${object})`;
+          }
+        }
+      }
+      info.format = `${format}  ${kbps ? `${kbps} kbps  ` : ""}${rate ? `${rate / 1000} kHz  ` : ""}${channelsName(channels)}`;
+      break;
+    }
+    // udta > meta (a full box: 4 bytes of version and flags first) > ilst
+    const meta = mp4Child(m, mp4Child(m, root, "udta"), "meta");
+    const ilst = meta && mp4Child(m, [null, meta[1] + 4, meta[2]], "ilst");
+    const want = { "\u00a9nam": "title", "\u00a9ART": "artist", "\u00a9alb": "podcast", "\u00a9day": "date" };
+    for (const item of ilst ? mp4Boxes(m, ilst[1], ilst[2]) : []) {
+      const key = want[String.fromCharCode(m[item[1] - 4], m[item[1] - 3], m[item[1] - 2], m[item[1] - 1])];
+      const data = mp4Child(m, item, "data");
+      if (key && data && !info[key]) info[key] = clean(new TextDecoder().decode(m.subarray(data[1] + 8, data[2])));
+    }
+    return info;
+  }
+  // The tags after a DSD file's samples (`b` from where dsdHead says)
+  function dsdTailTags(b, dff) {
+    const info = {};
+    const id3 = (body) => {
+      const t = id3v2(body);
+      if (t) for (const [key, v] of Object.entries(t.tags)) if (!info[key]) info[key] = v;
+    };
+    if (!dff) { id3(b); return info; }
+    for (let at = 0, k = 0; k < 64 && at + 12 <= b.length; k++) {
+      const id = ascii(b, at, at + 4), len = be64(b, at + 4), body = b.subarray(at + 12, at + 12 + len);
+      if (id === "DIIN") {
+        const want = { DITI: "title", DIAR: "artist" };
+        for (let p = 0; p + 12 <= body.length;) {
+          const key = want[ascii(body, p, p + 4)], l = be64(body, p + 4);
+          if (key && !info[key]) info[key] = text8(body, p + 16, p + 16 + be32(body, p + 12));
+          p += 12 + l + (l & 1);
+        }
+      } else if (id === "ID3 ") id3(body);
+      at += 12 + len + (len & 1);
+    }
+    return info;
+  }
+  function moduleTags(b, name) {
+    const ext = name.split(".").pop().toLowerCase();
+    let m;
+    if (ascii(b, 0, 17) === "Extended Module: ") m = { title: text8(b, 17, 37), format: "XM", channels: b[68] | (b[69] << 8) };
+    else if (ascii(b, 44, 48) === "SCRM") {
+      let ch = 0;
+      for (let i = 0; i < 32; i++) if (b[64 + i] < 16) ch++;
+      m = { title: text8(b, 0, 28), format: "S3M", channels: ch };
+    } else if (ascii(b, 0, 4) === "IMPM") {
+      let ch = 0;
+      for (let i = 0; i < 64; i++) if (b[64 + i] <= 64 || b[64 + i] === 100) ch++;
+      m = { title: text8(b, 4, 30), format: "IT", channels: ch };
+    } else if (/^(ProTracker 3|Vortex Tracker II)/.test(ascii(b, 0, 18))) {
+      const ts = ascii(b, b.length - 4, b.length), turbo = ts === "02TS" || ts === "03TS" || b[98] !== 0x20;
+      const chips = ts === "03TS" ? 3 : turbo ? 2 : 1;
+      m = { title: text8(b, 0x1e, 0x3e), artist: text8(b, 0x42, 0x62), format: turbo ? "PT3 TurboSound" : "PT3", channels: 3 * chips, ay: true };
+    } else if (ascii(b, 0, 9) === "TFMcom1.1") {
+      // NUL-terminated strings after the head, up to the first channel's stream: title, author
+      const s = ascii(b, 34, b[10] | (b[11] << 8)).split("\u0000"), at = 35 + s[0].length;
+      m = { title: text8(b, 34, at), artist: text8(b, at, at + (s[1] || "").length), format: "TFC TurboFM (2 YM2203)", channels: 6, chip: true };
+    } else if (ext === "saa") m = { format: "E-Tracker (SAA1099)", channels: 6, chip: true };
+    else if (ext === "pt2") m = { title: text8(b, 101, 131), format: "PT2", channels: 3, ay: true };
+    else if (ext === "stc") m = { format: "STC", channels: 3, ay: true };
+    else if (ext === "stp") m = { title: ascii(b, 10, 38) === "KSA SOFTWARE COMPILATION OF " ? text8(b, 38, 63) : "", format: "STP", channels: 3, ay: true };
+    else if (ext === "st3") m = { title: ascii(b, 9, 37) === "KSA SOFTWARE COMPILATION OF " ? text8(b, 37, 64) : "", format: "ST3", channels: 3, ay: true };
+    else if (ext === "pt1") m = { title: text8(b, 0x45, 0x63), format: "PT1", channels: 3, ay: true };
+    else if (ext === "asc") {
+      const n = b[8], at = 9 + n + 19, ksa = ascii(b, 9 + n, at) === "ASM COMPILATION OF ";
+      m = { title: ksa ? text8(b, at, at + 20) : "", artist: ksa && ascii(b, at + 20, at + 24) === " BY " ? text8(b, at + 24, at + 44) : "", format: "ASC", channels: 3, ay: true };
+    } else if (ext === "sqt") {
+      const turbo = ascii(b, b.length - 4, b.length) === "02TS";
+      m = { format: turbo ? "SQT TurboSound" : "SQT", channels: turbo ? 6 : 3, ay: true };
+    }
+    else {
+      const magic = ascii(b, 1080, 1084);
+      const ch = /^\d\dCH$/.test(magic) ? Number(magic.slice(0, 2)) : /^\dCHN$/.test(magic) ? Number(magic[0]) : 4;
+      m = { title: text8(b, 0, 20), format: "MOD", channels: ch };
+    }
+    return { title: m.title, artist: m.artist, format: `${m.format}${m.ay ? " (AY)" : m.chip ? "" : " module"}  ${m.channels} channels` };
+  }
+  // VGM: the chips from the header, the GD3 tag (UTF-16LE strings: track, game, system,
+  // author, each English then Japanese, then the date)
+  const VGM_CHIPS = [[0x5c, "YMF262 (OPL3)"], [0x50, "YM3812 (OPL2)"], [0x54, "YM3526 (OPL)"], [0x58, "Y8950"],
+    [0x0c, "SN76489"], [0x10, "YM2413"], [0x2c, "YM2612"], [0x30, "YM2151"], [0x44, "YM2203"], [0x48, "YM2608"], [0x74, "AY-3-8910"]];
+  function vgmTags(b) {
+    const ver = le32(b, 8), start = ver >= 0x150 && le32(b, 0x34) ? 0x34 + le32(b, 0x34) : 0x40, info = {};
+    const chips = VGM_CHIPS.filter(([at]) => at + 4 <= start && le32(b, at) & 0x3fffffff)
+      .map(([at, name]) => `${name} ${((le32(b, at) & 0x3fffffff) / 1e6).toFixed(2)} MHz`);
+    info.format = `VGM ${(ver >> 8).toString(16)}.${(ver & 0xff).toString(16).padStart(2, "0")}  ${chips.join(" + ")}`;
+    const g = le32(b, 0x14) ? 0x14 + le32(b, 0x14) : 0;
+    return Object.assign(info, g ? gd3Tags(b.subarray(g)) : {});
+  }
+  // MIDI: the first track's name (meta 3) the title, the copyright (meta 2) the artist
+  function midiTags(b) {
+    const be = (i, n) => { let v = 0; for (let k = 0; k < n; k++) v = v * 256 + (b[i + k] || 0); return v; };
+    const tracks = be(10, 2), info = { format: `MIDI  format ${be(8, 2)}  ${tracks} track${tracks === 1 ? "" : "s"}` };
+    let at = 8 + be(4, 4);
+    for (let t = 0; t < tracks && ascii(b, at, at + 4) === "MTrk"; t++) {
+      const end = Math.min(b.length, at + 8 + be(at + 4, 4));
+      let p = at + 8, status = 0;
+      const vlq = () => { let v = 0; for (let k = 0; k < 4 && p < end; k++) { const c = b[p++]; v = v * 128 + (c & 127); if (!(c & 128)) break; } return v; };
+      while (p < end) {
+        if (vlq() > 0 && t === 0 && info.title) break;          // the head of a track is enough
+        const c = b[p];
+        if (c === 0xff) {
+          const kind = b[p + 1]; p += 2;
+          const n = vlq(), s = text8(b, p, p + n);
+          if (kind === 3 && t === 0 && !info.title && s) info.title = s;
+          if (kind === 2 && !info.artist && s) info.artist = s;
+          p += n;
+          if (kind === 0x2f) break;
+        } else if (c === 0xf0 || c === 0xf7) { p++; p += vlq(); }
+        else {
+          if (c & 0x80) { status = c; p++; }
+          p += (status & 0xe0) === 0xc0 ? 1 : 2;
+        }
+      }
+      at = end;
+      if (t >= 1) break;                                      // names live in the first tracks
+    }
+    return info;
+  }
+  // The GD3 tag (`b` from its start): track, author, game as the podcast, date
+  function gd3Tags(b) {
+    if (b.length < 12 || ascii(b, 0, 4) !== "Gd3 ") return {};
+    const body = b.subarray(12, 12 + le32(b, 8));
+    const s = new TextDecoder("utf-16le").decode(body.subarray(0, body.length & ~1)).split("\u0000").map(clean);
+    const pick = (i) => s[i] || s[i + 1] || "";
+    return { title: pick(0), podcast: pick(2), artist: pick(6), date: s[8] || "" };
+  }
+  // The tags of a file from its first bytes (`name`: its file name, for the kind)
+  function tagsOf(b, name) {
+    let info = {};
+    try {
+      if (ascii(b, 0, 4) === "fLaC") info = flacTags(b);
+      else if (ascii(b, 0, 4) === "RIFF" && ascii(b, 8, 12) === "WAVE") info = wavTags(b);
+      else if (ascii(b, 0, 4) === "Vgm ") info = vgmTags(b);
+      else if (ascii(b, 0, 4) === "MThd") info = midiTags(b);
+      else if (ascii(b, 0, 4) === "DSD " || ascii(b, 0, 4) === "FRM8") info = { format: (dsdHead(b) || {}).format };
+      else if (ascii(b, 0, 4) === "OggS") info = oggTags(b);
+      else if (ascii(b, 4, 8) === "ftyp") info = m4aTags(b);
+      else if (/\.(mod|xm|s3m|it|pt3|ts|pt2|pt1|stc|stp|st3|sqt|asc|tfc|saa)$/i.test(name)) info = moduleTags(b, name);
+      else {
+        const t = id3v2(b);
+        info = Object.assign({}, t ? t.tags : {});
+        const f = adtsFormat(b, t ? t.end : 0) || mpegFormat(b, t ? t.end : 0);
+        if (f) info.format = f;
+      }
+    } catch { /* a damaged head: what was read so far */ }
+    for (const k of Object.keys(info)) if (!info[k]) delete info[k];
+    return info;
+  }
+
   function readCookie(name) {
     try {
       const m = global.document.cookie.match(new RegExp("(?:^|; )" + name.replace(/\W/g, "") + "=([^;]*)"));
@@ -436,16 +1158,95 @@
   // makes gapless playback possible: the next track is fetched ahead and starts on the
   // very next sample. The object below stands in for the <audio> element: the same
   // properties, methods and events the player uses.
-  const PACE = 120;                     // seconds of compressed audio kept ahead
-  const CHUNK = 512 * 1024;             // bytes per range request: about 20 s at 192 kbps
+  /**
+   * How the engine downloads a stream and when it is heard: one set of parameters for every
+   * kind of file (`all`), and per kind (`mp3`, `flac`, `wav`, `dsd`, `ogg`, `aac`, `vgm`) the
+   * ones that differ. The site sets them (the `buffering` option: a URL of a JSON object
+   * `{ all: {...}, flac: {...}, ... }`; the site application's admin pages, "Player"), else
+   * the defaults below. Tracker modules, AY music, TFC, SAA and MIDI are downloaded whole:
+   * none of this is for them.
+   *
+   * Where the bytes are kept: nowhere but in memory. The page fetches ranges of the file
+   * (HTTP Range, `chunk` seconds of it each) and hands every one to the worklet, which keeps
+   * what is not decoded yet and drops what was played. Nothing goes to the browser's HTTP
+   * cache for later (each range is asked once; a seek asks again from its byte), nothing to
+   * disk. The next track (gapless) is fetched the same way, `initial` seconds of it.
+   *
+   * - `reserve`  s   the most downloaded ahead of what plays (seconds of the stream);
+   * - `initial`  s   ahead right after a start or a seek: the reserve grows from it…
+   * - `growth`   ×   …to `growth` times what has played since (a listener who clicks through
+   *                  a track fetches a few seconds a click, not minutes), up to `reserve`;
+   * - `maxMb`    MB  and never more bytes ahead than this (DSD64 is 700 KB a second);
+   * - `first`    s   the first request after a start or a seek: small, so the sound starts
+   *                  as soon as it is in;
+   * - `chunk`    s   each later request (less while the reserve is smaller)…
+   * - `chunkMinKb`, `chunkMaxKb`  …within these sizes;
+   * - `wait`         hold the sound until `prime` seconds are in (at a start, after a seek,
+   *                  when the bytes ran out), rather than play each piece as it comes (a
+   *                  stutter on a slow line); a gapless change goes on at once either way;
+   * - `prime`    s   how many.
+   */
+  class Buffering {
+    constructor() { this.sets = { all: { ...Buffering.DEFAULTS } }; }
+    // the site's settings over the defaults (unknown names and bad values are left out)
+    set(json) {
+      const clean = (o) => {
+        const out = {};
+        for (const [k, v] of Object.entries(o || {})) {
+          if (!(k in Buffering.DEFAULTS)) continue;
+          if (k === "wait" ? typeof v === "boolean" : Number.isFinite(v) && v >= 0) out[k] = v;
+        }
+        return out;
+      };
+      const all = { ...Buffering.DEFAULTS, ...clean(json && json.all) };
+      this.sets = { all };
+      for (const kind of Buffering.KINDS) {
+        if (json && json[kind]) this.sets[kind] = { ...all, ...clean(json[kind]) };
+      }
+    }
+    // the parameters of a kind of stream
+    of(kind) { return this.sets[kind] || this.sets.all; }
+  }
+  Buffering.KINDS = ["mp3", "flac", "wav", "dsd", "ogg", "aac", "vgm"];
+  Buffering.DEFAULTS = Object.freeze({ reserve: 120, initial: 8, growth: 2, maxMb: 32, first: 4,
+    chunk: 20, chunkMinKb: 256, chunkMaxKb: 4096, wait: true, prime: 3 });
+  const CHUNK = 512 * 1024;             // bytes per range request before the rate is known
+  // the stream's bytes a second: its bitrate once decoding says it, else a guess from the
+  // link (size and length); 0 if neither
+  const rateOf = (t) => (t.bitrate ? t.bitrate * 125 : t.guess);
   // tracker modules: small, downloaded whole, rendered by the engine (no <audio> fallback)
-  const TRACKER = /\.(mod|xm|s3m|it|pt3|ts|pt2|stc)$/i;
-  const AY = /\.(pt3|ts|pt2|stc)$/i;
+  const TRACKER = /\.(mod|xm|s3m|it|pt3|ts|pt2|pt1|stc|stp|st3|sqt|asc)$/i;
+  const AY = /\.(pt3|ts|pt2|pt1|stc|stp|st3|sqt|asc)$/i;
+  // TFC (TurboFM, two YM2203) and E-Tracker (the SAM Coupé's SAA1099): small, whole, as
+  // AY music, rendered at the chips' own rate; no patterns or registers to show: their
+  // views are the ones of MP3
+  const TFC = /\.(tfc|saa)$/i;
   // FLAC: the engine decodes it as it downloads, as MP3 (its views are the ones of MP3)
   const FLAC = /\.flac$/i;
-  const whole = (url) => TRACKER.test(pathOf(url));
+  // WAV: the same way (uncompressed: a seek asks for its head and the bytes from the frame)
+  const WAV = /\.wav$/i;
+  // DSD (DSF, DSDIFF): the same way, turned into PCM by the engine; a seek asks for its
+  // head and the bytes from a seek unit a little before the time (the engine drops those)
+  const DSD = /\.(dsf|dff)$/i;
+  // Ogg Vorbis: the same way; a seek asks for its head and the bytes from a little before
+  // the time (the engine finds a page there and drops up to the time); the length is the
+  // last page's granule position, read from the file's tail
+  const OGG = /\.(ogg|oga)$/i;
+  // VGM (OPL chips): a log of register writes, played as it downloads; a .vgz unpacked on
+  // the way (DecompressionStream). A seek downloads it again from the start: the chips'
+  // state at a time is what the commands before it made (the files are small)
+  const VGM = /\.vg[mz]$/i;
+  // AAC: ADTS (`.aac`) or MP4 (`.m4a`, `.m4b`, `.mp4`); an MP4 stream asks for the bytes
+  // it needs (its `moov` box after the samples, the sample a seek starts before)
+  const AAC = /\.(aac|m4a|m4b|mp4)$/i;
+  const ADTS = /\.aac$/i;
+  // MIDI: the whole file (small; a format 1 file's tracks follow each other), played on a
+  // SoundFont of which the engine asks only the parts its notes need (see wasmAudio)
+  const MIDI = /\.(mid|midi|kar)$/i;
+  const whole = (url) => TRACKER.test(pathOf(url)) || TFC.test(pathOf(url)) || MIDI.test(pathOf(url));
   // the format the engine is told for AY music whose file doesn't say it (audiocore's ay::Format)
-  const ayFormat = (url) => (/\.pt2$/i.test(pathOf(url)) ? 1 : /\.stc$/i.test(pathOf(url)) ? 2 : 0);                 // AY music: it depends on the machine it plays as
+  const AY_FORMATS = { pt2: 1, stc: 2, stp: 3, st3: 4, pt1: 5, sqt: 6, asc: 7, saa: 8 };
+  const ayFormat = (url) => AY_FORMATS[(pathOf(url).match(/\.(\w+)$/) || [])[1]?.toLowerCase()] || 0;                 // AY music: it depends on the machine it plays as
   // the machines AY music plays as (audiocore's ay::Machine, in its order)
   const MACHINES = [{ id: "pentagon", name: "Pentagon" }, { id: "spectrum128", name: "Spectrum 128" }];
   const MACHINES_RATE = [3500000 / 71680, 50];   // their frame rates: the songs' tempo
@@ -482,13 +1283,33 @@
     }
     return global.fetch(url, to === undefined && !from ? { signal } : { signal, headers: { Range: `bytes=${from}-${to ?? ""}` } });
   }
-  function wasmAudio(cfg) {             // cfg: { wasm, worklet, silence, gapless, machine, chip, stereo, next(), fail() }
+  // gzip unpacked as the pieces come: write() them, each unpacked piece goes to `out`;
+  // close() once all are written, resolved when the last is out
+  function inflater(out) {
+    const ds = new global.DecompressionStream("gzip"), w = ds.writable.getWriter(), r = ds.readable.getReader();
+    const reading = (async () => {
+      try {
+        for (;;) {
+          const { done, value } = await r.read();
+          if (done) break;
+          out(value.buffer.byteLength === value.byteLength ? value.buffer : value.slice().buffer);
+        }
+      } catch (e) { global.console.warn(`textplayer: gzip: ${e.message}`); }
+    })();
+    return {
+      write: (buf) => { w.write(new Uint8Array(buf)).catch(() => {}); },
+      close: () => { w.close().catch(() => {}); return reading; },
+      abort: () => { w.abort().catch(() => {}); },
+    };
+  }
+  function wasmAudio(cfg) {             // cfg: { wasm, worklet, silence, gapless, buffering, machine, chip, stereo, next(), rate(url), fail(), head(url, bytes), cover(url, bytes), coverWanted(url) }
     const ev = new EventTarget();
     const fire = (type) => ev.dispatchEvent(new Event(type));
     const AC = global.AudioContext || global.webkitAudioContext;
     let ctx;
-    // the library is 44.1 kHz: a context at that rate needs no resampling in the worklet
-    try { ctx = new AC({ sampleRate: 44100, latencyHint: "playback" }); } catch { ctx = new AC(); }
+    // the device's own rate: a stream at another one is converted once, by the engine
+    // (a windowed sinc), not again by the browser on its way to the device
+    try { ctx = new AC({ latencyHint: "playback" }); } catch { ctx = new AC(); }
     const gain = ctx.createGain();
     gain.connect(ctx.destination);
     // Media keys and the system's "now playing" go to the page's media session, which
@@ -525,15 +1346,41 @@
     const byId = (id) => (cur && cur.id === id ? cur : next && next.id === id ? next : null);
     const duration = (t) => !t ? NaN : t.total > 0 ? t.total / t.rate
       : t.bitrate && t.size ? (t.size - t.start) * 8 / (t.bitrate * 1000) : NaN;
-    const ahead = (t) => (t.bitrate ? t.pending / (t.bitrate * 125) : t.pending / 2e5);
+    const ahead = (t) => (rateOf(t) ? t.pending / rateOf(t) : t.pending / 2e5);
+    // the bytes of sound after the head: from the size, else (a size not told: a file of
+    // another origin whose Content-Range the page may not read, as a redirect to a
+    // storage gives) from the length and the bitrate
+    const body = (t) => (t.size > t.start ? t.size - t.start : rateOf(t) * duration(t) || 0);
+    const params = (t) => cfg.buffering.of(t.kind);
+    const maxBytes = (t) => params(t).maxMb * 1048576;
+    // the seconds to have ahead now (see Buffering): only what plays grows it, so a track
+    // fetched ahead for a gapless change gets `initial`
+    const goal = (t) => {
+      const p = params(t), played = t === cur && !t.seeking ? t.frames / ctx.sampleRate : 0;
+      return Math.min(p.reserve, Math.max(p.initial, p.growth * played));
+    };
+    // the bytes of the next request: `first` seconds after a start or a seek, then `chunk`
+    const chunkOf = (t) => {
+      const p = params(t), secs = t.asked ? Math.min(p.chunk, goal(t)) : p.first;
+      if (!rateOf(t)) return CHUNK;
+      return Math.min(p.chunkMaxKb * 1024, Math.max(p.chunkMinKb * 1024, Math.round(rateOf(t) * secs)));
+    };
+    // the reserve full: `reserve` seconds, or as many as `maxMb` are
+    const full = (t) => Math.min(params(t).reserve, rateOf(t) ? maxBytes(t) / rateOf(t) : params(t).reserve);
 
     function track(url, base, from) {
       const t = { id: ++seq, url, base, frames: 0, pending: 0, received: 0, done: false,
         rate: 0, total: -1, bitrate: 0, start: 0, padding: 0, size: 0, ctrl: null,
-        kind: whole(url) ? "mod" : FLAC.test(pathOf(url)) ? "flac" : "mp3", file: null, seeking: false, view: null,
-        seek: null, head: 0 };
+        kind: whole(url) ? "mod" : FLAC.test(pathOf(url)) ? "flac" : WAV.test(pathOf(url)) ? "wav"
+          : DSD.test(pathOf(url)) ? "dsd" : OGG.test(pathOf(url)) ? "ogg" : AAC.test(pathOf(url)) ? "aac"
+          : VGM.test(pathOf(url)) ? "vgm" : "mp3",
+        file: null, seeking: false, view: null, seek: null, block: 0, granule: 0, warm: 0, head: 0,
+        jump: -1, epoch: 0, asked: 0,        // range requests made (the first is `first` seconds)
+        guess: cfg.rate ? cfg.rate(url) : 0,   // bytes a second by the link (rateOf)
+        starved: false };                      // the worklet waits for a few seconds of it
       if (from) Object.assign(t, { rate: from.rate, total: from.total, bitrate: from.bitrate,
-        start: from.start, padding: from.padding, size: from.size, file: from.file, seek: from.seek });
+        start: from.start, padding: from.padding, size: from.size, file: from.file, seek: from.seek, block: from.block,
+        granule: from.granule, warm: from.warm });
       return t;
     }
     function stop(t) {
@@ -542,26 +1389,71 @@
       post({ t: "drop", id: t.id });
     }
     // Downloads `t` from byte `offset` in chunks: one short range request each, made only
-    // when the worklet runs low (PACE ahead). No connection is held open for minutes: a
+    // when the worklet runs low (see goal()). No connection is held open for minutes: a
     // paced long download got cut somewhere on the way (a proxy, a port forward) and the
     // player stalled. A failed request is retried with a growing delay while the track
     // is still wanted.
     async function pump(t, offset) {
       const ctrl = t.ctrl = new AbortController();
-      let pos = offset, tries = 0;
-      // hands bytes to the worklet; returns how many (the buffer is transferred: empty after)
+      let pos = offset, tries = 0, out = offset, gz = null;
+      // VGM: its GD3 tag is at the end; kept as the bytes pass (where: from the header)
+      let gd3At = -1, gd3 = [];
+      // to the worklet (the buffer is transferred: empty after); the file's first bytes
+      // are its tags, for the player
+      const deliver = (buf) => {
+        if (out === 0 && cfg.head) cfg.head(t.url, new Uint8Array(buf.slice(0, 256 << 10)));
+        // the picture: the file's metadata kept as it passes (copies: the buffer goes on),
+        // until all of it is in (an ID3 tag, FLAC's blocks; at most COVER_MAX)
+        if (out === 0 && cfg.cover && cfg.coverWanted(t.url)) t.meta = { parts: [], got: 0, need: -1 };
+        if (t.meta && out === t.meta.got) {
+          const m = t.meta;
+          m.parts.push(new Uint8Array(buf.slice(0)));
+          m.got += buf.byteLength;
+          if (m.need < 0) { m.parts = [concat(m.parts)]; m.need = metaEnd(m.parts[0]); }
+          if (m.need === 0 || m.need > COVER_MAX) t.meta = null;
+          else if (m.need > 0 && m.got >= m.need) {
+            t.meta = null;
+            cfg.cover(t.url, concat(m.parts).subarray(0, m.need));
+          }
+        } else t.meta = null;
+        // DSD: its tags are at the end (DSF: ID3v2, DSDIFF: DIIN or ID3 chunks): asked for
+        // once, as soon as the head says where
+        if (out === 0 && t.kind === "dsd" && cfg.tags) dsdTail(t, new Uint8Array(buf, 0, Math.min(buf.byteLength, 64 << 10)));
+        // Ogg: its length is at its end (the last page's granule position)
+        if (out === 0 && t.kind === "ogg" && t.total <= 0) oggTail(t, new Uint8Array(buf, 0, Math.min(buf.byteLength, 64 << 10)));
+        // MP4: its tags are in its `moov` box, which may be after the samples
+        if (out === 0 && t.kind === "aac" && cfg.tags) m4aTail(t, new Uint8Array(buf.slice(0, 64 << 10)));
+        if (t.kind === "vgm" && cfg.tags) {
+          const b = new Uint8Array(buf);
+          if (out === 0 && b.length >= 0x18 && le32(b, 0x14)) gd3At = 0x14 + le32(b, 0x14);
+          const from = Math.max(0, gd3At - out), to = Math.min(b.length, gd3At + (64 << 10) - out);
+          if (gd3At >= 0 && from < to) gd3.push(b.slice(from, to));
+        }
+        out += buf.byteLength;
+        t.pending += buf.byteLength;
+        post({ t: "data", id: t.id, buf }, [buf]);
+      };
+      // hands bytes on; returns how many came (a gzipped VGM: unpacked on the way, the
+      // pace counted in the unpacked bytes the worklet holds)
       const give = (buf) => {
         const n = buf.byteLength;
+        if (pos === 0 && t.kind === "vgm" && global.DecompressionStream) {
+          const b = new Uint8Array(buf, 0, Math.min(2, n));
+          if (b[0] === 0x1f && b[1] === 0x8b) {
+            const z = gz = inflater(deliver);
+            ctrl.signal.addEventListener("abort", () => z.abort());
+          }
+        }
         pos += n;
         t.received += n;
-        t.pending += n;
-        post({ t: "data", id: t.id, buf }, [buf]);
+        if (gz) gz.write(buf);
+        else deliver(buf);
         if (t === cur) fire("progress");
         return n;
       };
-      // FLAC from the middle (a seek): the file's head first, the bytes from `offset` on
-      // after it (not counted: the download goes on from `offset`)
-      while (t.kind === "flac" && t.head && !ctrl.signal.aborted) {
+      // FLAC, WAV or DSD from the middle (a seek): the file's head first, the bytes from
+      // `offset` on after it (not counted: the download goes on from `offset`)
+      while ((t.kind === "flac" || t.kind === "wav" || t.kind === "dsd" || t.kind === "ogg") && t.head && !ctrl.signal.aborted) {
         try {
           const res = await getBytes(t.url, 0, t.head - 1, ctrl.signal);
           if (!res.ok) throw new Error(`HTTP ${res.status}`);
@@ -593,10 +1485,17 @@
         }
       }
       while (t.kind !== "mod" && !ctrl.signal.aborted) {
-        while (ahead(t) > (t.bitrate ? PACE : 1) && !ctrl.signal.aborted) await tick();
+        // (a worklet waiting for its few seconds gets them, whatever the guess said)
+        while (t.jump < 0 && !t.starved && (ahead(t) > (rateOf(t) ? goal(t) : 1) || t.pending > maxBytes(t)) && !ctrl.signal.aborted) await tick();
         if (ctrl.signal.aborted) return;
+        // AAC in MP4: the bytes from where the engine asked (`want`); it was told (`jump`)
+        if (t.jump >= 0) { pos = out = t.jump; t.jump = -1; }
+        const epoch = t.epoch;
         try {
-          const res = await getBytes(t.url, pos, pos + CHUNK - 1, ctrl.signal);
+          const res = await getBytes(t.url, pos, pos + chunkOf(t) - 1, ctrl.signal);
+          t.asked++;
+          // asked elsewhere meanwhile: these bytes are not wanted
+          if (epoch !== t.epoch) { await res.arrayBuffer().catch(() => {}); continue; }
           if (res.status === 416) break;                  // asked past the end
           if (!res.ok) throw new Error(`HTTP ${res.status}`);
           if (res.status !== 206) {
@@ -608,7 +1507,9 @@
           }
           const range = /\/(\d+)$/.exec(res.headers.get("Content-Range") || "");
           if (range) t.size = Number(range[1]);
-          const n = give(await res.arrayBuffer());
+          const body = await res.arrayBuffer();
+          if (epoch !== t.epoch) continue;
+          const n = give(body);
           tries = 0;
           if (!n || (t.size && pos >= t.size)) break;
         } catch (e) {
@@ -618,10 +1519,85 @@
           await new Promise((r) => global.setTimeout(r, Math.min(15000, 1000 * 2 ** tries++)));
         }
       }
+      if (gz) await gz.close();
+      if (gd3.length && !ctrl.signal.aborted) {
+        const b = new Uint8Array(await new Blob(gd3).arrayBuffer());
+        cfg.tags(t.url, gd3Tags(b));
+      }
       if (ctrl.signal.aborted) return;
       t.done = true;
       post({ t: "end", id: t.id });
       if (t === cur) { fire("progress"); preload(); }
+    }
+    // DSD: the tags after the samples, one request (at most 1 MB; its picture wanted: the
+    // whole tag) once the head is in
+    async function dsdTail(t, b) {
+      const h = dsdHead(b);
+      if (!h || !h.tags || !h.end || h.tags >= h.end) return;
+      try {
+        // the whole tag if its picture is wanted (at most COVER_MAX), else 1 MB of it
+        const most = cfg.cover && cfg.coverWanted(t.url) ? COVER_MAX : 1 << 20;
+        const res = await getBytes(t.url, h.tags, Math.min(h.end, h.tags + most) - 1, t.ctrl && t.ctrl.signal);
+        if (!res.ok) return;
+        const tail = new Uint8Array(await res.arrayBuffer());
+        cfg.tags(t.url, dsdTailTags(tail, h.dff));
+        if (cfg.cover && ascii(tail, 0, 3) === "ID3") cfg.cover(t.url, tail);
+      } catch { /* no tags: the file's name stays */ }
+    }
+    // Ogg: the length, from the last page of its Vorbis stream (one request for the file's
+    // last 64 KB once its size is known)
+    async function oggTail(t, b) {
+      const serial = oggSerial(b);
+      if (serial === null || !t.size) return;
+      try {
+        const from = Math.max(0, t.size - (64 << 10));
+        const res = await getBytes(t.url, from, t.size - 1, t.ctrl && t.ctrl.signal);
+        if (!res.ok) return;
+        const g = oggLastGranule(new Uint8Array(await res.arrayBuffer()), serial);
+        if (g > 0 && !(t.total > 0)) {
+          t.total = g;
+          if (t === cur) fire("durationchange");
+        }
+      } catch { /* no length: it is guessed from the bitrate */ }
+    }
+    // AAC in MP4: the tags in its `moov` box; after the samples, one request for it
+    async function m4aTail(t, b) {
+      const where = mp4Moov(b);
+      if (where.moov) { cfg.tags(t.url, m4aTags(null, where.moov)); return; }
+      if (!where.at || !t.size || where.at >= t.size) return;
+      try {
+        const res = await getBytes(t.url, where.at, Math.min(t.size, where.at + (4 << 20)) - 1, t.ctrl && t.ctrl.signal);
+        if (!res.ok) return;
+        const m = mp4Moov(new Uint8Array(await res.arrayBuffer()));
+        if (m.moov) cfg.tags(t.url, m4aTags(null, m.moov));
+      } catch { /* no tags: the file's name stays */ }
+    }
+    // MIDI: the SoundFont's parts a piece asks for ([offset, length] each), downloaded
+    // once and kept for the next pieces, handed to the worklet, then "fonted": it asks again
+    const parts = new Map();
+    async function fontParts(id, ranges) {
+      const font = cfg.fonts[cfg.font];
+      if (!font) { post({ t: "fail", id }); return; }       // no SoundFont: it can't play
+      for (const [at, len] of ranges) {
+        const key = `${cfg.font}:${at}:${len}`;
+        let buf = parts.get(key);
+        for (let tries = 0; !buf; tries++) {
+          try {
+            const res = await getBytes(font.url, at, at + len - 1);
+            if (!res.ok) throw new Error(`HTTP ${res.status}`);
+            buf = await res.arrayBuffer();
+            parts.set(key, buf);
+          } catch (e) {
+            if (!byId(id) || tries >= 5) return;
+            global.console.warn(`textplayer: ${font.url} from byte ${at}: ${e.message}; trying again`);
+            await new Promise((r) => global.setTimeout(r, 1000 * 2 ** tries));
+          }
+        }
+        if (!byId(id)) return;
+        const copy = buf.slice(0);
+        post({ t: "font", id, at, buf: copy }, [copy]);
+      }
+      post({ t: "fonted", id });
     }
     // gapless: once the current file is downloaded, fetch the next one ahead
     function preload() {
@@ -629,8 +1605,9 @@
       const url = cfg.next();
       if (!url) return;
       next = track(url, 0);
-      post({ t: "open", id: next.id, trim: 0, kind: next.kind, machine: cfg.machine, format: ayFormat(next.url) });
+      post({ t: "open", id: next.id, trim: 0, kind: next.kind, machine: cfg.machine, format: ayFormat(next.url), font: cfg.font });
       post({ t: "next", id: next.id });
+      prime(next);
       pump(next, 0);
     }
     // --- tracker views: what a module plays, row by row ---
@@ -771,7 +1748,7 @@
         next = null;
         cur = track(url, at, from);
         // a seek: the byte for that time (constant bitrate), and the end cut kept exact
-        let offset = at && from ? Math.floor(from.start + (at / duration(from)) * (from.size - from.start)) : 0;
+        let offset = at && from ? Math.floor(from.start + (at / duration(from)) * body(from)) : 0;
         if (cur.kind === "flac") {
           // FLAC: its head first, then the bytes from the last seek point before the time
           // (SEEKTABLE), the samples between dropped; without one, the byte guessed, and
@@ -787,8 +1764,72 @@
           post({ t: "open", id: cur.id, kind: "flac", skip, seek: !!offset });
           post({ t: "play", id: cur.id });
           pump(cur, offset);
+        } else if (cur.kind === "wav") {
+          // WAV: its head first, then the bytes from the very frame (its number times the
+          // bytes per frame after the head)
+          let first = 0;
+          if (offset && from.start > 0 && from.block > 0) {
+            first = Math.floor(at * from.rate);
+            offset = from.start + first * from.block;
+            cur.head = from.start;
+            cur.seeking = true;
+          } else offset = 0;
+          post({ t: "open", id: cur.id, kind: "wav", first, seek: !!offset });
+          post({ t: "play", id: cur.id });
+          pump(cur, offset);
+        } else if (cur.kind === "dsd") {
+          // DSD: its head first, then the bytes from the seek unit (DSF: a group of blocks,
+          // DSDIFF: a frame) at least the filters' reach before the time; the engine
+          // drops the frames up to the time
+          let first = 0, skip = 0;
+          if (offset && from.start > 0 && from.block > 0 && from.granule > 0) {
+            const target = Math.floor(at * from.rate);
+            first = Math.floor(Math.max(0, target - from.warm) / from.granule) * from.granule;
+            skip = target - first;
+            offset = from.start + (first / from.granule) * from.block;
+            cur.head = from.start;
+            cur.seeking = true;
+          } else offset = 0;
+          post({ t: "open", id: cur.id, kind: "dsd", first, skip, seek: !!offset });
+          post({ t: "play", id: cur.id });
+          pump(cur, offset);
+        } else if (cur.kind === "ogg") {
+          // Ogg: its head first, then the bytes from about two seconds before the time (at
+          // the average bitrate); the engine finds the next page, learns where it is from
+          // its granule position and drops up to the time, and says where it landed
+          let target = 0;
+          if (offset && from.start > 0) {
+            target = Math.floor(at * from.rate);
+            const d = duration(from);
+            offset = Math.floor(from.start + Math.max(0, at - 2) / d * body(from));
+            cur.head = from.start;
+            cur.seeking = true;
+          } else offset = 0;
+          post({ t: "open", id: cur.id, kind: "ogg", target, seek: !!offset });
+          post({ t: "play", id: cur.id });
+          pump(cur, offset);
+        } else if (cur.kind === "aac") {
+          // AAC: MP4 — from the file's start, the engine asks for the bytes of the sample
+          // before the time (its sample table says where) and drops up to the time; ADTS —
+          // the byte for the time at the average bitrate (no index), its first frame dropped
+          // (with SBR the engine asks for bytes before it: the frames to its next header)
+          let target = 0;
+          if (at && from && from.rate) {
+            target = Math.floor(at * from.rate);
+            offset = ADTS.test(pathOf(url)) ? offset : 0;
+            cur.seeking = true;
+          } else offset = 0;
+          post({ t: "open", id: cur.id, kind: "aac", target, at: offset, seek: !!target });
+          post({ t: "play", id: cur.id });
+          pump(cur, offset);
+        } else if (cur.kind === "vgm") {
+          // VGM: from the file's start again, the commands before the time run silently
+          post({ t: "open", id: cur.id, kind: "vgm", at: at || 0, seek: !!at });
+          if (at) cur.seeking = true;
+          post({ t: "play", id: cur.id });
+          pump(cur, 0);
         } else if (cur.kind === "mod") {
-          post({ t: "open", id: cur.id, kind: "mod", machine: cfg.machine, format: ayFormat(cur.url) });
+          post({ t: "open", id: cur.id, kind: "mod", machine: cfg.machine, format: ayFormat(cur.url), font: cfg.font });
           if (at) { post({ t: "seek", id: cur.id, at }); cur.seeking = true; }
           post({ t: "play", id: cur.id });
           pump(cur, 0);
@@ -797,9 +1838,16 @@
           post({ t: "play", id: cur.id });
           pump(cur, offset);
         }
+        prime(cur);
       }
       fire("durationchange");
       fire("timeupdate");
+    }
+    // tells the worklet how long `t` waits before it is heard (`prime` seconds, none without
+    // `wait`) and how many bytes those seconds are by the link (0: unknown yet)
+    function prime(t) {
+      const p = params(t), seconds = p.wait ? p.prime : 0;
+      post({ t: "prime", id: t.id, seconds, bytes: Math.round(rateOf(t) * seconds) });
     }
     function message(m) {
       switch (m.t) {
@@ -809,21 +1857,43 @@
         case "format": {
           const t = byId(m.id);
           if (t && !t.rate) {
-            Object.assign(t, { rate: m.rate, total: m.total, bitrate: m.bitrate, start: m.start, padding: m.padding, seek: m.seek || null });
+            // FLAC: the engine's bitrate is of the frames decoded so far (a quiet start
+            // says a fifth of the file's): the file's average once its size and length are known
+            const total = t.total > 0 ? t.total : m.total, size = t.size || 0;
+            const bitrate = t.kind === "flac" && total > 0 && size > m.start && m.rate
+              ? Math.round((size - m.start) * 8 * m.rate / total / 1000) : m.bitrate;
+            Object.assign(t, { rate: m.rate, total, bitrate, start: m.start, padding: m.padding, seek: m.seek || null, block: m.block || 0,
+              granule: m.granule || 0, warm: m.warm || 0 });
             if (t === cur) { fire("durationchange"); fire("loadedmetadata"); }
           }
           break;
         }
+        case "tools": {
+          // AAC: the tools of HE-AAC the engine found (the header may not say)
+          const t = byId(m.id);
+          if (t && cfg.heAac) cfg.heAac(t.url, m.tools, m.rate);
+          break;
+        }
         case "time":
           // during a module's seek, reports from before it are stale
-          if (cur && m.id === cur.id && !cur.seeking) { cur.frames = m.frames; cur.pending = m.pending; }
+          if (cur && m.id === cur.id && !cur.seeking) {
+            if (m.frames > cur.frames) cur.starved = false;      // it plays again
+            cur.frames = m.frames;
+          }
+          // the bytes it holds are its own, a seek or not: a FLAC seek decodes (and drops)
+          // up to a seek point's distance before a sound, and the page must see them go
+          if (cur && m.id === cur.id) cur.pending = m.pending;
           if (next && m.nextId === next.id) next.pending = m.nextPending;
           ticks.splice(0).forEach((r) => r());
           fire("timeupdate");
           break;
-        case "waiting":
+        case "waiting": {
+          const t = byId(m.id);
+          if (t) t.starved = true;
+          ticks.splice(0).forEach((r) => r());
           fire("waiting");
           break;
+        }
         case "patterns": {
           const t = byId(m.id);
           if (t) viewOf(t).pat = patterns(m.buf);
@@ -836,8 +1906,29 @@
           if (t) viewOf(t).queue.push([global.performance.now() + late, m.ev]);
           break;
         }
+        case "need":
+          // MIDI: parts of its SoundFont, downloaded (or from those kept) and handed over
+          if (byId(m.id)) fontParts(m.id, m.ranges);
+          break;
+        case "want": {
+          // AAC in MP4: the download goes on from where the engine asks
+          const t = byId(m.id);
+          if (t) {
+            t.epoch++;
+            post({ t: "jump", id: t.id, at: m.at });
+            if (t.done) { t.done = false; pump(t, m.at); }   // the download had ended: again
+            else t.jump = m.at;
+            ticks.splice(0).forEach((r) => r());
+          }
+          break;
+        }
         case "seeked":
           if (cur && m.id === cur.id) { Object.assign(cur, { base: m.at, frames: 0, seeking: false }); fire("timeupdate"); }
+          break;
+        case "unsupported":
+          // the engine was built without this format: the browser's <audio> plays it all
+          global.console.warn(`textplayer: the engine has no ${m.kind}, playing with <audio>`);
+          if (!dead) { api.destroy(); cfg.fail(); }
           break;
         case "error": {
           // a file the engine can't play: it ends at once (the next track follows)
@@ -885,6 +1976,12 @@
       },
       get networkState() { return cur && !cur.done ? 2 : 1; },
       get readyState() { return cur && (cur.kind === "mod" ? cur.done : cur.pending > 0) ? 4 : 0; },
+      // the site's Buffering settings came: downloads waiting go on by them
+      buffering(json) { cfg.buffering.set(json); ticks.splice(0).forEach((r) => r()); },
+      // the seconds ahead that are a full reserve for what plays (the "Buf" bar's 100%)
+      // the rate the browser plays at (the device's; the engine converts every stream to it)
+      get outputRate() { return ctx.sampleRate; },
+      get bufferFull() { return cur ? full(cur) : cfg.buffering.of("mp3").reserve; },
       get gapless() { return cfg.gapless; },
       set gapless(on) {
         cfg.gapless = !!on;
@@ -899,6 +1996,26 @@
       set ayChip(c) { cfg.chip = c; post({ t: "ay", chip: cfg.chip, stereo: cfg.stereo }); },
       get ayStereo() { return cfg.stereo; },
       set ayStereo(s) { cfg.stereo = s; post({ t: "ay", chip: cfg.chip, stereo: cfg.stereo }); },
+      // the SoundFont MIDI plays on (an index of cfg.fonts): a piece playing starts again
+      // on it at the same place, a preloaded one is loaded again
+      get fonts() { return cfg.fonts; },
+      get midiFont() { return cfg.font; },
+      set midiFont(f) {
+        cfg.font = f;
+        if (next && MIDI.test(pathOf(next.url))) { stop(next); next = null; preload(); }
+        if (cur && MIDI.test(pathOf(cur.url)) && !ended) {
+          const at = cur.base + cur.frames / ctx.sampleRate, file = cur.file;
+          stop(cur);
+          cur = track(cur.url, at);
+          cur.file = file;
+          post({ t: "open", id: cur.id, kind: "mod", font: f });
+          if (at) { post({ t: "seek", id: cur.id, at }); cur.seeking = true; }
+          post({ t: "play", id: cur.id });
+          pump(cur, 0);
+          fire("durationchange");
+          fire("timeupdate");
+        }
+      },
       get ayMachine() { return cfg.machine; },
       set ayMachine(m) {
         const old = MACHINES_RATE[cfg.machine];
@@ -993,15 +2110,33 @@
     // engine fails to load (old browser, blocked file), the element takes over.
     const canEngine = o.engine && o.engine.wasm && o.engine.worklet && sameOrigin
       && global.AudioWorkletNode && global.WebAssembly
-      && links.every((a) => /\.mp3$/i.test(pathOf(a.href)) || FLAC.test(pathOf(a.href)) || whole(a.href));
+      && links.every((a) => /\.mp3$/i.test(pathOf(a.href)) || FLAC.test(pathOf(a.href)) || WAV.test(pathOf(a.href)) || DSD.test(pathOf(a.href)) || OGG.test(pathOf(a.href)) || AAC.test(pathOf(a.href)) || VGM.test(pathOf(a.href)) || whole(a.href));
     let audio = canEngine ? wasmAudio({
       // the visitor's choice from the options (cookie) over the page's default
       wasm: o.engine.wasm, worklet: o.engine.worklet, silence: o.engine.silence,
       gapless: readCookie(o.gaplessCookie) ? readCookie(o.gaplessCookie) === "1" : o.gapless,
+      buffering: new Buffering(),
+      // a file's bytes a second by its link (size and length), before decoding says it
+      rate: (url) => {
+        const a = links.find((l) => l.href === url), size = Number(a && a.dataset.size), secs = Number(a && a.dataset.duration);
+        return size > 0 && secs > 0 ? size / secs : 0;
+      },
       machine: Math.max(0, MACHINES.findIndex((m) => m.id === (readCookie(o.ayMachineCookie) || o.ayMachine))),
       chip: Math.max(0, CHIPS.findIndex((c) => c.id === (readCookie(o.ayChipCookie) || o.ayChip))),
       stereo: Math.max(0, STEREOS.findIndex((x) => x.id === (readCookie(o.ayStereoCookie) || o.ayStereo))),
+      fonts: (o.engine.soundfonts || []).filter((f) => f && f.url),
+      font: Math.max(0, (o.engine.soundfonts || []).filter((f) => f && f.url)
+        .findIndex((f) => f.id === (readCookie(o.soundfontCookie) || o.soundfont))),
       next: () => (cur + 1 < links.length ? links[cur + 1].href : null),
+      head: (url, bytes) => learn(url, bytes),
+      tags: (url, info) => learn(url, null, info),
+      // the file's picture: its metadata, once, while the option shows covers
+      coverWanted: (url) => coverShown && !covers.has(url) && !coverLink(url),
+      cover: (url, bytes) => coverLearn(url, bytes),
+      heAac: (url, tools, rate) => {
+        heAac.set(url, [tools, rate]);
+        if (heAacFix(url) && cur >= 0 && links[cur].href === url) { render(); nowPlaying(); }
+      },
       fail: () => {
         audio = new Audio();
         bind(audio);
@@ -1010,13 +2145,71 @@
       },
     }) : new Audio();
     audio.preload = "auto";
+    // the site's Buffering settings (the engine only): until they come, the defaults
+    if (o.buffering && typeof audio.buffering === "function") {
+      global.fetch(o.buffering, { credentials: "same-origin", cache: "no-store" })
+        .then((r) => (r.ok ? r.json() : null))
+        .then((j) => { if (j && typeof audio.buffering === "function") audio.buffering(j); })
+        .catch(() => {});
+    }
 
     const overlay = doc.createElement("div");
     overlay.className = touch ? "tp-overlay tp-touch" : "tp-overlay";
     // the window's look: the remembered one, else the option's, else grey
-    let look = [readCookie(o.lookCookie), o.look].map((id) => LOOKS.findIndex((l) => l.id === id))
+    // The covers: the picture each file carries, drawn as cells beside the analyzer (with
+    // the engine: it has the file's first bytes). By link: its cells' HTML, or null (none,
+    // or not readable); the last COVERS kept. The option (O) shows or hides them.
+    const COVERS = 8;                   // a picture kept is up to 4 MB
+    const covers = new Map();
+    let coverShown = readCookie(o.coverCookie) ? readCookie(o.coverCookie) === "1" : o.cover;
+    function coverLearn(url, bytes) {
+      if (covers.has(url)) return;
+      covers.set(url, null);
+      while (covers.size > COVERS) covers.delete(covers.keys().next().value);
+      let pic = null;
+      try { pic = pictureOf(bytes); } catch { /* a damaged tag: no picture */ }
+      if (!pic || !global.createImageBitmap) return;
+      coverSource(pic).then((src) => {
+        if (!src || !covers.has(url)) return;
+        covers.set(url, src);
+        if (cur >= 0 && links[cur].href === url) render();
+      }).catch(() => { /* not a picture the browser reads */ });
+    }
+    // A picture the page gives for a link (`data-cover`: a file without its own, as
+    // Audius's tracks), fetched from the page's own site when the track plays: over the
+    // file's own (then not looked for).
+    const coverLink = (url) => {
+      const a = links.find((l) => l.href === url);
+      return a && a.dataset.cover ? a.dataset.cover : "";
+    };
+    function coverFetch() {
+      if (!coverShown || !spec.on || cur < 0 || !global.createImageBitmap) return;
+      const url = links[cur].href, src = coverLink(url);
+      if (!src || covers.has(url)) return;
+      covers.set(url, null);
+      while (covers.size > COVERS) covers.delete(covers.keys().next().value);
+      let target;
+      try { target = new URL(src, global.location.href); } catch { return; }
+      if (target.origin !== global.location.origin) return;     // the page's own site only
+      global.fetch(target.href, { credentials: "same-origin" })
+        .then((r) => (r.ok && /^image\//.test(r.headers.get("Content-Type") || "") ? r.arrayBuffer().then((b) => [r.headers.get("Content-Type"), b]) : null))
+        .then((got) => got && coverSource({ mime: got[0].split(";")[0], data: new Uint8Array(got[1]) }))
+        .then((src) => {
+          if (!src || !covers.has(url)) return;
+          covers.set(url, src);
+          if (cur >= 0 && links[cur].href === url) render();
+        })
+        .catch(() => { /* no picture */ });
+    }
+    // the playing file's cover cells, if shown and it has one
+    const coverNow = () => (coverShown && spec.on && cur >= 0 && covers.get(links[cur].href)) || null;
+    let look = [readCookie(o.lookCookie), o.look]
+      .map((id) => LOOKS.findIndex((l) => l.id === (LOOK_ALIASES[id] || id)))
       .find((i) => i >= 0) ?? 0;
-    const applyLook = () => overlay.classList.toggle("tp-night", LOOKS[look].id === "night");
+    const applyLook = () => {
+      for (const l of LOOKS) overlay.classList.toggle(`tp-look-${l.id}`, l === LOOKS[look]);
+      overlay.classList.toggle("tp-dark", !!LOOKS[look].base);
+    };
     applyLook();
     overlay.hidden = true;
     overlay.innerHTML = '<pre class="tp-win" role="dialog" aria-modal="true" aria-label="Audio player"></pre>';
@@ -1094,10 +2287,13 @@
       // Not downloading while it has enough to play: the browser holds all it wants
       // (it suspends at its own limit, and near the end there is nothing left to get).
       const idle = audio.networkState === audio.NETWORK_IDLE && audio.readyState >= audio.HAVE_FUTURE_DATA;
-      const buf = idle ? 1 : Math.min(1, ahead / o.bufferTarget);
+      // a full bar: the engine's reserve for this stream (the chosen seconds, or fewer when
+      // they would be more than it keeps in bytes), the element's bufferTarget
+      const target = audio.bufferFull || o.bufferTarget;
+      const buf = idle ? 1 : Math.min(1, ahead / (target * 0.98));
       // Near the end browsers report little buffered ahead even when all of it is
       // there: with nothing left to download, what is ahead is the rest of the track.
-      if (idle && isFinite(dur)) ahead = Math.max(ahead, Math.min(dur - now, o.bufferTarget));
+      if (idle && isFinite(dur)) ahead = Math.max(ahead, Math.min(dur - now, target));
 
       const title = ` ${fit(o.title, W - 4)} `;
       const left = Math.floor((W - title.length) / 2);
@@ -1120,10 +2316,25 @@
         row(L("Artist:  "), V(fit(a.artist, W - 11))),
         row(L("Podcast: "), V(fit(a.podcast, W - 11))),
         row(L("Date:    "), V((a.date || "").padEnd(14)), L("Track: "), V(`${cur + 1}/${links.length}`.padEnd(10)),
-            L("Size: "), V(size >= 1e6 ? `${Math.round(size / 1e6)} MB` : size > 0 ? `${Math.max(1, Math.round(size / 1e3))} KB` : "")),
+            // no size told (a stream's track): no label either
+            ...(size > 0 ? [L("Size: "), V(size >= 1e6 ? `${Math.round(size / 1e6)} MB` : `${Math.max(1, Math.round(size / 1e3))} KB`)] : [])),
         sep(),
         // stream info from the page (e.g. parsed from the MPEG header); else an estimate
-        row(L("Codec:   "), V(fit(a.format || (kbps ? `${kbps} kbps` : ""), W - 11))),
+        // and on the right, with the engine, the rate it all leaves the browser at
+        ...(() => {
+          const codec = a.format || (kbps ? `${kbps} kbps` : "");
+          const hz = audio.tap && audio.outputRate;
+          if (!hz) return [row(L("Codec:   "), V(fit(codec, W - 11)))];
+          // under "Vol:" (its label, a bar of 13, " " and 5 for the dB): the same column;
+          // short of room, the fields one space apart, not two; still short, at the end
+          const hz1 = `${+(hz / 1000).toFixed(1)} kHz`;
+          const roomFor = (out) => W - 2 - 9 - 2 - 5 - out.length;
+          const squeeze = (n) => (codec.length > n ? codec.replace(/ {2,}/g, " ") : codec);
+          let out = hz1.padEnd(13 + 6);
+          if (squeeze(roomFor(out)).length > roomFor(out)) out = hz1;
+          const room = roomFor(out);
+          return [row(...spread([L("Codec:   "), V(fit(squeeze(room), room))], [L("Out: "), V(out)]))];
+        })(),
         // decoder left, buffer (time buffered ahead, as on the progress line) in the
         // middle, volume right: the free columns are shared out between them
         row(...spread(
@@ -1134,12 +2345,15 @@
         )),
         // the playback section: progress (and the analyzer), between two separators
         sep(),
-        row(seg(audio.paused ? "║" : "►", "tp-lb tp-st"), L(" " + ct + " "),
+        row(seg(" ", "tp-lb tp-mark", "", snake.on ? snake.html()
+              : audio.paused ? '<span class="tp-pa">▌▐</span>' : '<span class="tp-pl">▶</span>'), L(" " + ct + " "),
             seg(bar(audio.currentTime / dur, pw), "tp-lb tp-slider", 'data-act="seek"'), L(" " + dt)),
         // the analyzer belongs to the playback section: no separator above it
         // the analyzer: a gap line (frame only), the drawing, a gap line: the same space
         // above it as below
-        ...(spec.on && spec.shown ? [`<span class="tp-specbox">${gapLine(gaps()[0])}\n<span class="tp-specin" style="line-height:${spec.lineHeight()}em">${spec.draw().map((l) =>
+        // the cover at its left, the analyzer narrowed beside it (coverFit); the analyzer
+        // hidden (A): the cover alone
+        ...(spec.on && (spec.shown || coverNow()) ? [`<span class="tp-specbox${coverNow() ? " tp-hascover" : ""}">${coverNow() ? '<canvas class="tp-cover"></canvas>' : ""}${gapLine(gaps()[0])}\n<span class="tp-specin" style="line-height:${spec.lineHeight()}em">${(spec.shown ? spec.draw() : Array.from({ length: spec.lines() }, () => " ".repeat(W - 2))).map((l) =>
           `<span class="tp-fr">║</span> <span class="tp-spec">${l}</span> <span class="tp-fr">║</span>`).join("\n")}</span>\n${gapLine(gaps()[1])}</span>`] : []),
         // above the help or the options their title; for a second after T, the theme's name
         sepWith(helpShown === "viz" ? `${vizHelp.title}: ${spec.viz.name}` : helpShown === "about" ? about.title : helpShown ? help.title : optsShown ? optsText.title : "",
@@ -1151,6 +2365,7 @@
         `<span class="tp-fr">╚${"═".repeat(W)}╝</span>`,
       ].join("\n");
       win.innerHTML = html;
+      coverFit();
       lines = html.split("\n").length;
       if (pip) pipFollow();
       // a window of more or fewer lines: the font fitted again
@@ -1199,12 +2414,14 @@
         return fits(v, playing()) ? v : VISUALIZERS[0];
       },
       lines() { return this.viz.rows || this.rows; },
+      lead: Infinity,                       // blank columns left of the drawing (center), this mode
       // every mode fills the height of the spectrum's thin lines
       lineHeight() { return this.viz.rows ? (this.rows * 0.42) / this.viz.rows : 0.42; },
       color(f) { return THEMES[this.theme].color(Math.min(1, Math.max(0, f))); },
       // the current mode as HTML lines of W - 2 columns
       draw() {
         const n = this.lines();
+        if (this.viz.id !== this.leadOf) { this.lead = Infinity; this.leadOf = this.viz.id; }
         if (!this.an) return Array.from({ length: n }, () => " ".repeat(W - 2));
         return DRAW[this.viz.id](this, n);
       },
@@ -1213,6 +2430,7 @@
     const span = (color, text) => (text.trim() ? `<span style="color:${color}">${esc(text)}</span>` : text);
     const center = (html, len) => {           // `len` visible columns centered in W - 2
       const left = Math.floor((COLS - len) / 2);
+      spec.lead = Math.min(spec.lead, left);  // the drawing's blank columns on the left (coverFit)
       return " ".repeat(left) + html + " ".repeat(Math.max(0, COLS - len - left));
     };
     // A line of cells, each a character and a level 0..1 (its color from the theme):
@@ -1712,6 +2930,44 @@
     };
     // A: show / hide the analyzer, remembered in a cookie for a year. The window is
     // drawn anew, so it grows or shrinks to fit.
+    // The cover: square, the same space on its four sides — from the progress line above,
+    // from the separator's line below (half a line under the box), from the frame's inner
+    // line on the left and from the analyzer on the right (its lines squeezed, scaleX from
+    // the right, into the columns left) — drawn in the screen's own pixels (coverDraw).
+    function coverFit() {
+      const box = win.querySelector(".tp-hascover");
+      if (!box) return;
+      const cover = box.querySelector(".tp-cover"), line = box.querySelector(".tp-spec"), frame = win.querySelector(".tp-fr");
+      if (!cover || !line || !frame || !box.offsetHeight || !line.offsetWidth) return;
+      const lh = frame.offsetHeight, w = line.offsetWidth, ch = w / (W - 2);
+      const margin = lh * 0.3, size = Math.max(lh, box.offsetHeight + lh / 2 - 2 * margin);
+      // the frame's ║: its inner stroke about seven tenths of its cell
+      const left = ch * 0.7 + margin;
+      Object.assign(cover.style, { left: `${left.toFixed(1)}px`, top: `${margin.toFixed(1)}px`,
+        width: `${size.toFixed(1)}px`, height: `${size.toFixed(1)}px` });
+      // the analyzer's lines start two columns in: what they keep, after the cover's right
+      // side and the same space again
+      // a centred drawing's blank columns on the left (the spectrum) are left out of that
+      // space: its first column, not its line, comes the same space after the cover (the
+      // line starts two columns in; scaleX from the right moves a point x of it to
+      // 2ch + w - (w - x) * k)
+      const lead = Number.isFinite(spec.lead) && spec.shown ? spec.lead * ch : 0;
+      const k = (2 * ch + w - left - size - margin) / (w - lead);
+      box.style.setProperty("--tp-cover-k", Math.max(0.3, Math.min(1, k)).toFixed(4));
+      coverDraw(cover, size);
+    }
+    // The playing file's picture at `size` CSS pixels, in the screen's pixels (Lanczos-3
+    // from the kept square, scaled once per size: kept with it)
+    function coverDraw(canvas, size) {
+      const src = coverNow();
+      if (!src) return;
+      const view = canvas.ownerDocument.defaultView || global;
+      const n = Math.max(1, Math.round(size * (view.devicePixelRatio || 1)));
+      if (!src.shown || src.shown.n !== n) src.shown = { n, px: n === src.m ? src.px : coverScale(src.px, src.m, n) };
+      canvas.width = canvas.height = n;
+      const g = canvas.getContext("2d");
+      if (g) g.putImageData(new ImageData(src.shown.px, n, n), 0, 0);
+    }
     function specToggle() {
       if (!spec.on) return;
       spec.shown = !spec.shown;
@@ -1823,6 +3079,7 @@
       }
       if (id === "vu") specVu(now, dt);
       const html = spec.draw();
+      if (win.querySelector(".tp-hascover") && spec.leadFit !== spec.lead) { spec.leadFit = spec.lead; coverFit(); }
       win.querySelectorAll(".tp-spec").forEach((el, r) => { el.innerHTML = html[r] ?? ""; });
       spec.raf = frame(specTick);
     }
@@ -1861,8 +3118,44 @@
     }
 
 
+    // HE-AAC signalled implicitly (ADTS, or MP4 without the extension): the header says
+    // AAC LC at the core's rate, the engine knows better once it plays (`tools`: 1 SBR,
+    // 2 parametric stereo; the output's rate); the format line learned is put right
+    const heAac = new Map();
+    function heAacFix(url) {
+      const [tools, rate] = heAac.get(url) || [];
+      if (!tools) return false;
+      let changed = false;
+      for (const a of links) {
+        // parametric stereo may come after SBR: a line put right once is put right again
+        if (a.href !== url || !/^(AAC LC|HE-AAC) /.test(a.dataset.format || "")) continue;
+        const f = a.dataset.format.replace(/^(AAC LC|HE-AAC( v2)?)/, tools & 2 ? "HE-AAC v2" : "HE-AAC").replace(/[\d.]+ kHz/, `${rate / 1000} kHz`);
+        a.dataset.format = tools & 2 ? `${f.replace(/\s+(Mono|Stereo|\d+ channels)$/, "")}  Stereo` : f;
+        changed = true;
+      }
+      return changed;
+    }
+
+    // What a file's own tags say, for the links that don't say it (data-*): the engine
+    // hands over the first bytes it downloads; behind <audio>, they are asked for here.
+    const TAGS = ["title", "artist", "podcast", "date", "format"];
+    const missing = (a) => TAGS.some((k) => !a.dataset[k]);
+    function learn(url, bytes, tags) {
+      const same = links.filter((a) => a.href === url && missing(a));
+      if (!same.length) return;
+      const info = tags || tagsOf(bytes, pathOf(url));
+      for (const a of same) for (const k of TAGS) if (info[k] && !a.dataset[k]) a.dataset[k] = info[k];
+      heAacFix(url);
+      if (cur >= 0 && same.includes(links[cur])) { render(); nowPlaying(); }
+    }
     function open(i) {
       if (i < 0 || i >= links.length) return;
+      // without the engine: the tags from the file's first 64 KB (same origin only)
+      if (!audio.tap && sameOrigin && missing(links[i])) {
+        const url = links[i].href;
+        getBytes(url, 0, 65535).then((r) => (r.ok ? r.arrayBuffer() : null))
+          .then((b) => b && learn(url, new Uint8Array(b))).catch(() => {});
+      }
       if (cur >= 0) itemOf(links[cur]).classList.remove(o.playingClass);
       cur = i;
       itemOf(links[cur]).classList.add(o.playingClass);
@@ -1926,6 +3219,13 @@
           audio.gapless = !audio.gapless;
           writeCookie(o.gaplessCookie, audio.gapless ? "1" : "0");
         } },
+      { label: optsText.cover, can: () => spec.on && !!audio.tap,
+        value: () => (coverShown ? `[■] ${optsText.shown}` : `[ ] ${optsText.hidden}`),
+        change: () => {
+          coverShown = !coverShown;
+          writeCookie(o.coverCookie, coverShown ? "1" : "0");
+          coverFetch();
+        } },
       { label: optsText.spectrum, can: () => spec.on,
         value: () => (spec.shown ? `[■] ${optsText.shown}` : `[ ] ${optsText.hidden}`),
         change: () => specToggle() },
@@ -1935,6 +3235,13 @@
       { label: optsText.theme, can: () => spec.on,
         value: () => `‹ ${THEMES[spec.theme].name} ›`,
         change: (back) => specTheme(back) },
+      { label: optsText.font, can: () => "midiFont" in audio && audio.fonts.length > 0,
+        value: () => `‹ ${audio.fonts[audio.midiFont].name || audio.fonts[audio.midiFont].id} ›`,
+        change: (back) => {
+          const n = audio.fonts.length;
+          audio.midiFont = (audio.midiFont + (back ? n - 1 : 1)) % n;
+          writeCookie(o.soundfontCookie, audio.fonts[audio.midiFont].id);
+        } },
       { label: optsText.machine, can: () => "ayMachine" in audio,
         value: () => `‹ ${MACHINES[audio.ayMachine].name} ›`,
         change: () => {
@@ -1987,6 +3294,7 @@
       return true;
     }
     function close() {
+      snake.stop();
       helpShown = false;
       optsShown = false;
       audio.pause();
@@ -2022,7 +3330,91 @@
       links.forEach(bindLink);
     }
 
+    // While the player should play and no music plays (a start, a seek, the bytes ran out;
+    // the engine or <audio>, whatever the reason), the play/pause mark is a snake of three
+    // dots running round the square of a Braille cell. It is told by the time alone: it has
+    // not moved for STILL ms while not paused (the engine reports it every ~85 ms); events
+    // say less (the engine tells "waiting" once per stall, a seek moves the time at once).
+    const snake = {
+      STILL: 400,
+      on: false, n: 0, timer: 0, last: -1, since: 0,
+      // the cell's edge, clockwise from the top left: dots 1 4 5 6 8 7 3 2
+      ring: [0x01, 0x08, 0x10, 0x20, 0x80, 0x40, 0x04, 0x02],
+      frame() {
+        const r = this.ring, i = this.n % r.length;
+        return String.fromCharCode(0x2800 | r[i] | r[(i + 7) % 8] | r[(i + 6) % 8]);
+      },
+      html() { return `<span class="tp-sn">${this.frame()}</span>`; },
+      // Where a font puts the dots differs (on macOS the cell came a row of dots below the
+      // digits' baseline): the ink of a full cell and of a digit, as this browser draws them
+      // in the fonts it took, are measured once a document, and the snake moves by the
+      // difference of their middles (--tp-sn-dy, in em: the same at any font size).
+      aligned: null,
+      align() {
+        const sn = overlay.querySelector(".tp-mark > .tp-sn");
+        const doc = sn && sn.ownerDocument;
+        if (!sn || this.aligned === doc) return;
+        this.aligned = doc;
+        const font = (el) => {
+          const c = global.getComputedStyle(el);
+          return `${c.fontStyle} ${c.fontWeight} ${c.fontSize} ${c.fontFamily}`;
+        };
+        const fs = font(sn), fd = font(sn.parentNode), size = parseFloat(global.getComputedStyle(sn).fontSize);
+        const measure = () => {
+          const ctx = doc.createElement("canvas").getContext("2d");
+          if (!ctx || !size) return;
+          const middle = (f, ch) => {
+            ctx.font = f;
+            const m = ctx.measureText(ch);
+            return (m.actualBoundingBoxAscent - m.actualBoundingBoxDescent) / 2;
+          };
+          const dy = (middle(fs, "\u28FF") - middle(fd, "0")) / size;
+          if (Number.isFinite(dy) && Math.abs(dy) < 0.5) {
+            overlay.style.setProperty("--tp-sn-dy", `${dy.toFixed(3)}em`);
+          }
+        };
+        const fonts = doc.fonts;
+        if (fonts && fonts.load) {
+          Promise.all([fonts.load(fs, "\u28FF"), fonts.load(fd, "0")]).then(measure, measure);
+        } else measure();
+      },
+      // looks at the time while it should play
+      watch() {
+        if (this.timer) return;
+        this.last = -1;
+        this.timer = global.setInterval(() => this.tick(), 100);
+      },
+      tick() {
+        if (audio.paused || overlay.hidden) return this.stop();
+        const t = audio.currentTime, now = global.performance.now();
+        if (t !== this.last) {
+          this.last = t;
+          this.since = now;
+          if (this.on) { this.on = false; render(); }
+        } else if (!this.on) {
+          if (now - this.since >= this.STILL) { this.on = true; render(); }
+        } else {
+          this.n++;
+          const el = overlay.querySelector(".tp-mark");
+          if (el) el.innerHTML = this.html();
+          this.align();
+        }
+      },
+      stop() {
+        global.clearInterval(this.timer);
+        this.timer = 0;
+        if (this.on) { this.on = false; if (!overlay.hidden) render(); }
+      },
+    };
+
     function bind(a) {
+      // the snake looks at the time while it should play
+      for (const ev of ["play", "playing", "waiting", "seeking", "timeupdate"]) {
+        a.addEventListener(ev, () => { if (a === audio && !a.paused && !overlay.hidden) snake.watch(); });
+      }
+      for (const ev of ["pause", "ended", "emptied"]) {
+        a.addEventListener(ev, () => { if (a === audio) snake.stop(); });
+      }
       for (const ev of ["timeupdate", "progress", "suspend", "waiting", "volumechange", "play", "pause", "durationchange", "loadedmetadata"]) {
         a.addEventListener(ev, () => { if (a === audio && !overlay.hidden) render(); });
       }
@@ -2049,6 +3441,7 @@
     // playing so that the page has a session).
     const ms = global.navigator && global.navigator.mediaSession;
     function nowPlaying() {
+      coverFetch();
       if (!ms || cur < 0 || !global.MediaMetadata) return;
       const a = links[cur].dataset;
       try {
@@ -2107,19 +3500,8 @@
         }
         return;
       }
+      // a click on the analyzer does nothing (its modes and themes: V, T, the options)
       const t = e.target.closest("[data-act]");
-      // the analyzer (it lets the pointer through to the progress bar under its edge, so
-      // it is found by place): a click is the next mode, Shift+click the next theme
-      const box = !t && win.querySelector(".tp-specbox");
-      if (box) {
-        const r = box.getBoundingClientRect();
-        if (e.clientX >= r.left && e.clientX < r.right && e.clientY >= r.top && e.clientY < r.bottom) {
-          e.preventDefault();
-          if (e.shiftKey) specTheme(false);
-          else specMode(false);
-          return;
-        }
-      }
       if (!t) return;
       e.preventDefault();
       const r = t.getBoundingClientRect();
@@ -2159,6 +3541,19 @@
       if (act) { e.preventDefault(); act(); }
     };
     doc.addEventListener("keydown", onKey);
+    // Back to the browser (from another app, another tab, a minimised window): the focus
+    // on the player again, not on the page under it (a link there showed as picked, as a
+    // second playing track). Not while it is detached (D: its own window), nor away from
+    // the player's own element or a field the visitor types in. A turn later: the browser
+    // puts its own focus back first.
+    const refocus = () => global.setTimeout(() => {
+      if (overlay.hidden || pip || doc.visibilityState === "hidden") return;
+      const a = doc.activeElement;
+      if (a && a !== doc.body && (win.contains(a) || a.isContentEditable || /^(INPUT|TEXTAREA|SELECT)$/.test(a.tagName))) return;
+      win.focus({ preventScroll: true });
+    }, 0);
+    global.addEventListener("focus", refocus);
+    doc.addEventListener("visibilitychange", refocus);
 
     // D: the player detached into a window over all others (Document Picture-in-Picture,
     // Chrome and Edge 116+): the same window moved there with the page's styles and
@@ -2275,11 +3670,73 @@
     for (const t of ["fullscreenchange", "webkitfullscreenchange"]) doc.addEventListener(t, () => { if (!overlay.hidden) { render(); fitFont(); } });
     global.addEventListener("resize", () => { if (!overlay.hidden) fitFont(); });
 
-    return { open, close, audio, setLinks };
+    return { open, close, get audio() { return audio; }, setLinks };
+  }
+
+  /**
+   * A message in a window of the player's look (the visitor's, from the look cookie):
+   *   TextPlayer.message({ title: "Passkey", text: "...", ok: "OK" }) → Promise, resolved
+   * when it is closed (Enter, Space, Esc, the button or a click outside). The text is
+   * wrapped by words; nothing in it is HTML.
+   */
+  function message(opts) {
+    const o = Object.assign({ title: "", text: "", ok: "OK", lookCookie: DEFAULTS.lookCookie }, opts);
+    const doc = global.document;
+    injectStyle(doc);
+    const look = [readCookie(o.lookCookie)]
+      .map((id) => LOOKS.findIndex((l) => l.id === (LOOK_ALIASES[id] || id)))
+      .find((i) => i >= 0) ?? 0;
+    const esc = (t) => String(t).replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
+    const lines = [];
+    for (const para of String(o.text).split("\n")) {
+      let cur = "";
+      for (const w of para.split(/\s+/).filter(Boolean)) {
+        if (cur && [...cur].length + 1 + [...w].length > 44) { lines.push(cur); cur = w; }
+        else cur = cur ? `${cur} ${w}` : w;
+      }
+      lines.push(cur);
+    }
+    const button = `[ ${o.ok} ]`;
+    const title = o.title ? ` ${o.title} ` : "";
+    const W = Math.max(24, [...title].length + 6, [...button].length + 4, ...lines.map((l) => [...l].length + 4));
+    const fr = (t) => `<span class="tp-fr">${t}</span>`;
+    const pad = (t, n) => t + " ".repeat(Math.max(0, n - [...t].length));
+    const left = Math.floor((W - [...title].length) / 2);
+    const top = fr(`╔${"═".repeat(left)}`) + (title ? `<span class="tp-ttl">${esc(title)}</span>` : "")
+      + fr(`${"═".repeat(W - left - [...title].length)}╗`);
+    const blank = fr(`║${" ".repeat(W)}║`);
+    const body = lines.map((l) => `${fr("║")}  <span class="tp-va">${esc(pad(l, W - 4))}</span>  ${fr("║")}`);
+    const bl = Math.floor((W - [...button].length) / 2);
+    const okRow = `${fr("║")}${" ".repeat(bl)}<span class="tp-ok" data-ok role="button" tabindex="0">${esc(button)}</span>${" ".repeat(W - bl - [...button].length)}${fr("║")}`;
+    const overlay = doc.createElement("div");
+    overlay.className = `tp-overlay tp-message tp-look-${LOOKS[look].id}${LOOKS[look].base ? " tp-dark" : ""}`;
+    overlay.innerHTML = `<pre class="tp-win" role="alertdialog" aria-modal="true" tabindex="-1">${
+      [top, blank, ...body, blank, okRow, fr(`╚${"═".repeat(W)}╝`)].join("\n")}</pre>`;
+    overlay.querySelector(".tp-win").setAttribute("aria-label", o.title || "Message");
+    const before = doc.activeElement;
+    doc.body.append(overlay);
+    const ok = overlay.querySelector("[data-ok]");
+    ok.focus({ preventScroll: true });
+    return new Promise((resolve) => {
+      const done = () => {
+        doc.removeEventListener("keydown", key, true);
+        overlay.remove();
+        if (before && before.focus) before.focus({ preventScroll: true });
+        resolve();
+      };
+      // its keys only while it is open: the page's (and the player's) wait
+      const key = (e) => {
+        if (["Escape", "Enter", " "].includes(e.key)) done();
+        e.preventDefault();
+        e.stopPropagation();
+      };
+      doc.addEventListener("keydown", key, true);
+      overlay.addEventListener("click", (e) => { if (e.target === overlay || e.target === ok) done(); });
+    });
   }
 
   global.TextPlayer = {
-    attach, version: VERSION,
+    attach, message, version: VERSION,
     themes: THEMES.map(({ id, name }) => ({ id, name })),
     visualizers: VISUALIZERS.map(({ id, name }) => ({ id, name })),
     // the local files behind blob: links, for the engine to read (see getBytes)

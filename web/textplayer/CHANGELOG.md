@@ -5,6 +5,193 @@ MAJOR for incompatible changes to options, the API or the CSS variables, MINOR f
 features, PATCH for fixes. The version lives in one place, `VERSION` in `textplayer.js`;
 CI checks that every change to the file bumps it and that this file has an entry for it.
 
+## 0.19.0
+
+- The cover: the picture the file carries (the front cover of an ID3v2 tag, `APIC` or
+  `PIC`, in MP3 and in DSF's tag after the samples; FLAC's `PICTURE` block), or the one
+  the page gives for its link (`data-cover`, from the page's own site, over the file's
+  own: a file without one, as Audius's tracks), at the analyzer's left, square, the same
+  space on its four sides (the progress line, the separator, the frame's inner line, the
+  analyzer); the analyzer is squeezed into the columns beside it (`scaleX`), and with the
+  analyzer hidden the cover shows alone. Drawn on a canvas in the screen's own pixels (its
+  size times `devicePixelRatio`): the browser decodes the picture from the bytes in memory
+  (`createImageBitmap`: no address loaded, nothing for the CSP), the player keeps its
+  middle square at up to 1024 pixels (a bigger one scaled down, never up) and scales that
+  to the size shown, both with Lanczos-3 in linear light. The file's metadata is kept as
+  its bytes pass (at most 16 MB), nothing is asked for twice (DSF: its tail request takes
+  the whole tag). With the engine; "Cover" in the options (`O`), options `cover` and
+  `coverCookie` (`tp_cover`), on by default.
+- A seek in a file whose size the page may not read (another origin's `Content-Range`, as
+  after a redirect to a storage) went to the start: the byte now comes from the length
+  and the bitrate.
+- No "Size:" in the window when the size is not known.
+- A click on the analyzer does nothing any more (it was the next mode, Shift+click the
+  next theme): its modes and themes are `V`, `T` and the options.
+- Back to the browser (from another app, another tab, a minimised window) with the player
+  open, the focus is on the player again, not on the page under it (not while it is
+  detached, nor taken from a text field).
+
+## 0.18.2
+
+- The codec line shows, on the right (under it "Vol:" starts in the same column), the rate the sound leaves the browser at
+  ("Out: 48 kHz": the device's, every stream converted to it once by the engine), with
+  the engine only (`<audio>` does not say it). Short of room, the codec's fields come one
+  space apart, not two, and, still short (a long MP3 line), "Out:" moves to the end.
+
+## 0.18.1
+
+- A FLAC seek no longer hangs with a few seconds in "Buf" and no sound. Three causes,
+  each fixed: the bitrate is now the file's average (size and length), not the engine's
+  of the first frames decoded (a quiet start said a fifth of it, so a few hundred
+  kilobytes looked like ten seconds and the download stopped); the page takes the
+  worklet's count of the bytes it holds during a seek too (a FLAC seek starts at a seek
+  point up to ten seconds before the time and drops those before any sound); and the
+  worklet says it waits once per stream, not once per stall (after a stall before the
+  seek, the new stream's wait went unsaid and nothing more was fetched).
+- The snake sits in the middle of the digits whatever fonts the browser took (on macOS
+  the window's digits are Menlo and the cell came a row of dots low): the ink of a full
+  Braille cell and of a digit is measured once and the snake moved by the difference
+  (`--tp-sn-dy`).
+
+## 0.18.0
+
+- The engine's download ahead grows instead of filling at once: 8 seconds after a start
+  or a seek, then twice what has played since, up to the reserve (2 min), still at most
+  32 MB. Clicking through a track and moving on fetches a few seconds a click, not two
+  minutes. The first request after a start or a seek is small (4 s of the stream), so the
+  sound starts as soon as it is in; later ones about 20 s (less while the reserve is
+  smaller), from 256 KB to 4 MB.
+- All of that is the `Buffering` class: every parameter described in it, one set for
+  every kind of file and per kind (`mp3`, `flac`, `wav`, `dsd`, `ogg`, `aac`, `vgm`) what
+  differs. The site gives its own (option `buffering`: a URL of the JSON; the site
+  application's admin pages, "Player"); there is no choice in the options window. Waiting
+  for a few seconds before the sound can be turned off per kind (`wait`): the worklet's
+  `prime` message carries the seconds, 0 for none.
+- A stream is heard only once about 3 seconds of it are in: at its start, after a seek and
+  when the bytes ran out (the worklet holds it silent, `prime`: the bytes the page
+  guesses from the link's size and `data-duration`, then by the stream's bitrate). Before,
+  a heavy stream (DSD) on a slow line played on every piece that came: a stutter. A
+  gapless change goes on at once. While the worklet waits, the page downloads on, whatever
+  its guess said.
+- While the player should play and no music plays (a start, a seek, the bytes ran out;
+  the engine or `<audio>`), the play/pause mark is a snake of three dots running round the
+  square of a Braille cell. It is told by the time alone: still for 0.4 s while not paused
+  (events say less: the engine tells "waiting" once per stall).
+- The play/pause mark is ▶ (an even triangle) and ▌▐ (two bars as high as it), solid, on
+  the digits' baseline and in fonts the page loads (new CSS variable `--tp-mark-font`;
+  the snake takes `--tp-braille-font`), not in the system's: on macOS Menlo drew ► low,
+  and Braille with rings for the unlit dots.
+- The `Buf` bar is full at the engine's reserve for the stream (its seconds, or as many as
+  its megabytes are), not at `bufferTarget` (60 s): a DSD128 stream (32 MB: about 24 s)
+  showed a full reserve as 40%.
+
+- AAC (`.aac`, `.m4a`, `.m4b`, `.mp4`) plays through the engine, as it downloads
+  (`kind: "aac"`), gapless (MP4: by the edit list). The engine may ask for bytes elsewhere
+  in the file (an MP4 file's `moov` after the samples, the sample a seek starts from): the
+  worklet posts `want` with the offset, the page sends `jump` and goes on downloading from
+  there; responses of the old place are dropped. A seek in MP4 is exact to the sample, in
+  ADTS the bytes at the average bitrate. The format line (`AAC LC  128 kbps  44.1 kHz
+  Stereo`) from the ADTS header or the MP4 sample entry; the title, artist, album and year
+  from iTunes' `ilst` (an MP4 file with `moov` at the end: one request for it) or an ID3v2
+  tag before ADTS. About lists AAC.
+- HE-AAC and HE-AAC v2 too (the engine decodes SBR and parametric stereo). After a seek
+  in ADTS the worklet is told the offset its bytes start at (`at` in `open`), and the
+  engine may ask for earlier ones with `want` (SBR needs the frames before). The MP4
+  format line reads SBR and PS signalled in the AudioSpecificConfig, before the core's
+  config or after it (a sync extension), and gives the output's rate; a stream that does
+  not say so (ADTS, MP4 without the extension: `AAC LC` at the core's rate by the header)
+  is put right once the engine finds them: the worklet posts `tools`, the line becomes
+  `HE-AAC v2  32 kbps  32 kHz  Stereo`. An ADTS header with channel configuration 0 (the
+  channels in a PCE) shows no channel count instead of `0 channels`.
+- An engine built without a format (audiocore's Cargo features): the worklet answers
+  `unsupported` instead of making a stream (it used to make an MP3 one), and the player
+  goes on with the browser's `<audio>`. `attach(...).audio` is the element in use now,
+  also after such a switch (it stayed the engine's).
+
+## 0.17.0
+
+- Ogg Vorbis (`.ogg`, `.oga`) plays through the engine, as it downloads (`kind: "ogg"`),
+  gapless; the length from the last page's granule position (one request for the file's
+  last 64 KB once the head is in); a seek asks for the head and the bytes from about 2 s
+  before the time at the average bitrate, the engine finds its place by the granules,
+  exact to the sample. The format line (`Ogg Vorbis  160 kbps  44.1 kHz  Stereo`), the
+  title and artist from the Vorbis comment. About lists Ogg Vorbis and lewton.
+
+## 0.16.0
+
+- DSD (`.dsf`, `.dff`) plays through the engine, as it downloads (`kind: "dsd"`); a seek
+  asks for the file's head and the bytes from a seek unit a little before the time (the
+  engine drops the frames up to it), exact to the sample. The format line from the head
+  (`DSF  DSD64  2.8224 MHz  Stereo`), the title and artist from the tags after the
+  samples (DSF: ID3v2, DSDIFF: DIIN or an ID3 chunk): one request for them once the head
+  is in. About lists DSD among the engine's formats.
+- The download keeps at most 32 MB ahead, besides the two minutes (DSD64 is 5.6 Mbit/s:
+  two minutes of it were 85 MB in the worklet's memory, more for hi-res FLAC too); a
+  request asks for about 20 s of the file, at least 512 KB and at most 4 MB (it was
+  always 512 KB: a tenth of a second of DSD512).
+
+## 0.15.0
+
+- The audio context runs at the device's own rate (it was 44.1 kHz): a stream at another
+  rate is converted once, by the engine's windowed-sinc converter (`rs_*`), instead of
+  linear interpolation in the worklet (treble lost, everything above the new Nyquist
+  folded back into the band) followed by the browser's own conversion to the device.
+  The first frames of a stream, decoded before its rate is known, are converted too.
+
+## 0.14.0
+
+- `TextPlayer.message({ title, text, ok })`: a message in a window of the player's look
+  (the visitor's from the look cookie), the text wrapped by words, closed by Enter, Space,
+  Esc, its button or a click outside; a Promise.
+- The dark looks' glass a little less transparent (the dark under the tint +10%): the
+  page behind showed through too much.
+
+## 0.13.0
+
+- E-Tracker music of the SAM Coupé (`.saa`, the SAA1099) through the engine, as TFC;
+  "About" credits SAASound.
+- TurboFM music (`.tfc`, two YM2203) through the engine, the file whole as AY music, the
+  analyzer's views those of MP3; the name and the author from its header.
+- The night look gives way to six dark neon looks (option "Window", `look`, cookie
+  `tp_look`): Synthwave, Cyberpunk, Acid, Sunset, Midnight and Black edge, each a tint over
+  translucent dark glass (the page blurred behind, `--tp-blur` `6px`, the page around dimmed less), the frame and the
+  title bar in its edge colour (opaque, mixed into the dark: translucent, the overlapping
+  box-drawing glyphs showed darker spots), a glow around the window. A kept `night`
+  opens Midnight. Detached, a look's tint is over an opaque dark.
+- ASC Sound Master (`.asc`) through the engine, as the other AY music; the name and the
+  author of a KSA compilation from its header.
+- SQ-Tracker (`.sqt`, TurboSound too) through the engine, as the other AY music.
+- Pro Tracker 1 (`.pt1`) through the engine, as the other AY music; the name from its
+  header.
+- Sound Tracker 3 (`.st3`) through the engine, as the other AY music; the name of a KSA
+  compilation from its header.
+- Sound Tracker Pro (`.stp`) through the engine, as the other AY music: the format told
+  by the name, the name of a KSA compilation from its header.
+- WAV through the engine, the FLAC way: downloaded in chunks a few minutes ahead (never
+  the whole file at once), playing from the first one, the next file fetched ahead
+  (gapless); a seek asks for the file's head and the bytes from that very frame.
+- VGM of the OPL chips (`.vgm`, `.vgz`) through the engine, as it downloads (in chunks,
+  paced as FLAC); a `.vgz` unpacked on the way by the browser (`DecompressionStream`). A
+  seek downloads the file again from its start: the engine runs the commands before the
+  time without sound (the files are small). Its tags from GD3
+  (track, author, game as the podcast, date), the chips in the format line.
+- MIDI (`.mid`, `.midi`, `.kar`) through the engine on a SoundFont: `engine.soundfonts`
+  lists them, the option "MIDI SoundFont" (`soundfont`, cookie `tp_soundfont`) picks one,
+  and a piece playing goes on on the new one from where it was. The file whole; of the
+  SoundFont only the parts the engine asks for (head, preset tables, the samples its
+  notes sound), by Range, kept for the next pieces. Tags: the first track's name, the
+  copyright. Without a SoundFont a MIDI file is skipped.
+- About: WAV, VGM and MIDI in the engine's formats; ymfm, rustysynth and the SoundFonts.
+- No click on a switch, a seek, a pause or a stall: where the sound breaks off, the
+  worklet takes its last level down to zero over 256 frames (~5 ms) and brings what
+  follows up from zero over as many. A gapless change of tracks stays sample-exact.
+- Tags from the file itself: what a link's `data-*` leaves out (title, artist, album as
+  the podcast, date, the format line) is read from the file's first bytes, the ones the
+  engine downloads anyway (a module: all of it; behind `<audio>` the first 64 KB are
+  asked for): ID3v2 and the first MPEG frame, FLAC's STREAMINFO and Vorbis comment,
+  WAV's `fmt ` and LIST INFO or `id3 ` chunk, a module's or AY piece's header. The
+  page's attributes always win.
+
 ## 0.12.0
 
 - The window has a night look: dark translucent glass with the page blurred behind it

@@ -2,12 +2,39 @@
 
 # Deploying to Kubernetes
 
+<a href="cluster.svg"><img src="cluster.svg" alt="The release in the cluster: namespaces, pods, volumes, network policies" width="100%"></a>
+
+<sub>Click to open it alone and zoom with the browser.</sub>
+
 The Helm chart `deploy/helm/podcast-site` deploys everything:
 
 - the domain is written once, `domain` (plus optional `extraDomains`); the cert-manager
   `Certificate`, both Traefik `IngressRoute`s (`web`, port 80, redirects to HTTPS
   through the `redirect-scheme` middleware; `websecure` has none) and the playlists' base
   URL all come from it;
+- the web server is nginx (`web.server: nginx`, the `web-nginx` image), which takes the
+  newest nginx when it is built (weekly at least). `web.server: caddy` (the `web` image,
+  `caddy/Caddyfile`) still works but is no longer built or kept in line since 07.12.2026:
+  its image is the last one pushed;
+- `app.enabled: true` (off by default) replaces the generator with the site application
+  `siteapp` (in the generator image): a Deployment that builds the site on start and every
+  `app.rescanHours` into the site volume (web serves the pages from there), with the
+  sections from its database (the admin pages); web hands it sign-in and the admin pages;
+  the database (users, sessions, sections, limits, the logs) is on a volume of its own
+  (`app.data`: `<release>-data`, the class of the site volume (`site.storageClass`) by default) that outlives the release:
+  `helm uninstall` and a deleted or pruned Argo CD application leave it (`app.data.keep`;
+  delete it by hand). Before a schema change and once a day the application copies the
+  database beside it (`siteapp.db.v<N>.bak`, `siteapp.db.daily.bak`); a database newer
+  than the program (an image rolled back) stops it with an error instead of being used.
+  A database on the site volume from before is copied over on the first start;
+- with `app.auth.enabled: true` the application signs people in with Google (any Google
+  account) and serves the admin pages (`/admin`: the users, the sign-in log, sections, the player; see [admin.md](admin.md)) to the e-mails
+  in `app.auth.admins` (at least one, or the chart does not render; signing in never makes
+  anyone an administrator). The OAuth client (Google Cloud Console, "Web application",
+  redirect URI `https://<domain>/auth/google/callback`) is in a Secret made outside the
+  chart (`app.auth.secretName`, keys `GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET`;
+  `helm install`/`upgrade` stops without it); the application then reaches
+  Google over HTTPS (its NetworkPolicy allows 443 to public addresses);
 - `generator` is a CronJob (`generator.schedule`) plus a Job after every install/upgrade;
   a finished generator Job is deleted after `generator.ttlSecondsAfterFinished` (a day by
   default), so one failed run does not leave a failed-Job alert firing for days;
@@ -27,17 +54,56 @@ The Helm chart `deploy/helm/podcast-site` deploys everything:
   the read buffer is cut to `buffer-size=1M` per open file (rclone's default is 16M; all
   mounts of a node share one rclone process in the driver, so large buffers add up —
   override it in `mountOptions`);
+  `volumeAttributes` go to the driver as they are: besides `remote` and `remotePath` its own,
+  e.g. `mount_type: mount2` (the driver's mount method; its node pod's log then says
+  `Using mount method: mount2`). A PersistentVolume's attributes can't be changed: to
+  change them delete the claim and the volume (the files stay where they are) and sync
+  again, with Argo CD's automated sync off meanwhile (or selfHeal puts the old ones back)
+  and on again afterwards;
 - the tracker modules (MOD, XM, S3M, IT) can come from a second library, laid out the same
   way (a folder each, e.g. by artist): `modules.enabled: true` mounts it read-only at
   `/modules` in every pod (`<remote>:<path>` of its own, the same Secret as `media`); the
   site serves it under `/modules/…` and its files make the "trackers" section; the same
   way `ay.enabled: true` mounts the ZX Spectrum (AY) music at `/ay` (its own
   `<remote>:<path>`), served under `/ay/…`, its PT3 files making the "zx" section;
+- album libraries (FLAC, DSD; a folder of files is an album, a folder of folders an
+  artist) are added as a list, `libraries` (needs `app.enabled`): each entry has an `id`
+  and the keys of `media`, its own `<remote>:<path>` and, if it has to, its own Secret
+  (`csi.nodePublishSecretRef`); each is mounted read-only at `/libraries/<id>` in the
+  application and in web only, and its files are served at `/lib/<id>/…` through the
+  application, which checks who may have them; a new library gets a section of its own
+  after its first scan, closed (nobody sees it until users are ticked in the admin pages);
+- Audius (audius.co, an open music platform) is one more library, `audius`, with
+  `app.audius.appName` (the name its API is told; needs `app.enabled`): its charts
+  (trending of the week, the month, all time, underground), a chart for each of a few
+  genres, the week's trending playlists and the charts' first artists become folders at
+  every scan, each group under its heading; the section's page has a search of Audius's
+  tracks (`/audius/search/<words>/`, made when asked for). The application checks every
+  request for a track (`/lib/audius/<id>.mp3`) as for any library (the section, the
+  limits, the log) and redirects the browser to Audius's storage: the visitors fetch the
+  media themselves, not all of them through the server's one address (the catalog, the
+  search and the checks stay on the server). The pages allow the player that storage
+  (`app.audius.mediaSources`, web's `MEDIA_SOURCES`: CSP `connect-src`, `media-src`);
+  storage elsewhere is streamed on through the application. Its section, `/audius/`, is
+  made after the first scan, closed; the application then needs HTTPS out (the chart's
+  network policy allows it);
 - `gopherd` gets its own address through Multus (`gopher.network`) and listens on
   port 70 without root (the pod sysctl `net.ipv4.ip_unprivileged_port_start=0`); menus
   point to `gopher.host` (default: `domain`, the same name as the web);
-- every pod passes Pod Security "restricted"; `networkPolicy.enabled` forbids egress and lets
-  only Traefik reach the web pod.
+- the SoundFonts for MIDI (the player's "MIDI SoundFont" option) live on a volume of their
+  own (`soundfonts.*`, a ReadWriteOnce PVC; `soundfonts.storageClass` of the same kind as
+  `site.storageClass`: a node-local one would keep web on its node): after every install/upgrade a Job downloads the
+  files of `soundfonts.list` (assets of the release
+  [`soundfonts-1`](https://github.com/extoor/podcast-site/releases/tag/soundfonts-1) of this
+  repository: GeneralUser GS and FluidR3_GM, about 180 MB) and checks their sha256; a file
+  already there with the right sum is not downloaded again, a file no longer listed is
+  removed. The web pod serves them under `/soundfonts/` (Range: the player fetches only the
+  parts a song needs), the generator puts the list in the pages (the first is the default).
+  `soundfonts.enabled: false` turns it off (MIDI then has no SoundFont);
+- every pod passes Pod Security "restricted"; NetworkPolicy is deny by default
+  (`networkPolicy.enabled`, on): no pod takes or opens a connection, except web from
+  Traefik (port 8080), gopherd from anyone on its port, and the SoundFont Job to DNS and to
+  HTTPS on public addresses.
 
 ## What the cluster needs
 
@@ -48,7 +114,12 @@ The Helm chart `deploy/helm/podcast-site` deploys everything:
 - the rclone CSI driver [veloxpack/csi-driver-rclone](https://github.com/veloxpack/csi-driver-rclone);
 - a StorageClass for the built site (`site.storageClass`, default `openebs-hostpath`);
 - for Gopher: Multus with the macvlan and static CNI plugins (the chart makes the
-  NetworkAttachmentDefinition), or `gopher.enabled: false`.
+  NetworkAttachmentDefinition), or `gopher.enabled: false`;
+- a CNI that enforces NetworkPolicy (k3s does, with its built-in kube-router; flannel
+  alone does not); DNS pods labelled as in `networkPolicy.dns` (CoreDNS in `kube-system`,
+  `k8s-app: kube-dns`, by default); Traefik in `networkPolicy.traefikNamespace`;
+- for the SoundFonts: HTTPS from the cluster to github.com (and its download host
+  `release-assets.githubusercontent.com`).
 
 ## 1. Your values, outside git
 
@@ -64,6 +135,7 @@ gopher:
     address: 192.0.2.41/24
     gateway: 192.0.2.1
 web:
+  server: nginx            # the default (image web-nginx)
   trustedProxies: [<traefik-pod-cidr>]   # default private_ranges
 media:
   csi:
@@ -78,6 +150,14 @@ ay:                        # optional: ZX Spectrum (AY) music
   enabled: true
   csi:
     volumeAttributes: { remote: <remote>, remotePath: <path/to/ay> }
+libraries:                 # optional: album libraries (needs app.enabled)
+  - id: albums
+    csi:
+      volumeAttributes: { remote: <remote>, remotePath: <path/to/albums> }
+      nodePublishSecretRef: { name: <secret> }   # optional: media's by default
+app:
+  audius:
+    appName: <app-name>    # optional: Audius as the library "audius"
 ```
 
 All settings with comments are in `deploy/helm/podcast-site/values.yaml`.
@@ -233,6 +313,10 @@ kubectl -n podcasts logs deploy/podcast-site-web | tail -3
   always replace (it did not with k3s/flannel). The cluster network stays on `eth0`. SNAT on the
   router works too. To look inside the distroless pod:
   `kubectl debug -it <pod> --image=nicolaka/netshoot --profile=netadmin -- ip route`.
+- NetworkPolicy (`networkPolicy`): the kubelet's probes come from the node and are not
+  subject to it; traffic on gopherd's own macvlan interface bypasses the node's rules (the
+  Gopher port is public anyway). If the SoundFont Job cannot resolve or reach GitHub, look
+  at `networkPolicy.dns` first: your DNS pods' namespace and labels.
 - The visitor's address reaches the access log (the first field) only if Traefik sees it
   (`externalTrafficPolicy: Local` on its Service, no SNAT before it) and its pods are in
   `web.trustedProxies`.
@@ -313,7 +397,7 @@ your own patches.
 ## New images without restarts by hand: Argo CD Image Updater
 
 [Argo CD Image Updater](https://github.com/argoproj-labs/argocd-image-updater) (v1.x)
-follows the `latest` tag of the three images in GHCR. When CI pushes a new build, it sets
+follows the `latest` tag of the images in GHCR. When CI pushes a new build, it sets
 the Application's Helm parameter `image.tags.<image>` to `latest@sha256:<digest>`: the
 manifests change, Argo CD syncs, the pods roll onto the new images, and the
 `generator-init` hook rebuilds the site with the new generator. Nothing is written to git

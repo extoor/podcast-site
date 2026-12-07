@@ -41,16 +41,38 @@ Taken from the link's `data-*` attributes. All of them are optional.
 | attribute      | window line  | if missing                    |
 |----------------|--------------|-------------------------------|
 | `data-file`    | File         | file name from `href`         |
-| `data-title`   | Title        | link text                     |
-| `data-artist`  | Artist       | empty                         |
-| `data-podcast` | Podcast      | empty                         |
-| `data-date`    | Date         | empty                         |
+| `data-title`   | Title        | the file's tag, else link text |
+| `data-artist`  | Artist       | the file's tag, else empty    |
+| `data-podcast` | Podcast      | the file's album tag, else empty |
+| `data-date`    | Date         | the file's tag, else empty    |
 | `data-size`    | Size (bytes) | empty                         |
-| `data-format`  | Codec        | bitrate estimated from size and duration |
+| `data-duration` | — (seconds; with the size, how many bytes a few seconds are before the first byte comes) | empty |
+| `data-format`  | Codec        | read from the file, else bitrate estimated from size and duration |
+| `data-cover`   | the cover    | a picture's URL on the same site, for a file without its own (it wins over the file's) |
 
-`data-format` is a ready-made string such as `MPEG-1 Layer III  192 kbps CBR  44.1 kHz  Stereo`.
-Browsers do not expose stream parameters, so they have to be extracted on the server
-beforehand (in podcast-site this is done by `podscan`, module `mpeg.rs`).
+`data-format` is a ready-made string such as `MPEG-1 Layer III  192 kbps CBR  44.1 kHz  Stereo`
+(in podcast-site `podscan` makes it, module `mpeg.rs`).
+
+What the page leaves out the player reads from the file itself, from the first bytes it
+downloads anyway (a module: the whole file), and sets on the link: ID3v2 and the first
+MPEG frame of MP3, STREAMINFO and the Vorbis comment of FLAC, `fmt ` and LIST INFO (or
+an `id3 ` chunk) of WAV, the head of DSD (its tags after the samples: one more request), the Vorbis comment of Ogg Vorbis (its length from the last page: one more request), the ADTS header or the MP4 sample entry and iTunes' `ilst` of AAC (a `moov` at the end: one more request), the GD3 tag of VGM, the header of a module or an AY piece. The page's attributes
+always win. Behind `<audio>` (no engine) the player asks for the file's first 64 KB
+itself, same origin only.
+
+**The cover.** With the engine, the picture the file carries — the front cover of an ID3v2
+tag (`APIC`, `PIC`; MP3, and DSF's tag after the samples) or FLAC's `PICTURE` block, else
+its first picture — or a link's `data-cover` (a picture on the same site, fetched when the
+track plays; it wins over the file's) is shown at the analyzer's left, square, with the
+same space on its four sides (the progress line, the separator, the frame, the analyzer
+squeezed into the columns beside it; the analyzer hidden: the cover alone). It is drawn on
+a canvas in the screen's own pixels: the browser decodes the picture from the bytes in
+memory (`createImageBitmap`: no address is loaded, so the page's CSP needs nothing for
+it), the player keeps its middle square at up to 1024 pixels (a bigger one scaled down,
+never up) and scales that to the size shown, with Lanczos-3 in linear light. The player
+keeps the file's metadata as the bytes pass (an ID3 tag, FLAC's blocks: downloaded anyway
+before the sound; at most 16 MB), with nothing asked for twice. On by default; "Cover" in
+the options (`O`) turns it off (then no metadata is kept).no metadata is kept).
 
 ## `attach` options
 
@@ -62,7 +84,8 @@ beforehand (in podcast-site this is done by `podscan`, module `mpeg.rs`).
 | `item`         | `"li"`                  | closest ancestor of the link that gets `playingClass` (the link itself if there is none) |
 | `playingClass` | `"tp-playing"`          | class of the current track, to highlight it in the list |
 | `width`        | `70`                    | inner width of the window, in characters |
-| `bufferTarget` | `60`                    | seconds buffered ahead of the playhead shown as a full `Buf` bar |
+| `bufferTarget` | `60`                    | seconds buffered ahead of the playhead shown as a full `Buf` bar (`<audio>`; with the engine the full bar is its reserve) |
+| `buffering`    | `null`                  | with the engine: a URL of the site's download settings (JSON `{ all: {...}, flac: {...}, ... }`, the `Buffering` class in `textplayer.js` describes every parameter: reserve, first request, request size, waiting before the sound — per kind of file); without it, or until it comes, the defaults (2 min ahead at most, 32 MB, 8 s after a start or a seek, a 4 s first request, 3 s waited for) |
 | `spectrum`     | `true`                  | spectrum analyzer under the progress line: LED-style bars of `▂▂` segments, from 50 Hz to 16 kHz (Web Audio) |
 | `spectrumRows` | `18`                    | segments per bar (a segment takes about a third of a line) |
 | `spectrumCookie` | `"tp_spectrum"`      | cookie that keeps the `A` key choice for a year (`1` shown, `0` hidden) |
@@ -80,14 +103,18 @@ beforehand (in podcast-site this is done by `podscan`, module `mpeg.rs`).
 | `ayChipCookie` | `"tp_ay_chip"` | cookie that keeps the choice made in the options |
 | `ayStereo` | `"abc"` | the channels' places, left / middle / right: `abc`, `acb`, or `mono` |
 | `ayStereoCookie` | `"tp_ay_stereo"` | cookie that keeps the choice made in the options |
-| `engine`       | `null`                  | `{ wasm, worklet, silence }`: URLs of `audiocore.wasm`, `worklet.js` and a silent audio file of at least 5 s — the WebAssembly engine (see below) |
+| `engine`       | `null`                  | `{ wasm, worklet, silence, soundfonts }`: URLs of `audiocore.wasm`, `worklet.js` and a silent audio file of at least 5 s — the WebAssembly engine (see below); `soundfonts`: `[{ id, name, url }]`, the SoundFonts MIDI may play on (the server must answer Range requests) |
+| `soundfont` | `""` | with the engine: the SoundFont MIDI plays on, an `id` of `engine.soundfonts` (`""`: the first) |
+| `soundfontCookie` | `"tp_soundfont"` | cookie that keeps the choice made in the options |
 | `gapless`      | `true`                  | with the engine: the next track follows the current one without a gap |
 | `gaplessCookie` | `"tp_gapless"`         | cookie that keeps the choice made in the options (`O`) for a year; it wins over `gapless` |
 | `artwork`      | `""`                    | image URL shown with the track in the system's "now playing" |
 | `fullscreen`   | `true`                  | on a touch screen (phone, tablet): the first track opens the player full screen, turned sideways where the browser can |
 | `fullscreenCookie` | `"tp_fullscreen"`   | cookie that keeps the choice made in the options; it wins over `fullscreen` |
-| `look`         | `"grey"`                | the window: `"grey"` (the DOS window) or `"night"` (dark glass, the page blurred behind it) |
+| `look`         | `"grey"`                | the window: `"grey"` (the DOS window) or a dark neon look: `"synthwave"`, `"cyberpunk"`, `"acid"`, `"sunset"`, `"midnight"`, `"edge"` (tinted dark glass, the page blurred behind it; `"night"` is taken for `"midnight"`) |
 | `lookCookie`   | `"tp_look"`             | cookie that keeps the choice made in the options (`O`); it wins over `look` |
+| `cover`        | `true`                  | with the engine: the picture the file carries beside the analyzer (see below) |
+| `coverCookie`  | `"tp_cover"`            | cookie that keeps the choice made in the options (`O`); it wins over `cover` |
 
 `attach` returns `{ open(index), close(), audio, setLinks(links) }`, or `null` if there are
 no links. `setLinks` gives the player another list (a selector or an array of links; a page
@@ -96,6 +123,11 @@ links play from the next click. A link may be a `blob:` URL of a local file with
 file's name after `#` (`blob:…#song.mp3`): the player knows its kind from the name and
 reads it by slices, not by Range requests.
 `TextPlayer.themes` lists the analyzer themes as `{ id, name }`.
+
+`TextPlayer.message({ title, text, ok })` shows a message in a window of the player's look
+(the visitor's, from the look cookie), without a player on the page: the text wrapped by
+words, `[ OK ]` under it; Enter, Space, Esc, the button or a click outside close it. It
+returns a Promise resolved then.
 
 ### Analyzer modes
 
@@ -130,8 +162,8 @@ the analyzer names the new one (`─ Fire ─`). Each colors the segments by the
 ## WebAssembly engine
 
 With the `engine` option MP3 plays through Web Audio instead of an `<audio>` element. The
-page downloads the file itself, in range requests of 512 KB as needed to stay about two
-minutes ahead (a failed request is retried), and an AudioWorklet
+page downloads the file itself, in range requests of about 20 s of it (512 KB to 4 MB) as
+needed to stay about two minutes ahead, 32 MB at most (a failed request is retried), and an AudioWorklet
 (`worklet.js`) decodes it with [audiocore](../../audiocore) — Rust built to WebAssembly,
 bit-exact with minimp3. What it adds:
 
@@ -139,7 +171,10 @@ bit-exact with minimp3. What it adds:
   the LAME tag), the next track is downloaded once the current one is, and it starts on
   the very next sample; with `gapless: false` it starts when the current one has ended;
 - seeking is a new range request from the byte for that time (constant bitrate), and the
-  end of the track stays exact after it.
+  end of the track stays exact after it;
+- the audio context runs at the device's own rate: a file at another rate is converted
+  once, by the engine's windowed-sinc filter (flat to 19.8 kHz at 44.1 kHz, aliasing down
+  by about 120 dB), not again by the browser; at the device's rate it plays bit for bit.
 
 The engine also plays **tracker modules** — MOD, XM, S3M, IT (xmrsplayer inside audiocore):
 a module is downloaded whole in one request and rendered at the audio context's rate; a
@@ -147,12 +182,43 @@ seek lands on a row start within the module, without a new download; gapless wor
 with MP3. `<audio>` can't play modules, so they need the engine.
 
 And **AY music** of the ZX Spectrum: Pro Tracker 3 modules (`.pt3`, `.ts`), TurboSound
-(two AY chips) too, Pro Tracker 2 (`.pt2`) and Sound Tracker (`.stc`), on emulated AY-3-8910s with ABC stereo, played the same way. A module does
+(two AY chips) too, Pro Tracker 2 (`.pt2`), Pro Tracker 1 (`.pt1`), Sound Tracker (`.stc`, and its KSA compilation `.st3`) and Sound Tracker Pro (`.stp`), on emulated AY-3-8910s with ABC stereo, played the same way. A module does
 not say which machine it was written for: the option "AY machine" (`O`) picks the
 Pentagon (48.83 Hz, AY at 1.75 MHz) or the Spectrum 128 (50 Hz, 1.7734 MHz; the default),
 which changes the tempo by 2.4 % and the pitch by a quarter of a semitone. "AY chip"
 picks the AY-3-8910 or the YM2149 (its envelope has 32 steps: smoother), "AY stereo" the
 channels' places (ABC, ACB, mono); both change as it plays.
+
+And **MIDI** (`.mid`, `.midi`, `.kar`) on a SoundFont the visitor picks in the options:
+the file is downloaded whole (it is small), and of the SoundFont (tens or hundreds of MB)
+only the parts its notes need — the head, the preset tables, then the samples — by
+Range, kept for the next pieces. Without `engine.soundfonts` a MIDI file is skipped.
+
+**DSD** (`.dsf`, `.dff`; not DST-compressed DSDIFF) plays as it downloads too, in chunks
+like WAV: audiocore turns the bits into PCM at 88.2 kHz (96 kHz) with its own filters,
+then the worklet converts that to the device's rate. A seek asks for the head and the
+bytes from a seek unit a little before the time; the engine drops the frames up to it, so
+it lands on the sample. DSD64 is 5.6 Mbit/s: the 32 MB ahead are about 45 s of it.
+
+**Ogg Vorbis** (`.ogg`, `.oga`) plays as it downloads, gapless (the granule positions
+cut the encoder's lead-in and the tail exactly). A seek asks for the head and the bytes
+from about 2 s before the time at the average bitrate; the engine finds its place by the
+pages' granules and drops the frames up to it, exact to the sample. Opus is not played.
+
+**AAC** (`.aac`, `.m4a`, `.m4b`, `.mp4`; AAC-LC, HE-AAC and HE-AAC v2, audiocore's own
+decoder) plays as it downloads, gapless (an MP4 file by its edit list). The engine may ask
+for bytes elsewhere in the file: the `moov` box of an MP4 file that has it after the
+samples, the sample a seek starts from; the worklet posts `want`, the page answers `jump`
+and downloads on from there. A seek in MP4 is exact to the sample; ADTS has no index, so it
+takes the bytes at the average bitrate (with SBR the engine asks for some before them too).
+A stream that does not say it is HE-AAC (ADTS, an MP4 file without the extension) gets its
+format line put right once the engine finds SBR or parametric stereo (the worklet posts
+`tools`).
+
+And **VGM** of the OPL chips (`.vgm`, `.vgz`): YMF262 (OPL3), YM3812 (OPL2), YM3526
+(OPL), on audiocore's port of ymfm, played as it downloads, in chunks like FLAC (a `.vgz`
+unpacked on the way by the browser's `DecompressionStream`). A seek downloads the file
+again from its start: the chips' state at a time is what the commands before it made.
 
 For tracker modules the analyzer has two more modes (`V`), only while a module plays: the
 **pattern** as its tracker shows it (note, instrument, the XM volume column, the effect
@@ -202,10 +268,11 @@ touch screen the `[↗]` in the top border is this button, as a phone can't deta
 keeps the player open), `Shift+H` — in the same
 place, what the analyzer's current mode shows (its own text for each mode; it follows a
 change of mode), `O` — the options in its
-  place: the window (Grey or Night), gapless playback, the analyzer and its theme (`↑↓` pick, `←→` / Space / Enter
+  place: the window (Grey or a dark neon look: Synthwave, Cyberpunk, Acid, Sunset, Midnight, Black edge), gapless playback, the cover, the analyzer and its theme (`↑↓` pick, `←→` / Space / Enter
   change; each choice is kept in a cookie), `Esc` or
   Backspace — close (with the help open: close the help). Keys are matched by `e.code`, so they
-  work in any keyboard layout.
+  work in any keyboard layout. Back to the browser (from another app or tab), the focus is
+  on the player again, not on the page under it.
 - Mouse: click or drag on the progress and volume bars; a click outside the window closes it.
 - Touch screens (phones, tablets): taps are clicks; the window's font is fitted to the
   screen, and the first track opens it full screen, sideways (Android; an iPhone has no
@@ -213,7 +280,7 @@ change of mode), `O` — the options in its
   The key hints in the bottom line are buttons that do what their keys do (in `←→↑↓` and
   `+-` each sign is a button of its own); a click on the title of the help or the options
   closes them, a click on an option changes it; Shift+click on `H` is `Shift+H`. A click
-  on the analyzer is its next mode (`V`), Shift+click its next theme (`T`).
+  on the analyzer does nothing (its modes and themes: `V`, `T`, the options).
 
 **Seeking requires the server to support Range requests (status 206).** Without them the
 browser cannot jump to a position in the file.
@@ -221,9 +288,11 @@ browser cannot jump to a position in the file.
 ## Styling
 
 Colors and font are set with CSS variables on `:root` or `.tp-overlay`. They are the
-colors of the grey window; the night one (`look: "night"`, the option "Window") has its own,
-set on `.tp-overlay.tp-night`: a translucent dark window (`backdrop-filter: blur`), light
-blue labels, yellow values, a light grey frame.
+colors of the grey window; the dark neon looks (`look`, the option "Window") have their own,
+set on `.tp-overlay.tp-dark` and `.tp-overlay.tp-look-<id>`: a tint over a translucent dark
+window (`backdrop-filter: blur`), the frame and the title bar in the look's edge colour (opaque,
+mixed into the dark), a glow around the window (`--tp-glow`), light blue labels, yellow
+values.
 
 | variable          | default      | |
 |-------------------|--------------|-|
@@ -233,13 +302,14 @@ blue labels, yellow values, a light grey frame.
 | `--tp-frame`      | `#fff`       | frames |
 | `--tp-title-bg`, `--tp-title` | `#fff`, `#555` | title |
 | `--tp-help`       | `#000`       | key help |
-| `--tp-blur`       | `6px`        | how much the night window blurs the page behind it |
+| `--tp-blur`       | `6px`        | how much a dark window blurs the page behind it |
 | `--tp-backdrop`   | `rgb(0 0 0 / .55)` | page dimming |
 | `--tp-screen`     | `#000`              | around the window full screen and on a touch screen |
 | `--tp-font`       | `"DejaVu Sans Mono", Menlo, Consolas, "Liberation Mono", monospace` | font |
 | `--tp-font-size`  | `min(16px, calc((100vw - 2rem) / 44))` | font size: the window fits a phone screen |
 | `--tp-z`          | `1000`       | z-index |
 | `--tp-spec-low`, `--tp-spec-mid`, `--tp-spec-high` | `#1a1`, `#cc0`, `#d22` | analyzer segments in the Classic theme: bottom, middle, top |
+| `--tp-mark-font` | `"JetBrains Mono Box", "JetBrains Mono", "DejaVu Sans Mono", monospace` | font of the play/pause mark (▶, ▌▐): one the page loads, so that the mark is the same in every system (JetBrains Mono's box drawing and shapes; the site loads them as "JetBrains Mono Box"); the waiting snake takes `--tp-braille-font` |
 | `--tp-braille-font` | `"Noto Sans Symbols 2", "DejaVu Sans Mono", "DejaVu Sans", sans-serif` | font of the Scope's Braille dots: one that draws the raised dots only (macOS's own Braille font draws the others as rings); load Noto Sans Symbols 2 from Google Fonts for it |
 
 How the analyzer works: as many bands as fit the window edge to edge (23 at the default width),

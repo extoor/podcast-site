@@ -1,0 +1,280 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1600" height="1130" viewBox="0 0 1600 1130" role="img" aria-labelledby="t d">
+<title id="t">Quasar Radio in Kubernetes</title>
+<desc id="d">The Helm chart in the cluster: Traefik and cert-manager in front of the web pod, the siteapp pod that builds the site onto its volume, gopherd on its own macvlan address, read-only rclone volumes for the libraries, a Job that fetches SoundFonts, NetworkPolicy deny by default; Argo CD with Image Updater deploys new images from GHCR.</desc>
+<defs>
+  <linearGradient id="bg" x1="0" y1="0" x2="1" y2="1">
+    <stop offset="0" stop-color="#090d1c"/><stop offset="1" stop-color="#101833"/>
+  </linearGradient>
+  <radialGradient id="glowA" cx=".5" cy=".5" r=".5">
+    <stop offset="0" stop-color="#326ce5" stop-opacity=".25"/><stop offset="1" stop-color="#326ce5" stop-opacity="0"/>
+  </radialGradient>
+  <radialGradient id="glowB" cx=".5" cy=".5" r=".5">
+    <stop offset="0" stop-color="#7c3aed" stop-opacity=".2"/><stop offset="1" stop-color="#7c3aed" stop-opacity="0"/>
+  </radialGradient>
+  <linearGradient id="rainbow" x1="0" y1="0" x2="1" y2="0">
+    <stop offset="0" stop-color="#ff4d4d"/><stop offset=".2" stop-color="#ffa53d"/>
+    <stop offset=".4" stop-color="#ffe14d"/><stop offset=".6" stop-color="#5cf08a"/>
+    <stop offset=".8" stop-color="#4dc8ff"/><stop offset="1" stop-color="#8a5cff"/>
+  </linearGradient>
+  <linearGradient id="card" x1="0" y1="0" x2="0" y2="1">
+    <stop offset="0" stop-color="#18213f"/><stop offset="1" stop-color="#121a33"/>
+  </linearGradient>
+  <pattern id="dots" width="24" height="24" patternUnits="userSpaceOnUse">
+    <circle cx="2" cy="2" r="1" fill="#ffffff" fill-opacity=".05"/>
+  </pattern>
+  <pattern id="hatch" width="8" height="8" patternUnits="userSpaceOnUse" patternTransform="rotate(45)">
+    <rect width="8" height="8" fill="#326ce5" fill-opacity=".05"/><line x1="0" y1="0" x2="0" y2="8" stroke="#326ce5" stroke-opacity=".08" stroke-width="3"/>
+  </pattern>
+  <filter id="shadow" x="-20%" y="-20%" width="140%" height="140%">
+    <feDropShadow dx="0" dy="8" stdDeviation="10" flood-color="#000" flood-opacity=".45"/>
+  </filter>
+  <marker id="aC" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" fill="#4dc8ff"/></marker>
+  <marker id="aG" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" fill="#5cf08a"/></marker>
+  <marker id="aO" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" fill="#ffa53d"/></marker>
+  <marker id="aV" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" fill="#a78bfa"/></marker>
+  <marker id="aY" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" fill="#ffe14d"/></marker>
+  <style>
+    text:where(:not([fill])) { fill: #e7ecff; }
+    text { font-family: Inter, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif; }
+    .mono { font-family: "JetBrains Mono", Menlo, Consolas, "DejaVu Sans Mono", monospace; }
+    .h { font-size: 17px; font-weight: 700; }
+    .s { font-size: 12.5px; fill: #9aa6cc; }
+    .b { font-size: 12.5px; fill: #c3cbe6; }
+    .k { font-size: 11px; font-weight: 700; letter-spacing: .22em; fill: #6f7aa3; }
+    .lbl { font-size: 11.5px; fill: #9aa6cc; }
+    .tag { font-size: 10.5px; font-weight: 700; letter-spacing: .08em; }
+    .card { fill: url(#card); stroke: #ffffff; stroke-opacity: .09; }
+    .flow { fill: none; stroke-width: 2.2; stroke-dasharray: 7 7; animation: run 1.1s linear infinite; }
+    .ro { fill: none; stroke-width: 1.8; stroke-dasharray: 2 5; stroke-linecap: round; }
+    @keyframes run { to { stroke-dashoffset: -28; } }
+    @media (prefers-reduced-motion: reduce) { .flow { animation: none; } }
+  </style>
+</defs>
+
+<rect width="1600" height="1130" fill="url(#bg)"/>
+<rect width="1600" height="1130" fill="url(#dots)"/>
+<circle cx="800" cy="560" r="520" fill="url(#glowA)"/>
+<circle cx="1250" cy="300" r="320" fill="url(#glowB)"/>
+
+<!-- title -->
+<text x="40" y="66" font-size="34" font-weight="800" letter-spacing="2" fill="url(#rainbow)" class="mono">QUASAR / RADIO</text>
+<text x="400" y="66" font-size="22" font-weight="300" fill="#9fb4ff">in Kubernetes</text>
+<text x="40" y="96" font-size="15" fill="#9aa6cc">the Helm chart deploy/helm/podcast-site, synced by Argo CD; one namespace per environment</text>
+<rect x="40" y="110" width="360" height="3" rx="1.5" fill="url(#rainbow)"/>
+
+<!-- ============ outside, left: people ============ -->
+<text x="40" y="168" class="k">VISITORS</text>
+<g filter="url(#shadow)">
+  <rect class="card" x="40" y="182" width="230" height="100" rx="16"/>
+  <rect class="card" x="40" y="408" width="230" height="112" rx="16"/>
+</g>
+<rect x="40" y="182" width="5" height="100" rx="2.5" fill="#4dc8ff"/>
+<rect x="40" y="408" width="5" height="112" rx="2.5" fill="#a78bfa"/>
+<text x="62" y="214" class="h">Browsers</text>
+<text x="62" y="238" class="b">HTTPS · pages, audio,</text>
+<text x="62" y="257" class="b">sign-in, admin</text>
+<text x="62" y="440" class="h">Gopher clients</text>
+<text x="62" y="464" class="b">port 70, ZX Spectrum too</text>
+<text x="62" y="490" class="s">router: public :70 → the</text>
+<text x="62" y="507" class="s">pod’s own address</text>
+
+<!-- ============ the cluster ============ -->
+<rect x="300" y="150" width="1000" height="930" rx="26" fill="#326ce5" fill-opacity=".05" stroke="#326ce5" stroke-opacity=".55" stroke-width="1.5"/>
+<g transform="translate(322 178)">
+  <polygon points="0,-12 10.4,-6 10.4,6 0,12 -10.4,6 -10.4,-6" fill="#326ce5"/>
+  <circle r="4.5" fill="none" stroke="#fff" stroke-width="1.6"/>
+</g>
+<text x="342" y="183" font-size="13" font-weight="700" fill="#9fb4ff" letter-spacing=".12em">KUBERNETES CLUSTER</text>
+
+<!-- traefik namespace -->
+<rect x="325" y="200" width="420" height="108" rx="16" fill="url(#hatch)" stroke="#4dc8ff" stroke-opacity=".35"/>
+<text x="343" y="222" class="tag" fill="#4dc8ff">NAMESPACE traefik · cert-manager</text>
+<g filter="url(#shadow)">
+  <rect class="card" x="343" y="232" width="190" height="62" rx="12"/>
+  <rect class="card" x="545" y="232" width="186" height="62" rx="12"/>
+</g>
+<text x="359" y="256" font-size="15" font-weight="700">Traefik</text>
+<text x="359" y="278" class="s">:80 redirect · :443 TLS</text>
+<text x="561" y="256" font-size="15" font-weight="700">cert-manager</text>
+<text x="561" y="278" class="s">Certificate · ACME</text>
+
+<!-- argocd namespace -->
+<rect x="855" y="200" width="420" height="108" rx="16" fill="url(#hatch)" stroke="#a78bfa" stroke-opacity=".35"/>
+<text x="873" y="222" class="tag" fill="#a78bfa">NAMESPACE argocd</text>
+<g filter="url(#shadow)">
+  <rect class="card" x="873" y="232" width="176" height="62" rx="12"/>
+  <rect class="card" x="1061" y="232" width="200" height="62" rx="12"/>
+</g>
+<text x="889" y="256" font-size="15" font-weight="700">Argo CD</text>
+<text x="889" y="278" class="s">Application per env</text>
+<text x="1077" y="256" font-size="15" font-weight="700">Image Updater</text>
+<text x="1077" y="278" class="s">new digest → image.tags</text>
+<path class="flow" stroke="#a78bfa" d="M1049 263 H1061" />
+
+<!-- the app namespace -->
+<rect x="325" y="336" width="950" height="724" rx="20" fill="#0c1228" fill-opacity=".55" stroke="#ff6b6b" stroke-opacity=".55" stroke-dasharray="8 6"/>
+<text x="343" y="360" class="tag" fill="#ffb4b4">NAMESPACE podcasts · podcasts-beta</text>
+<text x="1257" y="360" text-anchor="end" class="tag" fill="#ff8f8f">NETWORKPOLICY: DENY BY DEFAULT</text>
+
+<!-- pods -->
+<g filter="url(#shadow)">
+  <rect class="card" x="345" y="378" width="280" height="172" rx="16"/>
+  <rect class="card" x="660" y="378" width="270" height="172" rx="16"/>
+  <rect class="card" x="965" y="378" width="290" height="172" rx="16"/>
+</g>
+<rect x="345" y="378" width="5" height="172" rx="2.5" fill="#a78bfa"/>
+<rect x="660" y="378" width="5" height="172" rx="2.5" fill="#4dc8ff"/>
+<rect x="965" y="378" width="5" height="172" rx="2.5" fill="#5cf08a"/>
+
+<text x="365" y="406" class="h">gopherd</text>
+<text x="450" y="406" class="s">Deployment</text>
+<text x="365" y="432" class="b">Multus macvlan · own IP</text>
+<text x="365" y="452" class="b">:70 open to everyone</text>
+<text x="365" y="472" class="b">port 70 without root (sysctl)</text>
+<text x="365" y="496" class="s">probe: gopherd --check</text>
+<rect x="365" y="512" width="126" height="22" rx="11" fill="#a78bfa" fill-opacity=".16"/>
+<text x="428" y="527" text-anchor="middle" class="tag" fill="#c4b5fd">PRODUCTION ONLY</text>
+
+<text x="680" y="406" class="h">web</text>
+<text x="720" y="406" class="s">Deployment · nginx</text>
+<text x="680" y="432" class="b">:8080 from Traefik only</text>
+<text x="680" y="452" class="b">site, libraries, SoundFonts</text>
+<text x="680" y="472" class="b">all mounted read-only</text>
+<text x="680" y="496" class="s">probe: :8081/health, not in Service</text>
+<rect x="680" y="512" width="80" height="22" rx="11" fill="#4dc8ff" fill-opacity=".16"/>
+<text x="720" y="527" text-anchor="middle" class="tag" fill="#9fdcff">PAGES=app</text>
+
+<text x="985" y="406" class="h">app</text>
+<text x="1023" y="406" class="s">Deployment · siteapp · Recreate</text>
+<text x="985" y="432" class="b">:8082 from web only</text>
+<text x="985" y="452" class="b">scans, renders, the only writer</text>
+<text x="985" y="472" class="b">egress: DNS and 443 outside</text>
+<text x="985" y="496" class="s">probe: :8083/health</text>
+<rect x="985" y="512" width="104" height="22" rx="11" fill="#5cf08a" fill-opacity=".14"/>
+<text x="1037" y="527" text-anchor="middle" class="tag" fill="#9ff5b9">app.enabled</text>
+
+<!-- volumes -->
+<text x="345" y="590" class="k">VOLUMES</text>
+<g filter="url(#shadow)">
+  <g fill="#1a2445" stroke="#ffa53d" stroke-opacity=".55">
+    <path d="M355 624 a38 9 0 0 1 76 0 v54 a38 9 0 0 1 -76 0z"/><ellipse cx="393" cy="624" rx="38" ry="9" fill="#22305a"/>
+    <path d="M447 624 a38 9 0 0 1 76 0 v54 a38 9 0 0 1 -76 0z"/><ellipse cx="485" cy="624" rx="38" ry="9" fill="#22305a"/>
+    <path d="M539 624 a38 9 0 0 1 76 0 v54 a38 9 0 0 1 -76 0z"/><ellipse cx="577" cy="624" rx="38" ry="9" fill="#22305a"/>
+  </g>
+  <g fill="#1a2445" stroke="#5cf08a" stroke-opacity=".55">
+    <path d="M700 624 a95 14 0 0 1 190 0 v54 a95 14 0 0 1 -190 0z"/><ellipse cx="795" cy="624" rx="95" ry="14" fill="#1f3550"/>
+  </g>
+  <g fill="#1a2445" stroke="#4dc8ff" stroke-opacity=".55">
+    <path d="M1010 624 a95 14 0 0 1 190 0 v54 a95 14 0 0 1 -190 0z"/><ellipse cx="1105" cy="624" rx="95" ry="14" fill="#1d3152"/>
+  </g>
+</g>
+<text x="393" y="660" text-anchor="middle" font-size="12" font-weight="700">media</text>
+<text x="485" y="660" text-anchor="middle" font-size="12" font-weight="700">modules</text>
+<text x="577" y="660" text-anchor="middle" font-size="12" font-weight="700">ay</text>
+<text x="485" y="712" text-anchor="middle" class="lbl">PV rclone CSI · ReadOnlyMany</text>
+<text x="485" y="728" text-anchor="middle" class="lbl">cache in memory only</text>
+<text x="795" y="660" text-anchor="middle" font-size="14" font-weight="700">site</text>
+<text x="795" y="676" text-anchor="middle" class="s mono">www/ gopher/ playlists/</text>
+<text x="795" y="712" text-anchor="middle" class="lbl">PVC · RWO → the pods share one node</text>
+<text x="1105" y="660" text-anchor="middle" font-size="14" font-weight="700">soundfonts</text>
+<text x="1105" y="676" text-anchor="middle" class="s mono">*.sf2</text>
+<text x="1105" y="712" text-anchor="middle" class="lbl">PVC · RWO</text>
+
+<!-- jobs, secrets -->
+<g filter="url(#shadow)">
+  <rect class="card" x="345" y="758" width="280" height="110" rx="16" stroke-dasharray="6 5"/>
+  <rect class="card" x="660" y="758" width="270" height="110" rx="16"/>
+  <rect class="card" x="965" y="758" width="290" height="110" rx="16"/>
+</g>
+<text x="365" y="786" font-size="15" font-weight="700">without app</text>
+<text x="365" y="810" class="b">CronJob generator + Job</text>
+<text x="365" y="830" class="b">generator-init: static site</text>
+<text x="365" y="852" class="s">same volumes, same pages</text>
+
+<text x="680" y="786" font-size="15" font-weight="700">Secrets</text>
+<text x="680" y="810" class="b">rclone: configData</text>
+<text x="680" y="830" class="b">auth: Google client</text>
+<text x="680" y="852" class="s">made by hand, never in git</text>
+
+<text x="985" y="786" font-size="15" font-weight="700">Job soundfonts</text>
+<text x="985" y="810" class="b">hook · wget + sha256</text>
+<text x="985" y="830" class="b">wrong sum → file not used</text>
+<text x="985" y="852" class="s">egress: DNS, public 443 only</text>
+
+<!-- hardening -->
+<g font-size="11.5" class="mono">
+  <rect x="345" y="900" width="910" height="140" rx="16" fill="#ff6b6b" fill-opacity=".05" stroke="#ff6b6b" stroke-opacity=".3"/>
+  <text x="365" y="926" class="tag" fill="#ffb4b4">EVERY POD</text>
+  <g fill="#e7ecff">
+    <rect x="365" y="940" width="178" height="26" rx="13" fill="#ff6b6b" fill-opacity=".12"/><text x="454" y="957" text-anchor="middle" fill="#ffd0d0">Pod Security restricted</text>
+    <rect x="553" y="940" width="140" height="26" rx="13" fill="#ff6b6b" fill-opacity=".12"/><text x="623" y="957" text-anchor="middle" fill="#ffd0d0">UID/GID 65532</text>
+    <rect x="703" y="940" width="160" height="26" rx="13" fill="#ff6b6b" fill-opacity=".12"/><text x="783" y="957" text-anchor="middle" fill="#ffd0d0">read-only root FS</text>
+    <rect x="873" y="940" width="140" height="26" rx="13" fill="#ff6b6b" fill-opacity=".12"/><text x="943" y="957" text-anchor="middle" fill="#ffd0d0">drop ALL caps</text>
+    <rect x="1023" y="940" width="214" height="26" rx="13" fill="#ff6b6b" fill-opacity=".12"/><text x="1130" y="957" text-anchor="middle" fill="#ffd0d0">seccomp RuntimeDefault</text>
+    <rect x="365" y="976" width="230" height="26" rx="13" fill="#ff6b6b" fill-opacity=".12"/><text x="480" y="993" text-anchor="middle" fill="#ffd0d0">distroless static images</text>
+    <rect x="605" y="976" width="290" height="26" rx="13" fill="#ff6b6b" fill-opacity=".12"/><text x="750" y="993" text-anchor="middle" fill="#ffd0d0">health checks only from the node</text>
+    <rect x="905" y="976" width="332" height="26" rx="13" fill="#ff6b6b" fill-opacity=".12"/><text x="1071" y="993" text-anchor="middle" fill="#ffd0d0">checksum/storage: new mounts → rollout</text>
+  </g>
+  <text x="365" y="1026" class="s" font-family="Inter, Segoe UI, Arial, sans-serif">every allowed path is its own NetworkPolicy, for one pod and one port</text>
+</g>
+
+<!-- ============ outside, right: services ============ -->
+<text x="1330" y="168" class="k">OUTSIDE</text>
+<g filter="url(#shadow)">
+  <rect class="card" x="1330" y="182" width="230" height="140" rx="16"/>
+  <rect class="card" x="1330" y="400" width="230" height="96" rx="16"/>
+  <rect class="card" x="1330" y="590" width="230" height="110" rx="16"/>
+</g>
+<rect x="1330" y="182" width="5" height="140" rx="2.5" fill="#ffe14d"/>
+<rect x="1330" y="400" width="5" height="96" rx="2.5" fill="#5cf08a"/>
+<rect x="1330" y="590" width="5" height="110" rx="2.5" fill="#ffa53d"/>
+<text x="1352" y="214" class="h">GitHub</text>
+<text x="1352" y="240" class="b">repo: chart, branches</text>
+<text x="1352" y="260" class="b">GHCR: generator, web,</text>
+<text x="1352" y="280" class="b">gopherd (amd64, arm64)</text>
+<text x="1352" y="304" class="s">release: SoundFonts</text>
+<text x="1352" y="432" class="h">Google</text>
+<text x="1352" y="456" class="b">sign-in (OpenID)</text>
+<text x="1352" y="478" class="s">token over TLS</text>
+<text x="1352" y="622" class="h">Object storage</text>
+<text x="1352" y="646" class="b">S3 behind rclone crypt</text>
+<text x="1352" y="668" class="s">podcasts · trackers · AY</text>
+<text x="1352" y="686" class="s">read-only for the site</text>
+
+<!-- ============ arrows ============ -->
+<!-- browsers → Traefik → web -->
+<path class="flow" stroke="#4dc8ff" d="M270 240 C305 240 310 262 341 262" marker-end="url(#aC)"/>
+<path class="flow" stroke="#4dc8ff" d="M533 280 C600 330 640 350 700 376" marker-end="url(#aC)"/>
+<text x="586" y="342" text-anchor="end" class="lbl">IngressRoute</text>
+<!-- web → app -->
+<path class="flow" stroke="#4dc8ff" d="M930 460 H963" marker-end="url(#aC)"/>
+<text x="934" y="450" class="lbl" font-size="10">/auth</text>
+<!-- gopher -->
+<path class="flow" stroke="#a78bfa" d="M270 464 H343" marker-end="url(#aV)"/>
+<text x="280" y="456" class="lbl">macvlan</text>
+<!-- app → Google -->
+<path class="flow" stroke="#5cf08a" d="M1255 450 C1290 450 1295 448 1328 448" marker-end="url(#aG)"/>
+<!-- Argo: GitHub → Image Updater, Argo → namespace -->
+<path class="flow" stroke="#ffe14d" d="M1328 230 C1300 230 1290 250 1263 252" marker-end="url(#aY)"/>
+<path class="flow" stroke="#a78bfa" d="M960 294 V334" marker-end="url(#aV)"/>
+<text x="970" y="324" class="lbl">sync · rollout</text>
+<!-- release → Job soundfonts → PVC -->
+<path class="flow" stroke="#ffe14d" d="M1328 300 C1312 300 1312 320 1312 350 V770 C1312 800 1290 812 1259 812" marker-end="url(#aY)"/>
+<path class="flow" stroke="#4dc8ff" d="M1170 756 V694" marker-end="url(#aC)"/>
+<!-- app writes the site, web and gopherd read it -->
+<path class="flow" stroke="#5cf08a" d="M1040 550 C1040 600 900 590 872 612" marker-end="url(#aG)"/>
+<path class="ro" stroke="#5cf08a" d="M760 610 C760 580 760 570 760 552" marker-end="url(#aG)"/>
+<path class="ro" stroke="#5cf08a" d="M708 640 C640 640 600 560 560 552" marker-end="url(#aG)"/>
+<!-- libraries -->
+<path class="ro" stroke="#ffa53d" d="M485 612 V552" marker-end="url(#aO)"/>
+<path class="ro" stroke="#ffa53d" d="M1328 645 C1290 645 1290 740 1240 740 H630 C610 740 600 720 600 700" marker-end="url(#aO)"/>
+<text x="960" y="734" text-anchor="middle" class="lbl">rclone mount, read-only</text>
+
+<!-- legend -->
+<g transform="translate(40 1000)">
+  <text x="0" y="0" class="k">LEGEND</text>
+  <path class="flow" stroke="#4dc8ff" d="M0 22 H40"/><text x="52" y="26" class="lbl">traffic, data flow</text>
+  <path class="ro" stroke="#ffa53d" d="M0 46 H40"/><text x="52" y="50" class="lbl">read-only mount</text>
+  <rect x="0" y="62" width="40" height="16" rx="5" fill="none" stroke="#ff6b6b" stroke-opacity=".6" stroke-dasharray="6 4"/><text x="52" y="75" class="lbl">deny-by-default</text>
+</g>
+</svg>

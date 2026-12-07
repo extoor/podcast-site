@@ -1,32 +1,21 @@
 //! HTML pages from the catalog: the index and a page per podcast (podcast) and
 //! per folder, in the text-only retro style.
 //!
-//! Everything a page needs is inside it: styles, the player (`web/textplayer`) and
-//! keyboard navigation (`web/keynav`) are inlined; the fonts are files of the site
-//! (`fonts`), nothing comes from elsewhere.
+//! A page holds only its own data and the calls of its scripts: the styles, the player
+//! (`web/textplayer`), keyboard navigation (`web/keynav`) and the fonts are files of the
+//! site with a hash in the name (`assets`, `fonts`); nothing comes from elsewhere.
 //! Links are root-relative (`/media/…`, `/playlists/…`), so the pages work on any host.
 
 use crate::banner;
 use crate::engine::Engine;
 use crate::gopher::Server;
-use anyhow::{Result, bail};
-use podscan::catalog::{AudioInfo, Catalog, Episode, ModuleInfo};
+use anyhow::{Context, Result};
+use podscan::catalog::{AudioInfo, Catalog, Episode, LosslessInfo, ModuleInfo, Section};
 use podscan::text::encode_path;
 use std::collections::HashMap;
 use std::fmt::Write;
 
-const TEXTPLAYER_JS: &str = include_str!("../../web/textplayer/textplayer.js");
-const KEYNAV_JS: &str = include_str!("../../web/keynav/keynav.js");
-const LOCALFILES_JS: &str = include_str!("../../web/localfiles/localfiles.js");
-
-/// The section of the visitor's own music (`local/`): a folder of their computer played
-/// in the browser (web/localfiles). Not in the catalog, and not in Gopher.
-pub const LOCAL: Sec<'static> = Sec {
-    id: "local",
-    path: "local/",
-};
-
-/// A section of the site as the pages show it (see `podscan::catalog::SECTIONS`).
+/// A section of the site as the pages show it (see `podscan::catalog::SectionDef`).
 #[derive(Debug, Clone, Copy)]
 pub struct Sec<'a> {
     /// `mp3` or `trackers`.
@@ -35,27 +24,25 @@ pub struct Sec<'a> {
     pub path: &'a str,
 }
 
+/// A section as the switcher and the titles need it.
+struct SecLook {
+    id: String,
+    path: String,
+    label: String,
+    /// Everyone's ([`Section::public`]): in every page's switcher; a closed or hidden one
+    /// only in its own pages' (the account script adds it for those who may see it).
+    open: bool,
+    /// The banner's lines, as one line: the pages' titles.
+    title: String,
+}
+
 /// The MP3 section, the site's root.
 pub const MP3: Sec<'static> = Sec {
     id: "mp3",
     path: "",
 };
 
-/// A section's label in the switcher and its banner lines (the page title too).
-pub fn look(id: &str) -> (&'static str, [&'static str; 2]) {
-    match id {
-        "trackers" => ("TRACKER", ["TRACKER", "MUSIC"]),
-        "zx" => ("ZX", ["ZX", "SPECTRUM"]),
-        "local" => ("LOCAL", ["LOCAL", "MUSIC"]),
-        _ => ("MP3", ["KISS FM", "PODCASTS"]),
-    }
-}
-
-fn site_title(id: &str) -> String {
-    look(id).1.join(" ")
-}
-
-const CSS: &str = r#"
+pub(crate) const CSS: &str = r#"
 :root {
   --bg: #000; --fg: #c8c8c8; --dim: #5a5a5a; --link: #6ef0ff; --hi: #fff35c;
   --rainbow: linear-gradient(90deg, #ff3b30, #ff9a3c, #fff35c, #8dff5c, #5cffc8, #5cd8ff, #3b6bff, #1a2cff);
@@ -75,7 +62,9 @@ main { max-width: 52rem; margin: 0 auto; padding: 2rem 1rem 4rem; }
 .banners { display: grid; justify-items: center; gap: .6em; margin-bottom: 2.5rem;
   font-size: min(10px, calc((100vw - 2rem) / 80)); }
 .banner { position: relative; width: calc(var(--w) * 1ch + 1ch); }
-.banner pre { margin: 0; font: inherit; line-height: normal;
+/* left-aligned whatever is around: the lines end at their last block (no trailing
+   spaces), so centred lines would each shift by their own length */
+.banner pre { margin: 0; font: inherit; line-height: normal; text-align: left;
   font-family: "DejaVu Sans Mono Banner", "DejaVu Sans Mono", Menlo, Consolas, "Liberation Mono", "JetBrains Mono Box", monospace;
   background: var(--rainbow); background-size: calc(126ch) 100%;
   -webkit-background-clip: text; background-clip: text; color: transparent; }
@@ -90,10 +79,20 @@ main { max-width: 52rem; margin: 0 auto; padding: 2rem 1rem 4rem; }
 .sections { font: 12px/1.6 "Press Start 2P", monospace; text-align: center; color: var(--dim);
   margin: -1rem 0 2rem; }
 .sections .cur { color: var(--hi); }
+.sections.pending { visibility: hidden; }
 .sections .sep { white-space: pre; }
 
 h2 { font: 12px/1.6 "Press Start 2P", monospace; color: var(--hi); margin: 2.5rem 0 1rem; }
 h2::after { content: ""; display: block; margin-top: .6rem; border-top: 3px double var(--dim); }
+
+/* error pages: the code as the banner, the title and a line in the headings' pixel font */
+.err { text-align: center; }
+.err p { font: 10px/2 "Press Start 2P", monospace; margin: 1.5rem 0; }
+.err .home { margin-top: 2.5rem; }
+/* the whole rainbow over a few digits */
+.err .banner pre { background-size: calc(var(--w) * 1ch + 1ch) 100%; }
+/* the arrow: the pixel font has none */
+.err .arr { font: 14px "JetBrains Mono Box", "JetBrains Mono", monospace; vertical-align: -1px; }
 ul, ol { list-style: none; padding: 0; margin: 0; }
 li { display: flex; white-space: nowrap; gap: 0; }
 ul li::before { content: "► "; color: var(--dim); white-space: pre; }
@@ -136,7 +135,33 @@ a.lf-dir:hover, a.lf-dir:focus-visible { background: var(--hi); color: var(--bg)
 .lang { color: var(--dim); white-space: nowrap; }
 .lang .cur { color: var(--hi); }
 .lang .sep { white-space: pre; }
+/* the account buttons left of the languages (with sign-in) */
+.navr { display: flex; flex-wrap: wrap; justify-content: flex-end; align-items: baseline; gap: 0 2ch; }
+.acct { white-space: nowrap; position: relative; }
+.acct-btn { font: inherit; color: var(--link); background: none; border: 0; padding: 0; cursor: pointer; white-space: pre; }
+/* the account menu: over the page under its button (nothing moves), a text frame */
+.acct-menu { position: absolute; right: 0; top: calc(100% + .2rem); z-index: 20; display: flex;
+  flex-direction: column; background: var(--bg); color: var(--dim); line-height: normal;
+  /* the frame's lines from the font whose metrics give the line its height: they meet */
+  font-family: "JetBrains Mono Box", "JetBrains Mono", "DejaVu Sans Mono", Menlo, Consolas, monospace;
+  box-shadow: 0 .4rem 1.2rem rgba(0, 0, 0, .7); }
+.acct-line { white-space: pre; }
+/* a sign-in way's mark, two columns wide whatever font draws it (the frame stays put) */
+.acct-ic { display: inline-flex; align-items: center; justify-content: center; width: 2ch; height: 1lh;
+  overflow: hidden; vertical-align: bottom; }
+/* a bigger glyph of another font must not make its row taller: the frame's │ would break */
+.acct-ic.ic-k span { font-family: "Noto Sans Symbols 2", "JetBrains Mono Box", sans-serif; font-size: 1.25em; line-height: 1;
+  transform: translateY(.16em); }
+.acct-menu .acct-btn { color: var(--fg); }
+.acct-btn:hover, .acct-btn:focus-visible { background: var(--link); color: var(--bg); outline: none; }
 .lead { margin: 0 0 .5rem; }
+/* a section's search: a text field between brackets, the button a link */
+.search { display: flex; align-items: baseline; margin: 0 0 1rem; white-space: pre; }
+.search .brk { color: var(--dim); }
+.search input { font: inherit; color: var(--fg); background: none; border: 0; padding: 0 .5ch;
+  flex: 0 1 40ch; min-width: 10ch; outline: none; border-bottom: 1px dashed var(--dim); }
+.search input:focus { border-bottom-color: var(--link); }
+.search + p { color: var(--dim); }
 footer { margin-top: 3rem; color: var(--dim); font-size: 13px; }
 /* key hints left, the version right, on one row */
 .frow { display: flex; justify-content: space-between; flex-wrap: wrap; gap: 0 2ch; }
@@ -181,40 +206,135 @@ fn esc(s: &str) -> String {
     out
 }
 
-/// A script to inline: a closing script tag inside would end the script early.
-fn inline_script(js: &str) -> Result<String> {
-    if js.to_ascii_lowercase().contains("</script") {
-        bail!("встраиваемый скрипт содержит закрывающий тег script");
-    }
-    Ok(format!("<script>{js}</script>"))
+/// A script of the site's own: a file under `/player/`.
+fn script_tag(url: &str) -> String {
+    format!(r#"<script src="{}"></script>"#, esc(url))
 }
 
 /// Cookie that keeps the language picked in the switcher.
 const LANG_COOKIE: &str = "lang";
 
-/// A script for the page head: a click on the language switcher stores the language
-/// in a cookie, and a page opened in another language goes straight to the same page
-/// in the stored one (before anything is drawn). Without JS the switcher is plain links.
-fn remember_lang(lang: &Lang, url: impl Fn(&Lang) -> String) -> String {
-    let urls: serde_json::Map<String, serde_json::Value> = LANGS
-        .iter()
-        .map(|l| (l.code.to_owned(), url(l).into()))
-        .collect();
-    // JSON inside a script: "<" would let a "</script" through
-    let urls = serde_json::Value::Object(urls)
-        .to_string()
-        .replace('<', "\\u003c");
+/// The language switcher's script. A page's URL is the same in every language: the web
+/// server serves the page of the language in the cookie (else the browser's). A click on
+/// the switcher sets the cookie and loads the page again; a page of another language than
+/// the cookie's (from the back-forward cache, or the cookie changed in another tab) loads
+/// again too, once: a server that does not pick by the cookie must not loop.
+fn remember_lang(lang: &Lang) -> String {
     format!(
-        "<script>(function(){{var u={urls},k=\"{LANG_COOKIE}\",\
-         m=document.cookie.match(/(?:^|; ){LANG_COOKIE}=([a-z]+)/);\
-         if(m&&m[1]!==\"{code}\"&&u.hasOwnProperty(m[1]))\
-         location.replace(u[m[1]]+location.search+location.hash);\
+        "<script>(function(){{var k=\"{LANG_COOKIE}\",me=\"{code}\",s=sessionStorage;\
+         function want(){{var m=document.cookie.match(/(?:^|; ){LANG_COOKIE}=([a-z]+)/);return m&&m[1]}}\
+         function check(){{var w=want();if(!w||w===me)return;\
+         try{{if(s.getItem(\"lang_reload\")===w+location.pathname)return;s.setItem(\"lang_reload\",w+location.pathname)}}catch(e){{return}}\
+         location.reload()}}\
+         check();addEventListener(\"pageshow\",function(e){{if(e.persisted)check()}});\
          document.addEventListener(\"click\",function(e){{\
-         var a=e.target.closest&&e.target.closest(\".lang a[hreflang]\");\
-         if(a)document.cookie=k+\"=\"+a.hreflang+\"; path=/; max-age=31536000; SameSite=Lax\";}});}})();</script>",
+         var a=e.target.closest&&e.target.closest(\".lang a[hreflang]\");if(!a)return;e.preventDefault();\
+         document.cookie=k+\"=\"+a.hreflang+\"; path=/; max-age=31536000; SameSite=Lax\";\
+         try{{s.removeItem(\"lang_reload\")}}catch(e){{}}location.reload()}});}})();</script>",
         code = lang.code
     )
 }
+
+/// The account button in the nav row, drawn from `/auth/me` of the site application (the
+/// pages are the same for everyone): signed out — `[☺ sign in]`; signed in — `[☺ name ▾]`,
+/// which drops a menu over the page (nothing moves), framed in box-drawing characters like
+/// the player: profile, admin (administrators), sign out (text only: a symbol from another
+/// font would break the frame's columns). Keys: L — sign in or the menu,
+/// ↑↓ in it, Enter, Esc; G — the admin pages. Without the application (a static site: 404)
+/// or without JS: nothing.
+fn account_script(lang: &Lang) -> String {
+    let [sign_in, profile, admin, sign_out, google, passkey, failed] = lang.account;
+    // JSON inside a script: "<" would let a "</script" through
+    let text = serde_json::json!({
+        "in": sign_in, "profile": profile, "admin": admin, "out": sign_out,
+        "google": google, "passkey": passkey, "failed": failed,
+        // the player's file: its message window shows what went wrong
+        "player": crate::assets::assets().textplayer.url,
+    })
+    .to_string()
+    .replace('<', "\\u003c");
+    // no "</script" can come in: the script is fixed, the texts have "<" escaped
+    format!("<script>{}</script>", ACCOUNT_JS.replace("__TEXT__", &text))
+}
+
+const ACCOUNT_JS: &str = r#"(function(){
+var T=__TEXT__,d=document,el=d.getElementById("acct");if(!el||!window.fetch)return;
+var me=null,menu=null;
+function paused(){return!!d.querySelector(".tp-overlay:not([hidden])")||d.documentElement.hasAttribute("data-tp-detached")}
+function google(){location.href="/auth/google"}
+function b64(b){var s="",a=new Uint8Array(b);for(var i=0;i<a.length;i++)s+=String.fromCharCode(a[i]);
+return btoa(s).replace(/\+/g,"-").replace(/\//g,"_").replace(/=+$/,"")}
+function unb64(s){var r=atob(s.replace(/-/g,"+").replace(/_/g,"/")),a=new Uint8Array(r.length);
+for(var i=0;i<r.length;i++)a[i]=r.charCodeAt(i);return a}
+function post(u,body){return fetch(u,{method:"POST",credentials:"same-origin",headers:{"Content-Type":"application/json"},body:body?JSON.stringify(body):"{}"})}
+function passkey(){close(false);
+post("/auth/passkey/options").then(function(r){if(!r.ok)throw 0;return r.json()}).then(function(o){
+return navigator.credentials.get({publicKey:{challenge:unb64(o.challenge),rpId:o.rpId,userVerification:"preferred",timeout:120000}})})
+.then(function(c){var r=c.response;return post("/auth/passkey/login",{id:b64(c.rawId),clientDataJSON:b64(r.clientDataJSON),
+authenticatorData:b64(r.authenticatorData),signature:b64(r.signature),userHandle:r.userHandle?b64(r.userHandle):null,lang:d.documentElement.lang})})
+.then(function(r){if(r.ok){location.reload();return}
+if(r.status==403){location.href="/auth/blocked";return}
+return r.json().catch(function(){return{}}).then(function(j){fail(j.error||T.failed)})},
+function(e){if(e&&(e.name=="NotAllowedError"||e.name=="AbortError"))return;
+if(window.console)console.warn("passkey",e);fail(T.failed+(e&&e.name?" ("+e.name+")":""))})}
+function fail(text){var show=function(){TextPlayer.message({title:T.passkey,text:text,ok:"OK"})};
+if(window.TextPlayer&&TextPlayer.message){show();return}
+var sc=d.createElement("script");sc.src=T.player;sc.onload=show;sc.onerror=function(){alert(text)};d.head.append(sc)}
+var canPasskey=!!(window.PublicKeyCredential&&navigator.credentials);
+function go(u){location.href=u}
+function logout(){var back=function(){location.reload()};
+fetch("/auth/logout",{method:"POST",credentials:"same-origin",redirect:"manual",
+headers:{"Content-Type":"application/x-www-form-urlencoded"},body:"csrf="+encodeURIComponent(me.csrf)}).then(back,back)}
+function btn(text,fn){var b=d.createElement("button");b.type="button";b.className="acct-btn";
+b.textContent=text;b.onclick=fn;return b}
+function line(t){var s=d.createElement("span");s.className="acct-line";s.textContent=t;return s}
+function close(focus){if(!menu)return;menu.remove();menu=null;draw();if(focus)el.querySelector("button").focus({preventScroll:true})}
+function open(){var items;
+if(me){items=[[T.profile,function(){go("/account")}]];
+if(me.admin)items.push([T.admin,function(){go("/admin")}]);
+items.push([T.out,logout])}
+else{items=[[T.google,google,"G","ic-g"]];if(canPasskey)items.push([T.passkey,passkey,"\ud83d\udddd\ufe0e","ic-k"])}
+var w=0,ic=items.some(function(i){return i[2]});items.forEach(function(i){w=Math.max(w,i[0].length+(ic?3:0))});
+menu=d.createElement("span");menu.className="acct-menu";menu.setAttribute("role","menu");
+var rule=new Array(w+3).join("─");
+menu.append(line("┌"+rule+"┐"));
+items.forEach(function(i){var row=d.createElement("span");row.className="acct-line";
+var b=btn(" "+i[0]+new Array(w-i[0].length+2).join(" "),i[1]);b.setAttribute("role","menuitem");
+if(ic){var g=d.createElement("span"),m=d.createElement("span");g.className="acct-ic "+(i[3]||"");m.textContent=i[2]||"";g.append(m);g.setAttribute("aria-hidden","true");
+b.textContent=" "+i[0]+new Array(w-i[0].length-3+2).join(" ");b.prepend(" ",g)}
+row.append("│",b,"│");menu.append(row)});
+menu.append(line("└"+rule+"┘"));
+el.append(menu);draw();menu.querySelector("button").focus({preventScroll:true})}
+function toggle(){if(menu)close(true);else open()}
+function draw(){var b=el.querySelector(":scope > button");
+if(!b){b=btn("",toggle);b.title="L";el.prepend(b)}
+b.textContent="[☺ "+(me?(me.name.length>24?me.name.slice(0,23)+"…":me.name):T["in"])+(menu?" ▴]":" ▾]");
+b.setAttribute("aria-haspopup","menu");b.setAttribute("aria-expanded",menu?"true":"false");
+el.hidden=false}
+function sections(list){var nav=d.querySelector("nav.sections");if(!nav||!list||!list.length)return;
+var cur=nav.getAttribute("data-cur");nav.textContent="";
+list.forEach(function(s,i){if(i){var p=d.createElement("span");p.className="sep";p.textContent=" | ";nav.append(p)}
+var a;if(s.id==cur){a=d.createElement("span");a.className="cur";a.setAttribute("aria-current","true")}
+else{a=d.createElement("a");a.href="/"+s.path}a.textContent=s.label;nav.append(a)});
+nav.hidden=list.length<2;nav.classList.remove("pending")}
+function keep(list){try{sessionStorage.setItem("sections",JSON.stringify(list||[]))}catch(e){}}
+try{var nav0=d.querySelector("nav.sections"),kept=JSON.parse(sessionStorage.getItem("sections")||"null");
+if(nav0&&kept&&kept.some(function(s){return s.id==nav0.getAttribute("data-cur")}))sections(kept)}catch(e){}
+fetch("/auth/me",{credentials:"same-origin",cache:"no-store"}).then(function(r){
+if(r.status==200)return r.json().then(function(j){me=j;draw();keep(j.sections);sections(j.sections)});
+if(r.status==401)return r.json().then(function(j){draw();keep(j.sections);sections(j.sections)},function(){draw()})}).catch(function(){});
+d.addEventListener("click",function(e){if(menu&&e.composedPath().indexOf(el)<0)close(false)});
+d.addEventListener("keydown",function(e){
+if(el.hidden||e.ctrlKey||e.metaKey||e.altKey||e.defaultPrevented||paused())return;
+if(menu){var bs=[].slice.call(menu.querySelectorAll("button")),i=bs.indexOf(d.activeElement);
+if(e.key=="Escape"||e.code=="KeyL"){e.preventDefault();e.stopPropagation();close(true);return}
+if(e.key=="ArrowDown"||e.key=="ArrowUp"){e.preventDefault();e.stopPropagation();
+i=e.key=="ArrowDown"?Math.min(bs.length-1,i+1):Math.max(0,i<0?0:i-1);bs[i].focus({preventScroll:true});return}
+if(e.key=="Backspace"){e.preventDefault();e.stopPropagation();close(true);return}
+return}
+var t=e.target;if(t&&(t.isContentEditable||/^(INPUT|TEXTAREA|SELECT)$/.test(t.tagName)))return;
+if(e.code=="KeyL"){e.preventDefault();open()}
+else if(e.code=="KeyG"&&me&&me.admin){e.preventDefault();go("/admin")}},true)})();"#;
 
 /// `MPEG-1 Layer III  192 kbps CBR  44.1 kHz  Stereo` — the player's stream line.
 fn audio_line(a: &AudioInfo) -> String {
@@ -235,9 +355,45 @@ fn audio_line(a: &AudioInfo) -> String {
 /// `XM module  24 channels` — the player's stream line for a tracker module.
 fn module_line(m: &ModuleInfo) -> String {
     match m.format.as_str() {
-        "PT3" | "PT2" | "STC" => format!("{} (AY)  {} channels", m.format, m.channels),
-        "PT3 TS" => format!("PT3 TurboSound (2 AY)  {} channels", m.channels),
+        "PT3" | "PT2" | "PT1" | "STC" | "STP" | "ST3" | "SQT" | "ASC" => {
+            format!("{} (AY)  {} channels", m.format, m.channels)
+        }
+        "TFC" => format!("TFC TurboFM (2 YM2203)  {} channels", m.channels),
+        "SAA" => format!("E-Tracker (SAA1099)  {} channels", m.channels),
+        "PT3 TS" | "SQT TS" => format!(
+            "{} TurboSound ({} AY)  {} channels",
+            &m.format[..3],
+            m.channels / 3,
+            m.channels
+        ),
         f => format!("{f} module  {} channels", m.channels),
+    }
+}
+
+/// `FLAC  24 bit  96 kHz  Stereo`, `DSD128 (DSF)  5.6448 MHz  Stereo` — the player's
+/// stream line for a lossless file.
+fn lossless_line(l: &LosslessInfo) -> String {
+    let channels = match l.channels {
+        1 => "Mono".to_owned(),
+        2 => "Stereo".to_owned(),
+        n => format!("{n} channels"),
+    };
+    if l.format.starts_with("DSD") {
+        let mhz = f64::from(l.sample_rate_hz) / 1e6;
+        format!("{} (DSF)  {mhz} MHz  {channels}", l.format)
+    } else {
+        let khz = f64::from(l.sample_rate_hz) / 1000.0;
+        format!("{}  {} bit  {khz} kHz  {channels}", l.format, l.bits)
+    }
+}
+
+/// A lossless file in the list's narrow column: `24/96` (bits / kHz), `DSD128`.
+fn lossless_column(l: &LosslessInfo) -> String {
+    if l.format.starts_with("DSD") {
+        l.format.clone()
+    } else {
+        let khz = f64::from(l.sample_rate_hz) / 1000.0;
+        format!("{}/{khz}", l.bits)
     }
 }
 
@@ -245,6 +401,9 @@ fn module_line(m: &ModuleInfo) -> String {
 fn format_column(m: &ModuleInfo) -> String {
     if m.format == "PT3 TS" {
         "TS".to_owned()
+    } else if let Some(f) = m.format.strip_suffix(" TS") {
+        // TurboSound of another format (SQT): its name, it says more than "TS"
+        f.to_owned()
     } else {
         m.format.clone()
     }
@@ -252,10 +411,11 @@ fn format_column(m: &ModuleInfo) -> String {
 
 /// The player's stream line of an episode (blank if nothing is known).
 fn format_line(ep: &Episode) -> String {
-    match (&ep.audio, &ep.module) {
-        (Some(a), _) => audio_line(a),
-        (None, Some(m)) => module_line(m),
-        (None, None) => String::new(),
+    match (&ep.audio, &ep.module, &ep.lossless) {
+        (Some(a), _, _) => audio_line(a),
+        (None, Some(m), _) => module_line(m),
+        (None, None, Some(l)) => lossless_line(l),
+        (None, None, None) => String::new(),
     }
 }
 
@@ -272,12 +432,19 @@ pub struct Lang {
     /// `lang` attribute and the switcher label.
     pub code: &'static str,
     pub label: &'static str,
-    /// URL prefix: "" for the main language, "/ru" etc. for the others.
+    /// The directory its pages are written in: "" for the main language, "/ru" etc. for the
+    /// others. Not in the URLs: those are the same in every language, and the web server
+    /// serves this directory's page by the language cookie (or the browser's language).
     pub prefix: &'static str,
     all_playlist: &'static str,
     podcasts: &'static str,
     folders: &'static str,
     no_podcast: &'static str,
+    /// A section's search (`Section::search`): its heading, the button, nothing found.
+    search: [&'static str; 3],
+    /// The headings of known folder groups (`Folder::group`): the group, its heading;
+    /// any other group is shown as it is.
+    groups: [(&'static str, &'static str); 4],
     back: &'static str,
     download: &'static str,
     keys: &'static str,
@@ -288,7 +455,22 @@ pub struct Lang {
     /// The local section (`local/`): its heading, the note under it, the buttons (`{name}`:
     /// the folder), the progress (`{n}` of `{of}`), the count, nothing found, no access.
     local: LocalText,
+    /// The account menu in the nav row (with sign-in): sign in, the profile, the admin
+    /// pages, sign out; the ways to sign in (Google, a passkey) and a failed passkey.
+    account: [&'static str; 7],
+    /// The error pages (`error_pages`): the link home, then each code's title and the line
+    /// under it, in the order of `ERROR_CODES`.
+    errors: (
+        &'static str,
+        [(&'static str, &'static str); ERROR_CODES.len()],
+    ),
 }
+
+/// The HTTP errors with a page of their own (`errors/<lang>/<code>.html`); Caddy answers
+/// the others with a line of text.
+pub const ERROR_CODES: [u16; 17] = [
+    400, 401, 403, 404, 405, 408, 410, 413, 414, 416, 429, 431, 500, 501, 502, 503, 504,
+];
 
 /// The texts of the local section in a language (see `Lang::local`).
 pub struct LocalText {
@@ -318,23 +500,97 @@ pub const LANGS: [Lang; 3] = [
         podcasts: "PODCASTS",
         folders: "FOLDERS",
         no_podcast: "No podcast",
+        search: ["SEARCH", "find", "Nothing found."],
+        groups: [
+            ("charts", "CHARTS"),
+            ("genres", "GENRES"),
+            ("playlists", "PLAYLISTS"),
+            ("artists", "ARTISTS"),
+        ],
         back: "◄ all podcasts",
         download: "Download the playlist [m3u]",
         keys: "[↑↓] select  [Enter] open / play  [Backspace] back",
         gopher: "also over Gopher",
         players: "M3U playlists open in VLC, foobar2000, mpv",
         built: "catalog built",
+        account: [
+            "sign in",
+            "profile",
+            "admin",
+            "sign out",
+            "Google",
+            "Passkey",
+            "passkey: did not work",
+        ],
+        errors: (
+            "◄ home",
+            [
+                (
+                    "BAD REQUEST",
+                    "The server could not make sense of the request.",
+                ),
+                ("SIGN IN", "This page is for signed-in visitors only."),
+                ("FORBIDDEN", "Access here is closed."),
+                (
+                    "NOT FOUND",
+                    "No such page or file. It may have moved, or never was.",
+                ),
+                (
+                    "NOT ALLOWED",
+                    "This page does not take requests of this kind.",
+                ),
+                (
+                    "TOO SLOW",
+                    "The request took too long to arrive. Try again.",
+                ),
+                ("GONE", "It was here once, and is gone for good."),
+                ("TOO LARGE", "The request is larger than the server takes."),
+                (
+                    "ADDRESS TOO LONG",
+                    "The address is longer than the server takes.",
+                ),
+                (
+                    "OUT OF RANGE",
+                    "The part of the file asked for is not in it.",
+                ),
+                (
+                    "TOO MANY",
+                    "Too many requests at once. Wait a little and try again.",
+                ),
+                (
+                    "HEADERS TOO LARGE",
+                    "The request's headers are too large: clearing this site's cookies may help.",
+                ),
+                (
+                    "SERVER ERROR",
+                    "Something broke on our side. Try again a little later.",
+                ),
+                ("NOT DONE", "The server cannot do this yet."),
+                (
+                    "BAD GATEWAY",
+                    "A part of the site behind this one did not answer properly.",
+                ),
+                (
+                    "UNAVAILABLE",
+                    "The site is being rebuilt or is down for a moment. Try again in a minute.",
+                ),
+                (
+                    "TIMED OUT",
+                    "A part of the site behind this one took too long to answer.",
+                ),
+            ],
+        ),
         local: LocalText {
             title: "YOUR MUSIC",
             note: "A folder of your computer, played right here: the files stay on it, nothing is uploaded. Pick a folder or drop it on the page; Chrome and Edge remember it for the next visit.",
-            formats: "Formats: MP3 (.mp3), FLAC (.flac); tracker modules MOD, XM, S3M, IT (.mod, .xm, .s3m, .it); ZX Spectrum AY music: Pro Tracker 3 with TurboSound (.pt3, .ts), Pro Tracker 2 (.pt2), Sound Tracker (.stc).",
+            formats: "Formats: MP3 (.mp3), FLAC (.flac), WAV (.wav), DSD (.dsf, .dff), Ogg Vorbis (.ogg, .oga), AAC (.aac, .m4a, .m4b, .mp4); tracker modules MOD, XM, S3M, IT (.mod, .xm, .s3m, .it); ZX Spectrum AY music: Pro Tracker 3 with TurboSound (.pt3, .ts), Pro Tracker 2 (.pt2), Pro Tracker 1 (.pt1), Sound Tracker (.stc, its KSA compilation .st3), Sound Tracker Pro (.stp), SQ-Tracker with TurboSound (.sqt), ASC Sound Master (.asc); ZX Spectrum TurboFM music (.tfc); SAM Coupé E-Tracker music on the SAA1099 (.saa); VGM for the OPL chips: OPL, OPL2, OPL3 (.vgm, .vgz).",
             open: "[ Open a folder ]",
             reopen: "[ Open {name} ]",
             other: "[ Another folder ]",
             close: "[ Close the folder ]",
             reading: "reading {n} of {of}…",
             found: "{n} tracks",
-            none: "No music in this folder (MP3, FLAC, MOD, XM, S3M, IT, PT3, PT2, STC).",
+            none: "No music in this folder (MP3, FLAC, WAV, DSF, DFF, OGG, MOD, XM, S3M, IT, PT3, PT2, PT1, STC, STP, ST3, SQT, ASC, TFC, SAA).",
             denied: "The browser did not let the page read the folder.",
         },
     },
@@ -346,23 +602,82 @@ pub const LANGS: [Lang; 3] = [
         podcasts: "ПОДКАСТИ",
         folders: "ПАПКИ",
         no_podcast: "Без подкасту",
+        search: ["ПОШУК", "знайти", "Нічого не знайдено."],
+        groups: [
+            ("charts", "ЧАРТИ"),
+            ("genres", "ЖАНРИ"),
+            ("playlists", "ПЛЕЙЛИСТИ"),
+            ("artists", "ВИКОНАВЦІ"),
+        ],
         back: "◄ усі подкасти",
         download: "Завантажити плейлист [m3u]",
         keys: "[↑↓] вибір  [Enter] відкрити / грати  [Backspace] назад",
         gopher: "також через Gopher",
         players: "плейлисти M3U відкриваються у VLC, foobar2000, mpv",
         built: "каталог зібрано",
+        account: [
+            "увійти",
+            "профіль",
+            "адмінка",
+            "вийти",
+            "Google",
+            "Passkey",
+            "passkey: не вийшло",
+        ],
+        errors: (
+            "◄ на головну",
+            [
+                ("ПОГАНИЙ ЗАПИТ", "Сервер не зрозумів запит."),
+                ("УВІЙДІТЬ", "Ця сторінка — лише для тих, хто увійшов."),
+                ("ЗАБОРОНЕНО", "Доступ сюди закрито."),
+                (
+                    "НЕ ЗНАЙДЕНО",
+                    "Такої сторінки чи файлу немає. Можливо, переїхали, а може, й не було.",
+                ),
+                ("НЕ ДОЗВОЛЕНО", "Ця сторінка не приймає таких запитів."),
+                ("ЗАДОВГО", "Запит ішов надто довго. Спробуйте ще раз."),
+                ("ЗНИКЛО", "Колись було тут, а тепер зникло назавжди."),
+                ("ЗАВЕЛИКИЙ", "Запит більший, ніж приймає сервер."),
+                ("ЗАДОВГА АДРЕСА", "Адреса довша, ніж приймає сервер."),
+                ("ПОЗА ФАЙЛОМ", "Запитаної частини у файлі немає."),
+                (
+                    "ЗАБАГАТО",
+                    "Забагато запитів одразу. Зачекайте трохи й спробуйте знову.",
+                ),
+                (
+                    "ЗАВЕЛИКІ ЗАГОЛОВКИ",
+                    "Заголовки запиту завеликі: може допомогти очищення cookie цього сайту.",
+                ),
+                (
+                    "ПОМИЛКА СЕРВЕРА",
+                    "У нас щось зламалося. Спробуйте трохи пізніше.",
+                ),
+                ("НЕ ВМІЄ", "Сервер поки цього не вміє."),
+                (
+                    "ПОГАНИЙ ШЛЮЗ",
+                    "Частина сайту за цим сервером відповіла неправильно.",
+                ),
+                (
+                    "НЕДОСТУПНО",
+                    "Сайт перезбирається або ненадовго недоступний. Спробуйте за хвилину.",
+                ),
+                (
+                    "НЕМАЄ ВІДПОВІДІ",
+                    "Частина сайту за цим сервером не відповіла вчасно.",
+                ),
+            ],
+        ),
         local: LocalText {
             title: "ВАША МУЗИКА",
             note: "Тека вашого комп'ютера грає просто тут: файли лишаються на ньому, нічого не завантажується. Виберіть теку або перетягніть її на сторінку; Chrome і Edge запам'ятовують її до наступного візиту.",
-            formats: "Формати: MP3 (.mp3), FLAC (.flac); трекерні модулі MOD, XM, S3M, IT (.mod, .xm, .s3m, .it); AY-музика ZX Spectrum: Pro Tracker 3 з TurboSound (.pt3, .ts), Pro Tracker 2 (.pt2), Sound Tracker (.stc).",
+            formats: "Формати: MP3 (.mp3), FLAC (.flac), WAV (.wav), DSD (.dsf, .dff), Ogg Vorbis (.ogg, .oga), AAC (.aac, .m4a, .m4b, .mp4); трекерні модулі MOD, XM, S3M, IT (.mod, .xm, .s3m, .it); AY-музика ZX Spectrum: Pro Tracker 3 з TurboSound (.pt3, .ts), Pro Tracker 2 (.pt2), Pro Tracker 1 (.pt1), Sound Tracker (.stc, компіляція KSA .st3), Sound Tracker Pro (.stp), SQ-Tracker з TurboSound (.sqt), ASC Sound Master (.asc); музика TurboFM для ZX Spectrum (.tfc); музика E-Tracker для SAM Coupé на SAA1099 (.saa); VGM для чипів OPL: OPL, OPL2, OPL3 (.vgm, .vgz).",
             open: "[ Відкрити теку ]",
             reopen: "[ Відкрити {name} ]",
             other: "[ Інша тека ]",
             close: "[ Закрити теку ]",
             reading: "читаю {n} з {of}…",
             found: "треків: {n}",
-            none: "У цій теці немає музики (MP3, FLAC, MOD, XM, S3M, IT, PT3, PT2, STC).",
+            none: "У цій теці немає музики (MP3, FLAC, WAV, DSF, DFF, OGG, MOD, XM, S3M, IT, PT3, PT2, PT1, STC, STP, ST3, SQT, ASC, TFC, SAA).",
             denied: "Браузер не дав сторінці прочитати теку.",
         },
     },
@@ -374,27 +689,108 @@ pub const LANGS: [Lang; 3] = [
         podcasts: "ПОДКАСТЫ",
         folders: "ПАПКИ",
         no_podcast: "Без подкаста",
+        search: ["ПОИСК", "найти", "Ничего не найдено."],
+        groups: [
+            ("charts", "ЧАРТЫ"),
+            ("genres", "ЖАНРЫ"),
+            ("playlists", "ПЛЕЙЛИСТЫ"),
+            ("artists", "ИСПОЛНИТЕЛИ"),
+        ],
         back: "◄ все подкасты",
         download: "Скачать плейлист [m3u]",
         keys: "[↑↓] выбор  [Enter] открыть / играть  [Backspace] назад",
         gopher: "также по Gopher",
         players: "плейлисты M3U открываются в VLC, foobar2000, mpv",
         built: "каталог собран",
+        account: [
+            "войти",
+            "профиль",
+            "админка",
+            "выйти",
+            "Google",
+            "Passkey",
+            "passkey: не получилось",
+        ],
+        errors: (
+            "◄ на главную",
+            [
+                ("ПЛОХОЙ ЗАПРОС", "Сервер не понял запрос."),
+                ("ВОЙДИТЕ", "Эта страница — только для вошедших."),
+                ("ЗАПРЕЩЕНО", "Доступ сюда закрыт."),
+                (
+                    "НЕ НАЙДЕНО",
+                    "Такой страницы или файла нет. Может, переехали, а может, и не было.",
+                ),
+                ("НЕ РАЗРЕШЕНО", "Эта страница не принимает таких запросов."),
+                (
+                    "СЛИШКОМ ДОЛГО",
+                    "Запрос шёл слишком долго. Попробуйте ещё раз.",
+                ),
+                ("ИСЧЕЗЛО", "Когда-то было здесь, а теперь исчезло насовсем."),
+                ("СЛИШКОМ БОЛЬШОЙ", "Запрос больше, чем принимает сервер."),
+                ("ДЛИННЫЙ АДРЕС", "Адрес длиннее, чем принимает сервер."),
+                ("ВНЕ ФАЙЛА", "Запрошенной части в файле нет."),
+                (
+                    "СЛИШКОМ ЧАСТО",
+                    "Слишком много запросов сразу. Подождите немного и попробуйте снова.",
+                ),
+                (
+                    "БОЛЬШИЕ ЗАГОЛОВКИ",
+                    "Заголовки запроса слишком большие: может помочь очистка cookie этого сайта.",
+                ),
+                (
+                    "ОШИБКА СЕРВЕРА",
+                    "У нас что-то сломалось. Попробуйте чуть позже.",
+                ),
+                ("НЕ УМЕЕТ", "Сервер пока этого не умеет."),
+                (
+                    "ПЛОХОЙ ШЛЮЗ",
+                    "Часть сайта за этим сервером ответила неправильно.",
+                ),
+                (
+                    "НЕДОСТУПНО",
+                    "Сайт пересобирается или ненадолго недоступен. Попробуйте через минуту.",
+                ),
+                (
+                    "НЕТ ОТВЕТА",
+                    "Часть сайта за этим сервером не ответила вовремя.",
+                ),
+            ],
+        ),
         local: LocalText {
             title: "ВАША МУЗЫКА",
             note: "Папка вашего компьютера играет прямо здесь: файлы остаются на нём, ничего не загружается. Выберите папку или перетащите её на страницу; Chrome и Edge запоминают её до следующего визита.",
-            formats: "Форматы: MP3 (.mp3), FLAC (.flac); трекерные модули MOD, XM, S3M, IT (.mod, .xm, .s3m, .it); AY-музыка ZX Spectrum: Pro Tracker 3 с TurboSound (.pt3, .ts), Pro Tracker 2 (.pt2), Sound Tracker (.stc).",
+            formats: "Форматы: MP3 (.mp3), FLAC (.flac), WAV (.wav), DSD (.dsf, .dff), Ogg Vorbis (.ogg, .oga), AAC (.aac, .m4a, .m4b, .mp4); трекерные модули MOD, XM, S3M, IT (.mod, .xm, .s3m, .it); AY-музыка ZX Spectrum: Pro Tracker 3 с TurboSound (.pt3, .ts), Pro Tracker 2 (.pt2), Pro Tracker 1 (.pt1), Sound Tracker (.stc, компиляция KSA .st3), Sound Tracker Pro (.stp), SQ-Tracker с TurboSound (.sqt), ASC Sound Master (.asc); музыка TurboFM для ZX Spectrum (.tfc); музыка E-Tracker для SAM Coupé на SAA1099 (.saa); VGM для чипов OPL: OPL, OPL2, OPL3 (.vgm, .vgz).",
             open: "[ Открыть папку ]",
             reopen: "[ Открыть {name} ]",
             other: "[ Другая папка ]",
             close: "[ Закрыть папку ]",
             reading: "читаю {n} из {of}…",
             found: "треков: {n}",
-            none: "В этой папке нет музыки (MP3, FLAC, MOD, XM, S3M, IT, PT3, PT2, STC).",
+            none: "В этой папке нет музыки (MP3, FLAC, WAV, DSF, DFF, OGG, MOD, XM, S3M, IT, PT3, PT2, PT1, STC, STP, ST3, SQT, ASC, TFC, SAA).",
             denied: "Браузер не дал странице прочитать папку.",
         },
     },
 ];
+
+/// The player's SoundFont list as a script literal: `[{ id, name, url }]`. File names
+/// are checked by `Soundfont::parse`; titles go through JSON, and `<` becomes `\u003c`
+/// so no title can close the script element.
+fn soundfonts_json(list: &[crate::engine::Soundfont]) -> String {
+    let v: Vec<serde_json::Value> = list
+        .iter()
+        .map(|f| {
+            serde_json::json!({
+                "id": f.file.trim_end_matches(".sf2"),
+                "name": f.title,
+                "url": format!("/soundfonts/{}", f.file),
+            })
+        })
+        .collect();
+    serde_json::Value::from(v)
+        .to_string()
+        .replace('<', "\\u003c")
+}
 
 /// Pages: path relative to the www root → contents.
 pub type Files = Vec<(String, String)>;
@@ -402,99 +798,319 @@ pub type Files = Vec<(String, String)>;
 /// Builds all pages in every language. `gopher` is shown in the footer.
 /// `engine`: the player's WebAssembly engine, if the site has it (see `engine`).
 pub fn pages(catalog: &Catalog, gopher: &Server, engine: Option<&Engine>) -> Result<Files> {
-    let mut layout = Layout::new(gopher)?;
-    if let Some(e) = engine {
-        // URLs made by sitegen itself (content names): nothing to escape
-        layout.engine = format!(
-            r#", engine: {{ wasm: "{}", worklet: "{}", silence: "{}" }}"#,
-            e.wasm_url, e.worklet_url, e.silence_url
-        );
-    }
-    layout.built = built_time(catalog.generated_at);
-    let episodes: HashMap<&str, &Episode> =
-        catalog.episodes().map(|e| (e.path.as_str(), e)).collect();
+    let r = Renderer::new(catalog.clone(), gopher, engine)?;
+    r.paths()
+        .into_iter()
+        .map(|p| {
+            let page = r
+                .render(&p)
+                .with_context(|| format!("страница {p} не нарисовалась"))?;
+            Ok((p, page))
+        })
+        .collect()
+}
 
-    layout.sections = catalog
-        .sections
-        .iter()
-        .map(|s| (s.id.clone(), s.path.clone()))
-        .chain([(LOCAL.id.to_owned(), LOCAL.path.to_owned())])
-        .collect();
+/// The site's pages from its data: one template (these functions) and a catalog. A page
+/// is drawn when asked for by its path, so the site application keeps only the data and
+/// the pages asked for; sitegen asks for all of them (`paths`). The banners are drawn
+/// once, when the renderer is made.
+pub struct Renderer {
+    catalog: Catalog,
+    layout: Layout,
+    /// Episode path → (section, folder, episode) in the catalog.
+    episodes: HashMap<String, (usize, usize, usize)>,
+}
 
-    let mut files = Vec::new();
-    for lang in &LANGS {
-        // the directory of this language's pages: "" or "ru/"
-        let dir = lang.prefix.trim_start_matches('/');
-        let dir = if dir.is_empty() {
-            String::new()
-        } else {
-            format!("{dir}/")
-        };
-        for section in &catalog.sections {
-            let sec = Sec {
-                id: &section.id,
-                path: &section.path,
-            };
-            let at = sec.path;
-            let count: usize = section.folders.iter().map(|f| f.episodes.len()).sum();
-
-            // Index.
-            // The playlist of all episodes shares the row with the language switcher.
-            let mut body = String::new();
-            let _ = write!(
-                body,
-                r#"<div class="navrow"><p class="lead">♫ <a href="/{}" download>{}</a> <span class="meta">({count})</span></p><!--nav--></div>"#,
-                esc(&section.all_playlist),
-                esc(lang.all_playlist),
+impl Renderer {
+    pub fn new(catalog: Catalog, gopher: &Server, engine: Option<&Engine>) -> Result<Self> {
+        let mut layout = Layout::new(gopher)?;
+        if let Some(e) = engine {
+            // URLs made by sitegen itself (content names): nothing to escape
+            layout.engine = format!(
+                r#", engine: {{ wasm: "{}", worklet: "{}", silence: "{}", soundfonts: {} }}"#,
+                e.wasm_url,
+                e.worklet_url,
+                e.silence_url,
+                soundfonts_json(&e.soundfonts)
             );
-            // a section without podcasts (trackers) lists only its folders
-            if !section.podcasts.is_empty() {
-                let _ = write!(body, "<h2>{}</h2><ul>", esc(lang.podcasts));
-                for p in &section.podcasts {
-                    let name = p.name.as_deref().unwrap_or(lang.no_podcast);
-                    let href = format!("{}/{at}podcast/{}/", lang.prefix, p.slug);
-                    list_row(&mut body, &href, name, p.episodes.len(), &p.playlist);
+        }
+        layout.built = built_time(catalog.generated_at);
+        layout.set_sections(&catalog.sections)?;
+        let mut episodes = HashMap::new();
+        for (si, s) in catalog.sections.iter().enumerate() {
+            for (fi, f) in s.folders.iter().enumerate() {
+                for (ei, e) in f.episodes.iter().enumerate() {
+                    episodes.entry(e.path.clone()).or_insert((si, fi, ei));
                 }
-                body.push_str("</ul>");
             }
-            let _ = write!(body, "<h2>{}</h2><ul>", esc(lang.folders));
-            for p in &section.folders {
-                let href = format!("{}/{at}dir/{}/", lang.prefix, p.slug);
+        }
+        Ok(Self {
+            catalog,
+            layout,
+            episodes,
+        })
+    }
+
+    pub fn catalog(&self) -> &Catalog {
+        &self.catalog
+    }
+
+    /// Every page's path under the web root (`ru/trackers/dir/x/index.html`).
+    pub fn paths(&self) -> Vec<String> {
+        let mut out = Vec::new();
+        for lang in &LANGS {
+            let dir = lang_dir(lang);
+            for section in &self.catalog.sections {
+                let at = &section.path;
+                out.push(format!("{dir}{at}index.html"));
+                if section.local {
+                    continue;
+                }
+                for p in &section.podcasts {
+                    out.push(format!("{dir}{at}podcast/{}/index.html", p.slug));
+                }
+                for f in &section.folders {
+                    out.push(format!("{dir}{at}dir/{}/index.html", f.slug));
+                }
+            }
+        }
+        out
+    }
+
+    /// The page at `path` under the web root (`podcast/zebra/index.html`), or `None` if
+    /// the site has no such page.
+    pub fn render(&self, path: &str) -> Option<String> {
+        let (lang, section, sub) = self.locate(path.strip_suffix("index.html")?)?;
+        let sec = Sec {
+            id: &section.id,
+            path: &section.path,
+        };
+        if sub.is_empty() {
+            return if section.local {
+                self.layout.local_page(lang, sec).ok()
+            } else {
+                Some(self.index_page(lang, section))
+            };
+        }
+        if section.local {
+            return None;
+        }
+        if let Some(slug) = sub
+            .strip_prefix("podcast/")
+            .and_then(|s| s.strip_suffix('/'))
+        {
+            let p = section.podcasts.iter().find(|p| p.slug == slug)?;
+            let name = p.name.as_deref().unwrap_or(lang.no_podcast);
+            let eps: Vec<&Episode> = p
+                .episodes
+                .iter()
+                .filter_map(|path| self.episode(path))
+                .collect();
+            return Some(
+                self.layout
+                    .episode_page(lang, sec, name, Some(&p.playlist), &eps, ""),
+            );
+        }
+        if let Some(slug) = sub.strip_prefix("dir/").and_then(|s| s.strip_suffix('/')) {
+            let f = section.folders.iter().find(|f| f.slug == slug)?;
+            let eps: Vec<&Episode> = f.episodes.iter().collect();
+            return Some(self.layout.episode_page(
+                lang,
+                sec,
+                &f.title,
+                Some(&f.playlist),
+                &eps,
+                "",
+            ));
+        }
+        None
+    }
+
+    /// A page's language, section and the rest of its path (`podcast/x/`) from its path
+    /// under the web root without `index.html` (`ru/trackers/podcast/x/`).
+    fn locate<'a>(&self, rest: &'a str) -> Option<(&'static Lang, &Section, &'a str)> {
+        // the language: its directory ("ru/"), else the main one at the root
+        let (lang, rest) = LANGS
+            .iter()
+            .skip(1)
+            .find_map(|l| rest.strip_prefix(&lang_dir(l)).map(|r| (l, r)))
+            .unwrap_or((&LANGS[0], rest));
+        // the section: the longest path in front (the root's, "", last)
+        let section = self
+            .catalog
+            .sections
+            .iter()
+            .filter(|s| rest.starts_with(s.path.as_str()))
+            .max_by_key(|s| s.path.len())?;
+        Some((lang, section, &rest[section.path.len()..]))
+    }
+
+    /// The section a search page is in (`ru/audius/search/` — the page's path under the
+    /// web root up to `search/`, the words after it left out) and that page's language,
+    /// if the section has a search (`Section::search`).
+    pub fn search_section(&self, path: &str) -> Option<(&Section, &'static str)> {
+        let (lang, section, sub) = self.locate(path)?;
+        (section.search && sub == "search/").then_some((section, lang.code))
+    }
+
+    /// A search's results page (`path` as for [`Self::search_section`]): the form with
+    /// `term` in it, the episodes found (none: "nothing found"), no playlist.
+    pub fn search_page(&self, path: &str, term: &str, found: &[Episode]) -> Option<String> {
+        let (lang, section, sub) = self.locate(path)?;
+        if !section.search || sub != "search/" {
+            return None;
+        }
+        let sec = Sec {
+            id: &section.id,
+            path: &section.path,
+        };
+        let mut above = search_form(lang, &section.path, term);
+        if found.is_empty() {
+            let _ = write!(above, "<p>{}</p>", esc(lang.search[2]));
+        }
+        let eps: Vec<&Episode> = found.iter().collect();
+        let title = format!("{}: {term}", lang.search[0]);
+        Some(
+            self.layout
+                .episode_page(lang, sec, &title, None, &eps, &above),
+        )
+    }
+
+    /// `true` (the site application): the section switcher is drawn by the page's script
+    /// from `/auth/me` (who sees which section), the page has only the current one:
+    /// opening, closing, hiding a section changes no page; the player takes its download
+    /// settings from `/auth/player`.
+    pub fn drawn_switcher(&mut self, on: bool) {
+        self.layout.drawn_switcher = on;
+        // and the player's download settings from it too (the admin pages, "Player"): a
+        // change needs no page written
+        const BUFFERING: &str = r#", buffering: "/auth/player""#;
+        if on && !self.layout.engine.is_empty() && !self.layout.engine.ends_with(BUFFERING) {
+            self.layout.engine.push_str(BUFFERING);
+        }
+    }
+
+    fn episode(&self, path: &str) -> Option<&Episode> {
+        let &(s, f, e) = self.episodes.get(path)?;
+        Some(&self.catalog.sections[s].folders[f].episodes[e])
+    }
+
+    /// A section's index: its podcasts (if it has them) and folders.
+    fn index_page(&self, lang: &Lang, section: &Section) -> String {
+        let layout = &self.layout;
+        let sec = Sec {
+            id: &section.id,
+            path: &section.path,
+        };
+        let at = sec.path;
+        let count: usize = section.folders.iter().map(|f| f.episodes.len()).sum();
+        // The playlist of all episodes shares the row with the language switcher.
+        let mut body = String::new();
+        let _ = write!(
+            body,
+            r#"<div class="navrow"><p class="lead">♫ <a href="/{}" download>{}</a> <span class="meta">({count})</span></p><!--nav--></div>"#,
+            esc(&section.all_playlist),
+            esc(lang.all_playlist),
+        );
+        // a section without podcasts (trackers) lists only its folders
+        if !section.podcasts.is_empty() {
+            let _ = write!(body, "<h2>{}</h2><ul>", esc(lang.podcasts));
+            for p in &section.podcasts {
+                let name = p.name.as_deref().unwrap_or(lang.no_podcast);
+                let href = format!("/{at}podcast/{}/", p.slug);
+                list_row(&mut body, &href, name, p.episodes.len(), &p.playlist);
+            }
+            body.push_str("</ul>");
+        }
+        if section.search {
+            let _ = write!(body, "<h2>{}</h2>", esc(lang.search[0]));
+            body.push_str(&search_form(lang, at, ""));
+        }
+        // folders without a group under "Folders" first, then each group under its own
+        // heading, in the order the groups first come
+        let mut groups: Vec<Option<&str>> = Vec::new();
+        for f in &section.folders {
+            let g = f.group.as_deref();
+            if !groups.contains(&g) {
+                groups.push(g);
+            }
+        }
+        groups.sort_by_key(|g| g.is_some());
+        for g in groups {
+            let heading = match g {
+                None => lang.folders,
+                Some(g) => lang
+                    .groups
+                    .iter()
+                    .find(|(k, _)| *k == g)
+                    .map_or(g, |(_, h)| *h),
+            };
+            let _ = write!(body, "<h2>{}</h2><ul>", esc(&heading.to_uppercase()));
+            for p in section.folders.iter().filter(|f| f.group.as_deref() == g) {
+                let href = format!("/{at}dir/{}/", p.slug);
                 list_row(&mut body, &href, &p.title, p.episodes.len(), &p.playlist);
             }
             body.push_str("</ul>");
-            body.push_str(&layout.keynav);
-            body.push_str(r#"<script>KeyNav.attach({ items: "ul li > a:first-child" });</script>"#);
-            files.push((
-                format!("{dir}{at}index.html"),
-                layout.page(lang, sec, at, &site_title(sec.id), &body),
-            ));
-
-            // A page per podcast and per folder.
-            for p in &section.podcasts {
-                let name = p.name.as_deref().unwrap_or(lang.no_podcast);
-                let eps: Vec<&Episode> = p
-                    .episodes
-                    .iter()
-                    .filter_map(|path| episodes.get(path.as_str()).copied())
-                    .collect();
-                let path = format!("{at}podcast/{}/", p.slug);
-                let page = layout.episode_page(lang, sec, &path, name, &p.playlist, &eps);
-                files.push((format!("{dir}{path}index.html"), page));
-            }
-            for p in &section.folders {
-                let eps: Vec<&Episode> = p.episodes.iter().collect();
-                let path = format!("{at}dir/{}/", p.slug);
-                let page = layout.episode_page(lang, sec, &path, &p.title, &p.playlist, &eps);
-                files.push((format!("{dir}{path}index.html"), page));
-            }
         }
-        files.push((
-            format!("{dir}{}index.html", LOCAL.path),
-            layout.local_page(lang)?,
-        ));
+        body.push_str(&layout.keynav);
+        body.push_str(r#"<script>KeyNav.attach({ items: "ul li > a:first-child" });</script>"#);
+        layout.page(lang, sec, &layout.title(sec.id), &body)
     }
-    Ok(files)
+}
+
+/// The error pages: `errors/<lang>/<code>.html` for every code of `ERROR_CODES` in every
+/// language (`lang` the code of `<html lang>`, as the language cookie keeps it). The code
+/// is the banner; no scripts, so a page works whatever went wrong.
+pub fn error_pages() -> Result<Vec<(String, String)>> {
+    let fonts = crate::fonts::stylesheet_url();
+    let css = &crate::assets::assets().css.url;
+    let crate::icon::Urls { favicon, .. } = crate::icon::urls();
+    let mut pages = Vec::new();
+    for code in ERROR_CODES {
+        let banner = Layout::banner(&[code.to_string()])?;
+        for lang in &LANGS {
+            let i = ERROR_CODES.iter().position(|c| *c == code).unwrap_or(0);
+            let (title, text) = lang.errors.1[i];
+            let page = format!(
+                r#"<!doctype html>
+<html lang="{lang_code}">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="robots" content="noindex, nofollow, noarchive, nosnippet, noimageindex">
+<title>{code} {title}</title>
+<link rel="stylesheet" href="{fonts}">
+<link rel="icon" href="{favicon}" sizes="16x16 32x32 48x48">
+<link rel="stylesheet" href="{css}">
+</head>
+<body>
+<main class="err">
+{banner}<h2>{title}</h2>
+<p>{text}</p>
+<p class="home"><a href="/"><span class="arr">◄</span> {back}</a></p>
+</main>
+</body>
+</html>
+"#,
+                lang_code = lang.code,
+                title = esc(title),
+                text = esc(text),
+                back = esc(lang.errors.0.trim_start_matches("◄ ")),
+            );
+            pages.push((format!("errors/{}/{code}.html", lang.code), page));
+        }
+    }
+    Ok(pages)
+}
+
+/// The directory of a language's pages: "" (the main one) or "ru/".
+fn lang_dir(lang: &Lang) -> String {
+    let dir = lang.prefix.trim_start_matches('/');
+    if dir.is_empty() {
+        String::new()
+    } else {
+        format!("{dir}/")
+    }
 }
 
 /// A row of the index: link, dots, episode count, playlist.
@@ -506,6 +1122,20 @@ fn list_row(out: &mut String, href: &str, name: &str, n: usize, playlist: &str) 
         esc(name),
         esc(playlist)
     );
+}
+
+/// A section's search box (`at`: the section's path; `term`: the words searched for):
+/// the page of the words is `/<at>search/<words>/`, made by the script (a form would put
+/// them in a query; none of the site's addresses has one); characters a path cannot have
+/// plainly (slashes, `% # ? ;` and dots) become spaces.
+fn search_form(lang: &Lang, at: &str, term: &str) -> String {
+    format!(
+        r#"<form class="search" data-at="/{at}search/"><span class="brk">[</span><input name="q" value="{term}" maxlength="100" autocomplete="off" spellcheck="false" aria-label="{label}"><span class="brk">]</span> <button class="lf-btn">[{find}]</button></form><script>document.querySelectorAll("form.search").forEach(f=>f.addEventListener("submit",e=>{{e.preventDefault();const q=f.q.value.replace(/[\/\\%#?;.]/g," ").replace(/\s+/g," ").trim();if(q)location.href=f.dataset.at+encodeURIComponent(q)+"/"}}))</script>"#,
+        at = esc(at),
+        term = esc(term),
+        label = esc(lang.search[0]),
+        find = esc(lang.search[1]),
+    )
 }
 
 /// The catalog's build time, right under the version: UTC in the page (shown as is
@@ -552,9 +1182,9 @@ fn version() -> String {
 /// The parts every page shares, whatever its language.
 struct Layout {
     /// Each section's banner (`Layout::banner`), by section id.
-    banners: Vec<(&'static str, String)>,
-    /// The sections the site has (id, path), for the switcher; one: no switcher.
-    sections: Vec<(String, String)>,
+    banners: Vec<(String, String)>,
+    /// The sections the site has, for the switcher (one: no switcher) and the titles.
+    sections: Vec<SecLook>,
     gopher: String,
     textplayer: String,
     keynav: String,
@@ -563,37 +1193,62 @@ struct Layout {
     built: String,
     /// The engine option of `TextPlayer.attach` (`, engine: {...}`), or nothing.
     engine: String,
+    /// The switcher drawn by the account script alone (`Renderer::drawn_switcher`).
+    drawn_switcher: bool,
 }
 
 impl Layout {
     fn new(gopher: &Server) -> Result<Self> {
-        let banners = podscan::catalog::SECTIONS
-            .iter()
-            .map(|&(id, _)| id)
-            .chain([LOCAL.id])
-            .map(|id| Self::banner(id).map(|b| (id, b)))
-            .collect::<Result<_>>()?;
         Ok(Self {
-            banners,
+            banners: Vec::new(),
             sections: Vec::new(),
             // 70 is the default port of gopher:// URLs: leave it out of the link
             gopher: match gopher.port {
                 70 => format!("gopher://{}/", esc(&gopher.host)),
                 port => format!("gopher://{}:{port}/", esc(&gopher.host)),
             },
-            textplayer: inline_script(TEXTPLAYER_JS)?,
-            keynav: inline_script(KEYNAV_JS)?,
-            localfiles: inline_script(LOCALFILES_JS)?,
+            textplayer: script_tag(&crate::assets::assets().textplayer.url),
+            keynav: script_tag(&crate::assets::assets().keynav.url),
+            localfiles: script_tag(&crate::assets::assets().localfiles.url),
             built: String::new(),
             engine: String::new(),
+            drawn_switcher: false,
         })
     }
 
+    /// The sections of the catalog: their labels, titles and banners.
+    fn set_sections(&mut self, sections: &[Section]) -> Result<()> {
+        self.sections = sections
+            .iter()
+            .map(|s| SecLook {
+                id: s.id.clone(),
+                path: s.path.clone(),
+                label: s.label.clone(),
+                open: s.public(),
+                title: s.banner.join(" "),
+            })
+            .collect();
+        self.banners = sections
+            .iter()
+            .map(|s| Self::banner(&s.banner).map(|b| (s.id.clone(), b)))
+            .collect::<Result<_>>()?;
+        Ok(())
+    }
+
+    /// A section's title (its banner's lines), by id.
+    fn title(&self, id: &str) -> String {
+        self.sections
+            .iter()
+            .find(|s| s.id == id)
+            .map(|s| s.title.clone())
+            .unwrap_or_default()
+    }
+
     /// A section's banner: its two lines in the pixel font, colored.
-    fn banner(id: &str) -> Result<String> {
-        let mut banner = format!(r#"<h1 class="sr">{}</h1>"#, site_title(id));
+    fn banner(lines: &[String]) -> Result<String> {
+        let mut banner = format!(r#"<h1 class="sr">{}</h1>"#, esc(&lines.join(" ")));
         banner.push_str("\n<div class=\"banners\">\n");
-        for text in look(id).1 {
+        for text in lines {
             let bm = banner::bitmap(text)?;
             let width = 2 * bm.first().map_or(0, Vec::len);
             let (fill, ol) = (banner::fill_layer(&bm), banner::outline_layer(&bm));
@@ -606,50 +1261,61 @@ impl Layout {
         Ok(banner)
     }
 
-    /// The section switcher under the banner (`MP3 | TRACKER`): to the other
-    /// sections' index in the same language. Nothing with a single section.
-    fn switcher(&self, lang: &Lang, sec: Sec) -> String {
-        if self.sections.len() < 2 {
-            return String::new();
+    /// The section switcher under the banner (`MP3 | TRACKER`): to the other sections'
+    /// index. The open sections and this one; the account script redraws it with the
+    /// sections the visitor may see (`data-cur`). Hidden with a single section. Drawn by
+    /// the script alone (`drawn_switcher`): only this one in the page, unseen (`pending`)
+    /// but taking its line.
+    fn switcher(&self, sec: Sec) -> String {
+        let shown: Vec<&SecLook> = self
+            .sections
+            .iter()
+            .filter(|s| (s.open && !self.drawn_switcher) || s.id == sec.id)
+            .collect();
+        // drawn by the script: its line is kept (unseen, only this section) until the
+        // script fills it, so nothing under the banner moves when it does
+        let pending = self.drawn_switcher && self.sections.len() > 1;
+        let mut out = format!(
+            r#"<nav class="sections{}" aria-label="Section" data-cur="{}"{}>"#,
+            if pending { " pending" } else { "" },
+            esc(sec.id),
+            if shown.len() < 2 && !pending {
+                " hidden"
+            } else {
+                ""
+            }
+        );
+        if shown.len() < 2 && !pending {
+            out.push_str("</nav>\n");
+            return out;
         }
-        let mut out = String::from(r#"<nav class="sections" aria-label="Section">"#);
-        for (i, (id, path)) in self.sections.iter().enumerate() {
+        for (i, s) in shown.into_iter().enumerate() {
             if i > 0 {
                 out.push_str(r#"<span class="sep"> | </span>"#);
             }
-            let label = look(id).0;
-            if id == sec.id {
+            let (path, label) = (&s.path, esc(&s.label));
+            if s.id == sec.id {
                 let _ = write!(
                     out,
                     r#"<span class="cur" aria-current="true">{label}</span>"#
                 );
             } else {
-                let _ = write!(
-                    out,
-                    r#"<a href="{}/{}">{label}</a>"#,
-                    lang.prefix,
-                    esc(path)
-                );
+                let _ = write!(out, r#"<a href="/{}">{label}</a>"#, esc(path));
             }
         }
         out.push_str("</nav>\n");
         out
     }
 
-    /// A whole page of section `sec`. `path` is the page within a language ("",
-    /// "podcast/x/", "trackers/dir/y/"): the language switcher and the hreflang links
-    /// point to the same page in the others.
-    fn page(&self, lang: &Lang, sec: Sec, path: &str, title: &str, body: &str) -> String {
-        let url = |l: &Lang| format!("{}/{path}", l.prefix);
-        let mut alternates = String::new();
-        let mut switch = String::from(r#"<nav class="lang" aria-label="Language">"#);
+    /// A whole page of section `sec`. Its URL is the same in every language: the language
+    /// switcher sets the language cookie and loads it again (`/lang/<code>` without
+    /// scripts: the web server sets the cookie and comes back to the page it came from).
+    fn page(&self, lang: &Lang, sec: Sec, title: &str, body: &str) -> String {
+        // the account buttons (drawn by `account_script` when sign-in is there), languages
+        let mut switch = String::from(
+            r#"<span class="navr"><span class="acct" id="acct" hidden></span><nav class="lang" aria-label="Language">"#,
+        );
         for (i, l) in LANGS.iter().enumerate() {
-            let _ = writeln!(
-                alternates,
-                r#"<link rel="alternate" hreflang="{}" href="{}">"#,
-                l.code,
-                esc(&url(l))
-            );
             if i > 0 {
                 switch.push_str(r#"<span class="sep"> | </span>"#);
             }
@@ -662,17 +1328,21 @@ impl Layout {
             } else {
                 let _ = write!(
                     switch,
-                    r#"<a href="{}" hreflang="{}" lang="{}">{}</a>"#,
-                    esc(&url(l)),
-                    l.code,
-                    l.code,
-                    l.label
+                    r#"<a href="/lang/{}" hreflang="{}" lang="{}">{}</a>"#,
+                    l.code, l.code, l.code, l.label
                 );
             }
         }
-        switch.push_str("</nav>");
-        let remember = remember_lang(lang, url);
+        switch.push_str("</nav></span>");
+        let account = account_script(lang);
+        let remember = remember_lang(lang);
         let fonts = crate::fonts::stylesheet_url();
+        let css = &crate::assets::assets().css.url;
+        let crate::icon::Urls {
+            favicon,
+            icon_192,
+            apple_touch,
+        } = crate::icon::urls();
         // The nav row under the banner: "◄ all podcasts" (sub-pages) left, languages right.
         let body = body.replacen("<!--nav-->", &switch, 1);
         // Rows with a right column: keys | rev, Gopher | "catalog built", players | the time.
@@ -704,17 +1374,18 @@ impl Layout {
 <meta name="robots" content="noindex, nofollow, noarchive, nosnippet, noimageindex">
 <title>{title}</title>
 {remember}
-{alternates}<link rel="stylesheet" href="{fonts}">
-<link rel="icon" href="/favicon.ico" sizes="16x16 32x32 48x48">
-<link rel="icon" type="image/png" href="/icon-192.png" sizes="192x192">
-<link rel="apple-touch-icon" href="/apple-touch-icon.png">
-<style>{CSS}</style>
+<link rel="stylesheet" href="{fonts}">
+<link rel="icon" href="{favicon}" sizes="16x16 32x32 48x48">
+<link rel="icon" type="image/png" href="{icon_192}" sizes="192x192">
+<link rel="apple-touch-icon" href="{apple_touch}">
+<link rel="stylesheet" href="{css}">
 </head>
 <body>
 <main>
 {banner}{switcher}{body}
 {footer}
 </main>
+{account}
 </body>
 </html>
 "#,
@@ -725,13 +1396,13 @@ impl Layout {
                 .iter()
                 .find(|(id, _)| *id == sec.id)
                 .map_or("", |(_, b)| b.as_str()),
-            switcher = self.switcher(lang, sec),
+            switcher = self.switcher(sec),
         )
     }
 
     /// The local section: a folder of the visitor's computer, listed and played in the
     /// browser (web/localfiles); the list is built there.
-    fn local_page(&self, lang: &Lang) -> Result<String> {
+    fn local_page(&self, lang: &Lang, sec: Sec) -> Result<String> {
         let t = &lang.local;
         let text = serde_json::json!({
             "open": t.open, "reopen": t.reopen, "other": t.other, "reading": t.reading,
@@ -752,17 +1423,17 @@ impl Layout {
         let text = serde_json::to_string(&text)?.replace('<', "\\u003c");
         let _ = write!(
             body,
-            r##"<script>LocalFiles.attach({{ list: "ol.episodes", pick: "#lf-pick", other: "#lf-other", close: "#lf-close", hints: ".lf-note", status: "#lf-status", text: {text}, player: {{ lang: "{}", artwork: "/icon-192.png"{} }} }});</script>"##,
-            lang.code, self.engine
+            r##"<script>LocalFiles.attach({{ list: "ol.episodes", pick: "#lf-pick", other: "#lf-other", close: "#lf-close", hints: ".lf-note", status: "#lf-status", text: {text}, player: {{ lang: "{}", artwork: "{}"{} }} }});</script>"##,
+            lang.code,
+            crate::icon::urls().icon_192,
+            self.engine
         );
         body.push_str(&self.keynav);
-        let _ = write!(
-            body,
-            // the tracks and the folders' headers (keynav opens and closes those: → ←)
-            r#"<script>KeyNav.attach({{ items: "ol.episodes a[data-file], ol.episodes a.lf-dir", back: "{}" }});</script>"#,
-            esc(&format!("{}/", lang.prefix))
+        // the tracks and the folders' headers (keynav opens and closes those: → ←)
+        body.push_str(
+            r#"<script>KeyNav.attach({ items: "ol.episodes a[data-file], ol.episodes a.lf-dir", back: "/" });</script>"#,
         );
-        Ok(self.page(lang, LOCAL, LOCAL.path, &site_title(LOCAL.id), &body))
+        Ok(self.page(lang, sec, &self.title(sec.id), &body))
     }
 
     /// A list of episodes played by the text-mode player.
@@ -770,18 +1441,21 @@ impl Layout {
         &self,
         lang: &Lang,
         sec: Sec,
-        path: &str,
         title: &str,
-        playlist: &str,
+        playlist: Option<&str>,
         episodes: &[&Episode],
+        // under the heading, before the list (a search's form, its "nothing found")
+        above: &str,
     ) -> String {
         let width = episodes.len().to_string().len();
-        let home = format!("{}/{}", lang.prefix, sec.path);
+        let home = format!("/{}", sec.path);
         // the date column only on a page that has dates (modules have none): else the names
         // and their dots run on up to the duration
         let dated = episodes.iter().any(|e| e.date.is_some());
+        // and the size column only on a page that knows sizes (a stream's tracks have none)
+        let sized = episodes.iter().any(|e| e.size > 0);
         // Each episode's columns, unpadded: date, duration (up to 9:59:59), bitrate (`192k`;
-        // for VBR the average; a module: its format), size (up to 999 MB; under 1 MB in
+        // for VBR the average; a module: its format; FLAC: `24/96`; DSD: `DSD128`), size (up to 999 MB; under 1 MB in
         // KB). Each is a span of its own (`m-date`, `m-dur`, `m-col`, `m-size`), as wide as
         // the column's longest value on the page (`--w-*`, below): a missing value keeps
         // its column blank, so the columns line up; a phone shows only the last two.
@@ -798,20 +1472,25 @@ impl Layout {
                 m.push(("dur", ep.duration_secs.map(duration).unwrap_or_default()));
                 m.push((
                     "col",
-                    match (&ep.audio, &ep.module) {
-                        (Some(a), _) => format!("{}k", a.bitrate_kbps),
-                        (None, Some(m)) => format_column(m),
-                        (None, None) => String::new(),
+                    match (&ep.audio, &ep.module, &ep.lossless) {
+                        (Some(a), _, _) => format!("{}k", a.bitrate_kbps),
+                        (None, Some(m), _) => format_column(m),
+                        (None, None, Some(l)) => lossless_column(l),
+                        (None, None, None) => String::new(),
                     },
                 ));
-                m.push((
-                    "size",
-                    if ep.size < 1_000_000 {
-                        format!("{} KB", ((ep.size + 500) / 1000).clamp(1, 999))
-                    } else {
-                        format!("{} MB", (ep.size + 500_000) / 1_000_000)
-                    },
-                ));
+                if sized {
+                    m.push((
+                        "size",
+                        if ep.size == 0 {
+                            String::new()
+                        } else if ep.size < 1_000_000 {
+                            format!("{} KB", ((ep.size + 500) / 1000).clamp(1, 999))
+                        } else {
+                            format!("{} MB", (ep.size + 500_000) / 1_000_000)
+                        },
+                    ));
+                }
                 m
             })
             .collect();
@@ -829,14 +1508,21 @@ impl Layout {
             })
             .collect::<String>();
         let mut body = format!(
-            r#"<div class="navrow"><p class="nav"><a href="{}">{}</a></p><!--nav--></div><h2>{}</h2><p class="lead">♫ <a href="/{}" download>{}</a> <span class="meta">({})</span></p><ol class="episodes" style="{widths}">"#,
+            r#"<div class="navrow"><p class="nav"><a href="{}">{}</a></p><!--nav--></div><h2>{}</h2>{above}"#,
             esc(&home),
             esc(lang.back),
             esc(&title.to_uppercase()),
-            esc(playlist),
-            esc(lang.download),
-            episodes.len()
         );
+        if let Some(playlist) = playlist {
+            let _ = write!(
+                body,
+                r#"<p class="lead">♫ <a href="/{}" download>{}</a> <span class="meta">({})</span></p>"#,
+                esc(playlist),
+                esc(lang.download),
+                episodes.len()
+            );
+        }
+        let _ = write!(body, r#"<ol class="episodes" style="{widths}">"#);
         for (i, (ep, meta)) in episodes.iter().zip(&metas).enumerate() {
             let file = ep.path.rsplit('/').next().unwrap_or(&ep.path);
             let artist = ep
@@ -846,7 +1532,7 @@ impl Layout {
                 .unwrap_or_default();
             let _ = write!(
                 body,
-                r#"<li><span class="num">{num:0width$}. </span><a href="{href}" title="{path}" data-file="{file}" data-title="{t}" data-artist="{a}" data-podcast="{prog}" data-date="{date}" data-size="{size}" data-format="{fmt}">{artist}{t}</a><span class="dots"></span><span class="meta">{meta}</span></li>"#,
+                r#"<li><span class="num">{num:0width$}. </span><a href="{href}" title="{path}" data-file="{file}" data-title="{t}" data-artist="{a}" data-podcast="{prog}" data-date="{date}" data-size="{size}" data-duration="{secs}" data-format="{fmt}"{cover}>{artist}{t}</a><span class="dots"></span><span class="meta">{meta}</span></li>"#,
                 num = i + 1,
                 href = esc(&media_url(ep)),
                 path = esc(&ep.path),
@@ -856,7 +1542,14 @@ impl Layout {
                 prog = esc(ep.podcast.as_deref().unwrap_or("")),
                 date = esc(&ep.date.as_deref().map(crate::show_date).unwrap_or_default()),
                 size = ep.size,
+                secs = ep.duration_secs.map(|d| d.to_string()).unwrap_or_default(),
                 fmt = esc(&format_line(ep)),
+                // a picture of the site's for a file without its own (Audius's tracks)
+                cover = ep
+                    .cover
+                    .as_deref()
+                    .map(|c| format!(r#" data-cover="/{}""#, esc(&encode_path(c))))
+                    .unwrap_or_default(),
                 meta = meta
                     .iter()
                     .map(|(c, m)| format!(r#"<span class="m-{c}">{}</span>"#, esc(m)))
@@ -869,8 +1562,10 @@ impl Layout {
         let _ = write!(
             body,
             // artwork: the site's icon in the system's "now playing" (media keys)
-            r#"<script>TextPlayer.attach({{ links: "ol.episodes a[data-file]", lang: "{}", artwork: "/icon-192.png"{} }});</script>"#,
-            lang.code, self.engine
+            r#"<script>TextPlayer.attach({{ links: "ol.episodes a[data-file]", lang: "{}", artwork: "{}"{} }});</script>"#,
+            lang.code,
+            crate::icon::urls().icon_192,
+            self.engine
         );
         body.push_str(&self.keynav);
         let _ = write!(
@@ -878,14 +1573,28 @@ impl Layout {
             r#"<script>KeyNav.attach({{ items: "ol.episodes a[data-file]", back: "{}" }});</script>"#,
             esc(&home)
         );
-        let full = format!("{title} — {}", site_title(sec.id));
-        self.page(lang, sec, path, &full, &body)
+        let full = format!("{title} — {}", self.title(sec.id));
+        self.page(lang, sec, &full, &body)
     }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn soundfont_list_is_safe_in_a_script() {
+        let list = [crate::engine::Soundfont {
+            file: "GeneralUser-GS.sf2".into(),
+            title: "A \"B\" </script>".into(),
+        }];
+        let js = soundfonts_json(&list);
+        assert_eq!(
+            js,
+            r#"[{"id":"GeneralUser-GS","name":"A \"B\" \u003c/script>","url":"/soundfonts/GeneralUser-GS.sf2"}]"#
+        );
+        assert_eq!(soundfonts_json(&[]), "[]");
+    }
 
     #[test]
     fn gopher_link_port() {
@@ -908,7 +1617,7 @@ mod tests {
         })
         .unwrap();
         for l in &LANGS {
-            let page = layout.episode_page(l, MP3, "dir/x/", "x", "playlists/x.m3u8", &[]);
+            let page = layout.episode_page(l, MP3, "x", Some("playlists/x.m3u8"), &[], "");
             assert!(page.contains(&format!(r#"<html lang="{}">"#, l.code)));
             assert!(
                 page.contains(&format!(r#"lang: "{}","#, l.code)),
@@ -918,7 +1627,7 @@ mod tests {
             // and the player has its help in that language: the keys', About and the
             // analyzer modes' (HELP, ABOUT and VIZ_HELP in textplayer.js)
             assert_eq!(
-                TEXTPLAYER_JS
+                crate::assets::TEXTPLAYER_JS
                     .matches(&format!("\n    {}: {{\n      title:", l.code))
                     .count(),
                 3,
@@ -928,6 +1637,179 @@ mod tests {
         }
     }
 
+    /// A closed section: its pages with everyone's, not in the other pages' switcher (the
+    /// account script adds it), in its own; not in Gopher, its playlists neither. Drawn by
+    /// the script alone: no page shows another section.
+    #[test]
+    fn closed_sections() {
+        let server = Server {
+            host: "example.org".into(),
+            port: 70,
+        };
+        let mut defs = podscan::catalog::presets();
+        defs[1].access = podscan::catalog::Access::Users;
+        let sections: Vec<Section> = defs[..3]
+            .iter()
+            .map(|d| Section {
+                id: d.id.clone(),
+                label: d.label.clone(),
+                banner: d.banner.clone(),
+                local: d.local,
+                path: d.path.clone(),
+                all_playlist: format!("playlists/{}all.m3u8", d.path),
+                folders: Vec::new(),
+                podcasts: Vec::new(),
+                access: d.access,
+                visible: d.visible,
+                search: false,
+            })
+            .collect();
+        let catalog = Catalog {
+            format_version: podscan::catalog::FORMAT_VERSION,
+            generated_at: 0,
+            base_url: "http://x".into(),
+            sections,
+        };
+        let mut r = Renderer::new(catalog.clone(), &server, None).unwrap();
+        let paths = r.paths();
+        for p in [
+            "index.html",
+            "trackers/index.html",
+            "ru/trackers/index.html",
+        ] {
+            assert!(paths.iter().any(|x| x == p), "{p}");
+        }
+        let root = r.render("index.html").unwrap();
+        assert!(root.contains(r#">ZX</a>"#) && !root.contains(">TRACKER<"));
+        assert!(root.contains(r#"data-cur="mp3""#));
+        let own = r.render("trackers/index.html").unwrap();
+        assert!(own.contains(r#"<span class="cur" aria-current="true">TRACKER</span>"#));
+        let s = crate::site::Settings {
+            build: "build".into(),
+            server: server.clone(),
+            scan: None,
+            engine: None,
+            soundfonts: Vec::new(),
+            app: true,
+        };
+        let menus = crate::site::gopher_files(&catalog, &s).unwrap();
+        assert!(
+            menus
+                .iter()
+                .all(|(p, t)| !p.contains("trackers/") && !t.contains("TRACKER"))
+        );
+        assert!(menus.iter().any(|(p, _)| p == "playlists/zx/all.m3u"));
+        // drawn by the script: the page has only its own section, unseen but in its line
+        // (nothing moves when the script fills it)
+        r.drawn_switcher(true);
+        let root = r.render("index.html").unwrap();
+        assert!(!root.contains(r#">ZX</a>"#));
+        assert!(
+            root.contains(r#"<nav class="sections pending" aria-label="Section" data-cur="mp3">"#)
+        );
+        assert!(root.contains(r#"aria-current="true">MP3</span>"#));
+    }
+
+    /// A section with a search (Audius's): its folders under their groups' headings, the
+    /// search box; a search's page drawn when asked for; no size column without sizes.
+    #[test]
+    fn groups_and_search() {
+        let server = Server {
+            host: "example.org".into(),
+            port: 70,
+        };
+        let ep = |id: &str| Episode {
+            title: format!("T{id}"),
+            artist: Some("A".into()),
+            album: None,
+            podcast: None,
+            duration_secs: Some(60),
+            date: None,
+            audio: None,
+            module: None,
+            lossless: None,
+            size: 0,
+            url: String::new(),
+            path: format!("lib/audius/{id}.mp3"),
+            tagged: true,
+            cover: Some(format!("lib/audius/{id}.jpg")),
+        };
+        let folder = |slug: &str, group: Option<&str>| podscan::catalog::Folder {
+            slug: slug.into(),
+            title: slug.to_uppercase(),
+            dir: slug.into(),
+            playlist: format!("playlists/au/dir/{slug}.m3u8"),
+            total_duration_secs: 60,
+            episodes: vec![ep(slug)],
+            group: group.map(str::to_owned),
+        };
+        let defs = podscan::catalog::presets();
+        let mut root = Section {
+            id: defs[0].id.clone(),
+            label: defs[0].label.clone(),
+            banner: defs[0].banner.clone(),
+            local: false,
+            path: String::new(),
+            all_playlist: "playlists/all.m3u8".into(),
+            folders: vec![folder("plain", None)],
+            podcasts: Vec::new(),
+            access: defs[0].access,
+            visible: true,
+            search: false,
+        };
+        let au = Section {
+            id: "au".into(),
+            label: "AU".into(),
+            banner: ["AU".into(), "X".into()],
+            path: "au/".into(),
+            all_playlist: "playlists/au/all.m3u8".into(),
+            folders: vec![
+                folder("g1", Some("genres")),
+                folder("c1", Some("charts")),
+                folder("g2", Some("genres")),
+                folder("x1", Some("other")),
+            ],
+            search: true,
+            ..root.clone()
+        };
+        root.folders[0].episodes[0].size = 2_000_000;
+        let catalog = Catalog {
+            format_version: podscan::catalog::FORMAT_VERSION,
+            generated_at: 0,
+            base_url: "http://x".into(),
+            sections: vec![root, au],
+        };
+        let r = Renderer::new(catalog, &server, None).unwrap();
+        let page = r.render("ru/au/index.html").unwrap();
+        let at = |t: &str| page.find(t).unwrap_or_else(|| panic!("{t}"));
+        // the groups in the order they first come, each folder under its own
+        assert!(at("<h2>ПОИСК</h2>") < at("<h2>ЖАНРЫ</h2>"));
+        assert!(at("<h2>ЖАНРЫ</h2>") < at(">G1<") && at(">G2<") < at("<h2>ЧАРТЫ</h2>"));
+        assert!(at("<h2>ЧАРТЫ</h2>") < at(">C1<") && at(">C1<") < at("<h2>OTHER</h2>"));
+        assert!(page.contains(r#"data-at="/au/search/""#));
+        // a section without a search has none, its folders under "Folders"
+        let plain = r.render("index.html").unwrap();
+        assert!(!plain.contains("form class=\"search\"") && plain.contains("<h2>FOLDERS</h2>"));
+        // sizes: a column only on a page that knows them
+        let with = r.render("dir/plain/index.html").unwrap();
+        assert!(with.contains(r#"<span class="m-size">2 MB</span>"#));
+        let without = r.render("au/dir/g1/index.html").unwrap();
+        assert!(!without.contains("m-size"));
+        assert!(without.contains(r#" data-cover="/lib/audius/g1.jpg""#));
+        // the search's page: in the section's language, only where there is a search
+        assert_eq!(
+            r.search_section("ru/au/search/")
+                .map(|(s, l)| (s.id.as_str(), l)),
+            Some(("au", "ru"))
+        );
+        assert!(r.search_section("search/").is_none());
+        let found = r.search_page("au/search/", "a <b>", &[ep("z")]).unwrap();
+        assert!(found.contains("SEARCH: A &lt;B&gt;") && found.contains(r#"value="a &lt;b&gt;""#));
+        assert!(found.contains(r#"href="/lib/audius/z.mp3""#) && !found.contains("download>"));
+        let none = r.search_page("au/search/", "q", &[]).unwrap();
+        assert!(none.contains("<p>Nothing found.</p>"));
+    }
+
     #[test]
     fn local_page() {
         let mut layout = Layout::new(&Server {
@@ -935,12 +1817,30 @@ mod tests {
             port: 70,
         })
         .unwrap();
-        layout.sections = vec![
-            ("mp3".into(), String::new()),
-            (LOCAL.id.into(), LOCAL.path.into()),
-        ];
+        let defs = podscan::catalog::presets();
+        let sections: Vec<Section> = [&defs[0], &defs[3]]
+            .into_iter()
+            .map(|d| Section {
+                id: d.id.clone(),
+                label: d.label.clone(),
+                banner: d.banner.clone(),
+                local: d.local,
+                path: d.path.clone(),
+                all_playlist: String::new(),
+                folders: Vec::new(),
+                podcasts: Vec::new(),
+                access: d.access,
+                visible: d.visible,
+                search: false,
+            })
+            .collect();
+        layout.set_sections(&sections).unwrap();
+        let local = Sec {
+            id: "local",
+            path: "local/",
+        };
         for l in &LANGS {
-            let page = layout.local_page(l).unwrap();
+            let page = layout.local_page(l, local).unwrap();
             // its banner, the switcher showing it, the list built by LocalFiles
             assert!(
                 page.contains(r#"<h1 class="sr">LOCAL MUSIC</h1>"#),
@@ -953,15 +1853,34 @@ mod tests {
             assert!(page.contains(&format!(r#"lang: "{}""#, l.code)));
             assert!(page.contains(&esc(l.local.open)));
             assert!(page.contains(".pt3, .ts"), "the formats, {}", l.code);
-            // the scripts inline: nothing closes them early
+            // every script closed
             assert_eq!(
-                page.matches("<script>").count(),
+                page.matches("<script").count(),
                 page.matches("</script>").count()
             );
         }
-        // the language switcher of /ru/local/ points at the same page in the others
-        let page = layout.local_page(&LANGS[2]).unwrap();
-        assert!(page.contains(r#"href="/ua/local/""#) || page.contains(r#"href="/local/""#));
+        // the language switcher stays on the same URL: only the cookie changes
+        let page = layout.local_page(&LANGS[2], local).unwrap();
+        assert!(page.contains(r#"href="/lang/uk""#) && page.contains(r#"href="/lang/en""#));
+    }
+
+    #[test]
+    fn error_pages_everywhere() {
+        let pages = error_pages().unwrap();
+        assert_eq!(pages.len(), ERROR_CODES.len() * LANGS.len());
+        for l in &LANGS {
+            let page = &pages
+                .iter()
+                .find(|(p, _)| *p == format!("errors/{}/404.html", l.code))
+                .unwrap()
+                .1;
+            assert!(page.contains(&esc(l.errors.1[3].0)), "{}", l.code);
+            assert!(page.contains(r#"<a href="/">"#));
+            assert!(!page.contains("<script"));
+            for (title, text) in l.errors.1 {
+                assert!(!title.is_empty() && !text.is_empty(), "{}", l.code);
+            }
+        }
     }
 
     #[test]
@@ -978,6 +1897,10 @@ mod tests {
                 l.gopher,
                 l.players,
                 l.built,
+                l.account[0],
+                l.account[1],
+                l.account[2],
+                l.account[3],
             ] {
                 assert!(!t.trim().is_empty(), "{}", l.code);
             }
@@ -992,14 +1915,30 @@ mod tests {
             port: 70,
         })
         .unwrap()
-        .page(&LANGS[2], MP3, "podcast/x/", "t", "<!--nav-->");
-        assert!(
-            page.contains(
-                r#"var u={"en":"/podcast/x/","ru":"/ru/podcast/x/","uk":"/ua/podcast/x/"}"#
-            )
-        );
-        assert!(page.contains(r#"m[1]!=="ru""#));
+        .page(&LANGS[2], MP3, "t", "<!--nav-->");
+        // one URL for every language: the switcher sets the cookie (`/lang/<code>` without JS)
+        assert!(page.contains(r#"me="ru""#));
         assert!(page.contains("document.cookie=k+"));
+        assert!(page.contains(r#"<a href="/lang/en" hreflang="en" lang="en">"#));
+        assert!(!page.contains("/ru/") && !page.contains("/ua/"));
+        assert!(!page.contains(r#"rel="alternate""#));
+    }
+
+    #[test]
+    fn account_buttons() {
+        let page = Layout::new(&Server {
+            host: "example.org".into(),
+            port: 70,
+        })
+        .unwrap()
+        .page(&LANGS[2], MP3, "t", "<!--nav-->");
+        assert!(page.contains(r#"<span class="acct" id="acct" hidden></span><nav class="lang""#));
+        assert!(page.contains(
+            r#"var T={"admin":"админка","failed":"passkey: не получилось","google":"Google","in":"войти","out":"выйти","passkey":"Passkey","player":"/player/textplayer."#
+        ));
+        assert!(page.contains(r#".js","profile":"профиль"}"#));
+        let js = account_script(&LANGS[0]);
+        assert!(js.ends_with("</script>") && js.matches("</script").count() == 1);
     }
 
     #[test]
@@ -1025,10 +1964,20 @@ mod tests {
     }
 
     #[test]
-    fn scripts_can_be_inlined() {
-        assert!(inline_script(TEXTPLAYER_JS).is_ok());
-        assert!(inline_script(KEYNAV_JS).is_ok());
-        assert!(inline_script("a</SCRIPT>b").is_err());
+    fn lossless_lines() {
+        let l = |format: &str, rate: u32, bits: u32| LosslessInfo {
+            format: format.into(),
+            sample_rate_hz: rate,
+            bits,
+            channels: 2,
+        };
+        let flac = l("FLAC", 96_000, 24);
+        assert_eq!(lossless_line(&flac), "FLAC  24 bit  96 kHz  Stereo");
+        assert_eq!(lossless_column(&flac), "24/96");
+        assert_eq!(lossless_column(&l("FLAC", 44_100, 16)), "16/44.1");
+        let dsd = l("DSD128", 5_644_800, 1);
+        assert_eq!(lossless_line(&dsd), "DSD128 (DSF)  5.6448 MHz  Stereo");
+        assert_eq!(lossless_column(&dsd), "DSD128");
     }
 
     #[test]
@@ -1050,5 +1999,54 @@ mod tests {
             channels: 24,
         };
         assert_eq!(module_line(&m), "XM module  24 channels");
+        let m = ModuleInfo {
+            format: "SQT TS".into(),
+            channels: 6,
+        };
+        assert_eq!(module_line(&m), "SQT TurboSound (2 AY)  6 channels");
+        assert_eq!(format_column(&m), "SQT");
+        let m = ModuleInfo {
+            format: "TFC".into(),
+            channels: 6,
+        };
+        assert_eq!(module_line(&m), "TFC TurboFM (2 YM2203)  6 channels");
+        assert_eq!(format_column(&m), "TFC");
+        let m = ModuleInfo {
+            format: "SAA".into(),
+            channels: 6,
+        };
+        assert_eq!(module_line(&m), "E-Tracker (SAA1099)  6 channels");
+        assert_eq!(format_column(&m), "SAA");
+    }
+
+    /// nginx (nginx/) gives every code of ERROR_CODES its page, and the site application's
+    /// error answers (`X-Accel-Redirect: /_error/<code>`) a location of their own: the
+    /// lists there are written out, so they are checked against this one.
+    #[test]
+    fn nginx_knows_every_error_page() {
+        let dir = concat!(env!("CARGO_MANIFEST_DIR"), "/../nginx/");
+        let errors = std::fs::read_to_string(format!("{dir}errors.conf")).unwrap();
+        let app = std::fs::read_to_string(format!("{dir}app-errors.conf")).unwrap();
+        for code in ERROR_CODES {
+            for line in [
+                format!("error_page {code} /_errors/{code};"),
+                format!("location = /_errors/{code} {{"),
+                format!("try_files /errors/$lang/{code}.html @text_{code};"),
+                format!("return {code} \"{code} "),
+            ] {
+                assert!(errors.contains(&line), "errors.conf: {line}");
+            }
+            assert!(
+                app.contains(&format!("location = /_error/{code} {{")),
+                "app-errors.conf: {code}"
+            );
+            assert!(
+                app.contains(&format!("return {code};")),
+                "app-errors.conf: {code}"
+            );
+        }
+        let count = |s: &str, what: &str| s.matches(what).count();
+        assert_eq!(count(&errors, "error_page "), ERROR_CODES.len());
+        assert_eq!(count(&app, "location = /_error/"), ERROR_CODES.len());
     }
 }

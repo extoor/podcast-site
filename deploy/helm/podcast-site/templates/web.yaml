@@ -1,4 +1,5 @@
-# Caddy: pages, playlists, audio; plain HTTP on 8080, TLS ends at Traefik.
+# The web server (web.server: nginx, or the unmaintained Caddy): pages, playlists, audio;
+# plain HTTP on 8080, TLS ends at Traefik.
 apiVersion: apps/v1
 kind: Deployment
 metadata:
@@ -20,8 +21,8 @@ spec:
     spec:
       {{- include "ps.podSpec" . | nindent 6 }}
       containers:
-        - name: caddy
-          image: {{ include "ps.image" (list . "web") }}
+        - name: {{ .Values.web.server }}
+          image: {{ include "ps.webImage" . }}
           imagePullPolicy: {{ .Values.image.pullPolicy }}
           ports:
             - name: http
@@ -32,8 +33,28 @@ spec:
           env:
             - name: TRUSTED_PROXIES
               value: {{ join " " .Values.web.trustedProxies | quote }}
+            {{- if and .Values.app.enabled .Values.app.audius.appName }}
+            {{- range .Values.app.audius.mediaSources }}
+            {{- if not (regexMatch "^https://(\\*\\.)?[A-Za-z0-9.-]+$" .) }}
+            {{- fail (printf "app.audius.mediaSources: %q — нужен https://<хост> или https://*.<хост>" .) }}
+            {{- end }}
+            {{- end }}
+            - name: MEDIA_SOURCES
+              value: {{ join " " .Values.app.audius.mediaSources | quote }}
+            {{- end }}
             - name: LOG_PROBES
               value: {{ .Values.web.logProbes | toString | quote }}
+            - name: RATE_LIMIT
+              value: {{ .Values.web.rateLimit.perMinute | int | toString | quote }}
+            - name: RATE_LIMIT_SIGN_IN
+              value: {{ .Values.web.rateLimit.signInPerMinute | int | toString | quote }}
+            {{- if .Values.app.enabled }}
+            # sign-in and the admin pages from the site application
+            - name: PAGES
+              value: app
+            - name: APP_UPSTREAM
+              value: {{ printf "%s-app:8082" (include "ps.fullname" .) | quote }}
+            {{- end }}
           securityContext:
             {{- toYaml .Values.containerSecurityContext | nindent 12 }}
           resources:
@@ -46,11 +67,22 @@ spec:
             tcpSocket: { port: health }
             periodSeconds: 30
           volumeMounts:
-            {{- include "ps.mounts" (list . "ro") | nindent 12 }}
-            - name: tmp       # Caddy's own data and config (XDG_* point here)
+            {{- include "ps.mounts" (list . "ro" "libs") | nindent 12 }}
+            - name: tmp       # Caddy's data and config (XDG_*), nginx's config and buffers
               mountPath: /tmp
+            {{- if .Values.soundfonts.enabled }}
+            - name: soundfonts  # SOUNDFONTS_DIR of the image
+              mountPath: /soundfonts
+              readOnly: true
+            {{- end }}
       volumes:
-        {{- include "ps.volumes" (list .) | nindent 8 }}
+        {{- include "ps.volumes" (list . "libs") | nindent 8 }}
+        {{- if .Values.soundfonts.enabled }}
+        - name: soundfonts
+          persistentVolumeClaim:
+            claimName: {{ include "ps.fullname" . }}-soundfonts
+            readOnly: true
+        {{- end }}
         - name: tmp
           emptyDir:
             sizeLimit: 16Mi

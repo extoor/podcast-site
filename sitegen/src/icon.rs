@@ -220,22 +220,100 @@ pub fn ico(images: &[(usize, Vec<u8>)]) -> Vec<u8> {
     out
 }
 
-/// All icon files: path relative to the www root → contents.
-pub fn files() -> Result<Vec<(String, Vec<u8>)>> {
+/// The icons drawn once: each under its own name in the root (browsers ask for
+/// `/favicon.ico` and `/apple-touch-icon.png` by themselves; kept a day) and a copy named
+/// by its contents (`player/<name>.<hash>.<ext>`, kept for good), which the pages link to.
+struct Icons {
+    files: Vec<(String, Vec<u8>)>,
+    urls: Urls,
+}
+
+/// Where the pages take the icons from.
+pub struct Urls {
+    pub favicon: String,
+    pub icon_192: String,
+    pub apple_touch: String,
+}
+
+fn icons() -> &'static Result<Icons, String> {
+    static ICONS: std::sync::OnceLock<Result<Icons, String>> = std::sync::OnceLock::new();
+    ICONS.get_or_init(|| draw().map_err(|e| format!("{e:#}")))
+}
+
+fn draw() -> Result<Icons> {
     let mut ico_images = Vec::new();
     for size in [16, 32, 48] {
         ico_images.push((size, png(size, &render(size)?)));
     }
-    Ok(vec![
-        ("favicon.ico".to_owned(), ico(&ico_images)),
-        ("icon-192.png".to_owned(), png(192, &render(192)?)),
-        ("apple-touch-icon.png".to_owned(), png(180, &render(180)?)),
-    ])
+    let root = [
+        ("favicon", "ico", ico(&ico_images)),
+        ("icon-192", "png", png(192, &render(192)?)),
+        ("apple-touch-icon", "png", png(180, &render(180)?)),
+    ];
+    let mut files = Vec::new();
+    let mut urls = Vec::new();
+    for (stem, ext, data) in root {
+        let named = crate::engine::content_name("player", stem, ext, &data);
+        urls.push(format!("/{named}"));
+        files.push((named, data.clone()));
+        files.push((format!("{stem}.{ext}"), data));
+    }
+    let [favicon, icon_192, apple_touch] =
+        <[String; 3]>::try_from(urls).map_err(|_| anyhow::anyhow!("иконок не три"))?;
+    Ok(Icons {
+        files,
+        urls: Urls {
+            favicon,
+            icon_192,
+            apple_touch,
+        },
+    })
+}
+
+/// All icon files: path relative to the www root → contents.
+pub fn files() -> Result<Vec<(String, Vec<u8>)>> {
+    match icons() {
+        Ok(i) => Ok(i.files.clone()),
+        Err(e) => Err(anyhow::anyhow!("не удалось нарисовать иконки: {e}")),
+    }
+}
+
+/// The icons' addresses in the pages (the names in the root, should they not draw:
+/// the build stops at [`files`] then anyway).
+pub fn urls() -> Urls {
+    match icons() {
+        Ok(i) => Urls {
+            favicon: i.urls.favicon.clone(),
+            icon_192: i.urls.icon_192.clone(),
+            apple_touch: i.urls.apple_touch.clone(),
+        },
+        Err(_) => Urls {
+            favicon: "/favicon.ico".into(),
+            icon_192: "/icon-192.png".into(),
+            apple_touch: "/apple-touch-icon.png".into(),
+        },
+    }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn hashed_copies_the_pages_link_to() {
+        let files = files().unwrap();
+        let u = urls();
+        for (url, root) in [
+            (&u.favicon, "favicon.ico"),
+            (&u.icon_192, "icon-192.png"),
+            (&u.apple_touch, "apple-touch-icon.png"),
+        ] {
+            assert!(url.starts_with("/player/"), "{url}");
+            let copy = files.iter().find(|(p, _)| *p == url[1..]).unwrap();
+            let plain = files.iter().find(|(p, _)| p == root).unwrap();
+            assert_eq!(copy.1, plain.1);
+        }
+    }
 
     #[test]
     fn checksums() {

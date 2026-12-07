@@ -13,11 +13,17 @@ use xmrs::tracker::format::ModuleFormat;
 pub const MAX_SIZE: u64 = 64 << 20;
 
 /// Extensions of the module formats (lowercase).
-pub const EXT: &[&str] = &["mod", "xm", "s3m", "it", "pt3", "ts", "pt2", "stc"];
+pub const EXT: &[&str] = &[
+    "mod", "xm", "s3m", "it", "pt3", "ts", "pt2", "stc", "stp", "st3", "pt1", "sqt", "asc", "tfc",
+    "saa",
+];
 
-/// ZX Spectrum (AY) music among them: the site's ZX section.
+/// ZX Spectrum music among them (AY, TurboFM's TFC, and the SAM Coupé's E-Tracker on
+/// the SAA1099): the site's ZX section.
 /// (`.ts`: PT3 TurboSound files are often named so.)
-pub const ZX_EXT: &[&str] = &["pt3", "ts", "pt2", "stc"];
+pub const ZX_EXT: &[&str] = &[
+    "pt3", "ts", "pt2", "stc", "stp", "st3", "pt1", "sqt", "asc", "tfc", "saa",
+];
 
 pub fn is_zx(name: &str) -> bool {
     std::path::Path::new(name)
@@ -46,13 +52,16 @@ pub struct Probe {
 /// Reads a module from its bytes (`name`: the file's, whose extension tells the AY
 /// formats that don't say what they are); `None` if it is not one the player can play.
 pub fn probe(bytes: &[u8], name: &str) -> Option<Probe> {
-    if let Some(p) = pt3(bytes) {
+    if let Some(p) = pt3(bytes).or_else(|| tfc(bytes)) {
         return Some(p);
     }
     let ext = std::path::Path::new(name)
         .extension()
         .and_then(|e| e.to_str())
         .unwrap_or("");
+    if ext.eq_ignore_ascii_case("saa") || audiocore::etracker::signed(bytes) {
+        return etracker(bytes);
+    }
     if let Some(f) = audiocore::ay::Format::from_extension(ext)
         && f != audiocore::ay::Format::Pt3
     {
@@ -108,25 +117,66 @@ fn pt3(bytes: &[u8]) -> Option<Probe> {
     })
 }
 
-/// AY music of the formats without a header that says so (PT2, STC): its length on the
-/// default machine; the name, where the format has one (PT2).
-fn ay(bytes: &[u8], format: audiocore::ay::Format) -> Option<Probe> {
-    use audiocore::ay::{Format, Machine};
-    let (_, frames) = audiocore::ay::load(bytes, format)?;
+/// TurboFM music (TFC: two YM2203, six FM channels): name and author from its header,
+/// the length of one pass.
+fn tfc(bytes: &[u8]) -> Option<Probe> {
+    let song = audiocore::tfc::Song::parse(bytes)?;
+    let (name, author) = audiocore::tfc::title_author(bytes);
     #[allow(clippy::cast_precision_loss)] // hours at most
-    let secs = frames as f64 / Machine::default().frame_rate();
-    let (name, label) = match format {
-        Format::Pt2 => (audiocore::pt2::title(bytes), "PT2"),
-        _ => (String::new(), "STC"),
-    };
+    let secs = song.frames() as f64 / 50.0;
     Some(Probe {
         name,
+        author: Some(author).filter(|a| !a.is_empty()),
+        #[allow(clippy::cast_possible_truncation, clippy::cast_sign_loss)] // a few hours at most
+        duration_secs: (secs >= 0.5).then(|| secs.round() as u64),
+        info: ModuleInfo {
+            format: "TFC".to_owned(),
+            channels: 6,
+        },
+    })
+}
+
+/// E-Tracker music (the SAM Coupé's SAA1099, six channels): no name in the module, the
+/// length of one pass.
+fn etracker(bytes: &[u8]) -> Option<Probe> {
+    let song = audiocore::etracker::Song::parse(bytes)?;
+    #[allow(clippy::cast_precision_loss)] // hours at most
+    let secs = song.frames() as f64 / audiocore::etracker::FRAME_RATE;
+    Some(Probe {
+        name: String::new(),
         author: None,
         #[allow(clippy::cast_possible_truncation, clippy::cast_sign_loss)] // a few hours at most
         duration_secs: (secs >= 0.5).then(|| secs.round() as u64),
         info: ModuleInfo {
-            format: label.to_owned(),
-            channels: 3,
+            format: "SAA".to_owned(),
+            channels: 6,
+        },
+    })
+}
+
+/// AY music of the formats without a header that says so (PT2, PT1, STC, STP, ST3, SQT, ASC;
+/// SQT also TurboSound): its length on the default machine; the name, where the format has
+/// one (PT2, PT1, STP, ST3 and ASC compiled by KSA; ASC's also the author).
+fn ay(bytes: &[u8], format: audiocore::ay::Format) -> Option<Probe> {
+    use audiocore::ay::Machine;
+    let (tunes, frames) = audiocore::ay::load(bytes, format)?;
+    let chips = tunes.len();
+    #[allow(clippy::cast_precision_loss)] // hours at most
+    let secs = frames as f64 / Machine::default().frame_rate();
+    Some(Probe {
+        name: format.title(bytes),
+        author: (format == audiocore::ay::Format::Asc)
+            .then(|| audiocore::asc::title_author(bytes).1)
+            .filter(|a| !a.is_empty()),
+        #[allow(clippy::cast_possible_truncation, clippy::cast_sign_loss)] // a few hours at most
+        duration_secs: (secs >= 0.5).then(|| secs.round() as u64),
+        info: ModuleInfo {
+            format: if chips > 1 {
+                format!("{} TS", format.label())
+            } else {
+                format.label().to_owned()
+            },
+            channels: u32::try_from(3 * chips).unwrap_or(3),
         },
     })
 }
@@ -142,6 +192,10 @@ mod tests {
         assert!(is_module("x.s3m"));
         assert!(is_module("y.It"));
         assert!(is_module("z.PT3"));
+        for ext in ZX_EXT {
+            assert!(is_module(&format!("a.{ext}")), "{ext}");
+            assert!(is_zx(&format!("a.{ext}")), "{ext}");
+        }
         assert!(!is_module("a.mp3"));
         assert!(!is_module("mod"));
     }
@@ -152,5 +206,10 @@ mod tests {
         assert!(probe(&[0x55; 100], "a.mod").is_none());
         assert!(probe(&[0x55; 100], "a.pt2").is_none());
         assert!(probe(&[0x55; 100], "a.stc").is_none());
+        assert!(probe(&[0x55; 100], "a.stp").is_none());
+        assert!(probe(&[0x55; 300], "a.st3").is_none());
+        assert!(probe(&[0xFF; 300], "a.pt1").is_none());
+        assert!(probe(&[0x00; 300], "a.sqt").is_none());
+        assert!(probe(&[0x00; 300], "a.asc").is_none());
     }
 }

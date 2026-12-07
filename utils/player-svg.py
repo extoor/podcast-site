@@ -14,7 +14,7 @@ character sits in its own grid cell, so the picture is the same everywhere:
   segments with held peaks, in the Rainbow theme (sample levels, the same every run);
 - the picture is the window alone, as in the player (the frame with padding around it), with
   nothing outside it; --palette picks the colours: "window" (the player's grey window, the
-  default), "night" (the player's night look, opaque: an image has nothing to blur) or
+  default), "midnight" (the player's Midnight look, opaque: an image has nothing to blur) or
   "page" (no background, colours that read on a white page and on GitHub's dark one).
 
 GitHub shows an SVG through <img>, where web fonts don't load: the text uses the player's
@@ -37,11 +37,12 @@ D = 1.6  # half the gap between the strokes of a double line
 STROKE = 1.2
 FONT = "'DejaVu Sans Mono', Menlo, Consolas, 'Liberation Mono', monospace"
 # Colours: "window" is the player's own (--tp-* in textplayer.js): a grey window, white
-# frame, blue labels, yellow values; "night" is its night look (.tp-night), here opaque;
+# frame, blue labels, yellow values; "midnight" is its Midnight look (.tp-look-midnight),
+# here opaque, the edge's translucent colour over it;
 # "page" has no background and reads on a white page and on GitHub's dark one alike.
 PALETTES = {
-    "night": dict(BG="#15171e", LABEL="#7ab0ff", VALUE="#ffd75f", FRAME="#c8c8c8", TITLE_BG="#c8c8c8",
-                  TITLE="#16181f", HELP="#9aa0aa"),
+    "midnight": dict(BG="#120a24", LABEL="#8ab4ff", VALUE="#ffd23f", FRAME="#4f2a8c", TITLE_BG="#4f2a8c",
+                     TITLE="#0b0d14", HELP="#9aa0aa"),
     "page": dict(BG=None, LABEL="#36c", VALUE="#b8860b", FRAME="#888", TITLE_BG="#888", TITLE="#fff",
                  HELP="#808080"),
     "window": dict(BG="#aaa", LABEL="#00a", VALUE="#ff5", FRAME="#fff", TITLE_BG="#fff", TITLE="#555",
@@ -114,7 +115,7 @@ def colours(row, kind):
     out = [FRAME if c in BOX else VALUE for c in row]
     if kind == "border":
         return [FRAME] * len(row)
-    if kind == "progress":  # "► 00:25 ░░░… 59:59": all of it in the label colour
+    if kind == "progress":  # "▶ 00:25 ░░░… 59:59": all of it in the label colour
         return [FRAME if c in BOX else LABEL for c in row]
     if kind == "help":  # the keys in black, the " | " between them in the frame colour
         return [FRAME if c in BOX or c == "|" else HELP for c in row]
@@ -127,7 +128,7 @@ def colours(row, kind):
 def kind_of(n, row, rows):
     if n == 0 or n == len(rows) - 1 or row.lstrip().startswith("╟"):
         return "border"
-    if "►" in row or "║ ║ " in row[:4]:
+    if "►" in row or "▶" in row or "║ ║ " in row[:4]:
         return "progress"
     if "Spc:" in row:
         return "help"

@@ -5,15 +5,122 @@
 
 use crate::catalog::{Episode, Folder};
 use crate::filename;
+use crate::lossless;
 use crate::mpeg;
 use crate::podcasts::{PodcastRules, normalize};
 use crate::text::{clean, encode_path, slugify, unique_slug};
 use crate::tracker;
 use anyhow::{Context, Result};
 use id3::TagLike;
+use serde::{Deserialize, Serialize};
 use std::collections::{HashMap, HashSet};
 use std::fs;
 use std::path::Path;
+use std::time::UNIX_EPOCH;
+
+/// What a scan learned of each file it read, for the next one: a file of the same size
+/// and time of change is not read again (through rclone, reading is the scan's cost).
+#[derive(Debug, Default, Serialize, Deserialize)]
+pub struct Cache {
+    /// What the entries were made with (the format, base URL, podcast rules): another
+    /// stamp and they are no good.
+    pub stamp: String,
+    files: HashMap<String, Cached>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+struct Cached {
+    size: u64,
+    /// Seconds and nanoseconds since 1970.
+    mtime: (u64, u32),
+    episode: Episode,
+    album_artist: Option<String>,
+    /// The title's tail parsed from the file name (`match_tagged_siblings`).
+    tail: Option<String>,
+}
+
+impl Cache {
+    /// The cache at `path` if it was made with `stamp`; else (none, broken, another
+    /// stamp) an empty one: everything is read.
+    pub fn load(path: &Path, stamp: &str) -> Cache {
+        let cache = fs::read(path)
+            .ok()
+            .and_then(|b| serde_json::from_slice::<Cache>(&b).ok())
+            .filter(|c| c.stamp == stamp);
+        cache.unwrap_or_else(|| Cache {
+            stamp: stamp.to_owned(),
+            files: HashMap::new(),
+        })
+    }
+
+    /// Writes it whole (a temporary file renamed: a broken write leaves the old one).
+    pub fn save(&self, path: &Path) -> Result<()> {
+        let tmp = path.with_extension("tmp");
+        fs::write(&tmp, serde_json::to_vec(self)?)
+            .with_context(|| format!("не удалось записать {}", tmp.display()))?;
+        fs::rename(&tmp, path)
+            .with_context(|| format!("не удалось записать {}", path.display()))?;
+        Ok(())
+    }
+
+    pub fn len(&self) -> usize {
+        self.files.len()
+    }
+
+    pub fn is_empty(&self) -> bool {
+        self.files.is_empty()
+    }
+}
+
+/// How a scan goes, for whoever watches it (siteapp logs it while scanning): the
+/// library, the files so far, the file being read and since when. A file read for long
+/// (a stalled network mount) shows here: the scan itself cannot tell.
+#[derive(Clone, Debug, Default)]
+pub struct Progress {
+    /// The library being scanned (`media`, `lib/<id>` …); empty: no scan.
+    pub library: String,
+    /// Files of the library met so far, and of them read (not from the cache).
+    pub files: usize,
+    pub read: usize,
+    /// The file being read (its path in the library), and since when.
+    pub current: String,
+    pub since: Option<std::time::Instant>,
+}
+
+/// The scan in progress: see [`Progress`].
+pub static PROGRESS: std::sync::Mutex<Progress> = std::sync::Mutex::new(Progress {
+    library: String::new(),
+    files: 0,
+    read: 0,
+    current: String::new(),
+    since: None,
+});
+
+/// The state of the scan now.
+pub fn progress() -> Progress {
+    PROGRESS.lock().unwrap_or_else(|e| e.into_inner()).clone()
+}
+
+fn set_progress(f: impl FnOnce(&mut Progress)) {
+    f(&mut PROGRESS.lock().unwrap_or_else(|e| e.into_inner()));
+}
+
+/// The files of one scan: the last scan's cache, the new one, the parsed tails.
+struct Files {
+    old: HashMap<String, Cached>,
+    new: HashMap<String, Cached>,
+    tails: HashMap<String, String>,
+    read: usize,
+}
+
+/// Characters of a path that a link encodes (`%23` …) and a strict Ingress rejects.
+const REJECTED: [char; 5] = ['#', '?', '%', ';', '\\'];
+
+/// A file's time of change, if the file system has one.
+fn mtime(m: &fs::Metadata) -> Option<(u64, u32)> {
+    let d = m.modified().ok()?.duration_since(UNIX_EPOCH).ok()?;
+    Some((d.as_secs(), d.subsec_nanos()))
+}
 
 /// A media library: the site path it is served under (`media`, `modules`) and its
 /// directory.
@@ -23,29 +130,69 @@ pub struct Root<'a> {
     /// Its folders are artists (`HOFFMAN/`): an episode without an artist gets the
     /// folder's name.
     pub artist_folders: bool,
+    /// A library of albums (see [`scan_albums`]) rather than of folders.
+    pub albums: bool,
 }
 
 /// Scans the libraries: every top-level directory of each is a folder (slugs are
 /// unique across all of them). Hidden entries and symlinks are skipped. Folders
 /// without audio are left out.
 pub fn scan(roots: &[Root], base_url: &str, rules: &PodcastRules) -> Result<Vec<Folder>> {
+    scan_cached(roots, base_url, rules, Cache::default()).map(|(f, _, _)| f)
+}
+
+/// [`scan`], reading only the files `cache` does not have as they are now; returns the
+/// cache of this scan (the files it found, not those gone) and how many files it read.
+pub fn scan_cached(
+    roots: &[Root],
+    base_url: &str,
+    rules: &PodcastRules,
+    cache: Cache,
+) -> Result<(Vec<Folder>, Cache, usize)> {
     let mut used_slugs = HashSet::new();
     let mut folders = Vec::new();
-    let mut tails = HashMap::new();
+    let mut files = Files {
+        old: cache.files,
+        new: HashMap::new(),
+        tails: HashMap::new(),
+        read: 0,
+    };
     for root in roots {
-        scan_root(
+        let started = std::time::Instant::now();
+        eprintln!("скан {}: {}", root.prefix, root.dir.display());
+        set_progress(|p| {
+            *p = Progress {
+                library: root.prefix.to_owned(),
+                ..Progress::default()
+            }
+        });
+        let done = scan_root(
             root,
             base_url,
             rules,
             &mut used_slugs,
             &mut folders,
-            &mut tails,
-        )?;
+            &mut files,
+        );
+        let p = progress();
+        set_progress(|p| *p = Progress::default());
+        done?;
+        eprintln!(
+            "скан {}: файлов {}, прочитано {} за {:.1} с",
+            root.prefix,
+            p.files,
+            p.read,
+            started.elapsed().as_secs_f64()
+        );
     }
     unify_artist_spelling(&mut folders);
-    match_tagged_siblings(&mut folders, &tails);
+    match_tagged_siblings(&mut folders, &files.tails);
     unify_within_podcasts(&mut folders, rules);
-    Ok(folders)
+    let cache = Cache {
+        stamp: cache.stamp,
+        files: files.new,
+    };
+    Ok((folders, cache, files.read))
 }
 
 fn scan_root(
@@ -54,8 +201,11 @@ fn scan_root(
     rules: &PodcastRules,
     used_slugs: &mut HashSet<String>,
     folders: &mut Vec<Folder>,
-    tails: &mut HashMap<String, String>,
+    scanned: &mut Files,
 ) -> Result<()> {
+    if root.albums {
+        return scan_albums(root, base_url, rules, used_slugs, folders, scanned);
+    }
     let mut dirs = Vec::new();
     for entry in fs::read_dir(root.dir)
         .with_context(|| format!("не удалось прочитать {}", root.dir.display()))?
@@ -82,7 +232,7 @@ fn scan_root(
             for sub in subdirs {
                 let rel_dir = format!("{dir}/{sub}");
                 add_folder(
-                    root, &rel_dir, &sub, None, base_url, rules, used_slugs, folders, tails,
+                    root, &rel_dir, &sub, None, base_url, rules, used_slugs, folders, scanned,
                 )?;
             }
             continue;
@@ -93,7 +243,7 @@ fn scan_root(
             None
         };
         add_folder(
-            root, &dir, &dir, artist, base_url, rules, used_slugs, folders, tails,
+            root, &dir, &dir, artist, base_url, rules, used_slugs, folders, scanned,
         )?;
     }
     Ok(())
@@ -124,6 +274,192 @@ fn entries(path: &Path) -> Result<(bool, Vec<String>)> {
     Ok((files, dirs))
 }
 
+/// Folders nested at most this deep under a library of albums.
+const ALBUM_DEPTH: usize = 4;
+
+/// A library of albums. A directory with files in it is an album, one folder of the
+/// site; its disc folders (`CD1`, `Disc 2`) are part of it. A directory with folders only
+/// groups albums: at the top it is their artist (`Artist/Album/`). The folder's title is
+/// "artist — album" from the tags (the album artist, else the group, else the artist
+/// all tracks share), else the directory's name.
+fn scan_albums(
+    root: &Root,
+    base_url: &str,
+    rules: &PodcastRules,
+    used_slugs: &mut HashSet<String>,
+    folders: &mut Vec<Folder>,
+    files: &mut Files,
+) -> Result<()> {
+    let (_, dirs) = entries(root.dir)?;
+    for dir in dirs {
+        album_or_group(
+            root, &dir, None, 1, base_url, rules, used_slugs, folders, files,
+        )?;
+    }
+    Ok(())
+}
+
+#[allow(clippy::too_many_arguments)]
+fn album_or_group(
+    root: &Root,
+    dir: &str,
+    group: Option<&str>,
+    depth: usize,
+    base_url: &str,
+    rules: &PodcastRules,
+    used_slugs: &mut HashSet<String>,
+    folders: &mut Vec<Folder>,
+    scanned: &mut Files,
+) -> Result<()> {
+    let (files, subdirs) = entries(&root.dir.join(dir))?;
+    let mut discs: Vec<&String> = subdirs
+        .iter()
+        .filter(|d| disc_number(d).is_some())
+        .collect();
+    if files || (!discs.is_empty() && discs.len() == subdirs.len()) {
+        discs.sort_by_key(|d| disc_number(d));
+        for other in subdirs.iter().filter(|d| disc_number(d).is_none()) {
+            warn(&format!(
+                "{}/{dir}/{other}: не диск альбома, пропущено",
+                root.prefix
+            ));
+        }
+        return add_album(
+            root, dir, &discs, group, base_url, rules, used_slugs, folders, scanned,
+        );
+    }
+    if depth >= ALBUM_DEPTH {
+        warn(&format!(
+            "{}/{dir}: слишком глубоко, пропущено",
+            root.prefix
+        ));
+        return Ok(());
+    }
+    // the top directory of a group is its albums' artist
+    let name = dir.rsplit('/').next().unwrap_or(dir);
+    let group = group.map(str::to_owned).or_else(|| clean(name));
+    for sub in &subdirs {
+        album_or_group(
+            root,
+            &format!("{dir}/{sub}"),
+            group.as_deref(),
+            depth + 1,
+            base_url,
+            rules,
+            used_slugs,
+            folders,
+            scanned,
+        )?;
+    }
+    Ok(())
+}
+
+/// The number of a disc folder: `CD1`, `CD 02`, `Disc 3`, `Disk-4` (any case).
+fn disc_number(name: &str) -> Option<u32> {
+    let n = name.trim().to_ascii_lowercase();
+    let rest = ["cd", "disc", "disk"]
+        .iter()
+        .find_map(|p| n.strip_prefix(p))?
+        .trim_start_matches([' ', '-', '_', '.']);
+    (!rest.is_empty() && rest.bytes().all(|b| b.is_ascii_digit()))
+        .then(|| rest.parse().ok())
+        .flatten()
+}
+
+/// One album: the files of its directory, then of its discs (in their order).
+#[allow(clippy::too_many_arguments)]
+fn add_album(
+    root: &Root,
+    dir: &str,
+    discs: &[&String],
+    group: Option<&str>,
+    base_url: &str,
+    rules: &PodcastRules,
+    used_slugs: &mut HashSet<String>,
+    folders: &mut Vec<Folder>,
+    scanned: &mut Files,
+) -> Result<()> {
+    let mut episodes = Vec::new();
+    let mut album_artists = Vec::new();
+    // tails parsed from file names are for podcasts, not albums: kept apart
+    let tails = std::mem::take(&mut scanned.tails);
+    let parts = std::iter::once(String::new()).chain(discs.iter().map(|d| format!("/{d}")));
+    for part in parts {
+        let sub = format!("{dir}{part}");
+        let path = root.dir.join(&sub);
+        let mut files = Vec::new();
+        for entry in fs::read_dir(&path)
+            .with_context(|| format!("не удалось прочитать {}", path.display()))?
+        {
+            let entry = entry?;
+            let Ok(name) = entry.file_name().into_string() else {
+                continue;
+            };
+            if !name.starts_with('.') && entry.file_type()?.is_file() && is_audio(&name) {
+                let m = entry.metadata()?;
+                files.push((name, m.len(), mtime(&m)));
+            }
+        }
+        files.sort();
+        for (name, size, mtime) in files {
+            let rel = format!("{}/{sub}/{name}", root.prefix);
+            if let Some((mut ep, album_artist)) = cached_episode(
+                scanned,
+                &path.join(&name),
+                &name,
+                &rel,
+                size,
+                mtime,
+                base_url,
+                rules,
+            ) {
+                // an album has no podcast, whatever its file names say
+                ep.podcast = None;
+                album_artists.extend(album_artist);
+                episodes.push(ep);
+            }
+        }
+    }
+    scanned.tails = tails;
+    if episodes.is_empty() {
+        warn(&format!(
+            "{}/{dir}: нет аудиофайлов, пропущено",
+            root.prefix
+        ));
+        return Ok(());
+    }
+    let name = dir.rsplit('/').next().unwrap_or(dir);
+    let album = most_common(episodes.iter().filter_map(|e| e.album.clone())).map(|(a, _)| a);
+    let artist = most_common(album_artists.into_iter())
+        .map(|(a, _)| a)
+        .or_else(|| group.map(str::to_owned))
+        .or_else(|| {
+            // one artist on every track
+            let first = episodes[0].artist.as_ref()?;
+            episodes
+                .iter()
+                .all(|e| e.artist.as_ref() == Some(first))
+                .then(|| first.clone())
+        });
+    let title = match (artist, album) {
+        (Some(artist), Some(album)) => format!("{artist} — {album}"),
+        (None, Some(album)) => album,
+        _ => clean(name).unwrap_or_else(|| name.to_owned()),
+    };
+    let slug = unique_slug(&slugify(&title), used_slugs);
+    let total_duration_secs = episodes.iter().filter_map(|e| e.duration_secs).sum();
+    folders.push(Folder {
+        title,
+        playlist: format!("playlists/dir/{slug}.m3u8"),
+        slug,
+        dir: dir.to_owned(),
+        total_duration_secs,
+        episodes,
+        group: None,
+    });
+    Ok(())
+}
+
 /// Scans one folder (`dir`, relative to the library) into the site's folder `title`;
 /// `artist`: for its episodes without one.
 #[allow(clippy::too_many_arguments)]
@@ -136,10 +472,10 @@ fn add_folder(
     rules: &PodcastRules,
     used_slugs: &mut HashSet<String>,
     folders: &mut Vec<Folder>,
-    tails: &mut HashMap<String, String>,
+    files: &mut Files,
 ) -> Result<()> {
     let rel = format!("{}/{dir}", root.prefix);
-    let mut episodes = scan_folder(&root.dir.join(dir), &rel, base_url, rules, tails)?;
+    let mut episodes = scan_folder(&root.dir.join(dir), &rel, base_url, rules, files)?;
     if let Some(artist) = artist {
         for ep in episodes.iter_mut().filter(|e| e.artist.is_none()) {
             ep.artist = Some(artist.clone());
@@ -158,6 +494,7 @@ fn add_folder(
         dir: dir.to_owned(),
         total_duration_secs,
         episodes,
+        group: None,
     });
     Ok(())
 }
@@ -374,7 +711,7 @@ fn scan_folder(
     dir: &str,
     base_url: &str,
     rules: &PodcastRules,
-    tails: &mut HashMap<String, String>,
+    scanned: &mut Files,
 ) -> Result<Vec<Episode>> {
     let mut files = Vec::new();
     let mut skipped = 0usize;
@@ -403,8 +740,8 @@ fn scan_folder(
             skipped += 1;
             continue;
         }
-        let size = entry.metadata()?.len();
-        files.push((name, size));
+        let m = entry.metadata()?;
+        files.push((name, m.len(), mtime(&m)));
     }
     if skipped > 0 {
         warn(&format!("{dir}: пропущено не-аудио: {skipped}"));
@@ -412,82 +749,218 @@ fn scan_folder(
     files.sort();
 
     let mut episodes = Vec::with_capacity(files.len());
-    for (name, size) in files {
+    for (name, size, mtime) in files {
         let rel = format!("{dir}/{name}");
-        if tracker::is_module(&name) {
-            if let Some(ep) = module_episode(&path.join(&name), &name, &rel, size, base_url, rules)
-            {
-                episodes.push(ep);
-            }
-            continue;
+        let file = path.join(&name);
+        if let Some((ep, _)) =
+            cached_episode(scanned, &file, &name, &rel, size, mtime, base_url, rules)
+        {
+            episodes.push(ep);
         }
-        let head = match mpeg::Head::read(&path.join(&name)) {
-            Ok(h) => h,
-            Err(e) => {
-                warn(&format!("{rel}: не удалось прочитать, пропущено: {e}"));
-                continue;
-            }
-        };
-        let tag = if head.tag_too_big {
-            warn(&format!(
-                "{rel}: ID3-тег больше {} МБ, теги не читаются",
-                mpeg::MAX_TAG >> 20
-            ));
-            None
-        } else {
-            read_tag(&head.bytes, &rel)
-        };
-        let probe = head.probe(size);
-        if probe.is_none() {
-            warn(&format!("{rel}: не найден MPEG-заголовок"));
-        }
-        let tag_artist = tag.as_ref().and_then(|t| t.artist()).and_then(clean);
-        // A title tag without an artist tag is not trusted: such tags hold station
-        // codes ("2015-075 PARTYFON RADIO"); the file name then gives both.
-        let tag_title = tag
-            .as_ref()
-            .and_then(|t| t.title())
-            .and_then(clean)
-            .filter(|_| tag_artist.is_some());
-        let album = tag.as_ref().and_then(|t| t.album()).and_then(clean);
-        let podcast = rules.resolve(&name, album.as_deref());
-        let tagged = tag_title.is_some();
-        // No title tag: artist and title come from the file name.
-        // An artist from the tag, if present, wins over the parsed one.
-        let (title, artist) = match tag_title {
-            Some(t) => (t, tag_artist),
-            None => {
-                let parsed = filename::parse(stem(&name), podcast.as_deref(), rules);
-                let title = clean(&parsed.title).unwrap_or_else(|| name.clone());
-                if let Some(tail) = parsed.tail.as_deref().and_then(clean) {
-                    tails.insert(rel.clone(), tail);
-                }
-                (
-                    title,
-                    tag_artist.or(parsed.artist.as_deref().and_then(clean)),
-                )
-            }
-        };
-        episodes.push(Episode {
-            title,
-            artist,
-            podcast,
-            album,
-            duration_secs: probe.as_ref().and_then(|p| p.duration_secs).or_else(|| {
-                tag.as_ref()
-                    .and_then(|t| t.duration())
-                    .and_then(|ms| plausible_duration(ms, size))
-            }),
-            audio: probe.map(|p| p.info),
-            module: None,
-            date: filename::date(stem(&name)),
-            size,
-            url: format!("{base_url}/{}", encode_path(&rel)),
-            path: rel,
-            tagged,
-        });
     }
     Ok(episodes)
+}
+
+/// [`episode`], from the last scan's cache if the file is as it was then (size and time of
+/// change); what it reads goes into the new cache. A file that failed is not kept: the
+/// next scan tries it again.
+#[allow(clippy::too_many_arguments)]
+fn cached_episode(
+    files: &mut Files,
+    file: &Path,
+    name: &str,
+    rel: &str,
+    size: u64,
+    mtime: Option<(u64, u32)>,
+    base_url: &str,
+    rules: &PodcastRules,
+) -> Option<(Episode, Option<String>)> {
+    if rel.contains(REJECTED) {
+        warn(&format!(
+            "{rel}: в пути # ? % ; или \\ — в ссылке они кодируются (%23 …), \
+             такие пути Ingress отклоняет (400): на сайте файл не сыграет"
+        ));
+    }
+    set_progress(|p| p.files += 1);
+    if let Some(c) = files
+        .old
+        .remove(rel)
+        .filter(|c| c.size == size && Some(c.mtime) == mtime)
+    {
+        if let Some(tail) = &c.tail {
+            files.tails.insert(rel.to_owned(), tail.clone());
+        }
+        let got = (c.episode.clone(), c.album_artist.clone());
+        files.new.insert(rel.to_owned(), c);
+        return Some(got);
+    }
+    files.read += 1;
+    set_progress(|p| {
+        p.read += 1;
+        rel.clone_into(&mut p.current);
+        p.since = Some(std::time::Instant::now());
+    });
+    let got = episode(file, name, rel, size, base_url, rules, &mut files.tails);
+    set_progress(|p| p.since = None);
+    let got = got?;
+    if let Some(mtime) = mtime {
+        let c = Cached {
+            size,
+            mtime,
+            episode: got.0.clone(),
+            album_artist: got.1.clone(),
+            tail: files.tails.get(rel).cloned(),
+        };
+        files.new.insert(rel.to_owned(), c);
+    }
+    Some(got)
+}
+
+/// A file as an episode, by its kind: a tracker module, FLAC or DSF, MP3. With it, the
+/// album artist its tags name (FLAC, DSF). `None`: it could not be read (said why).
+fn episode(
+    file: &Path,
+    name: &str,
+    rel: &str,
+    size: u64,
+    base_url: &str,
+    rules: &PodcastRules,
+    tails: &mut HashMap<String, String>,
+) -> Option<(Episode, Option<String>)> {
+    if tracker::is_module(name) {
+        return module_episode(file, name, rel, size, base_url, rules).map(|e| (e, None));
+    }
+    match crate::catalog::kind_of(name) {
+        Some(kind @ ("flac" | "dsd")) => lossless_episode(file, kind, name, rel, size, base_url),
+        _ => mp3_episode(file, name, rel, size, base_url, rules, tails).map(|e| (e, None)),
+    }
+}
+
+/// An MP3 file as an episode: its ID3 tag, its first MPEG frame.
+fn mp3_episode(
+    file: &Path,
+    name: &str,
+    rel: &str,
+    size: u64,
+    base_url: &str,
+    rules: &PodcastRules,
+    tails: &mut HashMap<String, String>,
+) -> Option<Episode> {
+    let head = match mpeg::Head::read(file) {
+        Ok(h) => h,
+        Err(e) => {
+            warn(&format!("{rel}: не удалось прочитать, пропущено: {e}"));
+            return None;
+        }
+    };
+    let tag = if head.tag_too_big {
+        warn(&format!(
+            "{rel}: ID3-тег больше {} МБ, теги не читаются",
+            mpeg::MAX_TAG >> 20
+        ));
+        None
+    } else {
+        read_tag(&head.bytes, rel)
+    };
+    let probe = head.probe(size);
+    if probe.is_none() {
+        warn(&format!("{rel}: не найден MPEG-заголовок"));
+    }
+    let tag_artist = tag.as_ref().and_then(|t| t.artist()).and_then(clean);
+    // A title tag without an artist tag is not trusted: such tags hold station
+    // codes ("2015-075 PARTYFON RADIO"); the file name then gives both.
+    let tag_title = tag
+        .as_ref()
+        .and_then(|t| t.title())
+        .and_then(clean)
+        .filter(|_| tag_artist.is_some());
+    let album = tag.as_ref().and_then(|t| t.album()).and_then(clean);
+    let podcast = rules.resolve(name, album.as_deref());
+    let tagged = tag_title.is_some();
+    // No title tag: artist and title come from the file name.
+    // An artist from the tag, if present, wins over the parsed one.
+    let (title, artist) = match tag_title {
+        Some(t) => (t, tag_artist),
+        None => {
+            let parsed = filename::parse(stem(name), podcast.as_deref(), rules);
+            let title = clean(&parsed.title).unwrap_or_else(|| name.to_owned());
+            if let Some(tail) = parsed.tail.as_deref().and_then(clean) {
+                tails.insert(rel.to_owned(), tail);
+            }
+            (
+                title,
+                tag_artist.or(parsed.artist.as_deref().and_then(clean)),
+            )
+        }
+    };
+    Some(Episode {
+        title,
+        artist,
+        podcast,
+        album,
+        duration_secs: probe.as_ref().and_then(|p| p.duration_secs).or_else(|| {
+            tag.as_ref()
+                .and_then(|t| t.duration())
+                .and_then(|ms| plausible_duration(ms, size))
+        }),
+        audio: probe.map(|p| p.info),
+        module: None,
+        date: filename::date(stem(name)),
+        size,
+        url: format!("{base_url}/{}", encode_path(rel)),
+        path: rel.to_owned(),
+        tagged,
+        cover: None,
+        lossless: None,
+    })
+}
+
+/// A FLAC or DSF file as an episode: title, artist and album from its tags (else the
+/// file name is the title); no podcast. With it, the album artist of the tags.
+fn lossless_episode(
+    file: &Path,
+    kind: &str,
+    name: &str,
+    rel: &str,
+    size: u64,
+    base_url: &str,
+) -> Option<(Episode, Option<String>)> {
+    let probe = fs::File::open(file)
+        .map_err(anyhow::Error::from)
+        .and_then(|f| {
+            let mut f = std::io::BufReader::with_capacity(16 << 10, f);
+            if kind == "flac" {
+                lossless::flac(&mut f)
+            } else {
+                lossless::dsf(&mut f)
+            }
+        });
+    let p = match probe {
+        Ok(p) => p,
+        Err(e) => {
+            warn(&format!("{rel}: не удалось прочитать, пропущено: {e:#}"));
+            return None;
+        }
+    };
+    let title = p.tags.title.as_deref().and_then(clean);
+    let tagged = title.is_some();
+    let episode = Episode {
+        title: title.unwrap_or_else(|| clean(stem(name)).unwrap_or_else(|| name.to_owned())),
+        artist: p.tags.artist.as_deref().and_then(clean),
+        album: p.tags.album.as_deref().and_then(clean),
+        podcast: None,
+        duration_secs: p.duration_secs,
+        date: None,
+        audio: None,
+        module: None,
+        lossless: Some(p.info),
+        size,
+        url: format!("{base_url}/{}", encode_path(rel)),
+        path: rel.to_owned(),
+        tagged,
+        cover: None,
+    };
+    Some((episode, p.tags.album_artist.as_deref().and_then(clean)))
 }
 
 /// A tracker module as an episode. The title is the song name from the module's
@@ -545,6 +1018,8 @@ fn module_episode(
         url: format!("{base_url}/{}", encode_path(rel)),
         path: rel.to_owned(),
         tagged,
+        cover: None,
+        lossless: None,
     })
 }
 
@@ -577,7 +1052,7 @@ fn plausible_duration(ms: u32, size: u64) -> Option<u64> {
 }
 
 fn is_audio(name: &str) -> bool {
-    crate::catalog::section_of(name).is_some()
+    crate::catalog::kind_of(name).is_some()
 }
 
 fn stem(name: &str) -> &str {
@@ -613,11 +1088,13 @@ mod tests {
             duration_secs: None,
             audio: None,
             module: None,
+            lossless: None,
             date: None,
             size: 0,
             path: path.to_owned(),
             url: String::new(),
             tagged,
+            cover: None,
         }
     }
 
@@ -629,6 +1106,7 @@ mod tests {
             playlist: String::new(),
             total_duration_secs: 0,
             episodes,
+            group: None,
         }]
     }
 
@@ -784,6 +1262,7 @@ mod tests {
             prefix: "ay",
             dir: &dir,
             artist_folders: true,
+            albums: false,
         };
         let rules = PodcastRules::default();
         let folders = scan(&[root], "http://x", &rules).unwrap();
@@ -803,6 +1282,142 @@ mod tests {
         assert_eq!(folders[1].episodes[0].path, "ay/Coll/Disk1/a.mp3");
         assert_ne!(folders[1].episodes[0].artist.as_deref(), Some("Disk1"));
         let _ = fs::remove_dir_all(&dir);
+    }
+
+    /// An album library: albums at the top or under an artist, discs merged into their
+    /// album in order, the title "artist — album" from the tags.
+    #[test]
+    fn albums_and_their_discs() {
+        use crate::lossless::tests::flac_file;
+        let dir = std::env::temp_dir().join(format!("podscan-albums-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&dir);
+        let files: [(&str, &[&str]); 6] = [
+            (
+                "Band/Live/CD2/01.flac",
+                &["TITLE=Encore", "ARTIST=Band", "ALBUM=Live"],
+            ),
+            (
+                "Band/Live/CD1/01.flac",
+                &["TITLE=Intro", "ARTIST=Band", "ALBUM=Live"],
+            ),
+            (
+                "Band/Live/CD10/01.flac",
+                &["TITLE=Last", "ARTIST=Band", "ALBUM=Live"],
+            ),
+            (
+                "Mix/01.flac",
+                &["TITLE=A", "ARTIST=X", "ALBUM=Mixes", "ALBUMARTIST=Various"],
+            ),
+            (
+                "Mix/02.flac",
+                &["TITLE=B", "ARTIST=Y", "ALBUM=Mixes", "ALBUMARTIST=Various"],
+            ),
+            ("Untagged Album/01 Song.flac", &[]),
+        ];
+        for (f, tags) in files {
+            let p = dir.join(f);
+            fs::create_dir_all(p.parent().unwrap()).unwrap();
+            fs::write(p, flac_file(10, tags)).unwrap();
+        }
+        fs::write(dir.join("Mix/cover.jpg"), b"x").unwrap();
+        let root = Root {
+            prefix: "lib/x",
+            dir: &dir,
+            artist_folders: false,
+            albums: true,
+        };
+        let folders = scan(&[root], "http://x", &PodcastRules::default()).unwrap();
+        let got: Vec<(&str, &str, usize)> = folders
+            .iter()
+            .map(|f| (f.title.as_str(), f.dir.as_str(), f.episodes.len()))
+            .collect();
+        assert_eq!(
+            got,
+            [
+                ("Band — Live", "Band/Live", 3),
+                ("Various — Mixes", "Mix", 2),
+                ("Untagged Album", "Untagged Album", 1),
+            ]
+        );
+        let live: Vec<&str> = folders[0]
+            .episodes
+            .iter()
+            .map(|e| e.title.as_str())
+            .collect();
+        assert_eq!(live, ["Intro", "Encore", "Last"]);
+        assert_eq!(folders[0].episodes[0].path, "lib/x/Band/Live/CD1/01.flac");
+        assert_eq!(folders[0].total_duration_secs, 30);
+        let l = folders[0].episodes[0].lossless.as_ref().unwrap();
+        assert_eq!(
+            (l.format.as_str(), l.sample_rate_hz, l.bits),
+            ("FLAC", 44_100, 16)
+        );
+        assert!(
+            folders
+                .iter()
+                .flat_map(|f| &f.episodes)
+                .all(|e| e.podcast.is_none())
+        );
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    /// The second scan reads nothing; a changed file is read again, a removed one leaves
+    /// the cache; the result is the same as without the cache.
+    #[test]
+    fn the_cache_reads_only_changes() {
+        use crate::lossless::tests::flac_file;
+        let dir = std::env::temp_dir().join(format!("podscan-cache-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&dir);
+        for (f, t) in [("A/B/1.flac", "TITLE=One"), ("A/B/2.flac", "TITLE=Two")] {
+            let p = dir.join(f);
+            fs::create_dir_all(p.parent().unwrap()).unwrap();
+            fs::write(p, flac_file(10, &[t, "ARTIST=A", "ALBUM=B"])).unwrap();
+        }
+        let root = || Root {
+            prefix: "lib/x",
+            dir: &dir,
+            artist_folders: false,
+            albums: true,
+        };
+        let rules = PodcastRules::default();
+        let run = |cache| scan_cached(&[root()], "http://x", &rules, cache).unwrap();
+        let (first, cache, read) = run(Cache::load(&dir.join("none"), "s"));
+        assert_eq!((read, cache.len()), (2, 2));
+        let file = dir.join("cache.json");
+        cache.save(&file).unwrap();
+        let (second, cache, read) = run(Cache::load(&file, "s"));
+        assert_eq!((read, cache.len()), (0, 2));
+        assert_eq!(
+            serde_json::to_string(&first).unwrap(),
+            serde_json::to_string(&second).unwrap()
+        );
+        assert_eq!(
+            Cache::load(&file, "other").len(),
+            0,
+            "another stamp: read all"
+        );
+        fs::write(dir.join("A/B/2.flac"), flac_file(20, &["TITLE=Two!"])).unwrap();
+        fs::remove_file(dir.join("A/B/1.flac")).unwrap();
+        let (third, cache, read) = run(cache);
+        assert_eq!((read, cache.len()), (1, 1));
+        assert_eq!(third[0].episodes[0].title, "Two!");
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn disc_folders() {
+        for (name, n) in [
+            ("CD1", 1),
+            ("cd 02", 2),
+            ("Disc 3", 3),
+            ("Disk-4", 4),
+            ("CD_10", 10),
+        ] {
+            assert_eq!(disc_number(name), Some(n), "{name}");
+        }
+        for name in ["CD", "Disco 1", "Live", "CD1 bonus", "1"] {
+            assert_eq!(disc_number(name), None, "{name}");
+        }
     }
 
     #[test]

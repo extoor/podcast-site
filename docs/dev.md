@@ -11,7 +11,9 @@ Kubernetes ([deploy.md](deploy.md)); the host only develops.
 
 - the Rust image (`mcr.microsoft.com/devcontainers/rust`), with the musl targets and
   `wasm32-unknown-unknown`, `cargo-audit` and `cargo-deny`;
-- Caddy from its official repository, with the log plugin added (`caddy add-package`);
+- Caddy from its official repository, for the phone-sized preview below (the site itself runs on
+  nginx; the log and rate-limit plugins are added with `caddy add-package` for the old
+  `caddy/Caddyfile`);
 - Chromium, Node.js, GPG (commits are signed through the forwarded agent), the GitHub CLI;
 - Docker of its own (docker-in-docker), for building the images with `docker buildx`.
 
@@ -140,10 +142,10 @@ Notes:
 
 ## The mounts in the container
 
-`.devcontainer/devcontainer.json` binds the three directories read-only with
-`bind-propagation=rslave`: a mount made on the host after the container started shows up
-in it too. The directories themselves must exist when the container starts (the step
-above makes them). After changing `devcontainer.json`, rebuild the container (Dev
+`.devcontainer/devcontainer.json` binds the host's whole `/media` read-only with
+`bind-propagation=rslave`: every library under it is seen, and a mount made on the host
+after the container started shows up in it too. `/media` must exist when the container
+starts (the step above makes it). After changing `devcontainer.json`, rebuild the container (Dev
 Containers: Rebuild Container); the work tree is not lost.
 
 ## Running the site
@@ -153,14 +155,56 @@ cargo build --release -p audiocore --target wasm32-unknown-unknown
 cargo run --release -p sitegen -- --scan --base-url http://<host>:8080 \
   --gopher-host <host> --engine target/wasm32-unknown-unknown/release/audiocore.wasm
 cargo run --release -p gopherd -- --listen 0.0.0.0:7070
-caddy run --config caddy/Caddyfile --adapter caddyfile
+docker run --rm --network host -u 65532:65532 --read-only --tmpfs /tmp \
+  -e SITE_ADDRESS=:8080 -e HEALTH_ADDRESS=127.0.0.1:8081 -e BUILD_DIR="$PWD/build" \
+  -v "$PWD/build:$PWD/build:ro" -v /media:/media:ro -v "$PWD/nginx:/etc/nginx/site:ro" \
+  nginx:alpine sh /etc/nginx/site/entrypoint.sh
 ```
+
+nginx (the `web-nginx` image's, `nginx/`) runs in Docker with the host's network (the dev
+container's own Docker), the build folder, the libraries and `nginx/` mounted read-only,
+as the image runs it: UID 65532, a read-only root. Its settings are in the environment
+(`nginx/entrypoint.sh` checks each): `SITE_ADDRESS`, `HEALTH_ADDRESS`, `BUILD_DIR`,
+`MEDIA_DIR`, `MODULES_DIR`, `AY_DIR`, `SOUNDFONTS_DIR`, `LIBRARIES_DIR`, `PAGES`,
+`APP_UPSTREAM`, `MEDIA_SOURCES`, `TRUSTED_PROXIES`, `RATE_LIMIT`, `RATE_LIMIT_SIGN_IN`,
+`LOG_PROBES`. Changed files of `nginx/` take a restart of the container.
 
 `sitegen --scan` scans all three libraries (`--media`, `--modules`, `--ay` move them) and
 builds the site into `build/`; `--engine` puts the player's WebAssembly engine on it
 (without it MP3 plays through `<audio>`, and modules not at all). Rebuild the engine
-whenever `audiocore` or the worklet changes. gopherd and Caddy take the same defaults
-(`/media/podcasts`, `/media/trackers`, `/media/ay`).
+whenever `audiocore` or the worklet changes. gopherd and nginx take the same defaults
+(`/media/podcasts`, `/media/trackers`, `/media/ay`). `--library <id>=<dir>` (repeatable,
+or lines `<id>=<dir>` in `$LIBRARIES`) adds a library of albums (FLAC, DSF, MP3): a folder
+with files is an album, `CD1`/`Disc 2` folders are its discs, a folder of folders is an
+artist; its files are at `/lib/<id>/…` and only in sections that name it (admin pages).
+siteapp's `--audius <app name>` (or `$AUDIUS_APP_NAME`) adds Audius as the library
+`audius`: its charts, genres, playlists and artists as folders at every scan, a search
+on its section's page, its tracks checked by the application (`/lib/audius/<id>.mp3`)
+and fetched by the browser from Audius's storage — run nginx with
+`MEDIA_SOURCES='https://*.r2.cloudflarestorage.com'`, or the pages' CSP stops the player.
+A scan reads only new and changed files (size and time of change): the rest comes from
+`build/scan-cache.json`; delete it to read everything again.
+
+The site as an application instead of the static pages: `cargo run --release -p siteapp -- --scan
+--base-url http://<host>:8080 --gopher-host <host> --engine <wasm>` takes sitegen's options
+plus `--listen` (default `127.0.0.1:8082`), `--health` (`127.0.0.1:8083`, `GET /health`)
+and `--rescan <hours>` (6; 0: only on start); `kill -HUP` rebuilds at once. It writes the
+pages into the build folder, as sitegen does; nginx hands it the pages, sign-in and the
+admin pages with `-e PAGES=app` (`APP_UPSTREAM`, default `127.0.0.1:8082`). What the
+application lets through goes by `X-Accel-Redirect` to an internal path (`/_site/…`,
+`/_lib/…`, `/_error/<code>`), which nginx maps to its files and error pages.
+
+`caddy/Caddyfile` is the same site on Caddy as it was on 07.12.2026: no longer kept in line
+with nginx or built into an image. Going back to it means bringing it in line with
+`nginx/` first.
+
+Sign-in in development: give it `--public-url http://localhost:8080` (Google accepts plain
+HTTP only for `localhost`: open the site through a port forward, not by the host's name)
+and `GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET`, `SITE_ADMINS` in the environment, with
+`http://localhost:8080/auth/google/callback` among the OAuth client's redirect URIs; the
+database is `build/siteapp.db` (`--db` moves it; copies beside it before a schema change
+and daily). `/admin` is the admin page; the limits on the added libraries' files are set there
+(`--limit-files`, `--limit-gb`: the defaults).
 
 ### The phone-sized preview
 
@@ -200,6 +244,14 @@ allows git sources of this account only):
 | xmrs | codeberg.org/sbechet/xmrs | github.com/extoor/xmrs | `main` |
 | xmrsplayer | codeberg.org/sbechet/xmrsplayer | github.com/extoor/xmrsplayer | `podcast-site` |
 | claxon (FLAC) | github.com/ruuda/claxon (a GitHub fork) | github.com/extoor/claxon | `master` (the tag `v0.4.3`) |
+| ymfm (OPL) | github.com/aaronsgiles/ymfm (a GitHub fork) | github.com/extoor/ymfm | ported from `81aec25` |
+| rustysynth (MIDI) | github.com/sinshu/rustysynth (a GitHub fork) | github.com/extoor/rustysynth | `main` (`8aa60af`, 1.3.8) |
+| lewton (Ogg Vorbis) | github.com/RustAudio/lewton (a GitHub fork) | github.com/extoor/lewton | the tag `0.10.2` (`9e377e1`) |
+
+ymfm is C++: not a dependency but ported to Rust in `audiocore/src/fm/` (its notice in
+`mod.rs`); the copy keeps the source the port follows. A newer ymfm is brought in by
+hand, the change between the two commits, then the bit-for-bit test
+(`AUDIOCORE_VGM_REF`, audiocore's README).
 
 xmrs and xmrsplayer live on Codeberg, which GitHub can't fork from: their copies are
 plain repositories holding the upstream history. `podcast-site` in xmrsplayer is its
@@ -218,7 +270,7 @@ git switch podcast-site && git rebase upstream/main && git push --force-with-lea
 git rev-parse HEAD
 ```
 
-For nanomp3 and claxon, `gh repo sync extoor/<name>` does the same. A new library of the
+For nanomp3, claxon, rustysynth and lewton, `gh repo sync extoor/<name>` does the same. A new library of the
 engine is copied the same way first, and used from the copy, never straight from crates.io. Then put the new commit into
 `rev` in the root `Cargo.toml`, run `cargo update -p xmrsplayer` (`-p nanomp3`,
 `-p xmrs`), and check as for any update: tests, `cargo deny check`, `cargo audit`, the

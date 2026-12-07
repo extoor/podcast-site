@@ -55,6 +55,15 @@ jobs:
           rustup target add wasm32-unknown-unknown
           cargo clippy --locked -p audiocore --target wasm32-unknown-unknown -- -D warnings
           cargo build --locked --release -p audiocore --target wasm32-unknown-unknown
+      # a build with some formats only (Cargo features): none, each alone, a few together
+      - name: audiocore with some formats
+        run: |
+          for f in "" mp3 flac wav dsd ogg aac modules ay vgm tfc saa midi mp3,aac ay,saa,tfc; do
+            echo "::group::features: ${f:-none}"
+            cargo clippy --locked -p audiocore --target wasm32-unknown-unknown --no-default-features ${f:+--features $f} -- -D warnings
+            cargo clippy --locked -p audiocore --all-targets --no-default-features ${f:+--features $f} -- -D warnings
+            echo "::endgroup::"
+          done
 
   supply-chain:
     name: cargo audit, cargo deny
@@ -68,7 +77,7 @@ jobs:
       - run: cargo deny check
 
   web:
-    name: inlined scripts, Caddyfile
+    name: inlined scripts, nginx
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v7
@@ -120,12 +129,16 @@ jobs:
             # sitegen inlines them into <script>: a closing tag would end the script early
             if grep -qi '</script' "$f"; then echo "$f: closing script tag" >&2; exit 1; fi
           done
-      # the same Caddy as in the web image: the newest 2.x with the log plugin
-      - name: Caddyfile is valid (newest Caddy)
+      # the same nginx as in the web-nginx image (the newest mainline): its configuration as
+      # nginx/entrypoint.sh writes it, with static pages and with the site application
+      - name: nginx configuration is valid (newest nginx)
         run: |
-          docker buildx build --pull -f docker/Dockerfile --target caddy -t caddy-check --load .
-          docker run --rm -v "$PWD/caddy:/etc/caddy:ro" caddy-check \
-            /out/caddy validate --config /etc/caddy/Caddyfile --adapter caddyfile
+          docker pull -q docker.io/library/nginx:alpine
+          for pages in static app; do
+            docker run --rm -e PAGES=$pages -e MEDIA_SOURCES='https://*.example.org' \
+              -v "$PWD/nginx:/etc/nginx/site:ro" docker.io/library/nginx:alpine \
+              sh /etc/nginx/site/entrypoint.sh -t
+          done
 
   secrets:
     name: no secrets in git
@@ -151,7 +164,12 @@ jobs:
           docker run --rm -v "$PWD/deploy:/deploy:ro" --entrypoint sh alpine/helm:3.22.1 -c '
             set -e
             helm lint --strict /deploy/helm/podcast-site -f /deploy/helm/podcast-site/ci/test-values.yaml >&2
+            helm lint --strict /deploy/helm/podcast-site -f /deploy/helm/podcast-site/ci/test-values.yaml -f /deploy/helm/podcast-site/ci/libraries-values.yaml --set app.enabled=true --set app.auth.enabled=true --set app.auth.admins[0]=admin@example.org >&2
             helm template ps /deploy/helm/podcast-site -n podcasts -f /deploy/helm/podcast-site/ci/test-values.yaml
+            echo ---
+            # the site application in place of the generator, with sign-in (app.enabled,
+            # app.auth.enabled) and an added album library (libraries)
+            helm template ps /deploy/helm/podcast-site -n podcasts -f /deploy/helm/podcast-site/ci/test-values.yaml -f /deploy/helm/podcast-site/ci/libraries-values.yaml --set app.enabled=true --set app.auth.enabled=true --set app.auth.admins[0]=admin@example.org
           ' > rendered.yaml
           docker run --rm -v "$PWD:/w:ro" ghcr.io/yannh/kubeconform:v0.8.0 -strict -summary \
             -schema-location default \

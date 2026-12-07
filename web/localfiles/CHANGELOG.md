@@ -5,6 +5,55 @@ Versions follow [Semantic Versioning](https://semver.org/). The version lives in
 place, `VERSION` in `localfiles.js`; CI checks that every change to the file raises it
 and that this file starts with it.
 
+## 0.7.0
+
+- AAC (`.aac`, `.m4a`, `.m4b`, `.mp4`): in the list, played by the engine. ADTS: the
+  profile, rate and channels from the first frame's header, the bitrate from the first 64
+  frames, the length from it, the tags from an ID3v2 tag before the frames. MP4: the
+  `moov` box wherever it is (only box headers are read before it): the length from
+  `mvhd`, the rate and channels from the sample entry, the title, artist, album and year
+  from iTunes' `ilst`.
+- A file's link gets `data-duration` (seconds) once its length is read: the player knows
+  from it how many bytes a few seconds of it are before the first byte comes.
+
+## 0.6.0
+
+- Ogg Vorbis (`.ogg`, `.oga`): in the list, played by the engine; the format and bitrate
+  from the identification header, the title and artist from the Vorbis comment, the
+  length from the last page's granule position (the head and the last 64 KB are read).
+
+## 0.5.0
+
+- DSD (`.dsf`, `.dff`): in the list, played by the engine; the format, length and bitrate
+  from the head, the title and artist from the tags after the samples (DSF: ID3v2,
+  DSDIFF: DIIN or an ID3 chunk); the samples are not read.
+
+## 0.4.0
+
+- E-Tracker music of the SAM Coupé (`.saa`): in the list, played by the engine; the length
+  from the engine.
+- TurboFM music (`.tfc`): in the list, played by the engine; the name and the author from
+  its header, the length from the engine.
+- PT1, STP, ST3, SQT and ASC files are listed (the list of playable files had only the
+  older formats: such files did not show).
+- ASC Sound Master (`.asc`): in the list, played by the engine; the name and the author
+  of a KSA compilation from its header, the length from the engine.
+- SQ-Tracker (`.sqt`, TurboSound too): in the list, played by the engine; the length
+  from the engine.
+- Pro Tracker 1 (`.pt1`): in the list, played by the engine; the name from its header,
+  the length from the engine.
+- Sound Tracker 3 (`.st3`): in the list, played by the engine; the name of a KSA
+  compilation from its header, the length from the engine.
+- Sound Tracker Pro (`.stp`): in the list, played by the engine; the name of a KSA
+  compilation from its header, the length from the engine.
+- WAV (`.wav`): in the list, played by the engine; its format, rate, bits, channels and
+  length from the `fmt ` and `data` chunks (the samples not read), its tags from LIST
+  INFO or an `id3 ` chunk.
+- VGM (`.vgm`, `.vgz`): in the list, played by the engine; its length and chips from the
+  header, its tags from GD3 (a `.vgz` unpacked in the worker).
+- MIDI (`.mid`, `.midi`, `.kar`): in the list (played when the page gives SoundFonts);
+  title and copyright from the first tracks, the length from the engine.
+
 ## 0.3.0
 
 - A row's columns (date, length, bitrate or format, size) each a span of its own

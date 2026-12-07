@@ -1,0 +1,84 @@
+{{- if .Values.soundfonts.enabled }}
+{{- include "ps.soundfontList" . }}
+# SoundFonts for MIDI: their own volume, filled by the Job below, read by web.
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata:
+  name: {{ include "ps.fullname" . }}-soundfonts
+  labels:
+    {{- include "ps.labels" . | nindent 4 }}
+spec:
+  accessModes: [{{ .Values.soundfonts.accessMode }}]
+  storageClassName: {{ .Values.soundfonts.storageClass | quote }}
+  resources:
+    requests:
+      storage: {{ .Values.soundfonts.size }}
+---
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: {{ include "ps.fullname" . }}-soundfonts
+  labels:
+    {{- include "ps.labels" . | nindent 4 }}
+data:
+  # one file a line: name, sha256, URL
+  list: |
+    {{- range .Values.soundfonts.list }}
+    {{ .file }} {{ .sha256 | lower }} {{ .url }}
+    {{- end }}
+  sync.sh: |
+    {{- .Files.Get "files/soundfonts-sync.sh" | nindent 4 }}
+---
+# After install and upgrade: download what is missing or changed. A Sync hook in ArgoCD
+# (like generator-init: PostSync would wait for web, which does not need the files to be
+# healthy, but there is no reason to wait either).
+apiVersion: batch/v1
+kind: Job
+metadata:
+  name: {{ include "ps.fullname" . }}-soundfonts
+  labels:
+    {{- include "ps.labels" . | nindent 4 }}
+    app.kubernetes.io/component: soundfonts
+  annotations:
+    helm.sh/hook: post-install,post-upgrade
+    helm.sh/hook-delete-policy: before-hook-creation,hook-succeeded
+    argocd.argoproj.io/hook: Sync
+    argocd.argoproj.io/hook-delete-policy: BeforeHookCreation,HookSucceeded
+spec:
+  backoffLimit: 3
+  activeDeadlineSeconds: 1800
+  {{- with .Values.soundfonts.ttlSecondsAfterFinished }}
+  ttlSecondsAfterFinished: {{ . }}
+  {{- end }}
+  template:
+    metadata:
+      labels:
+        {{- include "ps.selector" (list . "soundfonts") | nindent 8 }}
+    spec:
+      {{- include "ps.podSpec" . | nindent 6 }}
+      restartPolicy: OnFailure
+      containers:
+        # the web image (Caddy's or nginx's, both on Alpine): busybox sh, wget (HTTPS) and
+        # sha256sum, nothing else needed
+        - name: sync
+          image: {{ include "ps.webImage" . }}
+          imagePullPolicy: {{ .Values.image.pullPolicy }}
+          command: [/bin/sh, /etc/soundfonts/sync.sh, /etc/soundfonts/list, /soundfonts]
+          securityContext:
+            {{- toYaml .Values.containerSecurityContext | nindent 12 }}
+          resources:
+            {{- toYaml .Values.soundfonts.resources | nindent 12 }}
+          volumeMounts:
+            - name: soundfonts
+              mountPath: /soundfonts
+            - name: config
+              mountPath: /etc/soundfonts
+              readOnly: true
+      volumes:
+        - name: soundfonts
+          persistentVolumeClaim:
+            claimName: {{ include "ps.fullname" . }}-soundfonts
+        - name: config
+          configMap:
+            name: {{ include "ps.fullname" . }}-soundfonts
+{{- end }}

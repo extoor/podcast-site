@@ -20,11 +20,9 @@
   ],
 
   "mounts": [
-    "source=/media/podcasts,target=/media/podcasts,type=bind,readonly,bind-propagation=rslave",
-    // tracker modules: a second rclone mount on the host (the host directory must exist)
-    "source=/media/trackers,target=/media/trackers,type=bind,readonly,bind-propagation=rslave",
-    // ZX Spectrum (AY) music: a third rclone mount on the host (the directory must exist)
-    "source=/media/ay,target=/media/ay,type=bind,readonly,bind-propagation=rslave",
+    // the audio libraries: rclone mounts on the host under /media (podcasts, trackers, ay,
+    // see docs/dev.md), read-only; rslave: a mount made or remade later shows up here too
+    "source=/media,target=/media,type=bind,readonly,bind-propagation=rslave",
     "source=podcast-site-claude,target=/home/vscode/.claude,type=volume",
     "source=podcast-site-cargo,target=/usr/local/cargo/registry,type=volume",
     // gh login (the token) survives a rebuild; it never goes into the repository

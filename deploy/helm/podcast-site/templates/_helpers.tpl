@@ -50,6 +50,17 @@ app.kubernetes.io/component: {{ index . 1 }}
 {{- printf "%s/%s:%s" $.Values.image.registry $name $tag -}}
 {{- end -}}
 
+{{/* The web server's image: web (Caddy) or web-nginx (nginx), by web.server. */}}
+{{- define "ps.webImage" -}}
+{{- if eq .Values.web.server "caddy" -}}
+{{- include "ps.image" (list . "web") -}}
+{{- else if eq .Values.web.server "nginx" -}}
+{{- include "ps.image" (list . "web-nginx") -}}
+{{- else -}}
+{{- fail (printf "web.server: caddy или nginx, а не %q" .Values.web.server) -}}
+{{- end -}}
+{{- end -}}
+
 {{/* The claim of an audio library: (list $ "media"|"modules"|"ay" values). */}}
 {{- define "ps.libraryClaim" -}}
 {{- $ := index . 0 }}{{ $name := index . 1 }}{{ $v := index . 2 -}}
@@ -145,6 +156,31 @@ spec:
 {{- end }}
 {{- end -}}
 
+{{/*
+The added album libraries (values.libraries), checked and with media's defaults: a JSON
+list of {id, name, values}; name is the volume's ("lib-<id>").
+*/}}
+{{- define "ps.libraries" -}}
+{{- $out := list }}{{ $seen := dict }}
+{{- if and .Values.libraries (not .Values.app.enabled) }}
+{{- fail "values.libraries needs app.enabled: their files are served through the application only" }}
+{{- end }}
+{{- range $i, $l := .Values.libraries }}
+{{- $id := toString (required (printf "values.libraries[%d].id is required" $i) $l.id) }}
+{{- if not (regexMatch "^[a-z0-9-]{1,32}$" $id) }}
+{{- fail (printf "values.libraries[%d].id %q: lowercase letters, digits and \"-\", up to 32" $i $id) }}
+{{- end }}
+{{- if or (has $id (list "media" "modules" "ay")) (hasKey $seen $id) }}
+{{- fail (printf "values.libraries[%d].id %q: taken" $i $id) }}
+{{- end }}
+{{- $_ := set $seen $id true }}
+{{- $csi := mergeOverwrite (dict "driver" $.Values.media.csi.driver "volumeHandle" (printf "%s-lib-%s" (include "ps.fullname" $) $id) "mountOptions" list "nodePublishSecretRef" dict) (deepCopy ($l.csi | default dict)) }}
+{{- $v := dict "type" ($l.type | default "csi") "size" ($l.size | default $.Values.media.size) "csi" $csi "existingClaim" ($l.existingClaim | default "") }}
+{{- $out = append $out (dict "id" $id "name" (printf "lib-%s" $id) "values" $v) }}
+{{- end }}
+{{- toJson $out }}
+{{- end -}}
+
 {{/* Pod-level settings shared by all pods. */}}
 {{- define "ps.podSpec" -}}
 automountServiceAccountToken: false
@@ -185,7 +221,8 @@ affinity:
 {{- end -}}
 
 {{/* The data volumes: the site (read-only unless "rw" is given), the audio library
-and, when enabled, the module and ZX (AY) libraries. */}}
+and, when enabled, the module and ZX (AY) libraries; with "libs" (ps.volumes: the second
+item, ps.mounts: the third) the added album libraries too, at /libraries/<id>. */}}
 {{- define "ps.volumes" -}}
 {{- $ := index . 0 -}}
 - name: site
@@ -207,6 +244,14 @@ and, when enabled, the module and ZX (AY) libraries. */}}
     claimName: {{ include "ps.libraryClaim" (list $ "ay" $.Values.ay) }}
     readOnly: true
 {{- end }}
+{{- if and (gt (len .) 1) (eq (index . 1) "libs") }}
+{{- range fromJsonArray (include "ps.libraries" $) }}
+- name: {{ .name }}
+  persistentVolumeClaim:
+    claimName: {{ include "ps.libraryClaim" (list $ .name .values) }}
+    readOnly: true
+{{- end }}
+{{- end }}
 {{- end -}}
 
 {{- define "ps.mounts" -}}
@@ -226,6 +271,48 @@ and, when enabled, the module and ZX (AY) libraries. */}}
   mountPath: /ay
   readOnly: true
 {{- end }}
+{{- if and (gt (len .) 2) (eq (index . 2) "libs") }}
+{{- range fromJsonArray (include "ps.libraries" (index . 0)) }}
+- name: {{ .name }}
+  mountPath: /libraries/{{ .id }}
+  readOnly: true
+{{- end }}
+{{- end }}
+{{- end -}}
+
+{{/* The build's environment: the generator and the site application share it. */}}
+{{- define "ps.buildEnv" -}}
+- name: PODCAST_BASE_URL
+  value: {{ printf "https://%s" (include "ps.domain" .) | quote }}
+- name: GOPHER_HOST
+  value: {{ include "ps.gopherHost" . | quote }}
+- name: GOPHER_PORT
+  value: {{ .Values.gopher.port | quote }}
+{{- if .Values.soundfonts.enabled }}
+# the player's SoundFont list (served by web from its own volume)
+- name: SOUNDFONTS
+  value: |
+    {{- range .Values.soundfonts.list }}
+    {{ .file }}={{ .title }}
+    {{- end }}
+{{- end }}
+{{- end -}}
+
+{{/* The build's volumes beyond the data ones: podcasts.toml from the values. */}}
+{{- define "ps.rulesMount" -}}
+{{- if .Values.generator.rules -}}
+- name: rules
+  mountPath: /etc/podcast-site
+  readOnly: true
+{{- end }}
+{{- end -}}
+
+{{- define "ps.rulesVolume" -}}
+{{- if .Values.generator.rules -}}
+- name: rules
+  configMap:
+    name: {{ include "ps.fullname" . }}-rules
+{{- end }}
 {{- end -}}
 
 {{/* The generator pod: a CronJob and the install-time Job share it. */}}
@@ -237,30 +324,17 @@ containers:
     image: {{ include "ps.image" (list . "generator") }}
     imagePullPolicy: {{ .Values.image.pullPolicy }}
     env:
-      - name: PODCAST_BASE_URL
-        value: {{ printf "https://%s" (include "ps.domain" .) | quote }}
-      - name: GOPHER_HOST
-        value: {{ include "ps.gopherHost" . | quote }}
-      - name: GOPHER_PORT
-        value: {{ .Values.gopher.port | quote }}
+      {{- include "ps.buildEnv" . | nindent 6 }}
     securityContext:
       {{- toYaml .Values.containerSecurityContext | nindent 6 }}
     resources:
       {{- toYaml .Values.generator.resources | nindent 6 }}
     volumeMounts:
       {{- include "ps.mounts" (list . "rw") | nindent 6 }}
-      {{- if .Values.generator.rules }}
-      - name: rules
-        mountPath: /etc/podcast-site
-        readOnly: true
-      {{- end }}
+      {{- include "ps.rulesMount" . | nindent 6 }}
 volumes:
   {{- include "ps.volumes" (list .) | nindent 2 }}
-  {{- if .Values.generator.rules }}
-  - name: rules
-    configMap:
-      name: {{ include "ps.fullname" . }}-rules
-  {{- end }}
+  {{- include "ps.rulesVolume" . | nindent 2 }}
 {{- end -}}
 
 {{/*
@@ -270,4 +344,85 @@ the long-running pods roll when it changes, with Helm and ArgoCD alike.
 */}}
 {{- define "ps.storageChecksum" -}}
 checksum/storage: {{ include (print .Template.BasePath "/storage.yaml") . | sha256sum }}
+{{- end }}
+
+{{/* Checks soundfonts.list (renders nothing): every entry becomes a file name on the
+volume, a line of the download script's list and an entry in the pages. */}}
+{{- define "ps.soundfontList" -}}
+{{- if not .Values.soundfonts.list }}
+{{- fail "values.soundfonts.list is empty: list the SoundFonts or set soundfonts.enabled=false" }}
+{{- end }}
+{{- $seen := dict }}
+{{- range $i, $f := .Values.soundfonts.list }}
+{{- $at := printf "values.soundfonts.list[%d]" $i }}
+{{- if not (regexMatch "^[A-Za-z0-9_-][A-Za-z0-9._-]{0,95}\\.sf2$" (toString $f.file)) }}
+{{- fail (printf "%s.file: %q, expected a plain file name ending in .sf2" $at (toString $f.file)) }}
+{{- end }}
+{{- if hasKey $seen $f.file }}
+{{- fail (printf "%s.file: %q is listed twice" $at $f.file) }}
+{{- end }}
+{{- $_ := set $seen $f.file true }}
+{{- if not (regexMatch "^[0-9a-fA-F]{64}$" (toString $f.sha256)) }}
+{{- fail (printf "%s.sha256: expected 64 hex digits" $at) }}
+{{- end }}
+{{- if not (regexMatch "^https://[^\\s]+$" (toString $f.url)) }}
+{{- fail (printf "%s.url: HTTPS only, without spaces" $at) }}
+{{- end }}
+{{- $t := toString $f.title }}
+{{- if or (not $t) (gt (len $t) 60) (regexMatch "[\\x00-\\x1f\\x7f]" $t) }}
+{{- fail (printf "%s.title: required, one line" $at) }}
+{{- end }}
+{{- end }}
+{{- end -}}
+
+{{/* An egress rule: DNS to the cluster's DNS pods (networkPolicy.dns). */}}
+{{- define "ps.dnsEgress" -}}
+- to:
+    - namespaceSelector:
+        matchLabels:
+          kubernetes.io/metadata.name: {{ .Values.networkPolicy.dns.namespace }}
+      podSelector:
+        matchLabels:
+          {{- toYaml .Values.networkPolicy.dns.podLabels | nindent 10 }}
+  ports:
+    - port: 53
+      protocol: UDP
+    - port: 53
+      protocol: TCP
+{{- end -}}
+
+{{/* An egress rule: HTTPS to public addresses only (never the cluster or local networks). */}}
+{{- define "ps.publicHttpsEgress" -}}
+- to:
+    - ipBlock:
+        cidr: 0.0.0.0/0
+        except:
+          - 0.0.0.0/8
+          - 10.0.0.0/8
+          - 100.64.0.0/10
+          - 127.0.0.0/8
+          - 169.254.0.0/16
+          - 172.16.0.0/12
+          - 192.168.0.0/16
+          - 224.0.0.0/4
+          - 240.0.0.0/4
+  ports:
+    - port: 443
+      protocol: TCP
+{{- end -}}
+
+{{/*
+The administrators (app.auth.admins), comma-separated: at least one, each an e-mail.
+*/}}
+{{- define "ps.admins" -}}
+{{- $admins := .Values.app.auth.admins | default list -}}
+{{- if not $admins -}}
+{{- fail "app.auth.admins: укажите хотя бы один e-mail администратора (иначе админки нет ни у кого)" -}}
+{{- end -}}
+{{- range $a := $admins -}}
+{{- if not (regexMatch "^[^@,\\s]+@[^@,\\s]+\\.[^@,\\s]+$" (toString $a)) -}}
+{{- fail (printf "app.auth.admins: не e-mail: %q" (toString $a)) -}}
+{{- end -}}
+{{- end -}}
+{{- $admins | join "," | lower -}}
 {{- end }}

@@ -1,7 +1,10 @@
 # Container images (docker/Dockerfile), linux/amd64 + linux/arm64, in GHCR:
-#   ghcr.io/<owner>/<repo>/{generator,gopherd,web}
+#   ghcr.io/<owner>/<repo>/{generator,gopherd,web-nginx}
+# The web server is nginx (web-nginx). The Caddy image (docker/Dockerfile's target web,
+# caddy/Caddyfile) is no longer built since 07.12.2026: its config stays in the repository,
+# unmaintained; going back means bringing caddy/ in line with nginx/ and adding web below.
 # Pushed from main and from version tags; pull requests only build them. A weekly run
-# rebuilds everything so the images pick up the newest Caddy and base image fixes.
+# rebuilds everything so the images pick up the newest nginx and base image fixes.
 # A push to main rebuilds only when something that goes into the images changed (the
 # list below, without Markdown): new images make the generator take them and change the
 # site's version, so docs, the chart and deploy/ must not. Pull requests always build:
@@ -18,11 +21,12 @@ on:
       - Cargo.lock
       - podscan/**
       - sitegen/**
+      - siteapp/**
       - gopherd/**
       - audiocore/**
       - web/**
       - podcasts.toml
-      - caddy/**
+      - nginx/**
       - docker/**
       - .github/workflows/images.yml
       - '!**/*.md'
@@ -44,7 +48,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        target: [generator, gopherd, web]
+        target: [generator, gopherd, web-nginx]
     steps:
       - uses: actions/checkout@v7
         with:
@@ -55,9 +59,9 @@ jobs:
       - name: Site version
         id: rev
         run: |
-          echo "commit=$(git log -1 --format=%H -- Cargo.toml Cargo.lock podscan sitegen gopherd audiocore web \
-            podcasts.toml caddy docker .github/workflows/images.yml ':(glob,exclude)**/*.md')" >> "$GITHUB_OUTPUT"
-      - uses: docker/setup-buildx-action@v3
+          echo "commit=$(git log -1 --format=%H -- Cargo.toml Cargo.lock podscan sitegen siteapp gopherd audiocore web \
+            podcasts.toml nginx docker .github/workflows/images.yml ':(glob,exclude)**/*.md')" >> "$GITHUB_OUTPUT"
+      - uses: docker/setup-buildx-action@v4
       - name: Log in to GHCR
         if: github.event_name != 'pull_request'
         uses: docker/login-action@v4
@@ -85,7 +89,7 @@ jobs:
           target: ${{ matrix.target }}
           build-args: GIT_COMMIT=${{ steps.rev.outputs.commit }}
           platforms: linux/amd64,linux/arm64
-          pull: true             # always the newest caddy:2-alpine and base images
+          pull: true             # always the newest nginx:alpine and base images
           push: ${{ github.event_name != 'pull_request' }}
           tags: ${{ steps.meta.outputs.tags }}
           labels: ${{ steps.meta.outputs.labels }}

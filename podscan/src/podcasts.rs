@@ -287,17 +287,20 @@ mod tests {
             duration_secs: None,
             audio: None,
             module: None,
+            lossless: None,
             date: None,
             size: 0,
             path: path.into(),
             url: String::new(),
             tagged: false,
+            cover: None,
         }
     }
 
     #[test]
     fn group_merges_spellings() {
         let mut folders = vec![Folder {
+            group: None,
             slug: "p".into(),
             title: "P".into(),
             dir: "P".into(),

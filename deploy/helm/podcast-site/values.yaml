@@ -18,17 +18,27 @@ image:
     generator: ""
     gopherd: ""
     web: ""
+    web-nginx: ""
   pullPolicy: Always
 imagePullSecrets: []
 
-# --- web: Caddy, behind Traefik --------------------------------------------------------
+# --- web: nginx, behind Traefik ----------------------------------------------
 web:
+  # The web server: nginx (image web-nginx, nginx/). caddy (image web, caddy/Caddyfile)
+  # is still accepted but no longer built or kept in line with nginx since 07.12.2026: its
+  # image is the last one pushed, and the site may need what it lacks.
+  server: nginx
   replicas: 1
-  # Proxies whose X-Real-IP / X-Forwarded-For Caddy believes (the access log gets the
-  # visitor's address as client_ip): CIDRs or private_ranges; e.g. the pod CIDR of Traefik.
+  # Proxies whose X-Real-IP the web server believes (the access log and the limits get
+  # the visitor's address): CIDRs or private_ranges; e.g. the pod CIDR of Traefik.
   trustedProxies: [private_ranges]
   # Log the Kubernetes probes (GET /health on the internal port 8081, every 10 s)
   logProbes: false
+  # Requests a minute from one visitor (their address), past them 429: everything, and the
+  # sign-in (Google, passkey). A guard against one client, not against a flood.
+  rateLimit:
+    perMinute: 600
+    signInPerMinute: 20
   resources:
     requests: { cpu: 20m, memory: 32Mi }
     limits: { memory: 128Mi }
@@ -97,8 +107,66 @@ generator:
     requests: { cpu: 50m, memory: 64Mi }
     limits: { memory: 256Mi }
 
+# --- app: the site as an application ---------------------------------------------------
+# The first step to the dynamic site: siteapp (in the generator image) builds the site
+# in a Deployment instead of the generator CronJob and serves the pages from memory;
+# web hands it the page requests and serves everything else as before. The pages are the
+# same; generator.rules applies to it too.
+app:
+  enabled: false
+  # rebuild (rescan the libraries) every this many hours; 0: only on start
+  rescanHours: 6
+  # Sign-in with Google and the admin pages (/admin). The OAuth client (Google Cloud
+  # Console, type "Web application", redirect URI https://<domain>/auth/google/callback)
+  # lives in a Secret made outside the chart, never in git:
+  #   kubectl -n <ns> create secret generic podcast-site-auth \
+  #     --from-literal=GOOGLE_CLIENT_ID=<id> --from-literal=GOOGLE_CLIENT_SECRET=<secret>
+  # The application then reaches Google over HTTPS (networkPolicy: 443 to public
+  # addresses); its database (users, sessions, sections, limits, the logs) is on the
+  # data volume below.
+  auth:
+    enabled: false
+    secretName: podcast-site-auth
+    # The administrators: Google e-mails (case ignored). Signing in never makes anyone an
+    # administrator, the first one included; with sign-in on, the chart refuses to render
+    # without at least one. Real addresses go in your own values (deploy/local), not here.
+    admins: []
+  # Audius (audius.co, an open music platform) as one more library, "audius": its charts,
+  # a chart a genre, the week's trending playlists and the charts' first artists become
+  # folders at every scan; its section's page has a search of Audius's tracks. The
+  # application checks every track's request (the section's access, the limits, the log)
+  # and sends the browser on to Audius's storage: the visitors fetch the media themselves
+  # (not all of them from this server's one address); storage not in mediaSources: the
+  # application streams the track on. The first scan makes its section, closed
+  # (/audius/: tick the users in the admin pages). appName: the name Audius's API is told
+  # (letters, digits, "-", "_", "."); empty: off. The application then reaches Audius
+  # over HTTPS (networkPolicy: 443 to public addresses).
+  audius:
+    appName: ""
+    # Where the pages' player may fetch Audius's media from (CSP connect-src and
+    # media-src, web's MEDIA_SOURCES), with appName set: the storage the application
+    # redirects to (siteapp's DIRECT).
+    mediaSources:
+      - "https://*.r2.cloudflarestorage.com"
+  # The application's database (SQLite, /data/siteapp.db) on a volume of its own: the
+  # site volume holds what a scan rebuilds, this one what nothing rebuilds. keep: the
+  # volume outlives the release (helm uninstall, an Argo CD application deleted or
+  # pruned leave it; delete it by hand). Before a schema change and once a day the
+  # application copies the database beside it (siteapp.db.v<N>.bak, siteapp.db.daily.bak).
+  # A database of the site volume's (/site/siteapp.db, before this volume) is copied over
+  # on the first start.
+  # storageClass: empty takes site.storageClass (all pods of the release live on one node:
+  # with a replicated class there, the database volume must move with them)
+  data:
+    storageClass: ""
+    size: 1Gi
+    keep: true
+  resources:
+    requests: { cpu: 20m, memory: 64Mi }
+    limits: { memory: 256Mi }
+
 # --- storage ---------------------------------------------------------------------------
-# The built site: written by the generator, read by gopherd and Caddy. ReadWriteOnce is
+# The built site: written by the generator, read by gopherd and the web server. ReadWriteOnce is
 # "one node": the chart keeps all pods of the release on one node (podAffinity). With a
 # node-local class (openebs-hostpath) that node is fixed, and the site is down while it
 # is; with a replicated class (Mayastor, e.g. mayastor-thin-r3, or Ceph RBD) the pods
@@ -121,7 +189,9 @@ media:
     driver: rclone.csi.veloxpack.io
     volumeHandle: podcast-site-media
     # the remote (a section of configData) and the path in it: both required, set them in
-    # your own values (e.g. remote: <remote>, remotePath: <path/to/podcasts>)
+    # your own values (e.g. remote: <remote>, remotePath: <path/to/podcasts>); any other
+    # attribute goes to the driver as it is (e.g. mount_type: mount2). A PV's attributes
+    # can't change: a change needs the PVC and the PV deleted and made again
     volumeAttributes:
       remote: ""
       remotePath: ""
@@ -171,6 +241,54 @@ ay:
     nodePublishSecretRef: {}
   existingClaim: ""
 
+# Added album libraries (siteapp --library): a folder of files is an album, a folder of
+# folders an artist. Each is a volume of its own, read-only at /libraries/<id> in the
+# application and in web (not in gopherd); its files are served at /lib/<id>/... through
+# the application only, which checks who may have them: app.enabled is required. Each
+# entry: id (lowercase letters, digits, "-"; not media, modules or ay) and the keys of
+# media (type, size, csi, existingClaim; the driver and the size as there by default).
+# Without its own csi.nodePublishSecretRef a library uses media's Secret. Real remotes,
+# paths and Secret names go in your own values, e.g.:
+#   libraries:
+#     - id: albums
+#       csi:
+#         volumeHandle: podcast-site-lib-albums
+#         volumeAttributes: { remote: <remote>, remotePath: <path/to/albums> }
+#         nodePublishSecretRef: { name: <secret with configData> }
+libraries: []
+
+# SoundFonts for the player's MIDI, on a volume of their own: a Job (after install and
+# upgrade) downloads the files of the list, checks their sha256 and keeps them until the
+# list changes (a file already there with the right sum is not downloaded again; files
+# no longer listed are removed). web serves them under /soundfonts/ (Range: the player
+# fetches only the parts a song needs); the generator puts the list in the pages, the
+# first entry is the default. The files are assets of a release of this repository:
+# GeneralUser GS (its own licence: use in software allowed, keep your own copy rather
+# than linking to the author's) and FluidR3_GM (MIT); their licences are assets too.
+soundfonts:
+  enabled: true
+  # the same kind as site.storageClass: the pods of the release stay on one node together,
+  # and a node-local volume would pin web to its node where the site's replicated volume
+  # lets the group move (with a replicated site class set a replicated one here too)
+  storageClass: openebs-hostpath
+  size: 512Mi
+  accessMode: ReadWriteOnce
+  # file: the name under /soundfonts/ (letters, digits, ._- and .sf2); title: shown in
+  # the player; url: HTTPS only; sha256: of the file
+  list:
+    - file: GeneralUser-GS.sf2
+      title: GeneralUser GS 2.0
+      url: https://github.com/extoor/podcast-site/releases/download/soundfonts-1/GeneralUser-GS.sf2
+      sha256: 9575028c7a1f589f5770fccc8cff2734566af40cd26ed836944e9a5152688cfe
+    - file: FluidR3_GM.sf2
+      title: FluidR3 GM 3.1
+      url: https://github.com/extoor/podcast-site/releases/download/soundfonts-1/FluidR3_GM.sf2
+      sha256: 74594e8f4250680adf590507a306655a299935343583256f3b722c48a1bc1cb0
+  ttlSecondsAfterFinished: 86400
+  resources:
+    requests: { cpu: 10m, memory: 16Mi }
+    limits: { memory: 64Mi }
+
 # --- pods ------------------------------------------------------------------------------
 podSecurityContext:
   runAsNonRoot: true
@@ -189,7 +307,21 @@ nodeSelector: {}
 tolerations: []
 affinity: {}
 
-# Pods need no egress at all; web takes traffic only from Traefik.
+# Deny by default: no pod of the release takes or opens any connection except
+#   web       ← Traefik (traefikNamespace), port 8080;
+#   gopherd   ← anyone, the Gopher port (a public service);
+#   app       ← web, port 8082 (with app.enabled; web → app and DNS to find it);
+#   the SoundFont download Job → DNS (dns below) and HTTPS (443) to public addresses
+#             only (private, link-local and loopback ranges excepted).
+# The kubelet's probes come from the node itself and are not subject to the policy
+# (kube-router in k3s, Calico, Cilium); the audio libraries are mounted by the CSI
+# driver on the node, not by the pods. Needs a CNI that enforces NetworkPolicy (k3s
+# does, with its built-in kube-router); traffic on gopherd's own macvlan interface
+# (gopher.network) bypasses the node's rules.
 networkPolicy:
-  enabled: false
+  enabled: true
   traefikNamespace: traefik
+  dns:
+    namespace: kube-system
+    podLabels:
+      k8s-app: kube-dns

@@ -13,7 +13,7 @@ const USAGE: &str = "\
 
 Параметры:
   --listen <АДРЕС:ПОРТ>  где слушать (по умолчанию 127.0.0.1:7070)
-  --build <ПАПКА>        каталог сборки: меню в gopher/, плейлисты в playlists/
+  --build <ПАПКА>        каталог сборки: меню в gopher/, плейлисты в gopher/playlists/
                          (по умолчанию build)
   --media <ПАПКА>        корень медиа (по умолчанию /media/podcasts)
   --ay <ПАПКА>           медиатека музыки ZX Spectrum (AY), селекторы /ay/…
@@ -95,7 +95,8 @@ fn parse_args() -> Result<Option<(String, Config)>> {
     }
     let cfg = Config {
         menus: build.join("gopher"),
-        playlists: build.join("playlists"),
+        // Gopher's own: only the open sections' (the web's tree has every section's)
+        playlists: build.join("gopher").join("playlists"),
         media,
         modules: Some(modules),
         ay: Some(ay),

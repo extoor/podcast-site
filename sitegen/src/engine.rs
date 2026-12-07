@@ -14,8 +14,50 @@ pub struct Engine {
     /// A silent WAV the player loops beside the engine: media keys and the system's
     /// "now playing" need a media element playing (Web Audio alone has no media session).
     pub silence_url: String,
+    /// SoundFonts for MIDI the visitor can pick (served by the web server from its own
+    /// volume under `/soundfonts/`, not written by sitegen).
+    pub soundfonts: Vec<Soundfont>,
     /// Path relative to the www root → contents.
     pub files: Vec<(String, Vec<u8>)>,
+}
+
+/// One SoundFont: its file under `/soundfonts/` and the title the player shows.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Soundfont {
+    pub file: String,
+    pub title: String,
+}
+
+impl Soundfont {
+    /// From `FILE=TITLE` (`GeneralUser-GS.sf2=GeneralUser GS v2.0`). The file name is
+    /// checked: letters, digits, `._-` and `.sf2` at the end, so it can only name a file
+    /// in that one folder; the title must not be empty or hold control characters.
+    pub fn parse(s: &str) -> Option<Self> {
+        let (file, title) = s.split_once('=')?;
+        let (file, title) = (file.trim(), title.trim());
+        let name_ok = file.len() <= 100
+            && file.ends_with(".sf2")
+            && !file.starts_with('.')
+            && file
+                .bytes()
+                .all(|b| b.is_ascii_alphanumeric() || b"._-".contains(&b));
+        let title_ok = !title.is_empty()
+            && title.chars().count() <= 60
+            && !title.chars().any(char::is_control);
+        (name_ok && title_ok).then(|| Self {
+            file: file.to_owned(),
+            title: title.to_owned(),
+        })
+    }
+
+    /// The list from text: one `FILE=TITLE` a line, empty lines skipped.
+    pub fn parse_list(text: &str) -> Result<Vec<Self>, String> {
+        text.lines()
+            .map(str::trim)
+            .filter(|l| !l.is_empty())
+            .map(|l| Self::parse(l).ok_or_else(|| l.to_owned()))
+            .collect()
+    }
 }
 
 impl Engine {
@@ -29,6 +71,7 @@ impl Engine {
             wasm_url: format!("/{wasm_path}"),
             worklet_url: format!("/{worklet_path}"),
             silence_url: format!("/{silence_path}"),
+            soundfonts: Vec::new(),
             files: vec![
                 (wasm_path, wasm),
                 (worklet_path, WORKLET_JS.as_bytes().to_vec()),
@@ -63,7 +106,7 @@ fn silent_wav() -> Vec<u8> {
 
 /// `<dir>/<stem>.<hash>.<ext>`: 64-bit FNV-1a of the contents, in hex. Not a security
 /// hash: it only has to change when the contents do.
-pub(crate) fn content_name(dir: &str, stem: &str, ext: &str, bytes: &[u8]) -> String {
+pub fn content_name(dir: &str, stem: &str, ext: &str, bytes: &[u8]) -> String {
     let hash = bytes.iter().fold(0xcbf2_9ce4_8422_2325u64, |h, &b| {
         (h ^ u64::from(b)).wrapping_mul(0x0000_0100_0000_01b3)
     });
@@ -102,5 +145,31 @@ mod tests {
             content_name("player", "x", "y", b"a"),
             "player/x.af63dc4c8601ec8c.y"
         );
+    }
+
+    #[test]
+    fn soundfont_names_are_checked() {
+        assert_eq!(
+            Soundfont::parse("GeneralUser-GS.sf2 = GeneralUser GS v2.0"),
+            Some(Soundfont {
+                file: "GeneralUser-GS.sf2".into(),
+                title: "GeneralUser GS v2.0".into()
+            })
+        );
+        for bad in [
+            "../x.sf2=X",
+            "a/b.sf2=X",
+            ".hidden.sf2=X",
+            "x.sf3=X",
+            "x.sf2=",
+            "x.sf2",
+            "x y.sf2=X",
+            "x.sf2=a\u{7}b",
+        ] {
+            assert_eq!(Soundfont::parse(bad), None, "{bad}");
+        }
+        let list = Soundfont::parse_list("\nA.sf2=A\n\n  B.sf2=B  \n").unwrap();
+        assert_eq!(list.len(), 2);
+        assert_eq!(Soundfont::parse_list("A.sf2=A\nbad").unwrap_err(), "bad");
     }
 }

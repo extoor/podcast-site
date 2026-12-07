@@ -8,6 +8,7 @@ pub mod build;
 pub mod catalog;
 pub mod filename;
 pub mod gz;
+pub mod lossless;
 pub mod m3u;
 pub mod mpeg;
 pub mod podcasts;

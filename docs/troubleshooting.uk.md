@@ -151,14 +151,39 @@ kubectl -n podcasts exec deploy/podcast-site-web -- wget -qO- http://127.0.0.1:8
 - Сертифікат не випускається — майже завжди DNS або порт 80 не доходить до Traefik (HTTP-01).
 - На Range-запит має прийти `206 Partial Content` (інакше в плеєрах не працює перемотування),
   у плейлиста — `Content-Disposition: attachment`.
-- Перше поле рядка журналу Caddy — адреса відвідувача. Якщо там адреса Traefik або маршрутизатора:
+- Перше поле рядка журналу вебсервера (nginx) — адреса відвідувача. Якщо там адреса Traefik або маршрутизатора:
   поди Traefik не входять у `web.trustedProxies`, або Traefik сам не бачить адресу
   (`externalTrafficPolicy: Local`, без SNAT перед ним).
 - Файл грає всюди (у вікні інкогніто, в іншому браузері, на беті), крім одного браузера, а в
   журналі помилок щодо нього немає: цей браузер зберігає стару помилку на цей файл. Помилки віддаються з
-  `Cache-Control: no-store` (`handle_errors` у Caddyfile), але отримана до цього могла
+  `Cache-Control: no-store` (`nginx/errors.conf`), але отримана до цього могла
   залишитися на строк самого файлу (аудіо — доба, `/player/` і `/fonts/` — рік). Допомагає
   DevTools → Network → «Disable cache» і перезавантаження або очищення даних сайту.
+
+## SoundFont'и (MIDI) і NetworkPolicy
+
+```sh
+kubectl -n podcasts get job,pod -l app.kubernetes.io/component=soundfonts
+kubectl -n podcasts logs job/podcast-site-soundfonts
+kubectl -n podcasts get networkpolicy
+curl -sI -r 0-11 https://<domain>/soundfonts/GeneralUser-GS.sf2
+```
+
+Job запускається після кожного встановлення/оновлення й видаляється, коли завершився успішно;
+у журналі — про кожен файл: на місці, завантажено чи помилка. Файл, сума якого не збігається,
+на місце не кладеться (лишається старий).
+
+- Job падає з «не удалось загрузить»: немає DNS або виходу назовні. Йому дозволено DNS до
+  подів `networkPolicy.dns` (простір імен і мітки: порівняйте з
+  `kubectl -n kube-system get pods --show-labels | grep dns`) і HTTPS на публічні адреси.
+  Щоб перевірити, чи винна політика, виконайте оновлення один раз із
+  `--set networkPolicy.enabled=false`.
+- Сума не збігається: файл за URL змінився (новий реліз); оновіть `sha256` у
+  `soundfonts.list`.
+- Веб-под недоступний після ввімкнення NetworkPolicy: Traefik не в
+  `networkPolicy.traefikNamespace` (простір імен шукається за міткою
+  `kubernetes.io/metadata.name`).
+- `/soundfonts/…` відповідає 404 на файл зі списку: Job ще не завершився або впав.
 
 ## Gopher
 
@@ -216,7 +241,8 @@ tcpdump -ni net1 tcp port 70
 ```sh
 curl -s gopher://localhost:7070/1/ | head
 curl -sI -r 0-99 http://localhost:8080/media/<файл>.mp3
-caddy validate --config caddy/Caddyfile --adapter caddyfile
+# конфіг nginx так, як його пише образ web-nginx
+docker run --rm -e PAGES=app -v "$PWD/nginx:/etc/nginx/site:ro" nginx:alpine sh /etc/nginx/site/entrypoint.sh -t
 ```
 
 Сторінки й меню беруться з `build/`: після змін коду — знову `cargo run -p sitegen -- --gopher-host <хост>`.

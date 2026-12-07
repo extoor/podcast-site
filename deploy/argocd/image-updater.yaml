@@ -1,5 +1,5 @@
 # Argo CD Image Updater (https://github.com/argoproj-labs/argocd-image-updater, v1.x):
-# follows the `latest` tag of the three images in GHCR (production) and the `beta` tag
+# follows the `latest` tag of the images in GHCR (production) and the `beta` tag
 # (the beta environment, application-beta.yaml), and on every new build sets the chart's
 # image.tags.<image> parameter of the Application to <tag>@sha256:<digest>.
 # The manifests change, so Argo CD syncs: the pods roll onto the new images and the
@@ -35,14 +35,14 @@ spec:
           manifestTargets:
             helm:
               tag: image.tags.gopherd
-        - alias: web
-          imageName: ghcr.io/extoor/podcast-site/web:latest
+        - alias: web-nginx
+          imageName: ghcr.io/extoor/podcast-site/web-nginx:latest
           commonUpdateSettings:
             updateStrategy: digest
             platforms: [linux/amd64, linux/arm64]
           manifestTargets:
             helm:
-              tag: image.tags.web
+              tag: image.tags.web-nginx
     - namePattern: podcast-site-beta     # the beta environment: images built from the beta branch
       images:
         - alias: generator
@@ -61,11 +61,11 @@ spec:
           manifestTargets:
             helm:
               tag: image.tags.gopherd
-        - alias: web
-          imageName: ghcr.io/extoor/podcast-site/web:beta
+        - alias: web-nginx
+          imageName: ghcr.io/extoor/podcast-site/web-nginx:beta
           commonUpdateSettings:
             updateStrategy: digest
             platforms: [linux/amd64, linux/arm64]
           manifestTargets:
             helm:
-              tag: image.tags.web
+              tag: image.tags.web-nginx

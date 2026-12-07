@@ -152,15 +152,40 @@ The last one is the readiness check: `ok` once the site is built, an error (503)
 - The certificate isn't issued: almost always DNS, or port 80 doesn't reach Traefik (HTTP-01).
 - A Range request must get `206 Partial Content` (otherwise seeking in players breaks); the
   playlist must have `Content-Disposition: attachment`.
-- The first field of a Caddy log line is the visitor's address. If it shows Traefik or the router
+- The first field of a web log line (nginx) is the visitor's address. If it shows Traefik or the router
   instead: Traefik's pods aren't in `web.trustedProxies`, or Traefik itself doesn't see the
   address (`externalTrafficPolicy: Local`, no SNAT in front of it).
 - A file plays everywhere (a private window, another browser, beta) but not in one browser, and
   the log shows no error for it: that browser keeps an old error for the file. Errors are sent
-  with `Cache-Control: no-store` (`handle_errors` in the Caddyfile), but one from before that
+  with `Cache-Control: no-store` (`nginx/errors.conf`), but one from before that
   could be kept as long as the file's own lifetime (audio a day, `/player/` and `/fonts/` a
   year). DevTools → Network → "Disable cache" and a reload, or clearing the site's data, gets
   rid of it.
+
+## SoundFonts (MIDI) and NetworkPolicy
+
+```sh
+kubectl -n podcasts get job,pod -l app.kubernetes.io/component=soundfonts
+kubectl -n podcasts logs job/podcast-site-soundfonts
+kubectl -n podcasts get networkpolicy
+curl -sI -r 0-11 https://<domain>/soundfonts/GeneralUser-GS.sf2
+```
+
+The Job runs after every install/upgrade and is deleted once it succeeds; its log names each
+file: in place, downloaded, or failed. A file whose sum doesn't match is never put in place
+(the old one stays).
+
+- The Job fails with "не удалось загрузить": no DNS or no way out. Its egress is DNS to the
+  pods of `networkPolicy.dns` (namespace and labels: compare with
+  `kubectl -n kube-system get pods --show-labels | grep dns`) and HTTPS to public addresses.
+  To see whether the policy is the cause, run the upgrade once with
+  `--set networkPolicy.enabled=false`.
+- The sum doesn't match: the file at the URL changed (a new release); update `sha256` in
+  `soundfonts.list`.
+- The web pod is unreachable after enabling NetworkPolicy: Traefik isn't in
+  `networkPolicy.traefikNamespace` (the namespace is matched by its
+  `kubernetes.io/metadata.name` label).
+- `/soundfonts/…` answers 404 for a listed file: the Job hasn't finished yet, or it failed.
 
 ## Gopher
 
@@ -219,7 +244,8 @@ tcpdump -ni net1 tcp port 70
 ```sh
 curl -s gopher://localhost:7070/1/ | head
 curl -sI -r 0-99 http://localhost:8080/media/<file>.mp3
-caddy validate --config caddy/Caddyfile --adapter caddyfile
+# the nginx configuration as the web-nginx image writes it
+docker run --rm -e PAGES=app -v "$PWD/nginx:/etc/nginx/site:ro" nginx:alpine sh /etc/nginx/site/entrypoint.sh -t
 ```
 
 Pages and menus come from `build/`: after code changes run `cargo run -p sitegen -- --gopher-host <host>` again.

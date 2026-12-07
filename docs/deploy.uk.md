@@ -2,12 +2,38 @@
 
 # Розгортання в Kubernetes
 
+<a href="cluster.svg"><img src="cluster.svg" alt="Реліз у кластері: простори імен, поди, томи, мережеві політики" width="100%"></a>
+
+<sub>Клік відкриє її окремо, збільшуйте масштабом браузера.</sub>
+
 Усе розгортає Helm-чарт `deploy/helm/podcast-site`:
 
 - домен пишеться один раз — `domain` (і за бажання `extraDomains`); з нього беруться
   `Certificate` cert-manager, обидва `IngressRoute` Traefik (`web`, порт 80, перенаправляє на
   HTTPS через middleware `redirect-scheme`; у `websecure` middleware немає) і базова адреса
   в плейлистах;
+- вебсервер — nginx (`web.server: nginx`, образ `web-nginx`), під час збирання образ бере
+  останній nginx (щонайменше щотижня). `web.server: caddy` (образ `web`,
+  `caddy/Caddyfile`) ще працює, але з 07.12.2026 не збирається й не звіряється з nginx:
+  його образ — останній надісланий;
+- `app.enabled: true` (типово вимкнено) замінює генератор застосунком сайту `siteapp` (в
+  образі generator): Deployment, що збирає сайт під час запуску й кожні `app.rescanHours` і
+  пише його в том сайту (сторінки віддає веб), з розділами зі своєї бази (адмінка); веб
+  передає йому вхід і сторінки адмінки; база (користувачі, сесії, розділи, ліміти, журнали)
+  — на окремому томі (`app.data`: `<release>-data`, типово клас тому сайту (`site.storageClass`)), який
+  переживає реліз: `helm uninstall` і видалений або прибраний (prune) застосунок Argo CD
+  його лишають (`app.data.keep`; видаляйте вручну). Перед зміною схеми й раз на добу
+  застосунок копіює базу поруч (`siteapp.db.v<N>.bak`, `siteapp.db.daily.bak`); база, новіша
+  за програму (образ відкотили), зупиняє її з помилкою, а не використовується. База з тому
+  сайту, що була раніше, копіюється під час першого запуску;
+- з `app.auth.enabled: true` застосунок пускає через Google (будь-який акаунт Google) і
+  віддає сторінки адмінки (`/admin`: користувачі, журнал входів, розділи, плеєр; див. [admin.uk.md](admin.uk.md)) адресам з `app.auth.admins`
+  (хоча б одна, інакше чарт не рендериться; вхід нікого не робить адміністратором).
+  OAuth-клієнт (Google Cloud Console, «Web application», redirect URI
+  `https://<domain>/auth/google/callback`) — у Secret, створеному поза чартом
+  (`app.auth.secretName`, ключі `GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET`; без нього
+  `helm install`/`upgrade` зупиняється); застосунок тоді ходить до Google по HTTPS
+  (його NetworkPolicy дозволяє 443 на публічні адреси);
 - `generator` — CronJob (`generator.schedule`) і Job після кожного встановлення/оновлення;
   завершений Job генератора видаляється через `generator.ttlSecondsAfterFinished` (типово
   доба), щоб одне невдале виконання не залишало алерт про Job, що впав, на кілька днів;
@@ -27,17 +53,54 @@
   буфер читання зменшено до `buffer-size=1M` на відкритий файл (у rclone типово 16M;
   усі монтування ноди — в одному процесі rclone драйвера, і великі буфери
   додаються; перевизначається в `mountOptions`);
+  `volumeAttributes` ідуть драйверу як є: крім `remote` і `remotePath` — його власні,
+  наприклад `mount_type: mount2` (спосіб монтування драйвера; у журналі його вузлового пода
+  тоді `Using mount method: mount2`). Атрибути PersistentVolume змінити не можна: щоб їх
+  змінити, видаліть claim і том (файли лишаються де були) і синхронізуйте знову, вимкнувши
+  на цей час автосинхронізацію Argo CD (інакше selfHeal поверне старі) і ввімкнувши її потім;
 - трекерні модулі (MOD, XM, S3M, IT) можуть лежати в другій медіатеці з тим самим устроєм
   (за текою, наприклад, на автора): `modules.enabled: true` монтує її лише для читання в
   `/modules` в усіх подах (свій `<remote>:<шлях>`, той самий Secret, що в `media`);
   сайт віддає її під `/modules/…`, а її файли потрапляють у розділ трекерів; так само
   `ay.enabled: true` монтує музику ZX Spectrum (AY) в `/ay` (свій
   `<remote>:<шлях>`), сайт віддає її під `/ay/…`, а її файли PT3 становлять розділ ZX;
+- медіатеки альбомів (FLAC, DSD; тека з файлами — альбом, тека з теками — виконавець)
+  додаються списком `libraries` (потрібен `app.enabled`): у кожного запису `id` і ключі
+  `media`, свій `<remote>:<шлях>` і, якщо треба, свій Secret (`csi.nodePublishSecretRef`);
+  кожна монтується лише для читання в `/libraries/<id>` тільки в застосунку й у вебі, а її
+  файли віддаються під `/lib/<id>/…` через застосунок, який перевіряє, кому їх можна;
+  нова медіатека після першого сканування отримує свій розділ, закритий (його ніхто не
+  бачить, доки в адмінці не відмічено користувачів);
+- Audius (audius.co, відкрита музична платформа) — ще одна медіатека, `audius`, з
+  `app.audius.appName` (ім'я, яке отримує його API; потрібен `app.enabled`): його чарти
+  (тренди тижня, місяця, за весь час, underground), чарт для кожного з кількох жанрів,
+  трендові плейлисти тижня й перші виконавці чартів стають теками при кожному скануванні,
+  кожна група під своїм заголовком; на сторінці розділу є пошук треків Audius
+  (`/audius/search/<слова>/`, створюється на запит). Застосунок перевіряє кожен запит
+  треку (`/lib/audius/<id>.mp3`), як для будь-якої медіатеки (розділ, ліміти, журнал), і
+  перенаправляє браузер до сховища Audius: відвідувачі завантажують медіа самі, а не всі
+  через одну адресу сервера (каталог, пошук і перевірки лишаються на сервері). Сторінки
+  дозволяють плеєру це сховище (`app.audius.mediaSources`, `MEDIA_SOURCES` у web: CSP
+  `connect-src`, `media-src`); інше сховище передається далі через застосунок. Його
+  розділ, `/audius/`, з'являється після першого сканування, закритий; застосунку тоді
+  потрібен HTTPS назовні (мережева політика чарту це дозволяє);
 - `gopherd` отримує свою адресу через Multus (`gopher.network`) і слухає порт 70
   без root (sysctl пода `net.ipv4.ip_unprivileged_port_start=0`); меню посилаються на
   `gopher.host` (типово `domain` — те саме ім'я, що й у вебу);
-- усі поди проходять Pod Security «restricted»; `networkPolicy.enabled` забороняє вихідні
-  з'єднання й пускає до веб-пода лише Traefik.
+- SoundFont'и для MIDI (опція плеєра «MIDI SoundFont») лежать на власному томі
+  (`soundfonts.*`, PVC ReadWriteOnce; `soundfonts.storageClass` того ж виду, що й
+  `site.storageClass`: локальний на вузлі тримав би веб-под на своєму вузлі): після кожного встановлення/оновлення Job завантажує
+  файли зі `soundfonts.list` (ассети релізу
+  [`soundfonts-1`](https://github.com/extoor/podcast-site/releases/tag/soundfonts-1) цього
+  репозиторію: GeneralUser GS і FluidR3_GM, близько 180 МБ) і перевіряє їхній sha256; файл,
+  який уже є і має правильну суму, не завантажується знову, файл, якого більше немає в
+  списку, видаляється. Веб-под віддає їх під `/soundfonts/` (Range: плеєр завантажує лише ті
+  частини, що потрібні пісні), генератор вписує список у сторінки (перший — типовий).
+  `soundfonts.enabled: false` вимикає це (тоді MIDI без SoundFont);
+- усі поди проходять Pod Security «restricted»; NetworkPolicy — заборона за замовчуванням
+  (`networkPolicy.enabled`, увімкнено): жоден под не приймає й не відкриває з'єднань, окрім
+  веб-пода від Traefik (порт 8080), gopherd від будь-кого на його порт і Job SoundFont'ів до
+  DNS та HTTPS на публічні адреси.
 
 ## Що потрібно в кластері
 
@@ -46,9 +109,14 @@
 - cert-manager і видавець сертифікатів (`certificate.issuerRef`, типово ClusterIssuer
   `zerossl-production`);
 - rclone CSI-драйвер [veloxpack/csi-driver-rclone](https://github.com/veloxpack/csi-driver-rclone);
-- StorageClass для зібраного сайту (`site.storageClass`, типово `openebs-hostpath`);
+- StorageClass для зібраного сайту (`site.storageClass`, типово клас тому сайту (`site.storageClass`));
 - для Gopher — Multus із CNI-плагінами macvlan і static (NetworkAttachmentDefinition створює
-  чарт), або `gopher.enabled: false`.
+  чарт), або `gopher.enabled: false`;
+- CNI, що виконує NetworkPolicy (k3s — так, вбудованим kube-router; сам flannel — ні);
+  поди DNS з мітками, як у `networkPolicy.dns` (типово CoreDNS у `kube-system`,
+  `k8s-app: kube-dns`); Traefik у `networkPolicy.traefikNamespace`;
+- для SoundFont'ів — HTTPS із кластера до github.com (і його хоста завантажень
+  `release-assets.githubusercontent.com`).
 
 ## 1. Свої значення — поза git
 
@@ -64,6 +132,7 @@ gopher:
     address: 192.0.2.41/24
     gateway: 192.0.2.1
 web:
+  server: nginx            # типово (образ web-nginx)
   trustedProxies: [<traefik-pod-cidr>]   # типово private_ranges
 media:
   csi:
@@ -78,6 +147,14 @@ ay:                        # за бажання: музика ZX Spectrum (AY)
   enabled: true
   csi:
     volumeAttributes: { remote: <remote>, remotePath: <path/to/ay> }
+libraries:                 # за бажання: медіатеки альбомів (потрібен app.enabled)
+  - id: albums
+    csi:
+      volumeAttributes: { remote: <remote>, remotePath: <path/to/albums> }
+      nodePublishSecretRef: { name: <secret> }   # за бажання: інакше Secret від media
+app:
+  audius:
+    appName: <app-name>    # за бажання: Audius медіатекою "audius"
 ```
 
 Усі параметри з коментарями — у `deploy/helm/podcast-site/values.yaml`.
@@ -232,6 +309,10 @@ kubectl -n podcasts logs deploy/podcast-site-web | tail -3
   на `eth0`, який `default-route` Multus замінює не завжди (з k3s/flannel — ні). Мережа
   кластера залишається на `eth0`. SNAT на маршрутизаторі теж розв'язує задачу. Зазирнути в
   distroless-под: `kubectl debug -it <под> --image=nicolaka/netshoot --profile=netadmin -- ip route`.
+- NetworkPolicy (`networkPolicy`): проби kubelet ідуть із самого вузла, політика їх не
+  обмежує; трафік на власному macvlan-інтерфейсі gopherd минає правила вузла (порт Gopher
+  і так публічний). Якщо Job SoundFont'ів не може знайти чи досягти GitHub, спершу перевірте
+  `networkPolicy.dns`: простір імен і мітки ваших подів DNS.
 - Адреса відвідувача потрапляє в журнал доступу (перше поле), лише якщо її бачить Traefik
   (`externalTrafficPolicy: Local` у його Service, без SNAT перед ним), а поди Traefik входять у
   `web.trustedProxies`.
@@ -312,7 +393,7 @@ argocd app history podcast-site
 ## Нові образи без ручних перезапусків: Argo CD Image Updater
 
 [Argo CD Image Updater](https://github.com/argoproj-labs/argocd-image-updater) (v1.x)
-стежить за тегом `latest` трьох образів у GHCR. Коли CI викладає нове збирання, він ставить
+стежить за тегом `latest` образів у GHCR. Коли CI викладає нове збирання, він ставить
 Helm-параметр Application `image.tags.<образ>` у `latest@sha256:<digest>`: маніфести
 змінюються, Argo CD синхронізує, поди переходять на нові образи, а хук `generator-init`
 одразу перезбирає сайт новим генератором. У git нічого не пишеться (запис через API Argo CD).

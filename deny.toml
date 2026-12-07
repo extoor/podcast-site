@@ -8,7 +8,9 @@ all-features = false
 yanked = "deny"
 
 [licenses]
-allow = ["MIT", "Apache-2.0", "0BSD", "Unlicense", "Zlib", "Unicode-3.0"]
+# ISC: MIT-like (rustls' crypto and certificate checks, aws-lc); CDLA-Permissive-2.0: the
+# data licence of Mozilla's root certificates as webpki-roots ships them (siteapp's HTTPS)
+allow = ["MIT", "Apache-2.0", "0BSD", "Unlicense", "Zlib", "Unicode-3.0", "BSD-3-Clause", "ISC", "CDLA-Permissive-2.0"]
 confidence-threshold = 0.9
 
 [bans]

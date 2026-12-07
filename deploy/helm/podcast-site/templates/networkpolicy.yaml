@@ -1,17 +1,19 @@
 {{- if .Values.networkPolicy.enabled }}
-# No pod of the site needs to open connections; web only takes them from Traefik.
+# Deny by default: every pod of the release, no traffic in or out but what the policies
+# below allow (they add up). See networkPolicy in values.yaml.
 apiVersion: networking.k8s.io/v1
 kind: NetworkPolicy
 metadata:
-  name: {{ include "ps.fullname" . }}-deny-egress
+  name: {{ include "ps.fullname" . }}-default-deny
   labels:
     {{- include "ps.labels" . | nindent 4 }}
 spec:
   podSelector:
     matchLabels:
       app.kubernetes.io/instance: {{ .Release.Name }}
-  policyTypes: [Egress]
+  policyTypes: [Ingress, Egress]
 ---
+# web: only from Traefik, only the site's port (the health port stays the kubelet's).
 apiVersion: networking.k8s.io/v1
 kind: NetworkPolicy
 metadata:
@@ -30,4 +32,107 @@ spec:
               kubernetes.io/metadata.name: {{ .Values.networkPolicy.traefikNamespace }}
       ports:
         - port: 8080
+          protocol: TCP
+{{- if .Values.gopher.enabled }}
+---
+# gopherd: a public service, anyone may connect to its port and nothing else.
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: {{ include "ps.fullname" . }}-gopherd-in
+  labels:
+    {{- include "ps.labels" . | nindent 4 }}
+spec:
+  podSelector:
+    matchLabels:
+      {{- include "ps.selector" (list . "gopherd") | nindent 6 }}
+  policyTypes: [Ingress]
+  ingress:
+    - ports:
+        - port: {{ .Values.gopher.port }}
+          protocol: TCP
+{{- end }}
+{{- if .Values.app.enabled }}
+---
+# The site application: only web, only the pages' port.
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: {{ include "ps.fullname" . }}-app-from-web
+  labels:
+    {{- include "ps.labels" . | nindent 4 }}
+spec:
+  podSelector:
+    matchLabels:
+      {{- include "ps.selector" (list . "app") | nindent 6 }}
+  policyTypes: [Ingress]
+  ingress:
+    - from:
+        - podSelector:
+            matchLabels:
+              {{- include "ps.selector" (list . "web") | nindent 14 }}
+      ports:
+        - port: 8082
+          protocol: TCP
+---
+# web → the site application (and DNS, to find its Service).
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: {{ include "ps.fullname" . }}-web-to-app
+  labels:
+    {{- include "ps.labels" . | nindent 4 }}
+spec:
+  podSelector:
+    matchLabels:
+      {{- include "ps.selector" (list . "web") | nindent 6 }}
+  policyTypes: [Egress]
+  egress:
+    - to:
+        - podSelector:
+            matchLabels:
+              {{- include "ps.selector" (list . "app") | nindent 14 }}
+      ports:
+        - port: 8082
+          protocol: TCP
+    {{- include "ps.dnsEgress" . | nindent 4 }}
+{{- if or .Values.app.auth.enabled .Values.app.audius.appName }}
+---
+# The site application with sign-in or Audius: Google's token endpoint, Audius's API and
+# its storage (DNS, HTTPS to public addresses).
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: {{ include "ps.fullname" . }}-app-out
+  labels:
+    {{- include "ps.labels" . | nindent 4 }}
+spec:
+  podSelector:
+    matchLabels:
+      {{- include "ps.selector" (list . "app") | nindent 6 }}
+  policyTypes: [Egress]
+  egress:
+    {{- include "ps.dnsEgress" . | nindent 4 }}
+    {{- include "ps.publicHttpsEgress" . | nindent 4 }}
+{{- end }}
+{{- end }}
+{{- if .Values.soundfonts.enabled }}
+---
+# The SoundFont download Job: DNS, and HTTPS to public addresses only (never to the
+# cluster or the local networks).
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: {{ include "ps.fullname" . }}-soundfonts-out
+  labels:
+    {{- include "ps.labels" . | nindent 4 }}
+spec:
+  podSelector:
+    matchLabels:
+      {{- include "ps.selector" (list . "soundfonts") | nindent 6 }}
+  policyTypes: [Egress]
+  egress:
+    {{- include "ps.dnsEgress" . | nindent 4 }}
+    {{- include "ps.publicHttpsEgress" . | nindent 4 }}
+{{- end }}
 {{- end }}

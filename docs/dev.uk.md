@@ -11,7 +11,9 @@ Kubernetes ([deploy.uk.md](deploy.uk.md)); хост — лише для розр
 
 - образ Rust (`mcr.microsoft.com/devcontainers/rust`) із цілями musl і
   `wasm32-unknown-unknown`, `cargo-audit` і `cargo-deny`;
-- Caddy з офіційного репозиторію з плагіном журналу (`caddy add-package`);
+- Caddy з офіційного репозиторію — для попереднього перегляду в розмірі телефона (нижче; сам
+  сайт працює на nginx; плагіни журналу й обмеження запитів додано `caddy add-package` для
+  старого `caddy/Caddyfile`);
 - Chromium, Node.js, GPG (коміти підписуються через проброшений агент), GitHub CLI;
 - власний Docker (docker-in-docker) для збирання образів через `docker buildx`.
 
@@ -141,10 +143,10 @@ mount | grep rclone
 
 ## Монтування в контейнері
 
-`.devcontainer/devcontainer.json` пробрасує три каталоги лише для читання з
-`bind-propagation=rslave`: монтування, зроблене на хості після старту контейнера, теж
-з'явиться в ньому. Самі каталоги мають існувати до старту контейнера (їх створює крок
-вище). Після зміни `devcontainer.json` контейнер перезбирають (Dev Containers: Rebuild
+`.devcontainer/devcontainer.json` пробрасує весь `/media` хоста лише для читання з
+`bind-propagation=rslave`: видно всі медіатеки в ньому, а монтування, зроблене на хості
+після старту контейнера, теж з'явиться в ньому. `/media` має існувати до старту
+контейнера (його створює крок вище). Після зміни `devcontainer.json` контейнер перезбирають (Dev Containers: Rebuild
 Container); робоча копія не втрачається.
 
 ## Запуск сайту
@@ -154,14 +156,57 @@ cargo build --release -p audiocore --target wasm32-unknown-unknown
 cargo run --release -p sitegen -- --scan --base-url http://<host>:8080 \
   --gopher-host <host> --engine target/wasm32-unknown-unknown/release/audiocore.wasm
 cargo run --release -p gopherd -- --listen 0.0.0.0:7070
-caddy run --config caddy/Caddyfile --adapter caddyfile
+docker run --rm --network host -u 65532:65532 --read-only --tmpfs /tmp \
+  -e SITE_ADDRESS=:8080 -e HEALTH_ADDRESS=127.0.0.1:8081 -e BUILD_DIR="$PWD/build" \
+  -v "$PWD/build:$PWD/build:ro" -v /media:/media:ro -v "$PWD/nginx:/etc/nginx/site:ro" \
+  nginx:alpine sh /etc/nginx/site/entrypoint.sh
 ```
+
+nginx (як в образі `web-nginx`, `nginx/`) запускається в Docker з мережею хоста (власний
+Docker dev-контейнера), тека збирання, медіатеки й `nginx/` підключені лише для читання, як
+в образі: UID 65532, корінь лише для читання. Налаштування — в оточенні
+(`nginx/entrypoint.sh` перевіряє кожне): `SITE_ADDRESS`, `HEALTH_ADDRESS`, `BUILD_DIR`,
+`MEDIA_DIR`, `MODULES_DIR`, `AY_DIR`, `SOUNDFONTS_DIR`, `LIBRARIES_DIR`, `PAGES`,
+`APP_UPSTREAM`, `MEDIA_SOURCES`, `TRUSTED_PROXIES`, `RATE_LIMIT`, `RATE_LIMIT_SIGN_IN`,
+`LOG_PROBES`. Змінені файли `nginx/` — перезапуском
+контейнера.
 
 `sitegen --scan` сканує всі три медіатеки (`--media`, `--modules`, `--ay` змінюють шляхи) і
 збирає сайт у `build/`; `--engine` кладе на нього рушій плеєра на WebAssembly (без нього
 MP3 грає через `<audio>`, а модулі не грають зовсім). Рушій перезбирається після кожної
-зміни `audiocore` або worklet. У gopherd і Caddy ті самі типові шляхи
-(`/media/podcasts`, `/media/trackers`, `/media/ay`).
+зміни `audiocore` або worklet. У gopherd і nginx ті самі типові шляхи
+(`/media/podcasts`, `/media/trackers`, `/media/ay`). `--library <id>=<тека>` (можна кілька
+разів або рядки `<id>=<тека>` у `$LIBRARIES`) додає медіатеку альбомів (FLAC, DSF, MP3): тека
+з файлами — альбом, теки `CD1`/`Disc 2` — його диски, тека з теками — виконавець; її файли —
+за `/lib/<id>/…` і лише в розділах, де її вказано (адмінка).
+`--audius <ім'я застосунку>` у siteapp (або `$AUDIUS_APP_NAME`) додає Audius медіатекою
+`audius`: його чарти, жанри, плейлисти й виконавці — теками при кожному скануванні, пошук —
+на сторінці його розділу, треки перевіряє застосунок (`/lib/audius/<id>.mp3`), а браузер
+завантажує зі сховища Audius — запускайте nginx з
+`MEDIA_SOURCES='https://*.r2.cloudflarestorage.com'`, інакше CSP сторінок зупинить плеєр.
+Скан читає лише нові та змінені файли (розмір і час зміни), решта — з `build/scan-cache.json`;
+щоб прочитати все заново, видаліть його.
+
+Сайт як застосунок замість статичних сторінок: `cargo run --release -p siteapp -- --scan
+--base-url http://<host>:8080 --gopher-host <host> --engine <wasm>` приймає параметри sitegen
+і ще `--listen` (типово `127.0.0.1:8082`), `--health` (`127.0.0.1:8083`, `GET /health`) та
+`--rescan <години>` (6; 0 — лише під час запуску); `kill -HUP` перезбирає одразу. Сторінки він
+пише в теку збірки, як sitegen; nginx передає йому сторінки, вхід і сторінки адмінки з
+`-e PAGES=app` (`APP_UPSTREAM`, типово `127.0.0.1:8082`). Те, що застосунок пропускає, йде
+через `X-Accel-Redirect` на внутрішній шлях (`/_site/…`, `/_lib/…`, `/_error/<код>`), а
+nginx зводить його до своїх файлів і сторінок помилок.
+
+`caddy/Caddyfile` — той самий сайт на Caddy, яким він був 07.12.2026: з nginx більше не
+звіряється й в образ не збирається. Щоб повернутися до нього, спершу привести його у
+відповідність до `nginx/`.
+
+Вхід у розробці: передайте `--public-url http://localhost:8080` (Google приймає звичайний HTTP
+лише для `localhost`: відкривайте сайт через переадресацію порту, а не за іменем хоста) і
+`GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET`, `SITE_ADMINS` у змінних оточення, а
+`http://localhost:8080/auth/google/callback` додайте до redirect URI OAuth-клієнта; база —
+`build/siteapp.db` (`--db` змінює шлях; копії поруч — перед зміною схеми й щодоби).
+`/admin` — сторінка адмінки; ліміти на файли доданих медіатек задаються там
+(`--limit-files`, `--limit-gb` — типові).
 
 ### Попередній перегляд у розмірі телефона
 
@@ -201,6 +246,14 @@ git-джерела лише цього акаунта):
 | xmrs | codeberg.org/sbechet/xmrs | github.com/extoor/xmrs | `main` |
 | xmrsplayer | codeberg.org/sbechet/xmrsplayer | github.com/extoor/xmrsplayer | `podcast-site` |
 | claxon (FLAC) | github.com/ruuda/claxon (форк на GitHub) | github.com/extoor/claxon | `master` (мітка `v0.4.3`) |
+| ymfm (OPL) | github.com/aaronsgiles/ymfm (форк на GitHub) | github.com/extoor/ymfm | перенесено з `81aec25` |
+| rustysynth (MIDI) | github.com/sinshu/rustysynth (форк на GitHub) | github.com/extoor/rustysynth | `main` (`8aa60af`, 1.3.8) |
+| lewton (Ogg Vorbis) | github.com/RustAudio/lewton (форк на GitHub) | github.com/extoor/lewton | тег `0.10.2` (`9e377e1`) |
+
+ymfm написано на C++: це не залежність, а перенесення на Rust в `audiocore/src/fm/`
+(повідомлення — у `mod.rs`); копія зберігає вихідний код, за яким зроблено перенесення. Нова версія
+ymfm переноситься вручну — різниця між двома комітами, потім побітовий тест
+(`AUDIOCORE_VGM_REF`, README audiocore).
 
 xmrs і xmrsplayer живуть на Codeberg, звідти GitHub форкнути не вміє: їхні копії — звичайні
 репозиторії з історією вихідних. `podcast-site` у xmrsplayer — його `main` і ще один
@@ -219,7 +272,7 @@ git switch podcast-site && git rebase upstream/main && git push --force-with-lea
 git rev-parse HEAD
 ```
 
-Для nanomp3 і claxon те саме робить `gh repo sync extoor/<ім'я>`. Нову бібліотеку рушія так само
+Для nanomp3, claxon, rustysynth і lewton те саме робить `gh repo sync extoor/<ім'я>`. Нову бібліотеку рушія так само
 спершу копіюють в акаунт і підключають із копії, ніколи просто з crates.io. Потім новий коміт — у `rev` у
 кореневому `Cargo.toml`, `cargo update -p xmrsplayer` (`-p nanomp3`, `-p xmrs`) і перевірка,
 як за будь-якого оновлення: тести, `cargo deny check`, `cargo audit`, рушій на сайті.

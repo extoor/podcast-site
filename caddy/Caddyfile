@@ -1,5 +1,10 @@
 # HTTP(S) server for the site: generated pages, playlists and audio.
 #
+# NOT MAINTAINED since 07.12.2026: the site runs on nginx (nginx/, image web-nginx). This
+# file is kept for a possible return, as it was then; neither CI nor the image builds use
+# it. Going back means bringing it in line with nginx/ first (what the site application
+# answers, new routes and headers), then building the web image again.
+#
 # Dev (from the repository root):
 #   caddy run --config caddy/Caddyfile --adapter caddyfile
 # Kubernetes: the `web` image (docker/Dockerfile) sets SITE_ADDRESS=:8080 (plain HTTP,
@@ -15,6 +20,9 @@
 {
 	# No admin API: the config is static, nothing should be able to change it at runtime.
 	admin off
+
+	# the rate limits (caddy-ratelimit) before anything else answers
+	order rate_limit before basic_auth
 
 	# Caddy's own messages (start, config, errors) as plain text lines, not JSON, and
 	# without colour codes (they'd show up as garbage in kubectl logs); the access log has
@@ -82,22 +90,36 @@
 		# module and the audio (connect-src). blob: is the visitor's own files on the local
 		# page (read in the browser, never sent anywhere): the engine reads them (connect-src),
 		# <audio> plays them without the engine (media-src); their tags are read in a worker
-		# the page makes from its own code (worker-src blob:).
-		Content-Security-Policy "default-src 'none'; script-src 'unsafe-inline' 'self' 'wasm-unsafe-eval'; connect-src 'self' blob:; style-src 'unsafe-inline' 'self'; font-src 'self'; img-src 'self'; media-src 'self' blob:; worker-src blob:; base-uri 'none'; form-action 'none'; frame-ancestors 'none'"
+		# the page makes from its own code (worker-src blob:). MEDIA_SOURCES (none by
+		# default): where else the player may fetch audio from, the site application's
+		# redirects (Audius's storage: the browser fetches its media itself).
 		-Server
 	}
+	# The site's pages: no forms at all (the matchers: csp_matchers)
+	header @csp_site Content-Security-Policy "default-src 'none'; script-src 'unsafe-inline' 'self' 'wasm-unsafe-eval'; connect-src 'self' blob: {$MEDIA_SOURCES:}; style-src 'unsafe-inline' 'self'; font-src 'self'; img-src 'self'; media-src 'self' blob: {$MEDIA_SOURCES:}; worker-src blob:; base-uri 'none'; form-action 'none'; frame-ancestors 'none'"
+	# The site application's own pages (sign-in, the admin pages, PAGES=app): only their
+	# own script files (local time, adding a passkey: fetch to the site), no inline scripts;
+	# forms post back to the site only
+	header @csp_own Content-Security-Policy "default-src 'none'; script-src 'self'; connect-src 'self'; style-src 'unsafe-inline' 'self'; font-src 'self'; img-src 'self'; base-uri 'none'; form-action 'self'; frame-ancestors 'none'"
+}
+
+# The paths of the two CSPs above; once per site block (handle_errors shares its matchers).
+(csp_matchers) {
+	@csp_site not path /auth/* /admin /admin/* /account /account/*
+	@csp_own path /auth/* /admin /admin/* /account /account/*
 }
 
 # An audio library at {args[0]} (read-only mount). Only audio: a library may hold other
 # files (there is an index.html), and HTML served from our origin could run scripts.
-# MP3, tracker modules (MOD, XM, S3M, IT) and AY music (PT3, PT2, STC); path matching
+# MP3, tracker modules (MOD, XM, S3M, IT), AY music (PT3, PT2, PT1, STC, STP, ST3, SQT, ASC),
+# TurboFM (TFC) and E-Tracker (SAA); path matching
 # ignores case.
 (audio_library) {
-	@not_audio not path *.mp3 *.mod *.xm *.s3m *.it *.pt3 *.ts *.pt2 *.stc
+	@not_audio not path *.mp3 *.mod *.xm *.s3m *.it *.pt3 *.ts *.pt2 *.pt1 *.stc *.stp *.st3 *.sqt *.asc *.tfc *.saa
 	error @not_audio 404
 	# no built-in type for modules: without one the type would be sniffed from the
 	# contents, and a "module" holding HTML would become a page of this site
-	@module path *.mod *.xm *.s3m *.it *.pt3 *.ts *.pt2 *.stc
+	@module path *.mod *.xm *.s3m *.it *.pt3 *.ts *.pt2 *.pt1 *.stc *.stp *.st3 *.sqt *.asc *.tfc *.saa
 	header @module Content-Type application/octet-stream
 	# Audio hardly ever changes under its name: kept a day without asking, then checked
 	# against its ETag (a reload checks at once); an explicit lifetime, or browsers guess
@@ -109,10 +131,254 @@
 	}
 }
 
+# A build the site application hands out (siteapp writes www/.app: closed and hidden
+# sections' pages and playlists are in the same tree as everyone's): never served as plain
+# files. Caddy started without PAGES=app on such a build answers 503 instead.
+(not_app_build) {
+	@app_build file {
+		root {$BUILD_DIR:build}/www
+		try_files /.app
+	}
+	error @app_build "the build needs PAGES=app" 503
+}
+
+# The pages as files of the build folder.
+(pages_static) {
+	import not_app_build
+	file_server {
+		hide .*
+		precompressed gzip
+	}
+}
+
+# With the site application (PAGES=app): its own pages (sign-in, the admin pages, the
+# profile) come from it, never cached (no-store, from the application), their messages as
+# they are, their CSP in security_headers. Every other page is a file of the build folder,
+# sent only when the application says the visitor may see it (page_app).
+(pages_app) {
+	@own path /auth/* /admin /admin/* /account /account/*
+	route {
+		reverse_proxy @own {$APP_UPSTREAM:127.0.0.1:8082} {
+			# the visitor's address for the sign-in log: client_ip (trusted proxies already
+			# applied); set here, so a client's own X-Real-IP never gets through
+			header_up X-Real-IP {client_ip}
+			# its 404 (the admin pages to a non-admin, a path it does not have) becomes ours:
+			# the same error page as for any missing page, nothing tells them apart
+			@not_found status 404
+			handle_response @not_found {
+				error 404
+			}
+			# an error it wants shown as the site's page (a blocked account's sign-in: 403)
+			@error_page header X-Error-Page 1
+			handle_response @error_page {
+				error "{rp.status_text}" {rp.status_code}
+			}
+		}
+		# the icons and robots.txt: everyone's, kept a day (the handle's header)
+		@direct path /favicon.ico /icon-192.png /apple-touch-icon.png /robots.txt
+		file_server @direct {
+			hide .*
+		}
+		import page_app {uri}
+	}
+}
+
+# A page or playlist (the request's path in {args[0]}), PAGES=app: one tree on disk for
+# every section, open, closed and hidden, so opening or closing one moves no file. The
+# application checks who asks: one who may see the section gets X-Accel-Redirect to the
+# file (/_site/www/... or /_site/playlists/...: in the build folder), sent from here (ETag,
+# gzip copies, Range) with the cache header it names (X-Page-Cache: private for a closed
+# section's); a folder without its slash — a redirect to it; anyone else a 404, the same as
+# for a page that is not there. The first handle_response that matches wins: the errors
+# (their answers carry X-Accel-Redirect to /_error/<code> too, for nginx) before the files.
+(page_app) {
+	reverse_proxy {$APP_UPSTREAM:127.0.0.1:8082} {
+		rewrite {args[0]}
+		header_up X-Real-IP {client_ip}
+		@not_found status 404
+		handle_response @not_found {
+			error 404
+		}
+		@error_page header X-Error-Page 1
+		handle_response @error_page {
+			error "{rp.status_text}" {rp.status_code}
+		}
+		@accel header X-Accel-Redirect /_site/*
+		handle_response @accel {
+			root * {$BUILD_DIR:build}
+			rewrite * {rp.header.X-Accel-Redirect}
+			uri strip_prefix /_site
+			header Cache-Control "{rp.header.X-Page-Cache}"
+			file_server {
+				hide .*
+				precompressed gzip
+			}
+		}
+	}
+}
+
+# A playlist, static pages: the file as it is (no closed sections).
+(playlist_static) {
+	import not_app_build
+	file_server {
+		hide .*
+		precompressed gzip
+	}
+}
+
+# A playlist, PAGES=app: as a page (page_app).
+(playlist_app) {
+	import page_app /playlists{uri}
+}
+
+# The added libraries' files (/lib/<id>/...): no route to them but this one. Every
+# request (Range included) is asked of the application: a file the visitor may have gets
+# X-Accel-Redirect to /_lib/<id>/<path> (under LIBRARIES_DIR, each library mounted there
+# under its id) and its type (X-Content-Type: never sniffed), sent from here with Range;
+# else the error page of its answer (401: signed out, 404: not theirs or not there).
+(library_app) {
+	reverse_proxy {$APP_UPSTREAM:127.0.0.1:8082} {
+		header_up X-Real-IP {client_ip}
+		@not_found status 404
+		handle_response @not_found {
+			error 404
+		}
+		@error_page header X-Error-Page 1
+		handle_response @error_page {
+			error "{rp.status_text}" {rp.status_code}
+		}
+		@accel header X-Accel-Redirect /_lib/*
+		handle_response @accel {
+			root * {$LIBRARIES_DIR:/libraries}
+			rewrite * {rp.header.X-Accel-Redirect}
+			uri strip_prefix /_lib
+			header Content-Type {rp.header.X-Content-Type}
+			# whose it is depends on the cookie: checked again on every use
+			header Cache-Control "private, no-cache"
+			file_server {
+				hide .*
+			}
+		}
+	}
+}
+
+# Static pages: no added libraries.
+(library_static) {
+	error 404
+}
+
+# The visitor's language: the language cookie (set by the switcher), else the browser's
+# first choice (Accept-Language), else English; in vars.lang (en, uk, ru) and
+# vars.lang_dir (the folder of its pages: "", /ua, /ru). A page's URL is the same in every
+# language: the pages are rewritten into that folder (pages_language). Later vars of the
+# same name win, in the order written.
+(language) {
+	vars lang en
+	vars lang_dir ""
+	@browser_uk header_regexp Accept-Language ^\s*(?i:uk|ua)\b
+	@browser_ru header_regexp Accept-Language ^\s*(?i:ru)\b
+	@cookie_en header_regexp Cookie (^|;\s*)lang=en(;|$)
+	@cookie_uk header_regexp Cookie (^|;\s*)lang=uk(;|$)
+	@cookie_ru header_regexp Cookie (^|;\s*)lang=ru(;|$)
+	vars @browser_uk {
+		lang uk
+		lang_dir /ua
+	}
+	vars @browser_ru {
+		lang ru
+		lang_dir /ru
+	}
+	vars @cookie_en {
+		lang en
+		lang_dir ""
+	}
+	vars @cookie_uk {
+		lang uk
+		lang_dir /ua
+	}
+	vars @cookie_ru {
+		lang ru
+		lang_dir /ru
+	}
+
+	# The old URLs with the language in them (/ru/..., /ua/...): to the same page without
+	# it, the language kept in the cookie. Temporary (302): a browser keeping the redirect
+	# would no longer get the cookie. Only paths of plain segments: no "//" (a redirect
+	# off the site).
+	@old_uk path_regexp old_uk ^/ua(?:/((?:[A-Za-z0-9._~-]+/?)*))?$
+	@old_ru path_regexp old_ru ^/ru(?:/((?:[A-Za-z0-9._~-]+/?)*))?$
+	header @old_uk Set-Cookie "lang=uk; Path=/; Max-Age=31536000; SameSite=Lax"
+	header @old_ru Set-Cookie "lang=ru; Path=/; Max-Age=31536000; SameSite=Lax"
+	redir @old_uk /{re.old_uk.1}
+	redir @old_ru /{re.old_ru.1}
+
+	# /lang/en|uk|ru (the switcher without scripts; no URL of the site has a query): the
+	# cookie, then back. /lang/<code>/<page> (the application's pages) to that page;
+	# /lang/<code> (the site's pages: one file for every page) to the page it was clicked
+	# on, by the Referer (only its path, of plain segments: never off the site), else the
+	# root. The cookie's value is the code the matcher took (en, uk or ru, nothing else).
+	@lang_to path_regexp lang_to ^/lang/(en|uk|ru)((?:/[A-Za-z0-9._~-]+)+/?)$
+	@lang_back {
+		path_regexp lang_back ^/lang/(en|uk|ru)/?$
+		header_regexp lang_from Referer ^https?://[^/?#]+(/(?:[A-Za-z0-9._~-]+/?)*)$
+	}
+	@lang_root {
+		path_regexp lang_root ^/lang/(en|uk|ru)/?$
+		not header_regexp Referer ^https?://[^/?#]+/(?:[A-Za-z0-9._~-]+/?)*$
+	}
+	header @lang_to Set-Cookie "lang={re.lang_to.1}; Path=/; Max-Age=31536000; SameSite=Lax"
+	header @lang_back Set-Cookie "lang={re.lang_back.1}; Path=/; Max-Age=31536000; SameSite=Lax"
+	header @lang_root Set-Cookie "lang={re.lang_root.1}; Path=/; Max-Age=31536000; SameSite=Lax"
+	redir @lang_to {re.lang_to.2}
+	redir @lang_back {re.lang_from.1}
+	redir @lang_root /
+}
+
+# A page (a folder's index.html) from the folder of the visitor's language (see
+# language); the answer depends on the cookie and the browser's language (Vary), the
+# application's own pages are not rewritten.
+(pages_language) {
+	@lang_page {
+		path / */
+		not path /auth/* /admin /admin/* /account /account/*
+	}
+	header @lang_page +Vary Cookie
+	header @lang_page +Vary Accept-Language
+	rewrite @lang_page {vars.lang_dir}{path}
+}
+
+# Requests a visitor (client_ip: their own address behind a trusted proxy) may make: a
+# client hammering the site, trying sign-ins or fetching everything gets 429 (the error
+# page) until the window moves on. Not a defence against a flood of traffic (that is
+# the edge's, before the cluster). The caddy-ratelimit plugin (docker/Dockerfile).
+(rate_limits) {
+	rate_limit {
+		# sign-in: few a minute
+		zone sign_in {
+			match {
+				path /auth/google /auth/google/* /auth/passkey/*
+			}
+			key {client_ip}
+			events {$RATE_LIMIT_SIGN_IN:20}
+			window 1m
+		}
+		# anything: a page with the player is about ten requests, the player a request
+		# every few seconds
+		zone visitor {
+			key {client_ip}
+			events {$RATE_LIMIT:600}
+			window 1m
+		}
+	}
+}
+
 {$SITE_ADDRESS::8080} {
 	import access_log
+	import rate_limits
 
+	import csp_matchers
 	import security_headers
+	import language
 
 	# Audio libraries (read-only mounts): podcasts under /media/, tracker modules under
 	# /modules/, ZX Spectrum (AY) music under /ay/ (each of them may hold any kind).
@@ -125,6 +391,24 @@
 	handle_path /ay/* {
 		import audio_library {$AY_DIR:/media/ay}
 	}
+	# The added libraries (siteapp --library): through the application only.
+	handle /lib/* {
+		import library_{$PAGES:static}
+	}
+
+	# SoundFonts for the player's MIDI (sitegen --soundfont): their own volume, filled by
+	# the chart's download Job (SOUNDFONTS_DIR). Only *.sf2 files right in that folder;
+	# fetched in parts by the player (Range); a file keeps its name until a new release.
+	handle_path /soundfonts/* {
+		@not_soundfont not path_regexp ^/[A-Za-z0-9_-][A-Za-z0-9._-]*\.sf2$
+		error @not_soundfont 404
+		header Content-Type application/octet-stream
+		header Cache-Control "public, max-age=86400"
+		root * {$SOUNDFONTS_DIR:build/soundfonts}
+		file_server {
+			hide .*
+		}
+	}
 
 	# Playlists: as attachments, otherwise Chrome and Safari open .m3u8 in their
 	# built-in HLS player instead of downloading.
@@ -133,12 +417,11 @@
 		header Content-Disposition attachment
 		# rebuilt with the catalog: checked on every use (a 304 when unchanged)
 		header Cache-Control no-cache
-		file_server {
-			precompressed gzip
-		}
+		import playlist_{$PAGES:static}
 	}
 
-	# The player's engine (sitegen --engine) and the fonts: file names carry a hash of
+	# The player's engine (sitegen --engine), its scripts, the site's styles, the icons the
+	# pages link to (copies of the ones in the root) and the fonts: file names carry a hash of
 	# their contents, so a file never changes under its name and browsers may keep it for
 	# good. The fonts (woff2) are compressed already; their stylesheet has a gzip copy.
 	@immutable path /player/* /fonts/*
@@ -153,27 +436,44 @@
 
 	# Generated pages. no-cache: revalidated on every visit (cheap with the ETag), so a
 	# rebuilt page and the new engine and font names it points at are seen at once. The
-	# icons and robots.txt keep their names and hardly change: a day.
+	# icons in the root (browsers ask for them by themselves) and robots.txt keep their
+	# names and hardly change: a day.
+	# The pages are files of the build folder; PAGES=app: the site application's own pages
+	# (siteapp, APP_UPSTREAM) as well.
 	handle {
 		@daily path /favicon.ico /icon-192.png /apple-touch-icon.png /robots.txt
-		@pages not path /favicon.ico /icon-192.png /apple-touch-icon.png /robots.txt
+		@pages not path /favicon.ico /icon-192.png /apple-touch-icon.png /robots.txt /auth/* /admin /admin/* /account /account/*
 		header @daily Cache-Control "public, max-age=86400"
 		header @pages Cache-Control no-cache
 		root * {$BUILD_DIR:build}/www
 		encode zstd gzip
-		file_server {
-			hide .*
-			precompressed gzip
-		}
+		import pages_language
+		import pages_{$PAGES:static}
 	}
 
 	# An error is never kept: the headers above give whatever answers a path a long life
 	# (audio a day, hashed files a year, immutable), and a browser keeping an error that
 	# long (a file missed while a mount or a deploy was down) would go on failing after
 	# the cause is gone, while every other browser plays the file.
+	# The page of the error in the site's style (sitegen: errors/<lang>/<code>.html), in the
+	# visitor's language (vars.lang, see language); a code without a page (or no build
+	# yet): a line of text.
 	handle_errors {
 		import security_headers
 		header Cache-Control no-store
-		respond "{err.status_code} {err.status_text}" {err.status_code}
+		# a playlist's attachment header is not for its error page
+		header -Content-Disposition
+		root * {$BUILD_DIR:build}/www
+		@page file /errors/{vars.lang}/{err.status_code}.html
+		handle @page {
+			rewrite * /errors/{vars.lang}/{err.status_code}.html
+			file_server {
+				status {err.status_code}
+				precompressed gzip
+			}
+		}
+		handle {
+			respond "{err.status_code} {err.status_text}" {err.status_code}
+		}
 	}
 }
