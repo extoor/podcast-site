@@ -59,7 +59,10 @@ The Helm chart `deploy/helm/podcast-site` deploys everything:
   `Using mount method: mount2`). A PersistentVolume's attributes can't be changed: to
   change them delete the claim and the volume (the files stay where they are) and sync
   again, with Argo CD's automated sync off meanwhile (or selfHeal puts the old ones back)
-  and on again afterwards;
+  and on again afterwards. A claim goes only once no pod uses it, a finished Job's pod
+  too: first scale the Deployments to 0, pause the generator's CronJob
+  (`suspend: true`) and delete its Jobs; the sync brings them back (the chart writes
+  `replicas` and `suspend: false` out);
 - the tracker modules (MOD, XM, S3M, IT) can come from a second library, laid out the same
   way (a folder each, e.g. by artist): `modules.enabled: true` mounts it read-only at
   `/modules` in every pod (`<remote>:<path>` of its own, the same Secret as `media`); the
@@ -406,7 +409,11 @@ credentials.
 
 Install the controller with its Helm chart into the Argo CD namespace (the chart installs
 the `ImageUpdater` CRD too), then its configuration, `deploy/argocd/image-updater.yaml` (an
-`ImageUpdater` resource: the three images, strategy `digest`, platforms amd64 and arm64).
+`ImageUpdater` resource: the three images, strategy `digest`, platforms amd64 and arm64;
+the generator's with `forceUpdate: true`: without `app.enabled` it runs only from the
+CronJob and its Sync hook Job, which is deleted once done, so its image is not among the
+Application's images, and without the flag the updater skips it — the site would be built
+by the old generator).
 Chart 1.5.0 ships v1.5.0; `image.tag` takes the v1.5.1 build (the same CRD; a newer Go
 for CVE-2026-78659 and Argo CD 3.6.2) until a chart with it comes out:
 

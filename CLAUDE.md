@@ -525,7 +525,10 @@
        - новые образы: сам ArgoCD их не видит (тег `latest`, манифесты те же) — Argo CD Image
          Updater v1.x (`deploy/argocd/image-updater.yaml`, ресурс `ImageUpdater`, стратегия
          `digest`) ставит параметр `image.tags.<образ>` = `latest@sha256:…` через API ArgoCD,
-         без записи в git; чарт берёт `image.tags.<образ>`, иначе `image.tag`;
+         без записи в git; чарт берёт `image.tags.<образ>`, иначе `image.tag`; у генератора — `forceUpdate: true`
+         (07.12.2026: без `app.enabled` он только в CronJob и hook-джобе, её образа нет среди
+         образов Application — Image Updater его пропускал, прод собирал старый генератор);
+         CronJob генератора в чарте явно с `suspend: false` (ручную паузу снимает синхронизация);
        - деплой — Helm-чарт в репозитории, ArgoCD (`deploy/argocd/application.yaml`), по желанию
          kustomize поверх чарта (`deploy/kustomize/`, `--enable-helm`); образы — GHCR;
        - домен — только `domain` в values (+ `extraDomains`): из него Certificate, IngressRoute,

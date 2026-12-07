@@ -10,6 +10,9 @@ metadata:
     app.kubernetes.io/component: generator
 spec:
   schedule: {{ .Values.generator.schedule | quote }}
+  # written out, so that a sync undoes a pause by hand (kubectl patch ... suspend: true,
+  # as when the volumes are made again): a field the chart leaves out Argo CD never compares
+  suspend: false
   concurrencyPolicy: Forbid
   successfulJobsHistoryLimit: 1
   failedJobsHistoryLimit: 2
