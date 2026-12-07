@@ -232,6 +232,90 @@
 	error 404
 }
 
+# The visitor's language: the language cookie (set by the switcher), else the browser's
+# first choice (Accept-Language), else English; in vars.lang (en, uk, ru) and
+# vars.lang_dir (the folder of its pages: "", /ua, /ru). A page's URL is the same in every
+# language: the pages are rewritten into that folder (pages_language). Later vars of the
+# same name win, in the order written.
+(language) {
+	vars lang en
+	vars lang_dir ""
+	@browser_uk header_regexp Accept-Language ^\s*(?i:uk|ua)\b
+	@browser_ru header_regexp Accept-Language ^\s*(?i:ru)\b
+	@cookie_en header_regexp Cookie (^|;\s*)lang=en(;|$)
+	@cookie_uk header_regexp Cookie (^|;\s*)lang=uk(;|$)
+	@cookie_ru header_regexp Cookie (^|;\s*)lang=ru(;|$)
+	vars @browser_uk {
+		lang uk
+		lang_dir /ua
+	}
+	vars @browser_ru {
+		lang ru
+		lang_dir /ru
+	}
+	vars @cookie_en {
+		lang en
+		lang_dir ""
+	}
+	vars @cookie_uk {
+		lang uk
+		lang_dir /ua
+	}
+	vars @cookie_ru {
+		lang ru
+		lang_dir /ru
+	}
+
+	# The old URLs with the language in them (/ru/..., /ua/...): to the same page without
+	# it, the language kept in the cookie. Temporary (302): a browser keeping the redirect
+	# would no longer get the cookie. Only paths of plain segments: no "//" (a redirect
+	# off the site).
+	@old_uk path_regexp old_uk ^/ua(?:/((?:[A-Za-z0-9._~-]+/?)*))?$
+	@old_ru path_regexp old_ru ^/ru(?:/((?:[A-Za-z0-9._~-]+/?)*))?$
+	header @old_uk Set-Cookie "lang=uk; Path=/; Max-Age=31536000; SameSite=Lax"
+	header @old_ru Set-Cookie "lang=ru; Path=/; Max-Age=31536000; SameSite=Lax"
+	redir @old_uk /{re.old_uk.1}
+	redir @old_ru /{re.old_ru.1}
+
+	# ?lang=en|uk|ru (the switcher without scripts): the cookie, then the same URL without
+	# the query. Not for the application's own pages: they take ?lang= themselves. The
+	# cookie's value is fixed per matcher, the query never goes into it.
+	@set_en {
+		query lang=en
+		path_regexp set_en ^((?:/[A-Za-z0-9._~-]+)*/?)$
+		not path /auth/* /admin /admin/* /account /account/*
+	}
+	@set_uk {
+		query lang=uk
+		path_regexp set_uk ^((?:/[A-Za-z0-9._~-]+)*/?)$
+		not path /auth/* /admin /admin/* /account /account/*
+	}
+	@set_ru {
+		query lang=ru
+		path_regexp set_ru ^((?:/[A-Za-z0-9._~-]+)*/?)$
+		not path /auth/* /admin /admin/* /account /account/*
+	}
+	header @set_en Set-Cookie "lang=en; Path=/; Max-Age=31536000; SameSite=Lax"
+	header @set_uk Set-Cookie "lang=uk; Path=/; Max-Age=31536000; SameSite=Lax"
+	header @set_ru Set-Cookie "lang=ru; Path=/; Max-Age=31536000; SameSite=Lax"
+	redir @set_en {re.set_en.1}
+	redir @set_uk {re.set_uk.1}
+	redir @set_ru {re.set_ru.1}
+}
+
+# A page (a folder's index.html) from the folder of the visitor's language (see
+# language); the answer depends on the cookie and the browser's language (Vary), the
+# application's own pages are not rewritten.
+(pages_language) {
+	@lang_page {
+		path / */
+		not path /auth/* /admin /admin/* /account /account/*
+	}
+	header @lang_page +Vary Cookie
+	header @lang_page +Vary Accept-Language
+	rewrite @lang_page {vars.lang_dir}{path}
+}
+
 # Requests a visitor (client_ip: their own address behind a trusted proxy) may make: a
 # client hammering the site, trying sign-ins or fetching everything gets 429 (the error
 # page) until the window moves on. Not a defence against a flood of traffic (that is
@@ -263,6 +347,7 @@
 
 	import csp_matchers
 	import security_headers
+	import language
 
 	# Audio libraries (read-only mounts): podcasts under /media/, tracker modules under
 	# /modules/, ZX Spectrum (AY) music under /ay/ (each of them may hold any kind).
@@ -337,6 +422,7 @@
 		header @pages Cache-Control no-cache
 		root * {$BUILD_DIR:build}/www
 		encode zstd gzip
+		import pages_language
 		import pages_{$PAGES:static}
 	}
 
@@ -345,26 +431,17 @@
 	# long (a file missed while a mount or a deploy was down) would go on failing after
 	# the cause is gone, while every other browser plays the file.
 	# The page of the error in the site's style (sitegen: errors/<lang>/<code>.html), in the
-	# language of the path (/ua/, /ru/), else of the language cookie, else English; a code
-	# without a page (or no build yet): a line of text.
+	# visitor's language (vars.lang, see language); a code without a page (or no build
+	# yet): a line of text.
 	handle_errors {
 		import security_headers
 		header Cache-Control no-store
 		# a playlist's attachment header is not for its error page
 		header -Content-Disposition
-		vars err_lang en
-		@cookie_uk header_regexp Cookie (^|;\s*)lang=uk(;|$)
-		@cookie_ru header_regexp Cookie (^|;\s*)lang=ru(;|$)
-		@path_uk path /ua /ua/*
-		@path_ru path /ru /ru/*
-		vars @cookie_uk err_lang uk
-		vars @cookie_ru err_lang ru
-		vars @path_uk err_lang uk
-		vars @path_ru err_lang ru
 		root * {$BUILD_DIR:build}/www
-		@page file /errors/{vars.err_lang}/{err.status_code}.html
+		@page file /errors/{vars.lang}/{err.status_code}.html
 		handle @page {
-			rewrite * /errors/{vars.err_lang}/{err.status_code}.html
+			rewrite * /errors/{vars.lang}/{err.status_code}.html
 			file_server {
 				status {err.status_code}
 				precompressed gzip

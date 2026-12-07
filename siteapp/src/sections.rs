@@ -158,7 +158,7 @@ fn render(
         ));
     }
     list.push_str(&format!(
-        r#"<a class="row{}" href="/admin/sections?new=1"><span>{}</span></a>"#,
+        r#"<a class="row{}" href="/admin/sections?new=1" data-key="n"><span>{}</span></a>"#,
         if new { " sel" } else { "" },
         esc(st.new)
     ));
@@ -188,7 +188,7 @@ fn render(
     let action = if lib.scanning {
         format!(r#"<span class="gold">{}</span>"#, esc(st.scanning))
     } else {
-        ui::button("/admin/rescan", &s.csrf, &[], st.rescan, "", "")
+        ui::button("/admin/rescan", &s.csrf, &[], st.rescan, "", "r")
     };
     let library = ui::frame(
         "",
@@ -223,8 +223,16 @@ fn render(
         body: format!(r#"<div class="side">{list}{library}</div><div class="side">{side}</div>"#),
         keys: &[
             ("↑↓", t.key_select, ""),
+            ("Enter", t.key_fields, "press:enter"),
+            ("Esc", t.key_back, "press:escape"),
+            ("S", t.key_save, "press:s"),
+            ("/", t.key_find, "press:/"),
+            ("Shift+↑↓", t.key_order, ""),
+            ("N", t.key_new, "press:n"),
+            ("Del", t.key_delete, "press:del"),
+            ("R", t.key_rescan, "press:r"),
             ("1-4", t.key_menu, ""),
-            ("Q", t.to_site.trim_start_matches("◄ "), t.site),
+            ("Q", t.to_site.trim_start_matches("◄ "), "/"),
         ],
         cookie: None,
     }
@@ -332,13 +340,13 @@ fn form(
                 )
             })
             .collect();
-        format!(
-            r#"<details class="folders"{}><summary>{}</summary>{groups}</details>"#,
-            if d.folders.is_empty() { "" } else { " open" },
-            esc(&st
-                .folders_picked
-                .replace("{n}", &d.folders.len().to_string())
-                .replace("{all}", &list.len().to_string()))
+        fold(
+            !d.folders.is_empty(),
+            st.folders_picked,
+            d.folders.len(),
+            list.len(),
+            t.key_find,
+            &groups,
         )
     };
     // the users, and any the section names that are gone (deleted)
@@ -351,21 +359,30 @@ fn form(
             people.push((*id, format!("#{id}"), true));
         }
     }
-    let people: String = people
+    // folded (there may be thousands), the ticked ones first, one a line
+    people.sort_by_key(|(id, name, _)| (!d.users.contains(id), name.to_lowercase()));
+    let rows: String = people
         .iter()
         .map(|(id, name, dim)| {
             format!(
-                r#"<label{}><input type="checkbox" name="user" value="{id}"{}> {}</label>"#,
+                r#"<label title="{n}"{}><input type="checkbox" name="user" value="{id}"{}> {n}</label>"#,
                 if *dim { r#" class="dim""# } else { "" },
                 checked(d.users.contains(id)),
-                esc(name)
+                n = esc(name)
             )
         })
         .collect();
     let people = if people.is_empty() {
         format!(r#"<span class="dim">{}</span>"#, esc(st.no_users))
     } else {
-        people
+        fold(
+            d.access == Access::Users && d.users.is_empty(),
+            st.users_picked,
+            d.users.len(),
+            people.len(),
+            t.key_find,
+            &format!(r#"<div class="list">{rows}</div>"#),
+        )
     };
     let access: String = [Access::All, Access::SignedIn, Access::Users]
         .iter()
@@ -389,7 +406,7 @@ fn form(
         folders
     };
     format!(
-        r#"<form method="post" action="/admin/sections/save"><input type="hidden" name="csrf" value="{csrf}"><input type="hidden" name="orig" value="{orig}">
+        r#"<form method="post" action="/admin/sections/save" data-watch><input type="hidden" name="csrf" value="{csrf}"><input type="hidden" name="orig" value="{orig}">
 <dl class="kv form-kv">
 <dt>{l_id}</dt><dd>{id}</dd>
 <dt>{l_path}</dt><dd>/{path}/<p class="note">{h_path}</p></dd>
@@ -397,14 +414,14 @@ fn form(
 <dt>{l_banner}</dt><dd>{b1}<br>{b2}<p class="note">{h_banner}</p></dd>
 <dt></dt><dd><label><input type="checkbox" name="visible" value="1"{visible}> {l_visible}</label></dd>
 <dt>{l_access}</dt><dd class="checks">{access}</dd>
-<dt>{l_users}</dt><dd><div class="checks">{people}</div><p class="note">{h_users}</p></dd>
+<dt class="only-users">{l_users}</dt><dd class="only-users">{people}<p class="note">{h_users}</p></dd>
 <dt>{l_source}</dt><dd class="checks"><label><input type="radio" name="source" value="lib"{src_lib}> {l_lib}</label><label><input type="radio" name="source" value="local"{src_local}> {l_local}</label></dd>
 <dt>{l_kinds}</dt><dd class="checks">{kinds}</dd>
 <dt>{l_libs}</dt><dd><div class="checks">{libraries}</div><p class="note">{h_libs}</p></dd>
 <dt>{l_folders}</dt><dd>{folders}<p class="note">{h_folders}</p></dd>
 <dt></dt><dd><label><input type="checkbox" name="podcasts" value="1"{podcasts}> {l_podcasts}</label></dd>
 </dl>
-<div class="actions"><button type="submit">{save}</button>{delete}</div></form>{delete_form}"#,
+<div class="actions"><button type="submit" data-key="s">{save}</button>{delete}</div></form>{delete_form}"#,
         csrf = esc(&s.csrf),
         orig = if new { String::new() } else { esc(&d.id) },
         l_id = esc(st.id),
@@ -440,7 +457,7 @@ fn form(
             String::new()
         } else {
             format!(
-                r#"<button type="submit" class="danger push" form="sec-delete">{}</button>"#,
+                r#"<button type="submit" class="danger push" form="sec-delete" data-key="del">{}</button>"#,
                 esc(st.delete)
             )
         },
@@ -457,24 +474,39 @@ fn form(
     )
 }
 
+/// A long list of checkboxes, folded: the summary says how many are ticked (`{n}` of
+/// `{all}` in `picked`, counted again by the script as they are ticked), a find field
+/// (shown by the script) filters the lines.
+fn fold(open: bool, picked: &str, n: usize, all: usize, find: &str, inner: &str) -> String {
+    let summary = esc(picked)
+        .replace("{n}", &format!("<span data-picked>{n}</span>"))
+        .replace("{all}", &all.to_string());
+    format!(
+        r#"<details class="folders" data-filter{}><summary>{summary}</summary><input type="search" class="find" placeholder="{}" aria-label="{}" autocomplete="off" hidden>{inner}</details>"#,
+        if open { " open" } else { "" },
+        esc(find),
+        esc(find)
+    )
+}
+
 /// ▲ ▼ under the list: the selected section higher or lower in it (and in the switcher).
 fn order(t: &Text, s: &crate::db::Session, id: &str) -> String {
     let st = &t.s;
-    let move_to = |dir: &str, label: &str| {
+    let move_to = |dir: &str, label: &str, key: &str| {
         ui::button(
             "/admin/sections/move",
             &s.csrf,
             &[("id", id), ("dir", dir)],
             label,
             "",
-            "",
+            key,
         )
     };
     format!(
         r#"<div class="actions order"><span class="note">{}</span>{}{}</div>"#,
         esc(st.order),
-        move_to("up", st.up),
-        move_to("down", st.down)
+        move_to("up", st.up, "shift-up"),
+        move_to("down", st.down, "shift-down")
     )
 }
 

@@ -139,11 +139,9 @@ pub(crate) fn message(
     text: &str,
 ) -> Response {
     let inner = format!(
-        r#"<p>{}</p><div class="actions"><a href="{}">{}</a><a href="/auth/google?return={}">{}</a></div>"#,
+        r#"<p>{}</p><div class="actions"><a href="/">{}</a><a href="/auth/google?return=%2F">{}</a></div>"#,
         esc(text),
-        t.site,
         esc(t.to_site),
-        auth::encode(t.site),
         esc(t.sign_in_again)
     );
     let body = ui::frame("focus", &esc(title), &inner);
@@ -158,7 +156,7 @@ pub(crate) fn message(
         here: "/admin",
         single: true,
         body: &body,
-        keys: &[("Q", t.to_site.trim_start_matches("◄ "), t.site)],
+        keys: &[("Q", t.to_site.trim_start_matches("◄ "), "/")],
     }
     .render();
     own(status, html, None)
@@ -186,7 +184,7 @@ async fn login(
         return not_found();
     };
     let (t, _) = ui::language(&headers, None);
-    let to = q.return_to.unwrap_or_else(|| t.site.into());
+    let to = q.return_to.unwrap_or_else(|| "/".into());
     match tokio::task::spawn_blocking(move || auth.start(&to)).await {
         Ok(Ok((url, cookie))) => see_other(&url, &[cookie]),
         Ok(Err(e)) => {
@@ -265,17 +263,16 @@ async fn logout(
     let Some(auth) = &app.auth else {
         return not_found();
     };
-    let (t, _) = ui::language(&headers, None);
     match auth.session(&headers) {
         Some((s, hash)) if auth.form_ok(&headers, &s, &f.csrf) => {
             if let Err(e) = auth.db.end_session(&hash) {
                 eprintln!("выход: {e:#}");
             }
             auth.log(Event::Out, Some(&s.user), "", &Client::of(&headers));
-            see_other(t.site, &[auth.clear_session()])
+            see_other("/", &[auth.clear_session()])
         }
         // no session (or a form from elsewhere): nothing to end
-        _ => see_other(t.site, &[]),
+        _ => see_other("/", &[]),
     }
 }
 
@@ -433,7 +430,7 @@ fn event_mark(e: Event) -> &'static str {
         Event::Failed => r#"<span class="mark gold">!</span>"#,
         Event::Out => r#"<span class="mark">◄</span>"#,
         Event::Moved => r#"<span class="mark gold">⇄</span>"#,
-        Event::Limit => r#"<span class="mark bad">⧗</span>"#,
+        Event::Limit => r#"<span class="mark bad">≥</span>"#,
     }
 }
 
@@ -682,9 +679,11 @@ async fn admin(
         body: format!(r#"{list}<div class="side">{side}</div>"#),
         keys: &[
             ("↑↓", t.key_select, ""),
+            ("Enter", t.key_fields, "press:enter"),
+            ("Esc", t.key_back, "press:escape"),
             ("B", t.key_block, "press:b"),
             ("1-4", t.key_menu, ""),
-            ("Q", t.to_site.trim_start_matches("◄ "), t.site),
+            ("Q", t.to_site.trim_start_matches("◄ "), "/"),
         ],
         cookie,
     }
@@ -821,8 +820,10 @@ async fn admin_log(
         ),
         keys: &[
             ("↑↓", t.key_select, ""),
+            ("Enter", t.key_fields, "press:enter"),
+            ("Esc", t.key_back, "press:escape"),
             ("1-4", t.key_menu, ""),
-            ("Q", t.to_site.trim_start_matches("◄ "), t.site),
+            ("Q", t.to_site.trim_start_matches("◄ "), "/"),
         ],
         cookie,
     }
@@ -1344,7 +1345,7 @@ async fn account(
         _ => String::new(),
     };
     let passkeys = format!(
-        r#"{pk_note}{rows}<div class="actions"><button type="button" data-passkey-add data-csrf="{}" data-unsupported="{}" data-player="{}" data-title="{}" data-failed="{}" data-exists="{}" hidden>{}</button></div><p class="bad msg" data-passkey-msg hidden></p><p class="note">{}</p>"#,
+        r#"{pk_note}{rows}<div class="actions"><button type="button" data-passkey-add data-key="p" data-csrf="{}" data-unsupported="{}" data-player="{}" data-title="{}" data-failed="{}" data-exists="{}" hidden>{}</button></div><p class="bad msg" data-passkey-msg hidden></p><p class="note">{}</p>"#,
         esc(&s.csrf),
         esc(t.pk.unsupported),
         app.pages
@@ -1370,8 +1371,10 @@ async fn account(
     );
     let admin = auth.is_admin(&u.email);
     let keys: &[ui::Key] = &[
+        ("↑↓", t.key_fields, ""),
+        ("P", "passkey", "press:p"),
         ("1-4", t.key_menu, ""),
-        ("Q", t.to_site.trim_start_matches("◄ "), t.site),
+        ("Q", t.to_site.trim_start_matches("◄ "), "/"),
     ];
     let out = ui::button("/auth/logout", &s.csrf, &[], t.sign_out, "link", "");
     let fonts = fonts(&app);

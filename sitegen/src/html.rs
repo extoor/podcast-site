@@ -206,26 +206,23 @@ fn script_tag(url: &str) -> String {
 /// Cookie that keeps the language picked in the switcher.
 const LANG_COOKIE: &str = "lang";
 
-/// A script for the page head: a click on the language switcher stores the language
-/// in a cookie, and a page opened in another language goes straight to the same page
-/// in the stored one (before anything is drawn). Without JS the switcher is plain links.
-fn remember_lang(lang: &Lang, url: impl Fn(&Lang) -> String) -> String {
-    let urls: serde_json::Map<String, serde_json::Value> = LANGS
-        .iter()
-        .map(|l| (l.code.to_owned(), url(l).into()))
-        .collect();
-    // JSON inside a script: "<" would let a "</script" through
-    let urls = serde_json::Value::Object(urls)
-        .to_string()
-        .replace('<', "\\u003c");
+/// The language switcher's script. A page's URL is the same in every language: the web
+/// server serves the page of the language in the cookie (else the browser's). A click on
+/// the switcher sets the cookie and loads the page again; a page of another language than
+/// the cookie's (from the back-forward cache, or the cookie changed in another tab) loads
+/// again too, once: a server that does not pick by the cookie must not loop.
+fn remember_lang(lang: &Lang) -> String {
     format!(
-        "<script>(function(){{var u={urls},k=\"{LANG_COOKIE}\",\
-         m=document.cookie.match(/(?:^|; ){LANG_COOKIE}=([a-z]+)/);\
-         if(m&&m[1]!==\"{code}\"&&u.hasOwnProperty(m[1]))\
-         location.replace(u[m[1]]+location.search+location.hash);\
+        "<script>(function(){{var k=\"{LANG_COOKIE}\",me=\"{code}\",s=sessionStorage;\
+         function want(){{var m=document.cookie.match(/(?:^|; ){LANG_COOKIE}=([a-z]+)/);return m&&m[1]}}\
+         function check(){{var w=want();if(!w||w===me)return;\
+         try{{if(s.getItem(\"lang_reload\")===w+location.pathname)return;s.setItem(\"lang_reload\",w+location.pathname)}}catch(e){{return}}\
+         location.reload()}}\
+         check();addEventListener(\"pageshow\",function(e){{if(e.persisted)check()}});\
          document.addEventListener(\"click\",function(e){{\
-         var a=e.target.closest&&e.target.closest(\".lang a[hreflang]\");\
-         if(a)document.cookie=k+\"=\"+a.hreflang+\"; path=/; max-age=31536000; SameSite=Lax\";}});}})();</script>",
+         var a=e.target.closest&&e.target.closest(\".lang a[hreflang]\");if(!a)return;e.preventDefault();\
+         document.cookie=k+\"=\"+a.hreflang+\"; path=/; max-age=31536000; SameSite=Lax\";\
+         try{{s.removeItem(\"lang_reload\")}}catch(e){{}}location.reload()}});}})();</script>",
         code = lang.code
     )
 }
@@ -307,10 +304,10 @@ b.textContent="[☺ "+(me?(me.name.length>24?me.name.slice(0,23)+"…":me.name):
 b.setAttribute("aria-haspopup","menu");b.setAttribute("aria-expanded",menu?"true":"false");
 el.hidden=false}
 function sections(list){var nav=d.querySelector("nav.sections");if(!nav||!list||!list.length)return;
-var cur=nav.getAttribute("data-cur"),pre=nav.getAttribute("data-lang")||"";nav.textContent="";
+var cur=nav.getAttribute("data-cur");nav.textContent="";
 list.forEach(function(s,i){if(i){var p=d.createElement("span");p.className="sep";p.textContent=" | ";nav.append(p)}
 var a;if(s.id==cur){a=d.createElement("span");a.className="cur";a.setAttribute("aria-current","true")}
-else{a=d.createElement("a");a.href=pre+"/"+s.path}a.textContent=s.label;nav.append(a)});
+else{a=d.createElement("a");a.href="/"+s.path}a.textContent=s.label;nav.append(a)});
 nav.hidden=list.length<2}
 fetch("/auth/me",{credentials:"same-origin",cache:"no-store"}).then(function(r){
 if(r.status==200)return r.json().then(function(j){me=j;draw();sections(j.sections)});
@@ -424,7 +421,9 @@ pub struct Lang {
     /// `lang` attribute and the switcher label.
     pub code: &'static str,
     pub label: &'static str,
-    /// URL prefix: "" for the main language, "/ru" etc. for the others.
+    /// The directory its pages are written in: "" for the main language, "/ru" etc. for the
+    /// others. Not in the URLs: those are the same in every language, and the web server
+    /// serves this directory's page by the language cookie (or the browser's language).
     pub prefix: &'static str,
     all_playlist: &'static str,
     podcasts: &'static str,
@@ -873,7 +872,6 @@ impl Renderer {
         if section.local {
             return None;
         }
-        let at = &section.path;
         if let Some(slug) = sub
             .strip_prefix("podcast/")
             .and_then(|s| s.strip_suffix('/'))
@@ -885,19 +883,14 @@ impl Renderer {
                 .iter()
                 .filter_map(|path| self.episode(path))
                 .collect();
-            let path = format!("{at}podcast/{}/", p.slug);
-            return Some(
-                self.layout
-                    .episode_page(lang, sec, &path, name, &p.playlist, &eps),
-            );
+            return Some(self.layout.episode_page(lang, sec, name, &p.playlist, &eps));
         }
         if let Some(slug) = sub.strip_prefix("dir/").and_then(|s| s.strip_suffix('/')) {
             let f = section.folders.iter().find(|f| f.slug == slug)?;
             let eps: Vec<&Episode> = f.episodes.iter().collect();
-            let path = format!("{at}dir/{}/", f.slug);
             return Some(
                 self.layout
-                    .episode_page(lang, sec, &path, &f.title, &f.playlist, &eps),
+                    .episode_page(lang, sec, &f.title, &f.playlist, &eps),
             );
         }
         None
@@ -947,20 +940,20 @@ impl Renderer {
             let _ = write!(body, "<h2>{}</h2><ul>", esc(lang.podcasts));
             for p in &section.podcasts {
                 let name = p.name.as_deref().unwrap_or(lang.no_podcast);
-                let href = format!("{}/{at}podcast/{}/", lang.prefix, p.slug);
+                let href = format!("/{at}podcast/{}/", p.slug);
                 list_row(&mut body, &href, name, p.episodes.len(), &p.playlist);
             }
             body.push_str("</ul>");
         }
         let _ = write!(body, "<h2>{}</h2><ul>", esc(lang.folders));
         for p in &section.folders {
-            let href = format!("{}/{at}dir/{}/", lang.prefix, p.slug);
+            let href = format!("/{at}dir/{}/", p.slug);
             list_row(&mut body, &href, &p.title, p.episodes.len(), &p.playlist);
         }
         body.push_str("</ul>");
         body.push_str(&layout.keynav);
         body.push_str(r#"<script>KeyNav.attach({ items: "ul li > a:first-child" });</script>"#);
-        layout.page(lang, sec, at, &layout.title(sec.id), &body)
+        layout.page(lang, sec, &layout.title(sec.id), &body)
     }
 }
 
@@ -992,7 +985,7 @@ pub fn error_pages() -> Result<Vec<(String, String)>> {
 <main class="err">
 {banner}<h2>{title}</h2>
 <p>{text}</p>
-<p class="home"><a href="{home}/"><span class="arr">◄</span> {back}</a></p>
+<p class="home"><a href="/"><span class="arr">◄</span> {back}</a></p>
 </main>
 </body>
 </html>
@@ -1000,7 +993,6 @@ pub fn error_pages() -> Result<Vec<(String, String)>> {
                 lang_code = lang.code,
                 title = esc(title),
                 text = esc(text),
-                home = lang.prefix,
                 back = esc(lang.errors.0.trim_start_matches("◄ ")),
             );
             pages.push((format!("errors/{}/{code}.html", lang.code), page));
@@ -1154,16 +1146,15 @@ impl Layout {
     /// sections' index in the same language. The open sections and this one; the account
     /// script redraws it with the closed ones the visitor may see (`data-cur`,
     /// `data-lang`). Hidden with a single section.
-    fn switcher(&self, lang: &Lang, sec: Sec) -> String {
+    fn switcher(&self, sec: Sec) -> String {
         let shown: Vec<&SecLook> = self
             .sections
             .iter()
             .filter(|s| s.open || s.id == sec.id)
             .collect();
         let mut out = format!(
-            r#"<nav class="sections" aria-label="Section" data-cur="{}" data-lang="{}"{}>"#,
+            r#"<nav class="sections" aria-label="Section" data-cur="{}"{}>"#,
             esc(sec.id),
-            lang.prefix,
             if shown.len() < 2 { " hidden" } else { "" }
         );
         if shown.len() < 2 {
@@ -1181,35 +1172,22 @@ impl Layout {
                     r#"<span class="cur" aria-current="true">{label}</span>"#
                 );
             } else {
-                let _ = write!(
-                    out,
-                    r#"<a href="{}/{}">{label}</a>"#,
-                    lang.prefix,
-                    esc(path)
-                );
+                let _ = write!(out, r#"<a href="/{}">{label}</a>"#, esc(path));
             }
         }
         out.push_str("</nav>\n");
         out
     }
 
-    /// A whole page of section `sec`. `path` is the page within a language ("",
-    /// "podcast/x/", "trackers/dir/y/"): the language switcher and the hreflang links
-    /// point to the same page in the others.
-    fn page(&self, lang: &Lang, sec: Sec, path: &str, title: &str, body: &str) -> String {
-        let url = |l: &Lang| format!("{}/{path}", l.prefix);
-        let mut alternates = String::new();
+    /// A whole page of section `sec`. Its URL is the same in every language: the language
+    /// switcher sets the language cookie and loads it again (`?lang=` without scripts:
+    /// the web server sets the cookie and comes back to the URL without it).
+    fn page(&self, lang: &Lang, sec: Sec, title: &str, body: &str) -> String {
         // the account buttons (drawn by `account_script` when sign-in is there), languages
         let mut switch = String::from(
             r#"<span class="navr"><span class="acct" id="acct" hidden></span><nav class="lang" aria-label="Language">"#,
         );
         for (i, l) in LANGS.iter().enumerate() {
-            let _ = writeln!(
-                alternates,
-                r#"<link rel="alternate" hreflang="{}" href="{}">"#,
-                l.code,
-                esc(&url(l))
-            );
             if i > 0 {
                 switch.push_str(r#"<span class="sep"> | </span>"#);
             }
@@ -1222,17 +1200,14 @@ impl Layout {
             } else {
                 let _ = write!(
                     switch,
-                    r#"<a href="{}" hreflang="{}" lang="{}">{}</a>"#,
-                    esc(&url(l)),
-                    l.code,
-                    l.code,
-                    l.label
+                    r#"<a href="?lang={}" hreflang="{}" lang="{}">{}</a>"#,
+                    l.code, l.code, l.code, l.label
                 );
             }
         }
         switch.push_str("</nav></span>");
         let account = account_script(lang);
-        let remember = remember_lang(lang, url);
+        let remember = remember_lang(lang);
         let fonts = crate::fonts::stylesheet_url();
         let css = &crate::assets::assets().css.url;
         // The nav row under the banner: "◄ all podcasts" (sub-pages) left, languages right.
@@ -1266,7 +1241,7 @@ impl Layout {
 <meta name="robots" content="noindex, nofollow, noarchive, nosnippet, noimageindex">
 <title>{title}</title>
 {remember}
-{alternates}<link rel="stylesheet" href="{fonts}">
+<link rel="stylesheet" href="{fonts}">
 <link rel="icon" href="/favicon.ico" sizes="16x16 32x32 48x48">
 <link rel="icon" type="image/png" href="/icon-192.png" sizes="192x192">
 <link rel="apple-touch-icon" href="/apple-touch-icon.png">
@@ -1288,7 +1263,7 @@ impl Layout {
                 .iter()
                 .find(|(id, _)| *id == sec.id)
                 .map_or("", |(_, b)| b.as_str()),
-            switcher = self.switcher(lang, sec),
+            switcher = self.switcher(sec),
         )
     }
 
@@ -1319,13 +1294,11 @@ impl Layout {
             lang.code, self.engine
         );
         body.push_str(&self.keynav);
-        let _ = write!(
-            body,
-            // the tracks and the folders' headers (keynav opens and closes those: → ←)
-            r#"<script>KeyNav.attach({{ items: "ol.episodes a[data-file], ol.episodes a.lf-dir", back: "{}" }});</script>"#,
-            esc(&format!("{}/", lang.prefix))
+        // the tracks and the folders' headers (keynav opens and closes those: → ←)
+        body.push_str(
+            r#"<script>KeyNav.attach({ items: "ol.episodes a[data-file], ol.episodes a.lf-dir", back: "/" });</script>"#,
         );
-        Ok(self.page(lang, sec, sec.path, &self.title(sec.id), &body))
+        Ok(self.page(lang, sec, &self.title(sec.id), &body))
     }
 
     /// A list of episodes played by the text-mode player.
@@ -1333,13 +1306,12 @@ impl Layout {
         &self,
         lang: &Lang,
         sec: Sec,
-        path: &str,
         title: &str,
         playlist: &str,
         episodes: &[&Episode],
     ) -> String {
         let width = episodes.len().to_string().len();
-        let home = format!("{}/{}", lang.prefix, sec.path);
+        let home = format!("/{}", sec.path);
         // the date column only on a page that has dates (modules have none): else the names
         // and their dots run on up to the duration
         let dated = episodes.iter().any(|e| e.date.is_some());
@@ -1444,7 +1416,7 @@ impl Layout {
             esc(&home)
         );
         let full = format!("{title} — {}", self.title(sec.id));
-        self.page(lang, sec, path, &full, &body)
+        self.page(lang, sec, &full, &body)
     }
 }
 
@@ -1487,7 +1459,7 @@ mod tests {
         })
         .unwrap();
         for l in &LANGS {
-            let page = layout.episode_page(l, MP3, "dir/x/", "x", "playlists/x.m3u8", &[]);
+            let page = layout.episode_page(l, MP3, "x", "playlists/x.m3u8", &[]);
             assert!(page.contains(&format!(r#"<html lang="{}">"#, l.code)));
             assert!(
                 page.contains(&format!(r#"lang: "{}","#, l.code)),
@@ -1606,9 +1578,9 @@ mod tests {
                 page.matches("</script>").count()
             );
         }
-        // the language switcher of /ru/local/ points at the same page in the others
+        // the language switcher stays on the same URL: only the cookie changes
         let page = layout.local_page(&LANGS[2], local).unwrap();
-        assert!(page.contains(r#"href="/ua/local/""#) || page.contains(r#"href="/local/""#));
+        assert!(page.contains(r#"href="?lang=uk""#) && page.contains(r#"href="?lang=en""#));
     }
 
     #[test]
@@ -1622,7 +1594,7 @@ mod tests {
                 .unwrap()
                 .1;
             assert!(page.contains(&esc(l.errors.1[3].0)), "{}", l.code);
-            assert!(page.contains(&format!(r#"<a href="{}/">"#, l.prefix)));
+            assert!(page.contains(r#"<a href="/">"#));
             assert!(!page.contains("<script"));
             for (title, text) in l.errors.1 {
                 assert!(!title.is_empty() && !text.is_empty(), "{}", l.code);
@@ -1662,14 +1634,13 @@ mod tests {
             port: 70,
         })
         .unwrap()
-        .page(&LANGS[2], MP3, "podcast/x/", "t", "<!--nav-->");
-        assert!(
-            page.contains(
-                r#"var u={"en":"/podcast/x/","ru":"/ru/podcast/x/","uk":"/ua/podcast/x/"}"#
-            )
-        );
-        assert!(page.contains(r#"m[1]!=="ru""#));
+        .page(&LANGS[2], MP3, "t", "<!--nav-->");
+        // one URL for every language: the switcher sets the cookie (`?lang=` without JS)
+        assert!(page.contains(r#"me="ru""#));
         assert!(page.contains("document.cookie=k+"));
+        assert!(page.contains(r#"<a href="?lang=en" hreflang="en" lang="en">"#));
+        assert!(!page.contains("/ru/") && !page.contains("/ua/"));
+        assert!(!page.contains(r#"rel="alternate""#));
     }
 
     #[test]
@@ -1679,7 +1650,7 @@ mod tests {
             port: 70,
         })
         .unwrap()
-        .page(&LANGS[2], MP3, "podcast/x/", "t", "<!--nav-->");
+        .page(&LANGS[2], MP3, "t", "<!--nav-->");
         assert!(page.contains(r#"<span class="acct" id="acct" hidden></span><nav class="lang""#));
         assert!(page.contains(
             r#"var T={"admin":"админка","failed":"passkey: не получилось","google":"Google","in":"войти","out":"выйти","passkey":"Passkey","player":"/player/textplayer."#

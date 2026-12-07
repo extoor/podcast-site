@@ -22,10 +22,15 @@ pub fn esc(s: &str) -> String {
 /// their own script files, no inline ones):
 /// - every `<time datetime>` in the browser's time zone (the visitor's computer's), as
 ///   `ДД.ММ.ГГГГ ЧЧ:ММ`, the zone's name as its title;
-/// - keys, as in a text-mode program: ↑↓ (or k/j) move through the list (`.row`),
-///   Home/End to its ends, a digit opens that item of the menu (`[data-menu]`), B presses
-///   the page's main action (`[data-key=b]`), Q goes back to the site (`a.back`); the
-///   keys in the bottom line can be clicked too (`[data-k]`);
+/// - keys, as in a text-mode program: ↑↓ move through the list (`.row`), Home/End to its
+///   ends; Enter goes into the fields of the page (↑↓ then move between them, Space and
+///   ←→ change them, Esc goes back to the list); a digit opens that item of the menu
+///   (`[data-menu]`), Q goes back to the site (`a.back`); B, S (and Ctrl+S), N, R, P, Del
+///   and Shift+↑↓ press the page's element with that `data-key`; / opens a folded list
+///   and its find field; the keys in the bottom line can be clicked too (`[data-k]`);
+/// - a folded list (`details[data-filter]`): its find field filters the lines, the
+///   number ticked in its summary follows the boxes;
+/// - a form with `data-watch` changed and not saved: the browser asks before leaving;
 /// - a form with `data-confirm` asks before it is sent.
 pub const ADMIN_JS: &str = r#"(function(){
 var d=document,p=function(n){return(n<10?'0':'')+n};
@@ -35,24 +40,71 @@ t.textContent=p(x.getDate())+'.'+p(x.getMonth()+1)+'.'+x.getFullYear()+' '+p(x.g
 try{t.title=Intl.DateTimeFormat().resolvedOptions().timeZone}catch(e){}});
 var rows=[].slice.call(d.querySelectorAll('.row'));
 var at=rows.findIndex(function(r){return r.classList.contains('sel')});
+var dirty=false;
 function go(a){if(a)location.href=a.href}
-function press(k){var to=-1;
+function typing(el){var tag=(el&&el.tagName||'').toLowerCase(),ty=(el&&el.type||'').toLowerCase();
+return tag=='textarea'||tag=='select'||tag=='input'&&!/^(checkbox|radio|button|submit|reset)$/.test(ty)}
+function shown(el){return !el.hidden&&el.getClientRects().length>0}
+function fields(){return [].slice.call(d.querySelectorAll('main input:not([type=hidden]),main button,main summary,main textarea,main select,main a:not(.row)'))
+.filter(function(el){return !el.disabled&&!el.closest('.pane.list')&&shown(el)})}
+function inField(){var a=d.activeElement;return a&&a!==d.body&&a.closest&&a.closest('main')&&!a.classList.contains('row')}
+function pane(el){d.querySelectorAll('.pane.on').forEach(function(p){p.classList.remove('on')});
+var p=el&&el.closest&&el.closest('.pane');if(p)p.classList.add('on')}
+function step(n){var f=fields();if(!f.length)return;var i=f.indexOf(d.activeElement);
+i=i<0?(n>0?0:f.length-1):Math.max(0,Math.min(f.length-1,i+n));f[i].focus();
+if(f[i].scrollIntoView)f[i].scrollIntoView({block:'nearest'})}
+function find(){var a=d.activeElement,det=a&&a.closest&&a.closest('details[data-filter]')||[].filter.call(d.querySelectorAll('details[data-filter]'),shown)[0];
+if(!det)return false;det.open=true;var i=det.querySelector('input.find');if(i){i.hidden=false;i.focus();i.select()}return true}
+function act(k){var el=d.querySelector('[data-key="'+k+'"]');if(!el)return false;
+if(el.tagName=='A')go(el);else el.click();return true}
+function press(k){var to=-1,field=inField();
+if(k=='escape'){var a=d.activeElement;
+if(a&&a.classList&&a.classList.contains('find')&&a.value){a.value='';filter(a);return true}
+if(field){a.blur();pane(rows[at]||rows[0]);return true}return false}
+if(k=='enter'&&!field){var f=fields(),m=f.filter(function(el){return el.closest('.pane.focus')})[0]||f[0];if(m){m.focus();m.scrollIntoView&&m.scrollIntoView({block:'nearest'})}return true}
+if(k=='/'){return find()}
+if(k=='shift-up'||k=='shift-down'||k=='s'||k=='del'||k=='n'||k=='r'||k=='p'||k=='b'){if(k=='s')dirty=false;return act(k)}
+if(field||!rows.length){if(k=='down'){step(1);return true}if(k=='up'){step(-1);return true}}
 if(k=='down'&&rows.length)to=Math.min(rows.length-1,at+1);
 else if(k=='up'&&rows.length)to=Math.max(0,at-1);
 else if(k=='home'&&rows.length)to=0;
 else if(k=='end'&&rows.length)to=rows.length-1;
-else if(k=='b'){var b=d.querySelector('[data-key=b]');if(b)b.click();return true}
 else if(k=='q'){go(d.querySelector('a.back'));return true}
 else if(/^[1-9]$/.test(k)){go(d.querySelector('a[data-menu="'+k+'"]'));return true}
 else return false;
 if(to!=at&&to>=0)go(rows[to]);return true}
-var names={ArrowDown:'down',ArrowUp:'up',Home:'home',End:'end',j:'down',k:'up'};
+var names={ArrowDown:'down',ArrowUp:'up',Home:'home',End:'end',Escape:'escape',Enter:'enter',Delete:'del','/':'/'};
+var codes={Slash:'/'};
 d.addEventListener('keydown',function(e){
-if(e.ctrlKey||e.metaKey||e.altKey)return;
-var t=e.target,tag=(t.tagName||'').toLowerCase();if(tag=='input'||tag=='textarea'||tag=='select')return;
-var k=names[e.key]||(e.code&&e.code.indexOf('Key')==0?e.code.slice(3).toLowerCase():/^Digit/.test(e.code)?e.code.slice(5):'');
+if(e.altKey)return;var t=e.target;
+// Ctrl+S (Cmd+S): save, in a field too
+if((e.ctrlKey||e.metaKey)&&(e.key=='s'||e.key=='S')){if(act('s')){dirty=false;e.preventDefault()}return}
+if(e.ctrlKey||e.metaKey)return;
+var k=names[e.key]||codes[e.code]||(e.code&&e.code.indexOf('Key')==0?e.code.slice(3).toLowerCase():/^Digit/.test(e.code)?e.code.slice(5):'');
+if(e.shiftKey){if(k=='up'||k=='down')k='shift-'+k;else if(k!='/')return}
+if(typing(t)){
+// in a field: Esc leaves it, ↑↓ go to the next field; Enter in a find field does not send the form
+if(t.classList.contains('find')&&k=='enter'){e.preventDefault();return}
+if(k!='escape'&&k!='up'&&k!='down')return}
+// Enter and Space on a link, a button or a box: their own
+if(k=='enter'&&inField())return;
 if(press(k))e.preventDefault()});
+d.addEventListener('focusin',function(e){pane(e.target)});
 d.addEventListener('click',function(e){var b=e.target.closest&&e.target.closest('[data-k]');if(b){e.preventDefault();press(b.getAttribute('data-k'))}});
+// the find fields: only the lines with the text (a library's header goes with its lines)
+function filter(i){var q=i.value.trim().toLowerCase(),det=i.closest('details');
+det.querySelectorAll('label').forEach(function(l){l.hidden=!!q&&l.textContent.toLowerCase().indexOf(q)<0});
+det.querySelectorAll('.list').forEach(function(l){var h=l.previousElementSibling,any=[].some.call(l.querySelectorAll('label'),function(x){return !x.hidden});
+l.hidden=!any;if(h&&h.classList.contains('lib-h'))h.hidden=!any})}
+d.querySelectorAll('details[data-filter]').forEach(function(det){var i=det.querySelector('input.find'),n=det.querySelector('[data-picked]');
+if(i){i.hidden=false;i.addEventListener('input',function(){filter(i)})}
+det.addEventListener('change',function(){if(n)n.textContent=det.querySelectorAll('input[type=checkbox]:checked').length})});
+// a form with changes not saved: the browser asks before leaving the page
+d.querySelectorAll('form[data-watch]').forEach(function(f){
+f.addEventListener('input',function(e){if(e.target.name)dirty=true});
+f.addEventListener('change',function(e){if(e.target.name)dirty=true});
+f.addEventListener('submit',function(){dirty=false})});
+addEventListener('beforeunload',function(e){if(dirty){e.preventDefault();e.returnValue=''}});
 d.addEventListener('submit',function(e){var m=e.target.getAttribute('data-confirm');if(m&&!confirm(m))e.preventDefault()});
 var add=d.querySelector('[data-passkey-add]'),msg=d.querySelector('[data-passkey-msg]');
 function say(t){if(msg){msg.textContent=t;msg.hidden=!t}}
@@ -259,8 +311,7 @@ impl Page<'_> {
         };
         // the way back to the site: the last item, at the right end (Q)
         let back = format!(
-            r#"<a class="back" href="{}"><span class="num">Q</span>{}</a>"#,
-            t.site,
+            r#"<a class="back" href="/"><span class="num">Q</span>{}</a>"#,
             esc(t.to_site.trim_start_matches("◄ "))
         );
         let menu = match self.tab {
@@ -290,7 +341,7 @@ impl Page<'_> {
 <style>{CSS}</style>
 </head>
 <body>
-<header class="top"><span><a class="brand" href="{site}">✱ quasar radio</a> <span class="dim">/</span> {title}</span><span class="right">{user}<span class="langs">{langs}</span></span></header>
+<header class="top"><span><a class="brand" href="/">✱ quasar radio</a> <span class="dim">/</span> {title}</span><span class="right">{user}<span class="langs">{langs}</span></span></header>
 {menu}
 <main{single}>
 {body}
@@ -301,7 +352,6 @@ impl Page<'_> {
 </html>
 "#,
             code = t.code,
-            site = t.site,
             title = esc(self.title),
             single = if self.single {
                 r#" class="single""#
@@ -400,7 +450,7 @@ kbd { font: inherit; background: var(--key); color: #fff; border-radius: 3px; pa
 .legend-line { display: flex; gap: 1.2rem; flex-wrap: wrap; color: var(--dim); }
 .entries { display: grid; grid-template-columns: max-content max-content 1fr; gap: .05rem 1rem; margin: .2rem 0; }
 p { margin: .3rem 0 .6rem; }
-input[type=text] { font: inherit; color: var(--hi); background: #0d111c; border: 1px solid var(--line);
+input[type=text], input[type=search] { font: inherit; color: var(--hi); background: #0d111c; border: 1px solid var(--line);
   border-radius: 4px; padding: .1rem .5rem; width: 18rem; max-width: 100%; }
 input[type=text].short { width: 7rem; }
 /* the files a user took: hour, name (cut to the frame), size; where from under them */
@@ -409,12 +459,37 @@ input[type=text].short { width: 7rem; }
 .files .size { text-align: right; }
 .files .from { grid-column: 2 / 4; margin-bottom: .3rem; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 form.limits { display: flex; flex-wrap: wrap; gap: .4rem 1rem; align-items: center; }
-input[type=text]:focus { outline: 2px solid var(--cyan); outline-offset: 1px; border-color: var(--cyan); }
+input[type=text]:focus, input[type=search]:focus { outline: 2px solid var(--cyan); outline-offset: 1px; border-color: var(--cyan); }
 form.inline { display: flex; gap: .6rem; flex-wrap: wrap; align-items: center; }
 .note { color: var(--dim); font-size: 13px; margin: .3rem 0 0; overflow-wrap: anywhere; }
+/* Nothing leaves the window: every box may shrink below its content, long words (an
+   e-mail, a path, a name without spaces) break, a line kept whole (a list row) is cut
+   with "…", and whatever still does not fit scrolls inside its own frame. */
+main { grid-template-columns: minmax(min(18rem, 100%), 38%) minmax(0, 1fr); }
+/* the keyboard: the frame being worked in, the field in it (a box with its label) */
+.pane.on { border-color: var(--cyan); }
+.pane.on > legend { color: var(--cyan); }
+input:focus-visible, summary:focus-visible { outline: 2px solid var(--cyan); outline-offset: 2px; }
+label:has(> input:focus-visible) { background: var(--sel); color: var(--hi); }
+label:has(> input:focus-visible) > input { outline: none; }
+details.folders .find { display: block; width: 100%; max-width: 28rem; margin: .4rem 0; }
+details.folders [hidden] { display: none !important; }
+/* who sees the section: only with «only the users ticked» */
+.form-kv:has(input[name=access][value=users]:not(:checked)) .only-users { display: none; }
+main > *, .side > *, .pane *, .top *, .menu *, .keys * { min-width: 0; }
+.pane { overflow-x: auto; overflow-wrap: anywhere; }
+.top, .menu, .keys { overflow-wrap: anywhere; }
+.checks label { white-space: normal; }
+dl.kv { grid-template-columns: minmax(0, max-content) minmax(0, 1fr); }
+/* a row: time, event, address; the event gives way first, the address keeps its width */
+.entries { grid-template-columns: max-content minmax(0, 1fr) minmax(9ch, max-content); }
+.row > span { overflow: hidden; text-overflow: ellipsis; }
 @media (max-width: 44rem) {
-  main { grid-template-columns: 1fr; }
+  main { grid-template-columns: minmax(0, 1fr); }
   .keys { display: none; }
+  /* narrow: time and event, the address on a line of its own under them */
+  .entries { grid-template-columns: max-content minmax(0, 1fr); }
+  .entries > :nth-child(3n) { grid-column: 1 / -1; margin-bottom: .3rem; }
 }
 "#;
 
@@ -424,8 +499,6 @@ pub struct Text {
     /// `lang` (and the `lang` cookie the site keeps the choice in).
     pub code: &'static str,
     pub label: &'static str,
-    /// The site's root in this language.
-    pub site: &'static str,
     pub admin: &'static str,
     pub to_site: &'static str,
     pub sign_out: &'static str,
@@ -499,6 +572,16 @@ pub struct Text {
     pub key_select: &'static str,
     pub key_block: &'static str,
     pub key_menu: &'static str,
+    /// The keys of the forms: Enter into the fields, Esc back to the list, save, order (the
+    /// sections), a new one, delete, rescan, find in a list (also the find field's hint).
+    pub key_fields: &'static str,
+    pub key_back: &'static str,
+    pub key_save: &'static str,
+    pub key_order: &'static str,
+    pub key_new: &'static str,
+    pub key_delete: &'static str,
+    pub key_rescan: &'static str,
+    pub key_find: &'static str,
     pub sign_in: &'static str,
     pub unavailable: &'static str,
     pub server_error: &'static str,
@@ -580,6 +663,8 @@ pub struct SecText {
     pub folders: &'static str,
     /// The folders' fold, closed: how many are ticked (`{n}`) of all (`{all}`).
     pub folders_picked: &'static str,
+    /// The users' fold: how many are ticked (`{n}`) of all (`{all}`).
+    pub users_picked: &'static str,
     pub podcasts: &'static str,
     pub up: &'static str,
     pub down: &'static str,
@@ -605,7 +690,6 @@ pub const TEXTS: [Text; 3] = [
     Text {
         code: "en",
         label: "EN",
-        site: "/",
         admin: "admin",
         to_site: "◄ to the site",
         sign_out: "sign out",
@@ -670,6 +754,14 @@ pub const TEXTS: [Text; 3] = [
         key_select: "select",
         key_block: "block",
         key_menu: "menu",
+        key_fields: "fields",
+        key_back: "list",
+        key_save: "save",
+        key_order: "order",
+        key_new: "new",
+        key_delete: "delete",
+        key_rescan: "rescan",
+        key_find: "find",
         sign_in: "Sign-in",
         unavailable: "Sign-in is unavailable right now, try again later.",
         server_error: "Server error.",
@@ -726,7 +818,7 @@ pub const TEXTS: [Text; 3] = [
                 "only the users ticked",
             ],
             users: "users",
-            users_hint: "with «only the users ticked»: who sees the section and its files (administrators see everything); everyone else gets «not found»",
+            users_hint: "who sees the section and its files (administrators see everything); everyone else gets «not found»",
             no_users: "nobody has signed in yet",
             source: "source",
             from_libraries: "from the libraries",
@@ -739,6 +831,7 @@ pub const TEXTS: [Text; 3] = [
             no_folders: "the folders appear after the scan (a minute or so)",
             folders: "folders",
             folders_picked: "only some folders: {n} of {all} ticked",
+            users_picked: "{n} of {all} ticked",
             podcasts: "group episodes by podcast",
             up: "▲ up",
             down: "▼ down",
@@ -782,7 +875,6 @@ pub const TEXTS: [Text; 3] = [
     Text {
         code: "uk",
         label: "UA",
-        site: "/ua/",
         admin: "адмінка",
         to_site: "◄ на сайт",
         sign_out: "вийти",
@@ -847,6 +939,14 @@ pub const TEXTS: [Text; 3] = [
         key_select: "вибір",
         key_block: "блокування",
         key_menu: "меню",
+        key_fields: "поля",
+        key_back: "список",
+        key_save: "зберегти",
+        key_order: "порядок",
+        key_new: "новий",
+        key_delete: "видалити",
+        key_rescan: "сканувати",
+        key_find: "пошук",
         sign_in: "Вхід",
         unavailable: "Вхід зараз недоступний, спробуйте пізніше.",
         server_error: "Помилка сервера.",
@@ -903,7 +1003,7 @@ pub const TEXTS: [Text; 3] = [
                 "лише позначеним користувачам",
             ],
             users: "користувачі",
-            users_hint: "для «лише позначеним»: хто бачить розділ і його файли (адміністратори бачать усе); решта отримує «не знайдено»",
+            users_hint: "хто бачить розділ і його файли (адміністратори бачать усе); решта отримує «не знайдено»",
             no_users: "ще ніхто не входив",
             source: "джерело",
             from_libraries: "з медіатек",
@@ -922,6 +1022,7 @@ pub const TEXTS: [Text; 3] = [
             no_folders: "теки з'являться після сканування (приблизно хвилина)",
             folders: "теки",
             folders_picked: "лише деякі теки: позначено {n} з {all}",
+            users_picked: "позначено {n} з {all}",
             podcasts: "групувати епізоди за подкастами",
             up: "▲ вище",
             down: "▼ нижче",
@@ -965,7 +1066,6 @@ pub const TEXTS: [Text; 3] = [
     Text {
         code: "ru",
         label: "RU",
-        site: "/ru/",
         admin: "админка",
         to_site: "◄ на сайт",
         sign_out: "выйти",
@@ -1030,6 +1130,14 @@ pub const TEXTS: [Text; 3] = [
         key_select: "выбор",
         key_block: "блокировка",
         key_menu: "меню",
+        key_fields: "поля",
+        key_back: "список",
+        key_save: "сохранить",
+        key_order: "порядок",
+        key_new: "новый",
+        key_delete: "удалить",
+        key_rescan: "скан",
+        key_find: "поиск",
         sign_in: "Вход",
         unavailable: "Вход сейчас недоступен, попробуйте позже.",
         server_error: "Ошибка сервера.",
@@ -1086,7 +1194,7 @@ pub const TEXTS: [Text; 3] = [
                 "только отмеченным пользователям",
             ],
             users: "пользователи",
-            users_hint: "для «только отмеченным»: кто видит раздел и его файлы (администраторы видят всё); остальные получают «не найдено»",
+            users_hint: "кто видит раздел и его файлы (администраторы видят всё); остальные получают «не найдено»",
             no_users: "ещё никто не входил",
             source: "источник",
             from_libraries: "из медиатек",
@@ -1105,6 +1213,7 @@ pub const TEXTS: [Text; 3] = [
             no_folders: "папки появятся после скана (примерно минута)",
             folders: "папки",
             folders_picked: "только некоторые папки: отмечено {n} из {all}",
+            users_picked: "отмечено {n} из {all}",
             podcasts: "группировать эпизоды по подкастам",
             up: "▲ выше",
             down: "▼ ниже",
@@ -1315,7 +1424,6 @@ mod tests {
         let (t, c) = language(&h, Some("xx"));
         assert_eq!((t.code, c), ("uk", None));
         for t in &TEXTS {
-            assert!(t.site.starts_with('/') && t.site.ends_with('/'));
             assert!(t.log_note.contains("{days}"), "{}", t.code);
         }
     }
@@ -1339,7 +1447,7 @@ mod tests {
             here: "/admin/log?e=3",
             single: false,
             body: "<p>b</p>",
-            keys: &[("Q", "сайт", "/ru/"), ("B", "x", "press:b")],
+            keys: &[("Q", "сайт", "/"), ("B", "x", "press:b")],
         }
         .render();
         assert!(p.contains("<title>&lt;T&gt; · Quasar Radio</title>") && p.contains("<p>b</p>"));
@@ -1348,9 +1456,9 @@ mod tests {
             p.contains(r#"<html lang="ru">"#) && p.contains(r#"href="/admin/log?e=3&lang=en""#)
         );
         assert!(p.contains(r#"<a data-menu="2" href="/admin/log" class="cur""#));
-        assert!(p.contains(
-            r#"<a class="back" href="/ru/"><span class="num">Q</span>на сайт</a></nav>"#
-        ));
+        assert!(
+            p.contains(r#"<a class="back" href="/"><span class="num">Q</span>на сайт</a></nav>"#)
+        );
         assert!(p.contains(r#"data-k="b""#));
         assert_eq!(
             time(1_796_496_000),
