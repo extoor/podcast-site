@@ -15,7 +15,7 @@
 
   // Semantic version of this module, its only copy: the title and TextPlayer.version
   // show it. Bump it with every change and add a CHANGELOG.md entry (CI checks).
-  const VERSION = "0.20.0";
+  const VERSION = "0.20.1";
 
   const DEFAULTS = {
     links: "a[data-tp]",                 // CSS selector or an array of <a> elements
@@ -73,13 +73,13 @@
         ["A", "show / hide the analyzer"],
         ["V  Shift+V", "next / previous analyzer mode"],
         ["T  Shift+T", "next / previous analyzer theme"],
-        ["O", "options: window, output, cast, gapless, analyzer, theme"],
+        ["O", "options: window, output, cast, gapless, cover, analyzer, its mode and theme, MIDI SoundFont, AY machine, chip and stereo"],
         ["H  Shift+H", "this help / what the analyzer mode shows"],
         ["Ctrl+A", "about the player (or a click on the title)"],
         ["D", "detach into a small window over all others, or [↗]"],
         ["F", "full screen and back"],
         ["Esc  Bksp", "close the player"],
-        ["Mouse", "bars, key hints, titles, options and the analyzer are buttons; a click outside the window closes it"],
+        ["Mouse", "the progress and volume bars, key hints, titles and options are buttons (Shift+click on H is Shift+H); a click outside the window closes it"],
       ],
     },
     ru: {
@@ -93,13 +93,13 @@
         ["A", "показать / спрятать анализатор"],
         ["V  Shift+V", "следующий / предыдущий режим анализатора"],
         ["T  Shift+T", "следующая / предыдущая тема анализатора"],
-        ["O", "настройки: окно, выход, трансляция, бесшовность, анализатор, тема"],
+        ["O", "настройки: окно, выход, трансляция, бесшовность, обложка, анализатор, его режим и тема, SoundFont для MIDI, машина, чип и стерео AY"],
         ["H  Shift+H", "эта справка / что показывает режим анализатора"],
         ["Ctrl+A", "о плеере (или клик по заголовку окна)"],
         ["D", "открепить в маленькое окно поверх всех, или [↗]"],
         ["F", "полный экран и обратно"],
         ["Esc  Bksp", "закрыть плеер"],
-        ["Мышь", "полосы, подсказки, заголовки, опции и анализатор — кнопки; клик мимо окна закрывает плеер"],
+        ["Мышь", "полосы перемотки и громкости, подсказки, заголовки и опции — кнопки (Shift+клик по H — это Shift+H); клик мимо окна закрывает плеер"],
       ],
     },
     uk: {
@@ -113,13 +113,13 @@
         ["A", "показати / сховати аналізатор"],
         ["V  Shift+V", "наступний / попередній режим аналізатора"],
         ["T  Shift+T", "наступна / попередня тема аналізатора"],
-        ["O", "налаштування: вікно, вихід, трансляція, безшовність, аналізатор, тема"],
+        ["O", "налаштування: вікно, вихід, трансляція, безшовність, обкладинка, аналізатор, його режим і тема, SoundFont для MIDI, машина, чип і стерео AY"],
         ["H  Shift+H", "ця довідка / що показує режим аналізатора"],
         ["Ctrl+A", "про плеєр (або клік по заголовку вікна)"],
         ["D", "відкріпити в маленьке вікно поверх усіх, або [↗]"],
         ["F", "повний екран і назад"],
         ["Esc  Bksp", "закрити плеєр"],
-        ["Миша", "смуги, підказки, заголовки, опції й аналізатор — кнопки; клік поза вікном закриває плеєр"],
+        ["Миша", "смуги перемотки й гучності, підказки, заголовки та опції — кнопки (Shift+клік по H — це Shift+H); клік поза вікном закриває плеєр"],
       ],
     },
   };
@@ -133,9 +133,9 @@
       lines: (engine, browser) => [
         `Browser Player ${VERSION}: a text-mode (DOS-style) audio player for web pages, with no dependencies.`,
         engine
-          ? `Engine: audiocore ${engine} (Rust, WebAssembly): MP3 (gapless), FLAC, WAV, DSD (DSF, DFF), Ogg Vorbis, AAC (ADTS, M4A), tracker modules MOD, XM, S3M, IT, ZX Spectrum AY music PT3 (TurboSound too), PT2, PT1, STC, ST3, STP, SQT, ASC, TurboFM music TFC (two YM2203), SAM Coupé E-Tracker music (SAA1099), VGM of the OPL chips (OPL3, OPL2, OPL), MIDI on a SoundFont.`
+          ? `Engine: audiocore ${engine} (Rust, WebAssembly): MP3 (gapless), FLAC, WAV, DSD (DSF, DFF), Ogg Vorbis, AAC (LC, HE-AAC v1 and v2; ADTS, M4A), tracker modules MOD, XM, S3M, IT, ZX Spectrum AY music PT3 (TurboSound too), PT2, PT1, STC, ST3, STP, SQT, ASC, TurboFM music TFC (two YM2203), SAM Coupé E-Tracker music (SAA1099), VGM of the OPL chips (OPL3, OPL2, OPL), MIDI on a SoundFont.`
           : `Engine: the browser's own <audio> (${browser}).`,
-        "Inside: nanomp3 (minimp3), xmrs and xmrsplayer, claxon, lewton (Vorbis), psg (Ayumi by Peter Sovietov), the PT3 player after Sergey Bulba (Volutar's C version), ymfm by Aaron Giles (the FM chips, BSD-3-Clause), SAASound by Dave Hooper and Simon Owen (the SAA1099, BSD-3-Clause), rustysynth by Nobuaki Tanaka (MIDI). SoundFonts: GeneralUser GS by S. Christian Collins, FluidR3 GM by Frank Wen (MIT).",
+        "Inside: nanomp3 (minimp3), xmrs and xmrsplayer, claxon, lewton (Vorbis), psg (Ayumi by Peter Sovietov), the PT3 player after Sergey Bulba (Volutar's C version), the ASC player after Sergey Bulba's Ay_Emul, the AAC code tables from PacketVideo's decoder (Apache-2.0), ymfm by Aaron Giles (the FM chips, BSD-3-Clause), SAASound by Dave Hooper and Simon Owen (the SAA1099, BSD-3-Clause), rustysynth by Nobuaki Tanaka (MIDI). SoundFonts: GeneralUser GS by S. Christian Collins, FluidR3 GM by Frank Wen (MIT).",
         `License: MIT. Source: ${HOME}`,
         "Ctrl+A or a click on the title opens and closes this; Esc closes it.",
       ],
@@ -145,9 +145,9 @@
       lines: (engine, browser) => [
         `Browser Player ${VERSION}: текстовый аудиоплеер в стиле DOS для веб-страниц, без зависимостей.`,
         engine
-          ? `Движок: audiocore ${engine} (Rust, WebAssembly): MP3 (бесшовно), FLAC, WAV, DSD (DSF, DFF), Ogg Vorbis, AAC (ADTS, M4A), трекерные модули MOD, XM, S3M, IT, AY-музыка ZX Spectrum PT3 (в том числе TurboSound), PT2, PT1, STC, ST3, STP, SQT, ASC, музыка TurboFM TFC (два YM2203), музыка E-Tracker для SAM Coupé (SAA1099), VGM для чипов OPL (OPL3, OPL2, OPL), MIDI на SoundFont.`
+          ? `Движок: audiocore ${engine} (Rust, WebAssembly): MP3 (бесшовно), FLAC, WAV, DSD (DSF, DFF), Ogg Vorbis, AAC (LC, HE-AAC v1 и v2; ADTS, M4A), трекерные модули MOD, XM, S3M, IT, AY-музыка ZX Spectrum PT3 (в том числе TurboSound), PT2, PT1, STC, ST3, STP, SQT, ASC, музыка TurboFM TFC (два YM2203), музыка E-Tracker для SAM Coupé (SAA1099), VGM для чипов OPL (OPL3, OPL2, OPL), MIDI на SoundFont.`
           : `Движок: встроенный <audio> браузера (${browser}).`,
-        "Внутри: nanomp3 (minimp3), xmrs и xmrsplayer, claxon, lewton (Vorbis), psg (Ayumi Петра Советова), плеер PT3 по Сергею Бульбе (C-версия Volutar), ymfm Аарона Джайлса (FM-чипы, BSD-3-Clause), SAASound Дейва Хупера и Саймона Оуэна (SAA1099, BSD-3-Clause), rustysynth Нобуаки Танаки (MIDI). SoundFont: GeneralUser GS С. Кристиана Коллинза, FluidR3 GM Фрэнка Вена (MIT).",
+        "Внутри: nanomp3 (minimp3), xmrs и xmrsplayer, claxon, lewton (Vorbis), psg (Ayumi Петра Советова), плеер PT3 по Сергею Бульбе (C-версия Volutar), плеер ASC по Ay_Emul Сергея Бульбы, кодовые таблицы AAC из декодера PacketVideo (Apache-2.0), ymfm Аарона Джайлса (FM-чипы, BSD-3-Clause), SAASound Дейва Хупера и Саймона Оуэна (SAA1099, BSD-3-Clause), rustysynth Нобуаки Танаки (MIDI). SoundFont: GeneralUser GS С. Кристиана Коллинза, FluidR3 GM Фрэнка Вена (MIT).",
         `Лицензия: MIT. Исходники: ${HOME}`,
         "Ctrl+A или клик по заголовку открывают и закрывают это окно; Esc закрывает.",
       ],
@@ -157,9 +157,9 @@
       lines: (engine, browser) => [
         `Browser Player ${VERSION}: текстовий аудіоплеєр у стилі DOS для вебсторінок, без залежностей.`,
         engine
-          ? `Рушій: audiocore ${engine} (Rust, WebAssembly): MP3 (безшовно), FLAC, WAV, DSD (DSF, DFF), Ogg Vorbis, AAC (ADTS, M4A), трекерні модулі MOD, XM, S3M, IT, AY-музика ZX Spectrum PT3 (зокрема TurboSound), PT2, PT1, STC, ST3, STP, SQT, ASC, музика TurboFM TFC (два YM2203), музика E-Tracker для SAM Coupé (SAA1099), VGM для чипів OPL (OPL3, OPL2, OPL), MIDI на SoundFont.`
+          ? `Рушій: audiocore ${engine} (Rust, WebAssembly): MP3 (безшовно), FLAC, WAV, DSD (DSF, DFF), Ogg Vorbis, AAC (LC, HE-AAC v1 і v2; ADTS, M4A), трекерні модулі MOD, XM, S3M, IT, AY-музика ZX Spectrum PT3 (зокрема TurboSound), PT2, PT1, STC, ST3, STP, SQT, ASC, музика TurboFM TFC (два YM2203), музика E-Tracker для SAM Coupé (SAA1099), VGM для чипів OPL (OPL3, OPL2, OPL), MIDI на SoundFont.`
           : `Рушій: вбудований <audio> браузера (${browser}).`,
-        "Усередині: nanomp3 (minimp3), xmrs і xmrsplayer, claxon, lewton (Vorbis), psg (Ayumi Петра Совєтова), плеєр PT3 за Сергієм Бульбою (C-версія Volutar), ymfm Аарона Джайлса (FM-чипи, BSD-3-Clause), SAASound Дейва Гупера і Саймона Оуена (SAA1099, BSD-3-Clause), rustysynth Нобуакі Танаки (MIDI). SoundFont: GeneralUser GS С. Крістіана Коллінза, FluidR3 GM Френка Вена (MIT).",
+        "Усередині: nanomp3 (minimp3), xmrs і xmrsplayer, claxon, lewton (Vorbis), psg (Ayumi Петра Совєтова), плеєр PT3 за Сергієм Бульбою (C-версія Volutar), плеєр ASC за Ay_Emul Сергія Бульби, кодові таблиці AAC із декодера PacketVideo (Apache-2.0), ymfm Аарона Джайлса (FM-чипи, BSD-3-Clause), SAASound Дейва Гупера і Саймона Оуена (SAA1099, BSD-3-Clause), rustysynth Нобуакі Танаки (MIDI). SoundFont: GeneralUser GS С. Крістіана Коллінза, FluidR3 GM Френка Вена (MIT).",
         `Ліцензія: MIT. Сирці: ${HOME}`,
         "Ctrl+A або клік по заголовку відкривають і закривають це вікно; Esc закриває.",
       ],
@@ -357,6 +357,8 @@ ${lookCss}
 /* a message is a few lines: its window as wide as its text, not the player's width */
 .tp-overlay.tp-message { z-index: calc(var(--tp-z, 1000) + 1); }
 .tp-win .tp-fr { color: var(--tp-frame, #fff); font-weight: normal; }
+/* a wide character (CJK and the like): exactly two columns, so the frame stays put */
+.tp-win .tp-w { display: inline-block; width: 2ch; text-align: center; }
 .tp-win .tp-ttl { background: var(--tp-title-bg, #fff); color: var(--tp-title, #555); }
 .tp-win .tp-va { color: var(--tp-value, #ff5); }
 .tp-win .tp-help { color: var(--tp-help, #000); }
@@ -452,15 +454,33 @@ ${lookCss}
 
   // --- text helpers -----------------------------------------------------------
   const esc = (s) => String(s).replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" })[c]);
-  const fit = (s, n) => { s = String(s ?? ""); return s.length > n ? s.slice(0, n - 1) + "…" : s; };
+  // Columns a character takes in the window: East Asian wide and fullwidth ones (CJK, kana,
+  // Hangul, fullwidth forms) and pictographs two, combining marks and zero-width ones none,
+  // the rest one. A wide one is drawn exactly two columns wide (.tp-w), whatever its font.
+  const WIDE = "\\u1100-\\u115F\\u2E80-\\u303E\\u3041-\\u33FF\\u3400-\\u4DBF\\u4E00-\\u9FFF\\uA000-\\uA4CF\\uAC00-\\uD7A3" +
+    "\\uF900-\\uFAFF\\uFE30-\\uFE4F\\uFF00-\\uFF60\\uFFE0-\\uFFE6\\u{1F300}-\\u{1F64F}\\u{1F900}-\\u{1F9FF}\\u{20000}-\\u{3FFFD}";
+  const isWide = new RegExp(`[${WIDE}]`, "u"), wideAll = new RegExp(`[${WIDE}]`, "gu");
+  const isZero = /[\p{Mn}\p{Me}\u200B-\u200F\u2060\uFEFF]/u;
+  const cols = (c) => (isWide.test(c) ? 2 : isZero.test(c) ? 0 : 1);
+  const cells = (s) => { let n = 0; for (const c of String(s)) n += cols(c); return n; };
+  const fit = (s, n) => {
+    s = String(s ?? "");
+    if (cells(s) <= n) return s;
+    let out = "", k = 0;
+    for (const c of s) {
+      if (k + cols(c) > n - 1) break;
+      out += c; k += cols(c);
+    }
+    return out + "…";
+  };
   // A segment of a row: text, CSS class, extra attributes, and its HTML when it is more
   // than the text (the text still gives its width).
   const seg = (t, cls = "", attrs = "", inner = null) => ({ t: String(t), cls, attrs, inner });
   const html = (s) => {
-    const body = s.inner ?? esc(s.t);
+    const body = s.inner ?? esc(s.t).replace(wideAll, (c) => `<span class="tp-w">${c}</span>`);
     return s.cls || s.attrs ? `<span class="${s.cls}" ${s.attrs}>${body}</span>` : body;
   };
-  const width = (segs) => segs.reduce((n, s) => n + [...s.t].length, 0);
+  const width = (segs) => segs.reduce((n, s) => n + cells(s.t), 0);
   const bar = (frac, n) => {
     const k = Math.round(Math.min(1, Math.max(0, frac || 0)) * n);
     return "█".repeat(k) + "░".repeat(n - k);
@@ -3322,7 +3342,7 @@ ${lookCss}
         } },
     ];
     function optsRows() {
-      const list = optsList(), lw = Math.min(40, Math.max(...list.map((x) => x.label.length)));
+      const list = optsList(), lw = Math.min(40, Math.max(...list.map((x) => cells(x.label))));
       const lines = [];
       list.forEach((x, i) => {
         // the picked row: a marker and the label highlighted; the value three columns on
@@ -3330,7 +3350,7 @@ ${lookCss}
         // a click on the row picks it and changes its value
         const at = `data-opt="${i}"`;
         lines.push(row(seg(mark, "tp-va", at), seg(fit(x.label, lw), i === optsAt ? "tp-ttl" : "tp-lb", at),
-          seg(" ".repeat(lw - Math.min(lw, x.label.length) + 3), "", at), seg(fit(x.can() ? x.value() : optsText.na, W - 2 - 2 - lw - 3), "tp-va", at)));
+          seg(" ".repeat(lw - Math.min(lw, cells(x.label)) + 3), "", at), seg(fit(x.can() ? x.value() : optsText.na, W - 2 - 2 - lw - 3), "tp-va", at)));
       });
       lines.push(row(seg("")), row(seg(optsText.keys, "tp-help")));   // the keys, a line apart
       return lines;

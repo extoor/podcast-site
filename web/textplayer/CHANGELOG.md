@@ -5,6 +5,18 @@ MAJOR for incompatible changes to options, the API or the CSS variables, MINOR f
 features, PATCH for fixes. The version lives in one place, `VERSION` in `textplayer.js`;
 CI checks that every change to the file bumps it and that this file has an entry for it.
 
+## 0.20.1
+
+- Wide characters (Chinese, Japanese, Korean, fullwidth forms, pictographs) take two
+  columns: the lines are measured and cut by columns, not characters, and each such
+  character is drawn exactly two columns wide, so an artist like `山本剛` no longer pushes
+  the frame's right edge out. Combining marks take none.
+- The help (`H`) and About (`Ctrl+A`) say everything there is: the options row names all of
+  them (the cover, the analyzer's mode, the MIDI SoundFont, AY machine, chip and stereo), the
+  mouse row no longer calls the analyzer a button (a click on it does nothing) and adds
+  Shift+click on `H`; About names HE-AAC v1 and v2, the ASC player after Ay_Emul and the AAC
+  code tables from PacketVideo's decoder (Apache-2.0).
+
 ## 0.20.0
 
 - The output, in the options (`O`): the system's default or a device the visitor picks (a
