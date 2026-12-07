@@ -181,27 +181,33 @@
 # A page or playlist (the request's path in {args[0]}), PAGES=app: one tree on disk for
 # every section, open, closed and hidden, so opening or closing one moves no file. The
 # application checks who asks: one who may see the section gets X-Accel-Redirect to the
-# file (/www/... or /playlists/... in the build folder), sent from here (ETag, gzip copies,
-# Range) with the cache header it names (X-Page-Cache: private for a closed section's);
-# a folder without its slash — a redirect to it; anyone else a 404, the same as for a page
-# that is not there.
+# file (/_site/www/... or /_site/playlists/...: in the build folder), sent from here (ETag,
+# gzip copies, Range) with the cache header it names (X-Page-Cache: private for a closed
+# section's); a folder without its slash — a redirect to it; anyone else a 404, the same as
+# for a page that is not there. The first handle_response that matches wins: the errors
+# (their answers carry X-Accel-Redirect to /_error/<code> too, for nginx) before the files.
 (page_app) {
 	reverse_proxy {$APP_UPSTREAM:127.0.0.1:8082} {
 		rewrite {args[0]}
 		header_up X-Real-IP {client_ip}
-		@accel header X-Accel-Redirect *
+		@not_found status 404
+		handle_response @not_found {
+			error 404
+		}
+		@error_page header X-Error-Page 1
+		handle_response @error_page {
+			error "{rp.status_text}" {rp.status_code}
+		}
+		@accel header X-Accel-Redirect /_site/*
 		handle_response @accel {
 			root * {$BUILD_DIR:build}
 			rewrite * {rp.header.X-Accel-Redirect}
+			uri strip_prefix /_site
 			header Cache-Control "{rp.header.X-Page-Cache}"
 			file_server {
 				hide .*
 				precompressed gzip
 			}
-		}
-		@not_found status 404
-		handle_response @not_found {
-			error 404
 		}
 	}
 }
@@ -222,23 +228,12 @@
 
 # The added libraries' files (/lib/<id>/...): no route to them but this one. Every
 # request (Range included) is asked of the application: a file the visitor may have gets
-# X-Accel-Redirect to /<id>/<path> under LIBRARIES_DIR (each library mounted there under
-# its id) and its type (X-Content-Type: never sniffed), sent from here with Range; else
-# the error page of its answer (401: signed out, 404: not theirs or not there).
+# X-Accel-Redirect to /_lib/<id>/<path> (under LIBRARIES_DIR, each library mounted there
+# under its id) and its type (X-Content-Type: never sniffed), sent from here with Range;
+# else the error page of its answer (401: signed out, 404: not theirs or not there).
 (library_app) {
 	reverse_proxy {$APP_UPSTREAM:127.0.0.1:8082} {
 		header_up X-Real-IP {client_ip}
-		@accel header X-Accel-Redirect *
-		handle_response @accel {
-			root * {$LIBRARIES_DIR:/libraries}
-			rewrite * {rp.header.X-Accel-Redirect}
-			header Content-Type {rp.header.X-Content-Type}
-			# whose it is depends on the cookie: checked again on every use
-			header Cache-Control "private, no-cache"
-			file_server {
-				hide .*
-			}
-		}
 		@not_found status 404
 		handle_response @not_found {
 			error 404
@@ -246,6 +241,18 @@
 		@error_page header X-Error-Page 1
 		handle_response @error_page {
 			error "{rp.status_text}" {rp.status_code}
+		}
+		@accel header X-Accel-Redirect /_lib/*
+		handle_response @accel {
+			root * {$LIBRARIES_DIR:/libraries}
+			rewrite * {rp.header.X-Accel-Redirect}
+			uri strip_prefix /_lib
+			header Content-Type {rp.header.X-Content-Type}
+			# whose it is depends on the cookie: checked again on every use
+			header Cache-Control "private, no-cache"
+			file_server {
+				hide .*
+			}
 		}
 	}
 }

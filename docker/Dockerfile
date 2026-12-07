@@ -5,6 +5,7 @@
 #              also siteapp, the site as an application (the chart's app.enabled)
 #   gopherd    the Gopher server
 #   web        Caddy with caddy/Caddyfile: pages, playlists, audio
+#   web-nginx  the same site on nginx (nginx/): the chart's web.server picks one
 #   caddy      only Caddy with the log plugin (/out/caddy): CI validates the Caddyfile with it
 #
 # Build and push (from the repository root):
@@ -156,3 +157,22 @@ ENV SITE_ADDRESS=:8080 HEALTH_ADDRESS=:8081 BUILD_DIR=/site MEDIA_DIR=/media \
 USER 65532:65532
 EXPOSE 8080
 CMD ["caddy", "run", "--config", "/etc/caddy/Caddyfile", "--adapter", "caddyfile"]
+
+# --- web-nginx: Deployment (web.server: nginx) -----------------------------------------
+# The same site as `web` on nginx: nginx/entrypoint.sh writes the configuration from
+# nginx/*.conf and the same settings (SITE_ADDRESS, BUILD_DIR, PAGES …) to /tmp/nginx and
+# runs nginx in the foreground, so the root filesystem stays read-only; /tmp is an
+# emptyDir in Kubernetes. The official image's own entrypoint (it writes to /etc/nginx)
+# is not used. nginx:alpine is the newest mainline at build time (CI builds with --pull
+# and rebuilds weekly); its busybox has wget and sha256sum for the SoundFonts Job.
+FROM docker.io/library/nginx:alpine AS web-nginx
+RUN rm -f /etc/nginx/conf.d/default.conf \
+ && nginx -v
+COPY nginx/ /etc/nginx/site/
+COPY --from=build --chown=65532:65532 /out/site /site
+ENV SITE_ADDRESS=:8080 HEALTH_ADDRESS=:8081 BUILD_DIR=/site MEDIA_DIR=/media \
+    MODULES_DIR=/modules AY_DIR=/ay SOUNDFONTS_DIR=/soundfonts LIBRARIES_DIR=/libraries
+USER 65532:65532
+EXPOSE 8080
+STOPSIGNAL SIGQUIT
+ENTRYPOINT ["/bin/sh", "/etc/nginx/site/entrypoint.sh"]

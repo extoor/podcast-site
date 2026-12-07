@@ -1,7 +1,8 @@
 # Container images (docker/Dockerfile), linux/amd64 + linux/arm64, in GHCR:
-#   ghcr.io/<owner>/<repo>/{generator,gopherd,web}
+#   ghcr.io/<owner>/<repo>/{generator,gopherd,web,web-nginx}
+# web and web-nginx are the same site on Caddy and on nginx (the chart's web.server).
 # Pushed from main and from version tags; pull requests only build them. A weekly run
-# rebuilds everything so the images pick up the newest Caddy and base image fixes.
+# rebuilds everything so the images pick up the newest Caddy, nginx and base image fixes.
 # A push to main rebuilds only when something that goes into the images changed (the
 # list below, without Markdown): new images make the generator take them and change the
 # site's version, so docs, the chart and deploy/ must not. Pull requests always build:
@@ -24,6 +25,7 @@ on:
       - web/**
       - podcasts.toml
       - caddy/**
+      - nginx/**
       - docker/**
       - .github/workflows/images.yml
       - '!**/*.md'
@@ -45,7 +47,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        target: [generator, gopherd, web]
+        target: [generator, gopherd, web, web-nginx]
     steps:
       - uses: actions/checkout@v7
         with:
@@ -57,7 +59,7 @@ jobs:
         id: rev
         run: |
           echo "commit=$(git log -1 --format=%H -- Cargo.toml Cargo.lock podscan sitegen siteapp gopherd audiocore web \
-            podcasts.toml caddy docker .github/workflows/images.yml ':(glob,exclude)**/*.md')" >> "$GITHUB_OUTPUT"
+            podcasts.toml caddy nginx docker .github/workflows/images.yml ':(glob,exclude)**/*.md')" >> "$GITHUB_OUTPUT"
       - uses: docker/setup-buildx-action@v4
       - name: Log in to GHCR
         if: github.event_name != 'pull_request'
@@ -86,7 +88,7 @@ jobs:
           target: ${{ matrix.target }}
           build-args: GIT_COMMIT=${{ steps.rev.outputs.commit }}
           platforms: linux/amd64,linux/arm64
-          pull: true             # always the newest caddy:2-alpine and base images
+          pull: true             # always the newest caddy:2-alpine, nginx:alpine and base images
           push: ${{ github.event_name != 'pull_request' }}
           tags: ${{ steps.meta.outputs.tags }}
           labels: ${{ steps.meta.outputs.labels }}

@@ -12,6 +12,9 @@
   `Certificate` cert-manager, обидва `IngressRoute` Traefik (`web`, порт 80, перенаправляє на
   HTTPS через middleware `redirect-scheme`; у `websecure` middleware немає) і базова адреса
   в плейлистах;
+- вебсервер — Caddy (`web.server: caddy`, образ `web`) або nginx (`web.server: nginx`,
+  образ `web-nginx`): той самий сайт, налаштування й заголовки, будь-який із двох; кожен
+  образ під час збирання бере останній Caddy чи nginx (щонайменше щотижня);
 - `app.enabled: true` (типово вимкнено) замінює генератор застосунком сайту `siteapp` (в
   образі generator): Deployment, що збирає сайт під час запуску й кожні `app.rescanHours` і
   пише його в том сайту (сторінки віддає веб), з розділами зі своєї бази (адмінка); веб
@@ -123,6 +126,7 @@ gopher:
     address: 192.0.2.41/24
     gateway: 192.0.2.1
 web:
+  server: caddy            # або nginx: той самий сайт на nginx (образ web-nginx)
   trustedProxies: [<traefik-pod-cidr>]   # типово private_ranges
 media:
   csi:
@@ -383,14 +387,14 @@ argocd app history podcast-site
 ## Нові образи без ручних перезапусків: Argo CD Image Updater
 
 [Argo CD Image Updater](https://github.com/argoproj-labs/argocd-image-updater) (v1.x)
-стежить за тегом `latest` трьох образів у GHCR. Коли CI викладає нове збирання, він ставить
+стежить за тегом `latest` образів у GHCR. Коли CI викладає нове збирання, він ставить
 Helm-параметр Application `image.tags.<образ>` у `latest@sha256:<digest>`: маніфести
 змінюються, Argo CD синхронізує, поди переходять на нові образи, а хук `generator-init`
 одразу перезбирає сайт новим генератором. У git нічого не пишеться (запис через API Argo CD).
 Образи публічні, облікові дані реєстру не потрібні.
 
 Установіть контролер Helm-чартом у неймспейс Argo CD (чарт ставить і CRD `ImageUpdater`),
-потім його налаштування — `deploy/argocd/image-updater.yaml` (ресурс `ImageUpdater`: три образи,
+потім його налаштування — `deploy/argocd/image-updater.yaml` (ресурс `ImageUpdater`: образи, і `web-nginx`,
 стратегія `digest`, платформи amd64 і arm64). У чарті 1.5.0 — v1.5.0; `image.tag` бере
 збирання v1.5.1 (той самий CRD; новіший Go через CVE-2026-78659 і Argo CD 3.6.2), поки не вийшов
 чарт із ним:

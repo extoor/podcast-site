@@ -58,9 +58,10 @@ spec:
       {{- include "ps.podSpec" . | nindent 6 }}
       restartPolicy: OnFailure
       containers:
-        # the web image: busybox sh, wget (HTTPS) and sha256sum, nothing else needed
+        # the web image (Caddy's or nginx's, both on Alpine): busybox sh, wget (HTTPS) and
+        # sha256sum, nothing else needed
         - name: sync
-          image: {{ include "ps.image" (list . "web") }}
+          image: {{ include "ps.webImage" . }}
           imagePullPolicy: {{ .Values.image.pullPolicy }}
           command: [/bin/sh, /etc/soundfonts/sync.sh, /etc/soundfonts/list, /soundfonts]
           securityContext:

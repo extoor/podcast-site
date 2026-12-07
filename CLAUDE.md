@@ -342,7 +342,7 @@
    клавиши его.
 3. **Gopher-сервер** — свой, на Rust (tokio). Отдаёт `build/gopher`,
    плейлисты и, при необходимости, аудио.
-4. **HTTPS** — Caddy, конфиг `caddy/Caddyfile`: отдаёт `build/www`, плейлисты и аудио из
+4. **HTTPS** — Caddy (или nginx — п. 12 дорожной карты, тот же сайт), конфиг `caddy/Caddyfile`: отдаёт `build/www`, плейлисты и аудио из
    `/media/podcasts` (под `/media/` — только `*.mp3` и модули `*.mod/*.xm/*.s3m/*.it`: в библиотеке есть чужой
    `index.html`; модулям — явный `Content-Type: application/octet-stream`, иначе тип угадывается
    по содержимому).
@@ -489,7 +489,7 @@
        Тесты атак — `gopherd/tests/server.rs`.
    CI — GitHub Actions (`.github/workflows/`): `ci.yml` — fmt, clippy, тесты, cargo audit/deny,
    JS-модули, Caddyfile, gitleaks; `images.yml` — образы amd64+arm64 в GHCR
-   (`ghcr.io/<owner>/<repo>/{generator,gopherd,web}`) из main и тегов `v*`, PR — только сборка,
+   (`ghcr.io/<owner>/<repo>/{generator,gopherd,web,web-nginx}`) из main и тегов `v*`, PR — только сборка,
    еженедельная пересборка (свежий Caddy); push в main собирает образы, только если менялись
    их исходники (`paths` без `*.md`: документация, чарт, `deploy/` приложение не перезапускают;
    для PR фильтра нет — проверки обязательные). Dependabot — actions, cargo, базовые образы.
@@ -501,7 +501,7 @@
        плагин лога), сборка с `--pull` и регулярная пересборка.
 6. [x] Docker-образы (GitHub Actions + GHCR, см. выше): `docker/Dockerfile`, цели `generator` (`sitegen --scan`), `gopherd`, `web`
        (Caddy с плагином + `caddy/Caddyfile`; у нашего бинарника нет file capability, как у
-       официального, — иначе не стартует при drop ALL);
+       официального, — иначе не стартует при drop ALL), `web-nginx` (тот же сайт на nginx, п. 12);
        multi-arch amd64 + arm64: Rust-этап на `$BUILDPLATFORM` кросс-компилирует статический
        musl через `cargo-zigbuild` (Zig — C-компилятор и линкер для обеих целей: у siteapp SQLite
        и aws-lc — C; решено 05.12.2026; Zig и cargo-zigbuild — загрузки с версией и sha256 в
@@ -688,7 +688,7 @@
        страницу и плейлист (кроме иконок и robots.txt) спрашивает у приложения (`page_app`,
        `siteapp/src/private.rs`, fallback роутера): путь — только `[A-Za-z0-9._-]` по
        сегментам, раздел — по префиксу пути (после папки языка), можно — `X-Accel-Redirect`
-       на `/www/…` или `/playlists/…`, кэш — из `X-Page-Cache` (закрытый — `private,
+       на `/_site/www/…` или `/_site/playlists/…`, кэш — из `X-Page-Cache` (закрытый — `private,
        no-cache`), нельзя — 404, как у несуществующей; папка без `/` — 308 на неё (любая,
        ничего не выдаёт). Переключатель разделов в режиме приложения рисует только скрипт по
        `sections` из `/auth/me` (`Renderer::drawn_switcher`; вошедшему — свои, не вошедшему —
@@ -795,9 +795,26 @@
        для проекта Karabas Go, без сайта. Ничего не сделано; что именно входит (движок
        audiocore, форматы, вид плеера), на чём ядро и как оно связано с этим репозиторием —
        решить.
-12. [ ] TODO (07.12.2026, по желанию владельца): версия на базе nginx вместо Caddy — тот же
-       сайт (файлы, Range, gzip-копии, `X-Accel-Redirect` к приложению, страницы ошибок,
-       заголовки, лимиты запросов). Ничего не сделано; образ, конфиг и выбор в чарте — решить.
+12. [x] 07.12.2026, ветка `nginx`: версия на nginx вместо Caddy — тот же сайт (файлы, Range,
+       gzip-копии `gzip_static`, `X-Accel-Redirect` к приложению, страницы ошибок, заголовки,
+       CSP, язык, лимиты `limit_req`, `real_ip` от доверенных прокси, порт проверок). Конфиг —
+       `nginx/` (шаблон `nginx.conf` и сниппеты; `entrypoint.sh` проверяет каждую настройку
+       окружения — те же имена, что у Caddy, — подставляет через `envsubst` и пишет в
+       `/tmp/nginx`, корень только на чтение; `-t` — только проверка, её делает CI с последним
+       nginx); образ `web-nginx` (`nginx:alpine` — всегда последний mainline: `--pull` и
+       еженедельная пересборка, как у Caddy); чарт — `web.server: caddy | nginx` (образ
+       `ps.webImage`, им же Job SoundFont'ов), Image Updater следит и за `web-nginx`.
+       Протокол приложения общий для обоих: `X-Accel-Redirect` — только внутренние пути с
+       префиксом (`/_site/…` — папка сборки, `/_lib/<id>/…` — медиатеки, `/_error/<код>` —
+       страница ошибки; nginx ищет location по ним заново, публичный путь дал бы петлю),
+       `Content-Type` файла медиатеки — в ответе (nginx его сохраняет; Caddy — `X-Content-Type`),
+       `Cache-Control` у таких ответов нет (nginx сохранил бы и его, вдвое со своим), кэш —
+       `X-Page-Cache`; в Caddy обработчики ошибок — раньше `@accel` (выигрывает первый).
+       Коды страниц ошибок в `nginx/errors.conf`, `app-errors.conf` и `proxy.conf` выписаны —
+       тест `nginx_knows_every_error_page` сверяет с `ERROR_CODES`. Отличия: заголовок `Server:
+       nginx` (без версии, убрать nginx не умеет), MIME-типы `.js`/`.m3u8`/`.ico` — стандартные
+       nginx; сверка — одинаковые запросы к обоим (статус, заголовки, тело), в режиме приложения
+       и статическом.
 13. [ ] План на 06.12.2026, после перерыва (решено ночью 06.12.2026): скрытый раздел с
        большой коллекцией DSD и FLAC. Порядок:
        - [x] 07.12.2026, плеер (`web/textplayer/`, 0.18.0): запас качается не сразу — после

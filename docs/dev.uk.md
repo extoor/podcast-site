@@ -180,6 +180,22 @@ MP3 грає через `<audio>`, а модулі не грають зовсі�
 пише в теку збірки, як sitegen; Caddy передає йому вхід і сторінки адмінки з `PAGES=app`
 (`APP_UPSTREAM`, типово `127.0.0.1:8082`).
 
+nginx замість Caddy (образ `web-nginx`, `nginx/`): ті самі налаштування з оточення, запуск
+у Docker з мережею хоста (власний Docker dev-контейнера), тека збирання, медіатеки й
+`nginx/` підключені лише для читання; інший порт, щоб обидва працювали поруч:
+
+```sh
+docker run --rm --network host -u 65532:65532 --read-only --tmpfs /tmp \
+  -e SITE_ADDRESS=:8180 -e HEALTH_ADDRESS=127.0.0.1:8181 -e PAGES=app \
+  -e BUILD_DIR="$PWD/build" -e APP_UPSTREAM=127.0.0.1:8082 \
+  -v "$PWD/build:$PWD/build:ro" -v /media:/media:ro -v "$PWD/nginx:/etc/nginx/site:ro" \
+  nginx:alpine sh /etc/nginx/site/entrypoint.sh
+```
+
+Застосунок відповідає обом однаково: те, що він віддає, йде через `X-Accel-Redirect` на
+внутрішній шлях (`/_site/…`, `/_lib/…`, `/_error/<код>`), а Caddy і nginx кожен зводять його
+до своїх файлів і сторінок помилок.
+
 Вхід у розробці: передайте `--public-url http://localhost:8080` (Google приймає звичайний HTTP
 лише для `localhost`: відкривайте сайт через переадресацію порту, а не за іменем хоста) і
 `GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET`, `SITE_ADMINS` у змінних оточення, а

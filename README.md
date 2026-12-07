@@ -45,6 +45,7 @@ never per request; the servers only read files.
 | [`siteapp`](siteapp/) | The site as an application (axum): builds the site as `sitegen --scan` does, again on a schedule and on SIGHUP, and writes the pages to the site volume, which Caddy serves as files (ETag, gzip); Caddy hands it sign-in and the admin pages (`PAGES=app`). The base of the dynamic site. |
 | [`gopherd`](gopherd/) | Read-only Gopher server (Rust, tokio). |
 | [`caddy/Caddyfile`](caddy/Caddyfile) | Web server config: pages, playlists, audio with Range requests (seeking). |
+| [`nginx`](nginx/) | The same web server on nginx instead of Caddy (the chart's `web.server`): the same site, settings and headers. |
 | [`web/textplayer`](web/textplayer/) | The DOS-style audio player; a standalone module with no dependencies, usable in other projects. |
 | [`audiocore`](audiocore/) | The player's audio engine (Rust → WebAssembly): streaming MP3 with gapless playback, tracker modules (MOD, XM, S3M, IT, on xmrsplayer) and AY music (PT3, TurboSound too); sitegen puts it on the site as `player/audiocore.<hash>.wasm`. |
 | [`web/keynav`](web/keynav/) | Keyboard navigation for the pages: ↑↓ to select, Enter to open or play, Backspace to go back. |
@@ -100,18 +101,26 @@ Then open `http://<host>:8080/` in a browser and `gopher://<host>:7070/` in a Go
 client (or `curl gopher://<host>:7070/1/`). Each tool prints its options with `--help`.
 
 For production, Caddy takes `SITE_ADDRESS` (the domain; it gets a certificate itself),
-`BUILD_DIR`, `MEDIA_DIR`, `MODULES_DIR` and `AY_DIR` from the environment.
+`BUILD_DIR`, `MEDIA_DIR`, `MODULES_DIR` and `AY_DIR` from the environment. The same site
+on nginx instead (the same settings; plain HTTP, TLS in front), with Docker:
+
+```bash
+docker run --rm --network host -e SITE_ADDRESS=:8080 -e BUILD_DIR="$PWD/build" \
+  -v "$PWD/build:$PWD/build:ro" -v "$PWD/nginx:/etc/nginx/site:ro" \
+  nginx:alpine sh /etc/nginx/site/entrypoint.sh
+```
 
 ## Container images
 
 Production runs in Kubernetes (the dev server only develops). `docker/Dockerfile` builds
-three images, each for `linux/amd64` and `linux/arm64` under one tag:
+four images, each for `linux/amd64` and `linux/arm64` under one tag:
 
 | Target | What it is | Runs as |
 |--------|------------|---------|
 | `generator` | `sitegen --scan`: scan the library and build the site in one command; also `siteapp`, the site as an application | CronJob; `siteapp` a Deployment (`app.enabled`) |
 | `gopherd` | the Gopher server | Deployment |
 | `web` | Caddy with `caddy/Caddyfile`, plain HTTP on 8080 (TLS at the Ingress) | Deployment |
+| `web-nginx` | the same on nginx (`nginx/`), instead of `web`: the chart's `web.server: nginx` | Deployment |
 
 ```bash
 docker buildx build --pull --platform linux/amd64,linux/arm64 -f docker/Dockerfile \
@@ -122,7 +131,8 @@ All images are rootless: they run as UID/GID 65532 (numeric, so Kubernetes' `run
 can verify it), need no capabilities and no writable root filesystem. The `web` image takes
 the newest Caddy 2.x at build time (`caddy:2-builder-alpine` and `caddy:2-alpine` with
 `--pull`), built with the [transform-encoder](https://github.com/caddyserver/transform-encoder)
-plugin for the access log; rebuild it regularly.
+plugin for the access log; rebuild it regularly. The `web-nginx` image takes the newest
+nginx mainline the same way (`nginx:alpine` with `--pull`).
 
 The Rust binaries are cross-compiled on the build machine's own architecture into static
 musl executables with `cargo-zigbuild` (Zig compiles and links the C parts, siteapp's
@@ -150,11 +160,12 @@ GitHub Actions (`.github/workflows/`):
 
 - `ci.yml` on every push and pull request: `cargo fmt`, `clippy -D warnings`, tests,
   `cargo audit`, `cargo deny`, the inlined JavaScript modules, the `Caddyfile` with the
-  newest Caddy, gitleaks over the whole history (no secrets in this public repository), and
+  newest Caddy, the nginx configuration with the newest nginx (static pages and the site
+  application), gitleaks over the whole history (no secrets in this public repository), and
   the Helm chart (`helm lint`, kubeconform with the cert-manager and Traefik schemas).
-- `images.yml`: the three images for amd64 + arm64, pushed to
-  `ghcr.io/<owner>/<repo>/{generator,gopherd,web}` from `main` and `v*` tags (pull requests
-  only build them); a weekly run rebuilds them with the newest Caddy and base images.
+- `images.yml`: the four images for amd64 + arm64, pushed to
+  `ghcr.io/<owner>/<repo>/{generator,gopherd,web,web-nginx}` from `main` and `v*` tags (pull requests
+  only build them); a weekly run rebuilds them with the newest Caddy, nginx and base images.
   A push to `main` that changes only docs, the chart or `deploy/` builds nothing, so the
   running site is left alone. The last commit that changed the images' sources goes in as
   `GIT_COMMIT` and is the site's version: `rev <short hash>` at the
@@ -188,6 +199,11 @@ GitHub Actions (`.github/workflows/`):
   only from the pod's loopback address, where its exec probes come from, and for anyone else
   it's a missing path. The checks are not logged; `web.logProbes` and `gopher.logProbes`
   in the chart turn that on.
+- With `web.server: nginx` (the `web-nginx` image) all of the above holds on nginx: the
+  same libraries, headers and CSP, the visitor's address from `X-Real-IP` of trusted
+  proxies only (`real_ip`), the same limits (`limit_req`, 429), the health port; every
+  setting is checked before it goes into the configuration (`nginx/entrypoint.sh`). Its
+  `Server` header says `nginx` without a version (nginx can't drop it).
 - Everything taken from tags and file names is escaped in HTML and cleaned of tabs
   and line breaks in Gopher menus.
 - No `unsafe` code; `cargo audit` and `cargo deny` run before every commit.

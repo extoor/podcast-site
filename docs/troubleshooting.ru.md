@@ -151,7 +151,7 @@ kubectl -n podcasts exec deploy/podcast-site-web -- wget -qO- http://127.0.0.1:8
 - Сертификат не выпускается — почти всегда DNS или порт 80 не доходит до Traefik (HTTP-01).
 - На Range-запрос должен прийти `206 Partial Content` (иначе в плеерах не работает перемотка),
   у плейлиста — `Content-Disposition: attachment`.
-- Первое поле строки лога Caddy — адрес посетителя. Если там адрес Traefik или маршрутизатора:
+- Первое поле строки лога веб-сервера (Caddy или nginx) — адрес посетителя. Если там адрес Traefik или маршрутизатора:
   поды Traefik не входят в `web.trustedProxies`, либо Traefik сам не видит адрес
   (`externalTrafficPolicy: Local`, без SNAT перед ним).
 - Файл играет везде (в окне инкогнито, в другом браузере, на бете), кроме одного браузера, а в
@@ -241,6 +241,8 @@ tcpdump -ni net1 tcp port 70
 curl -s gopher://localhost:7070/1/ | head
 curl -sI -r 0-99 http://localhost:8080/media/<файл>.mp3
 caddy validate --config caddy/Caddyfile --adapter caddyfile
+# вариант на nginx: его конфиг так, как его пишет образ web-nginx
+docker run --rm -e PAGES=app -v "$PWD/nginx:/etc/nginx/site:ro" nginx:alpine sh /etc/nginx/site/entrypoint.sh -t
 ```
 
 Страницы и меню берутся из `build/`: после правок кода — снова `cargo run -p sitegen -- --gopher-host <хост>`.

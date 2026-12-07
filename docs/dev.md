@@ -179,6 +179,22 @@ and `--rescan <hours>` (6; 0: only on start); `kill -HUP` rebuilds at once. It w
 pages into the build folder, as sitegen does; Caddy hands it sign-in and the admin pages
 with `PAGES=app` (`APP_UPSTREAM`, default `127.0.0.1:8082`).
 
+nginx instead of Caddy (the `web-nginx` image, `nginx/`): the same settings by environment,
+run in Docker with the host's network (the dev container's own Docker), the build folder,
+the libraries and `nginx/` mounted read-only; another port, so both can run side by side:
+
+```sh
+docker run --rm --network host -u 65532:65532 --read-only --tmpfs /tmp \
+  -e SITE_ADDRESS=:8180 -e HEALTH_ADDRESS=127.0.0.1:8181 -e PAGES=app \
+  -e BUILD_DIR="$PWD/build" -e APP_UPSTREAM=127.0.0.1:8082 \
+  -v "$PWD/build:$PWD/build:ro" -v /media:/media:ro -v "$PWD/nginx:/etc/nginx/site:ro" \
+  nginx:alpine sh /etc/nginx/site/entrypoint.sh
+```
+
+The application answers both alike: what it hands over goes by `X-Accel-Redirect` to an
+internal path (`/_site/…`, `/_lib/…`, `/_error/<code>`), which Caddy and nginx each map to
+their files and error pages.
+
 Sign-in in development: give it `--public-url http://localhost:8080` (Google accepts plain
 HTTP only for `localhost`: open the site through a port forward, not by the host's name)
 and `GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET`, `SITE_ADMINS` in the environment, with

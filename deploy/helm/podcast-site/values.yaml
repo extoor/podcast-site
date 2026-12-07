@@ -18,18 +18,23 @@ image:
     generator: ""
     gopherd: ""
     web: ""
+    web-nginx: ""
   pullPolicy: Always
 imagePullSecrets: []
 
-# --- web: Caddy, behind Traefik --------------------------------------------------------
+# --- web: Caddy or nginx, behind Traefik ----------------------------------------------
 web:
+  # The web server: caddy (image web, caddy/Caddyfile) or nginx (image web-nginx,
+  # nginx/): the same site, the same settings below.
+  server: caddy
   replicas: 1
-  # Proxies whose X-Real-IP / X-Forwarded-For Caddy believes (the access log gets the
-  # visitor's address as client_ip): CIDRs or private_ranges; e.g. the pod CIDR of Traefik.
+  # Proxies whose X-Real-IP (Caddy: or X-Forwarded-For) the web server believes (the
+  # access log and the limits get the visitor's address): CIDRs or private_ranges; e.g.
+  # the pod CIDR of Traefik.
   trustedProxies: [private_ranges]
   # Log the Kubernetes probes (GET /health on the internal port 8081, every 10 s)
   logProbes: false
-  # Requests a minute from one visitor (client_ip), past them 429: everything, and the
+  # Requests a minute from one visitor (their address), past them 429: everything, and the
   # sign-in (Google, passkey). A guard against one client, not against a flood.
   rateLimit:
     perMinute: 600

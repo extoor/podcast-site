@@ -152,7 +152,7 @@ The last one is the readiness check: `ok` once the site is built, an error (503)
 - The certificate isn't issued: almost always DNS, or port 80 doesn't reach Traefik (HTTP-01).
 - A Range request must get `206 Partial Content` (otherwise seeking in players breaks); the
   playlist must have `Content-Disposition: attachment`.
-- The first field of a Caddy log line is the visitor's address. If it shows Traefik or the router
+- The first field of a web log line (Caddy or nginx) is the visitor's address. If it shows Traefik or the router
   instead: Traefik's pods aren't in `web.trustedProxies`, or Traefik itself doesn't see the
   address (`externalTrafficPolicy: Local`, no SNAT in front of it).
 - A file plays everywhere (a private window, another browser, beta) but not in one browser, and
@@ -245,6 +245,8 @@ tcpdump -ni net1 tcp port 70
 curl -s gopher://localhost:7070/1/ | head
 curl -sI -r 0-99 http://localhost:8080/media/<file>.mp3
 caddy validate --config caddy/Caddyfile --adapter caddyfile
+# the nginx variant: its configuration as the web-nginx image writes it
+docker run --rm -e PAGES=app -v "$PWD/nginx:/etc/nginx/site:ro" nginx:alpine sh /etc/nginx/site/entrypoint.sh -t
 ```
 
 Pages and menus come from `build/`: after code changes run `cargo run -p sitegen -- --gopher-host <host>` again.

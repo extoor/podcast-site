@@ -135,6 +135,16 @@ jobs:
           docker buildx build --pull -f docker/Dockerfile --target caddy -t caddy-check --load .
           docker run --rm -v "$PWD/caddy:/etc/caddy:ro" caddy-check \
             /out/caddy validate --config /etc/caddy/Caddyfile --adapter caddyfile
+      # the same nginx as in the web-nginx image (the newest mainline): its configuration as
+      # nginx/entrypoint.sh writes it, with static pages and with the site application
+      - name: nginx configuration is valid (newest nginx)
+        run: |
+          docker pull -q docker.io/library/nginx:alpine
+          for pages in static app; do
+            docker run --rm -e PAGES=$pages -e MEDIA_SOURCES='https://*.example.org' \
+              -v "$PWD/nginx:/etc/nginx/site:ro" docker.io/library/nginx:alpine \
+              sh /etc/nginx/site/entrypoint.sh -t
+          done
 
   secrets:
     name: no secrets in git

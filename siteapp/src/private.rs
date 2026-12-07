@@ -1,9 +1,9 @@
 //! Every page and playlist (`PAGES=app`): one tree on disk for all sections, open, closed
 //! and hidden (the build folder's `www/` and `playlists/`); opening, closing or hiding a
-//! section moves no file. Caddy asks here for each one; a visitor who may see its section
-//! gets `X-Accel-Redirect` to the file and Caddy sends it (ETag, gzip copies, its cache
-//! header from `X-Page-Cache`); anyone else the same 404 as for a page that is not there,
-//! so a closed section is not shown to exist.
+//! section moves no file. The web server (Caddy or nginx) asks here for each one; a visitor
+//! who may see its section gets `X-Accel-Redirect` to the file and the web server sends it
+//! (ETag, gzip copies, its cache header from `X-Page-Cache`); anyone else the same 404 as for
+//! a page that is not there, so a closed section is not shown to exist.
 //!
 //! The same for the added libraries' files (`/lib/<id>/…`, every request of the player's,
 //! Range included): a file the visitor may have (in a section they see) — `X-Accel-Redirect`
@@ -23,10 +23,16 @@ use axum::response::{IntoResponse, Response};
 use podscan::catalog::{Access, SectionDef};
 use std::sync::Arc;
 
-/// What Caddy sends when the application says so (an internal path in the build folder).
+/// What the web server sends when the application says so: an internal path, never a
+/// public one (nginx looks its locations up again for it), under one of these prefixes:
+/// `/_site/` — the build folder (`/_site/www/…`, `/_site/playlists/…`), `/_lib/` — the
+/// added libraries' folder (`/_lib/<id>/…`), `/_error/<code>` — the site's error page
+/// (`routes::error_page`). No section's path starts with `_`.
 pub const ACCEL: &str = "x-accel-redirect";
 
-/// The `Cache-Control` Caddy gives a page or playlist sent on `X-Accel-Redirect`.
+/// The `Cache-Control` the web server gives a page or playlist sent on `X-Accel-Redirect`.
+/// Such an answer has no `Cache-Control` of its own: nginx would keep it, and send it
+/// twice with its error page if the file is not there.
 pub const PAGE_CACHE: &str = "x-page-cache";
 
 /// The signed-in visitor: their id and whether they are an administrator (`None`: not
@@ -117,7 +123,6 @@ pub async fn handout(
                     "private, no-cache"
                 }),
             );
-            h.insert(header::CACHE_CONTROL, HeaderValue::from_static("no-store"));
             r
         }
         Page::Folder(to) => match HeaderValue::from_str(&to) {
@@ -263,24 +268,24 @@ async fn search(app: &Arc<App>, path: &str, headers: &HeaderMap) -> Option<Respo
     Some(r)
 }
 
-/// An added library's file the visitor may have: `X-Accel-Redirect` (`/<id>/<path>`
-/// under the libraries' folder) and its type.
+/// An added library's file the visitor may have: `X-Accel-Redirect` (`/_lib/<id>/<path>`:
+/// under the libraries' folder) and its type (`Content-Type`, nginx keeps it;
+/// `X-Content-Type` for Caddy). The web server marks it `private, no-cache` (whose it is
+/// depends on the cookie).
 fn library_file(rel: &str) -> Response {
     let Some(inside) = rel.strip_prefix("lib/") else {
         return error_page(StatusCode::NOT_FOUND);
     };
     let mut r = StatusCode::OK.into_response();
     let h = r.headers_mut();
-    let to = format!("/{}", podscan::text::encode_path(inside));
+    let to = format!("/_lib/{}", podscan::text::encode_path(inside));
     let Ok(to) = HeaderValue::from_str(&to) else {
         return error_page(StatusCode::NOT_FOUND);
     };
     h.insert(ACCEL, to);
-    h.insert(
-        "x-content-type",
-        HeaderValue::from_static(content_type(rel)),
-    );
-    h.insert(header::CACHE_CONTROL, HeaderValue::from_static("no-store"));
+    let kind = HeaderValue::from_static(content_type(rel));
+    h.insert("x-content-type", kind.clone());
+    h.insert(header::CONTENT_TYPE, kind);
     r
 }
 
@@ -335,8 +340,9 @@ fn plain_file(p: &str) -> bool {
 
 /// What a page or playlist request gets.
 enum Page {
-    /// The file (`/www/…`, `/playlists/…` in the build folder; Caddy finds out whether it
-    /// is there); `open`: everyone's (else whose it is depends on the cookie).
+    /// The file (`/_site/www/…`, `/_site/playlists/…`: in the build folder; the web
+    /// server finds out whether it is there); `open`: everyone's (else whose it is
+    /// depends on the cookie).
     Send {
         to: String,
         open: bool,
@@ -367,7 +373,7 @@ fn page_file(app: &App, path: &str, headers: &HeaderMap) -> Page {
         Some(_) => return Page::None,
     };
     Page::Send {
-        to: format!("/{kind}/{rel}"),
+        to: format!("/_site/{kind}/{rel}"),
         open,
     }
 }
@@ -442,6 +448,23 @@ mod tests {
         ] {
             assert_eq!(file_of(bad), None, "{bad}");
         }
+    }
+
+    /// The internal paths the web server gets: never a public one (nginx looks its
+    /// locations up again), each under its own prefix; errors as `/_error/<code>`.
+    #[test]
+    fn internal_paths() {
+        let r = library_file("lib/hi/A B/Я.flac");
+        let h = r.headers();
+        assert_eq!(h[ACCEL], "/_lib/hi/A%20B/%D0%AF.flac");
+        assert_eq!(h[header::CONTENT_TYPE], "audio/flac");
+        assert_eq!(h["x-content-type"], "audio/flac");
+        assert!(h.get(header::CACHE_CONTROL).is_none(), "the web server's");
+        let r = error_page(StatusCode::TOO_MANY_REQUESTS);
+        assert_eq!(r.status(), StatusCode::TOO_MANY_REQUESTS);
+        assert_eq!(r.headers()[ACCEL], "/_error/429");
+        assert_eq!(r.headers()["x-error-page"], "1");
+        assert!(r.headers().get(header::CACHE_CONTROL).is_none());
     }
 
     #[test]

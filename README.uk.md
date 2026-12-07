@@ -45,6 +45,7 @@
 | [`siteapp`](siteapp/) | Сайт як застосунок (axum): збирає сайт, як `sitegen --scan`, далі за розкладом і за SIGHUP, і пише сторінки на том сайту, а Caddy віддає їх файлами (ETag, gzip); Caddy передає йому вхід і адмінку (`PAGES=app`). Основа динамічного сайту. |
 | [`gopherd`](gopherd/) | Gopher-сервер лише для читання (Rust, tokio). |
 | [`caddy/Caddyfile`](caddy/Caddyfile) | Конфіг вебсервера: сторінки, плейлисти, аудіо з Range-запитами (перемотування). |
+| [`nginx`](nginx/) | Той самий вебсервер на nginx замість Caddy (`web.server` у чарті): той самий сайт, налаштування й заголовки. |
 | [`web/textplayer`](web/textplayer/) | Аудіоплеєр у стилі DOS; окремий модуль без залежностей, годиться й для інших проєктів. |
 | [`audiocore`](audiocore/) | Звуковий рушій плеєра (Rust → WebAssembly): потоковий MP3 з безшовним відтворенням, трекерні модулі (MOD, XM, S3M, IT, на xmrsplayer) і AY-музика (PT3, зокрема TurboSound); sitegen кладе його на сайт як `player/audiocore.<геш>.wasm`. |
 | [`web/keynav`](web/keynav/) | Навігація сторінками з клавіатури: ↑↓ — вибір, Enter — відкрити або грати, Backspace — назад. |
@@ -99,18 +100,26 @@ caddy run --config caddy/Caddyfile --adapter caddyfile
 (або `curl gopher://<хост>:7070/1/`). Параметри кожної програми — через `--help`.
 
 У продакшені Caddy бере з оточення `SITE_ADDRESS` (домен; сертифікат він отримає сам),
-`BUILD_DIR`, `MEDIA_DIR`, `MODULES_DIR` і `AY_DIR`.
+`BUILD_DIR`, `MEDIA_DIR`, `MODULES_DIR` і `AY_DIR`. Той самий сайт на nginx (ті самі
+налаштування; звичайний HTTP, TLS — попереду), через Docker:
+
+```bash
+docker run --rm --network host -e SITE_ADDRESS=:8080 -e BUILD_DIR="$PWD/build" \
+  -v "$PWD/build:$PWD/build:ro" -v "$PWD/nginx:/etc/nginx/site:ro" \
+  nginx:alpine sh /etc/nginx/site/entrypoint.sh
+```
 
 ## Образи контейнерів
 
 У продакшені все працює в Kubernetes (dev-сервер — лише для розробки).
-`docker/Dockerfile` збирає три образи, кожен під `linux/amd64` і `linux/arm64` з одним тегом:
+`docker/Dockerfile` збирає чотири образи, кожен під `linux/amd64` і `linux/arm64` з одним тегом:
 
 | Ціль | Що це | Як запускається |
 |------|---------|-----------------|
 | `generator` | `sitegen --scan`: просканувати медіатеку й зібрати сайт однією командою; також `siteapp`, сайт як застосунок | CronJob; `siteapp` — Deployment (`app.enabled`) |
 | `gopherd` | Gopher-сервер | Deployment |
 | `web` | Caddy з `caddy/Caddyfile`, звичайний HTTP на 8080 (TLS — на Ingress) | Deployment |
+| `web-nginx` | те саме на nginx (`nginx/`), замість `web`: `web.server: nginx` у чарті | Deployment |
 
 ```bash
 docker buildx build --pull --platform linux/amd64,linux/arm64 -f docker/Dockerfile \
@@ -121,7 +130,8 @@ docker buildx build --pull --platform linux/amd64,linux/arm64 -f docker/Dockerfi
 міг це перевірити), без capabilities і без запису в кореневу ФС. Образ `web` бере останній
 Caddy 2.x на момент збирання (`caddy:2-builder-alpine` і `caddy:2-alpine` з `--pull`), зібраний
 із плагіном [transform-encoder](https://github.com/caddyserver/transform-encoder) для журналу
-доступу, — його треба регулярно перезбирати.
+доступу, — його треба регулярно перезбирати. Образ `web-nginx` так само бере останній
+nginx mainline (`nginx:alpine` з `--pull`).
 
 Бінарники Rust крос-компілюються на рідній архітектурі машини збирання в статичні
 musl-файли через `cargo-zigbuild` (Zig компілює й лінкує C-частини — SQLite і криптографію TLS
@@ -145,12 +155,14 @@ musl-файли через `cargo-zigbuild` (Zig компілює й лінку�
 GitHub Actions (`.github/workflows/`):
 
 - `ci.yml` на кожен push і pull request: `cargo fmt`, `clippy -D warnings`, тести,
-  `cargo audit`, `cargo deny`, вбудовувані JS-модулі, `Caddyfile` з останнім Caddy і
+  `cargo audit`, `cargo deny`, вбудовувані JS-модулі, `Caddyfile` з останнім Caddy, конфіг nginx з останнім nginx
+  (статичні сторінки й застосунок сайту) і
   gitleaks по всій історії (у публічному репозиторії не має бути секретів) і Helm-чарт
   (`helm lint`, kubeconform зі схемами cert-manager і Traefik).
-- `images.yml`: три образи під amd64 + arm64 у `ghcr.io/<owner>/<repo>/{generator,gopherd,web}`
+- `images.yml`: чотири образи під amd64 + arm64 у
+  `ghcr.io/<owner>/<repo>/{generator,gopherd,web,web-nginx}`
   з `main` і тегів `v*` (для pull request — лише збирання); раз на тиждень образи
-  перезбираються з останнім Caddy і свіжими базовими образами. Push у `main`, де змінилися
+  перезбираються з останніми Caddy, nginx і свіжими базовими образами. Push у `main`, де змінилися
   лише документація, чарт або `deploy/`, образи не збирає — робочий сайт не зачіпається.
   Останній коміт, що змінював вихідний код образів, передається як `GIT_COMMIT` і слугує версією
   сайту: `rev <короткий геш>` унизу кожної сторінки (посилання
@@ -183,6 +195,11 @@ GitHub Actions (`.github/workflows/`):
   gopherd відповідає на селектор `/health` (кореневим меню) лише з loopback пода, звідки
   приходять його exec-проби, для решти це неіснуючий шлях. Перевірки не журналюються;
   `web.logProbes` і `gopher.logProbes` у чарті це вмикають.
+- З `web.server: nginx` (образ `web-nginx`) усе сказане вище діє й на nginx: ті самі
+  медіатеки, заголовки й CSP, адреса відвідувача з `X-Real-IP` лише від довірених проксі
+  (`real_ip`), ті самі ліміти (`limit_req`, 429), порт перевірок; кожне налаштування
+  перевіряється, перш ніж потрапити в конфіг (`nginx/entrypoint.sh`). Його заголовок
+  `Server` — `nginx` без версії (прибрати його nginx не вміє).
 - Усе, що береться з тегів та імен файлів, у HTML екранується, а в меню Gopher
   очищується від табуляцій і переведень рядка.
 - Без `unsafe`; `cargo audit` і `cargo deny` — перед кожним комітом.

@@ -2018,4 +2018,35 @@ mod tests {
         assert_eq!(module_line(&m), "E-Tracker (SAA1099)  6 channels");
         assert_eq!(format_column(&m), "SAA");
     }
+
+    /// nginx (nginx/) gives every code of ERROR_CODES its page, and the site application's
+    /// error answers (`X-Accel-Redirect: /_error/<code>`) a location of their own: the
+    /// lists there are written out, so they are checked against this one.
+    #[test]
+    fn nginx_knows_every_error_page() {
+        let dir = concat!(env!("CARGO_MANIFEST_DIR"), "/../nginx/");
+        let errors = std::fs::read_to_string(format!("{dir}errors.conf")).unwrap();
+        let app = std::fs::read_to_string(format!("{dir}app-errors.conf")).unwrap();
+        for code in ERROR_CODES {
+            for line in [
+                format!("error_page {code} /_errors/{code};"),
+                format!("location = /_errors/{code} {{"),
+                format!("try_files /errors/$lang/{code}.html @text_{code};"),
+                format!("return {code} \"{code} "),
+            ] {
+                assert!(errors.contains(&line), "errors.conf: {line}");
+            }
+            assert!(
+                app.contains(&format!("location = /_error/{code} {{")),
+                "app-errors.conf: {code}"
+            );
+            assert!(
+                app.contains(&format!("return {code};")),
+                "app-errors.conf: {code}"
+            );
+        }
+        let count = |s: &str, what: &str| s.matches(what).count();
+        assert_eq!(count(&errors, "error_page "), ERROR_CODES.len());
+        assert_eq!(count(&app, "location = /_error/"), ERROR_CODES.len());
+    }
 }

@@ -163,13 +163,18 @@ async fn journal(
     res
 }
 
-/// An error answered with the site's error page of its code: Caddy puts it in place of
-/// this answer (`X-Error-Page`; a 404 always).
+/// An error answered with the site's error page of its code: the web server puts it in
+/// place of this answer — Caddy by `X-Error-Page` (a 404 always), nginx by
+/// `X-Accel-Redirect` to `/_error/<code>`, a location answering with that code.
 pub(crate) fn error_page(status: StatusCode) -> Response {
     let mut r = (status, status.to_string()).into_response();
     let h = r.headers_mut();
-    h.insert(header::CACHE_CONTROL, HeaderValue::from_static("no-store"));
+    // the web server answers with its page, never kept (no-store: its own, so nginx,
+    // which keeps this answer's headers, does not send it twice)
     h.insert("x-error-page", HeaderValue::from_static("1"));
+    if let Ok(to) = HeaderValue::from_str(&format!("/_error/{}", status.as_u16())) {
+        h.insert(crate::private::ACCEL, to);
+    }
     r
 }
 

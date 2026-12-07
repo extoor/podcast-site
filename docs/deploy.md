@@ -12,6 +12,9 @@ The Helm chart `deploy/helm/podcast-site` deploys everything:
   `Certificate`, both Traefik `IngressRoute`s (`web`, port 80, redirects to HTTPS
   through the `redirect-scheme` middleware; `websecure` has none) and the playlists' base
   URL all come from it;
+- the web server is Caddy (`web.server: caddy`, the `web` image) or nginx (`web.server:
+  nginx`, the `web-nginx` image): the same site, settings and headers, either one; each
+  image takes the newest Caddy or nginx when it is built (weekly at least);
 - `app.enabled: true` (off by default) replaces the generator with the site application
   `siteapp` (in the generator image): a Deployment that builds the site on start and every
   `app.rescanHours` into the site volume (web serves the pages from there), with the
@@ -125,6 +128,7 @@ gopher:
     address: 192.0.2.41/24
     gateway: 192.0.2.1
 web:
+  server: caddy            # or nginx: the same site on nginx (image web-nginx)
   trustedProxies: [<traefik-pod-cidr>]   # default private_ranges
 media:
   csi:
@@ -386,7 +390,7 @@ your own patches.
 ## New images without restarts by hand: Argo CD Image Updater
 
 [Argo CD Image Updater](https://github.com/argoproj-labs/argocd-image-updater) (v1.x)
-follows the `latest` tag of the three images in GHCR. When CI pushes a new build, it sets
+follows the `latest` tag of the images in GHCR. When CI pushes a new build, it sets
 the Application's Helm parameter `image.tags.<image>` to `latest@sha256:<digest>`: the
 manifests change, Argo CD syncs, the pods roll onto the new images, and the
 `generator-init` hook rebuilds the site with the new generator. Nothing is written to git
@@ -395,7 +399,7 @@ credentials.
 
 Install the controller with its Helm chart into the Argo CD namespace (the chart installs
 the `ImageUpdater` CRD too), then its configuration, `deploy/argocd/image-updater.yaml` (an
-`ImageUpdater` resource: the three images, strategy `digest`, platforms amd64 and arm64).
+`ImageUpdater` resource: the images, `web-nginx` too, strategy `digest`, platforms amd64 and arm64).
 Chart 1.5.0 ships v1.5.0; `image.tag` takes the v1.5.1 build (the same CRD; a newer Go
 for CVE-2026-78659 and Argo CD 3.6.2) until a chart with it comes out:
 

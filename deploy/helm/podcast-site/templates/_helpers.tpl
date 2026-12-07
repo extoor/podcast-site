@@ -50,6 +50,17 @@ app.kubernetes.io/component: {{ index . 1 }}
 {{- printf "%s/%s:%s" $.Values.image.registry $name $tag -}}
 {{- end -}}
 
+{{/* The web server's image: web (Caddy) or web-nginx (nginx), by web.server. */}}
+{{- define "ps.webImage" -}}
+{{- if eq .Values.web.server "caddy" -}}
+{{- include "ps.image" (list . "web") -}}
+{{- else if eq .Values.web.server "nginx" -}}
+{{- include "ps.image" (list . "web-nginx") -}}
+{{- else -}}
+{{- fail (printf "web.server: caddy или nginx, а не %q" .Values.web.server) -}}
+{{- end -}}
+{{- end -}}
+
 {{/* The claim of an audio library: (list $ "media"|"modules"|"ay" values). */}}
 {{- define "ps.libraryClaim" -}}
 {{- $ := index . 0 }}{{ $name := index . 1 }}{{ $v := index . 2 -}}
