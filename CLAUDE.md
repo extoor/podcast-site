@@ -800,7 +800,10 @@
        - [x] 07.12.2026, медиатеки альбомов в чарте — список `libraries` (нужен `app.enabled`;
          `ps.libraries`: `id`, ключи `media`, свой Secret `csi.nodePublishSecretRef` — иначе от
          `media`): том rclone каждой — только на чтение в `/libraries/<id>` лишь у app и web,
-         приложению — `$LIBRARIES`, Caddy — `/lib/<id>/…` через приложение; проверка Secret —
+         приложению — `$LIBRARIES`, Caddy — `/lib/<id>/…` через приложение; новой медиатеке после первого
+         скана приложение само заводит раздел (`sections::auto_sections`: путь `<id>/`, подпись
+         и баннер из id, виды её файлов, доступ «отмеченным» без отмеченных) — один раз на
+         медиатеку (`auto_sections` в `settings`: удалённый раздел не возвращается); проверка Secret —
          `checks.yaml`, в CI — `ci/libraries-values.yaml`; `<remote>:<путь>` — в
          `deploy/local/`; в Gopher скрытого раздела нет;
        - решено 06.12.2026: тома rclone в кластере — к хранилищу S3 напрямую, по внутреннему

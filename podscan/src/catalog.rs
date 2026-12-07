@@ -102,8 +102,8 @@ pub struct SectionDef {
     /// Shown on the site; a hidden one has no pages, menus or playlists.
     #[serde(default = "shown")]
     pub visible: bool,
-    /// Who sees it (and its files): everyone, signed-in visitors, or `users` only (and
-    /// the administrators). The root is everyone's.
+    /// Who sees it (and its files): everyone, signed-in visitors, or `users` only (the
+    /// administrators too only when ticked). The root is everyone's.
     #[serde(default)]
     pub access: Access,
     /// With [`Access::Users`]: the users (ids of the site application's database).

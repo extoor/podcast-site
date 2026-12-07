@@ -72,6 +72,39 @@ impl Cache {
     }
 }
 
+/// How a scan goes, for whoever watches it (siteapp logs it while scanning): the
+/// library, the files so far, the file being read and since when. A file read for long
+/// (a stalled network mount) shows here: the scan itself cannot tell.
+#[derive(Clone, Debug, Default)]
+pub struct Progress {
+    /// The library being scanned (`media`, `lib/<id>` …); empty: no scan.
+    pub library: String,
+    /// Files of the library met so far, and of them read (not from the cache).
+    pub files: usize,
+    pub read: usize,
+    /// The file being read (its path in the library), and since when.
+    pub current: String,
+    pub since: Option<std::time::Instant>,
+}
+
+/// The scan in progress: see [`Progress`].
+pub static PROGRESS: std::sync::Mutex<Progress> = std::sync::Mutex::new(Progress {
+    library: String::new(),
+    files: 0,
+    read: 0,
+    current: String::new(),
+    since: None,
+});
+
+/// The state of the scan now.
+pub fn progress() -> Progress {
+    PROGRESS.lock().unwrap_or_else(|e| e.into_inner()).clone()
+}
+
+fn set_progress(f: impl FnOnce(&mut Progress)) {
+    f(&mut PROGRESS.lock().unwrap_or_else(|e| e.into_inner()));
+}
+
 /// The files of one scan: the last scan's cache, the new one, the parsed tails.
 struct Files {
     old: HashMap<String, Cached>,
@@ -125,14 +158,32 @@ pub fn scan_cached(
         read: 0,
     };
     for root in roots {
-        scan_root(
+        let started = std::time::Instant::now();
+        eprintln!("скан {}: {}", root.prefix, root.dir.display());
+        set_progress(|p| {
+            *p = Progress {
+                library: root.prefix.to_owned(),
+                ..Progress::default()
+            }
+        });
+        let done = scan_root(
             root,
             base_url,
             rules,
             &mut used_slugs,
             &mut folders,
             &mut files,
-        )?;
+        );
+        let p = progress();
+        set_progress(|p| *p = Progress::default());
+        done?;
+        eprintln!(
+            "скан {}: файлов {}, прочитано {} за {:.1} с",
+            root.prefix,
+            p.files,
+            p.read,
+            started.elapsed().as_secs_f64()
+        );
     }
     unify_artist_spelling(&mut folders);
     match_tagged_siblings(&mut folders, &files.tails);
@@ -728,6 +779,7 @@ fn cached_episode(
              такие пути Ingress отклоняет (400): на сайте файл не сыграет"
         ));
     }
+    set_progress(|p| p.files += 1);
     if let Some(c) = files
         .old
         .remove(rel)
@@ -741,7 +793,14 @@ fn cached_episode(
         return Some(got);
     }
     files.read += 1;
-    let got = episode(file, name, rel, size, base_url, rules, &mut files.tails)?;
+    set_progress(|p| {
+        p.read += 1;
+        rel.clone_into(&mut p.current);
+        p.since = Some(std::time::Instant::now());
+    });
+    let got = episode(file, name, rel, size, base_url, rules, &mut files.tails);
+    set_progress(|p| p.since = None);
+    let got = got?;
     if let Some(mtime) = mtime {
         let c = Cached {
             size,

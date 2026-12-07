@@ -105,7 +105,48 @@ pub fn router(app: Arc<App>) -> Router {
             .route("/admin/player", get(crate::player::page))
             .route("/admin/player/save", post(crate::player::save));
     }
-    r.fallback(crate::private::handout).with_state(app)
+    r.fallback(crate::private::handout)
+        .layer(axum::middleware::from_fn_with_state(app.clone(), journal))
+        .with_state(app)
+}
+
+/// Every change made in the admin pages or the profile (a POST under /admin or /account)
+/// goes into the log: who (the user's id and nickname or name), what (the path) and how
+/// it ended (the query of the page it leads back to: `s=dsd&m=saved`, or the status).
+async fn journal(
+    Shared(app): Shared<Arc<App>>,
+    req: axum::extract::Request,
+    next: axum::middleware::Next,
+) -> Response {
+    let path = req.uri().path().to_owned();
+    let watched = req.method() == axum::http::Method::POST
+        && (path.starts_with("/admin") || path.starts_with("/account"));
+    // who, asked before the handler: a form may end the session
+    let who = watched
+        .then(|| app.auth.as_ref()?.session(req.headers()))
+        .flatten()
+        .map(|(s, _)| {
+            let name = if s.user.nick.is_empty() {
+                &s.user.name
+            } else {
+                &s.user.nick
+            };
+            format!("#{} {}", s.user.id, name)
+        });
+    let res = next.run(req).await;
+    if watched {
+        let end = res
+            .headers()
+            .get(header::LOCATION)
+            .and_then(|l| l.to_str().ok())
+            .and_then(|l| l.split_once('?').map(|(_, q)| q.to_owned()))
+            .unwrap_or_else(|| res.status().as_u16().to_string());
+        println!(
+            "админка: {}: {path} → {end}",
+            who.as_deref().unwrap_or("не вошёл")
+        );
+    }
+    res
 }
 
 /// An error answered with the site's error page of its code: Caddy puts it in place of

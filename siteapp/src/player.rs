@@ -315,7 +315,11 @@ pub async fn page(
             .map(|p| format!(r#"<p class="note">{}</p>"#, esc(p)))
             .collect::<String>(),
     );
-    let side = format!("{note}{}{how}", ui::frame("focus", &esc(&title), &form));
+    // the message of the last save inside the form's frame, at its top
+    let side = format!(
+        "{}{how}",
+        ui::frame("focus", &esc(&title), &format!("{note}{form}"))
+    );
     AdminPage {
         t,
         s: &s,

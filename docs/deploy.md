@@ -61,7 +61,8 @@ The Helm chart `deploy/helm/podcast-site` deploys everything:
   and the keys of `media`, its own `<remote>:<path>` and, if it has to, its own Secret
   (`csi.nodePublishSecretRef`); each is mounted read-only at `/libraries/<id>` in the
   application and in web only, and its files are served at `/lib/<id>/…` through the
-  application, which checks who may have them (the sections are set in the admin pages);
+  application, which checks who may have them; a new library gets a section of its own
+  after its first scan, closed (nobody sees it until users are ticked in the admin pages);
 - `gopherd` gets its own address through Multus (`gopher.network`) and listens on
   port 70 without root (the pod sysctl `net.ipv4.ip_unprivileged_port_start=0`); menus
   point to `gopher.host` (default: `domain`, the same name as the web);

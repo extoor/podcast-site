@@ -215,7 +215,8 @@ fn render(
     } else {
         esc(&draft.label)
     };
-    let side = format!("{note}{}", ui::frame("focus", &title, &form));
+    // the message of the last action inside the form's frame, at its top
+    let side = ui::frame("focus", &title, &format!("{note}{form}"));
     let mut r = AdminPage {
         t,
         s,
@@ -863,9 +864,136 @@ pub async fn rescan(
     see_other("/admin/sections?m=rescan", &[])
 }
 
+/// Settings key: the added libraries a section has been made for already (a JSON list):
+/// each gets one once, and a section deleted in the admin pages does not come back.
+const AUTO_KEY: &str = "auto_sections";
+
+/// A section for every added library (`--library`) that no section names yet and that
+/// has files: the library's id as its path (`<id>/`), its label and banner (upper case;
+/// "ALBUMS" under it), the kinds its files are of, closed (`users`, none ticked: nobody
+/// sees it until an administrator ticks the users). `found`: the added libraries and
+/// their kinds of files ([`KINDS`] ids); `done`: those made before. Returns the new list
+/// (none: nothing to add) and the libraries handled now (a section made, or one that
+/// cannot be: logged, not tried again).
+pub fn auto_sections(
+    defs: &[SectionDef],
+    found: &[(String, Vec<String>)],
+    done: &[String],
+) -> (Option<Vec<SectionDef>>, Vec<String>) {
+    let mut out = defs.to_vec();
+    let mut handled = Vec::new();
+    for (id, kinds) in found {
+        if kinds.is_empty() || done.contains(id) || LIBRARIES.contains(&id.as_str()) {
+            continue;
+        }
+        handled.push(id.clone());
+        if out.iter().any(|d| d.libraries.contains(id)) {
+            continue;
+        }
+        let name: String = id.to_uppercase();
+        let def = SectionDef {
+            id: id.clone(),
+            path: format!("{id}/"),
+            label: name.chars().take(16).collect(),
+            banner: [name.chars().take(12).collect(), "ALBUMS".to_owned()],
+            local: false,
+            kinds: kinds.clone(),
+            libraries: vec![id.clone()],
+            folders: Vec::new(),
+            podcasts: false,
+            visible: true,
+            access: Access::Users,
+            users: Vec::new(),
+        };
+        let mut next = out.clone();
+        next.push(def);
+        match check_sections(&next) {
+            Ok(()) => {
+                println!(
+                    "Медиатека {id}: новый раздел /{id}/, закрыт — отметьте пользователей в админке"
+                );
+                out = next;
+            }
+            Err((_, e)) => {
+                eprintln!("медиатека {id}: раздел не создан ({e}), заведите его в админке")
+            }
+        }
+    }
+    let changed = out.len() != defs.len();
+    (changed.then_some(out), handled)
+}
+
+/// [`auto_sections`] with the database: stores the new list and the libraries handled.
+/// Returns the list to build with.
+pub fn add_library_sections(
+    auth: &crate::auth::Auth,
+    defs: Vec<SectionDef>,
+    found: &[(String, Vec<String>)],
+) -> Vec<SectionDef> {
+    let done: Vec<String> = auth
+        .db
+        .setting(AUTO_KEY)
+        .ok()
+        .flatten()
+        .and_then(|v| serde_json::from_str(&v).ok())
+        .unwrap_or_default();
+    let (new, handled) = auto_sections(&defs, found, &done);
+    if handled.is_empty() {
+        return defs;
+    }
+    if let Some(new) = &new
+        && let Err(e) = auth.db.set_sections(new)
+    {
+        eprintln!("разделы медиатек: {e:#}");
+        return defs;
+    }
+    let all: Vec<String> = done.into_iter().chain(handled).collect();
+    if let Err(e) = serde_json::to_string(&all)
+        .map_err(anyhow::Error::from)
+        .and_then(|v| auth.db.set_setting(AUTO_KEY, Some(&v)))
+    {
+        eprintln!("разделы медиатек: {e:#}");
+    }
+    new.unwrap_or(defs)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_section_for_a_new_library() {
+        let presets = podscan::catalog::presets();
+        let found = vec![
+            ("albums".to_owned(), vec!["flac".to_owned()]),
+            ("empty".to_owned(), vec![]),
+        ];
+        let (new, handled) = auto_sections(&presets, &found, &[]);
+        let new = new.expect("a section added");
+        assert_eq!(handled, ["albums"]);
+        let d = new.last().unwrap();
+        assert_eq!(
+            (d.id.as_str(), d.path.as_str(), d.label.as_str()),
+            ("albums", "albums/", "ALBUMS")
+        );
+        assert_eq!(d.libraries, ["albums"]);
+        assert_eq!(d.kinds, ["flac"]);
+        // closed: nobody until ticked
+        assert_eq!((d.access, d.users.len()), (Access::Users, 0));
+        assert!(check_sections(&new).is_ok());
+        // once: made before (or deleted since), or named by a section already
+        assert_eq!(
+            auto_sections(&presets, &found, &["albums".to_owned()]),
+            (None, vec![])
+        );
+        assert_eq!(auto_sections(&new, &found, &[]).0, None);
+        // a library whose id is a reserved path: handled (not tried again), no section
+        let bad = vec![("player".to_owned(), vec!["flac".to_owned()])];
+        assert_eq!(
+            auto_sections(&presets, &bad, &[]),
+            (None, vec!["player".to_owned()])
+        );
+    }
 
     #[test]
     fn a_section_from_its_form() {

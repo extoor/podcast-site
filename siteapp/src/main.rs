@@ -168,6 +168,7 @@ async fn main() -> Result<()> {
         app.rescan,
     ));
     tokio::spawn(on_hangup(rebuild));
+    tokio::spawn(scan_watch());
     if let Some(auth) = shared.auth.clone() {
         tokio::spawn(sweep(auth, shared.clone()));
     }
@@ -345,6 +346,29 @@ fn library_files(
     files
 }
 
+/// The added libraries and the kinds of files a scan found in each ([`KINDS`] order).
+fn library_kinds(
+    libraries: &[(String, std::path::PathBuf)],
+    folders: &[Folder],
+) -> Vec<(String, Vec<String>)> {
+    libraries
+        .iter()
+        .map(|(id, _)| {
+            let kinds = KINDS
+                .iter()
+                .filter(|k| {
+                    folders.iter().flat_map(|f| &f.episodes).any(|e| {
+                        podscan::catalog::library_of(&e.path) == id
+                            && podscan::catalog::kind_of(&e.path) == Some(**k)
+                    })
+                })
+                .map(|k| (*k).to_owned())
+                .collect();
+            (id.clone(), kinds)
+        })
+        .collect()
+}
+
 /// What the admin pages show of a scan: the folders and their files by kind.
 fn library_of(folders: &[Folder]) -> Vec<(String, String, [usize; KINDS.len()])> {
     folders
@@ -393,9 +417,19 @@ async fn builder(
     // the folders of the last scan (none yet: a change of sections scans)
     let mut folders: Option<Arc<Vec<Folder>>> = None;
     let mut scan = true;
+    let mut why = "запуск";
     loop {
         let (s, a, known) = (settings.clone(), app.clone(), folders.clone());
         let full = scan || known.is_none();
+        let started = std::time::Instant::now();
+        println!(
+            "Сборка ({why}): {}",
+            if full {
+                "скан медиатек"
+            } else {
+                "разделы из прошлого скана"
+            }
+        );
         if full {
             a.library
                 .write()
@@ -420,6 +454,11 @@ async fn builder(
                 Some(f) if !full => f,
                 _ => Arc::new(build::scan_folders(&o)?),
             };
+            // a new added library: a section of its own, closed, once
+            if full && let Some(auth) = &a.auth {
+                let found = library_kinds(&o.libraries, &scanned);
+                o.sections = siteapp::sections::add_library_sections(auth, o.sections, &found);
+            }
             let catalog = build::assemble(&o, scanned.as_ref().clone())?;
             if full {
                 println!("Скан: {}", build::summary(&catalog));
@@ -444,27 +483,30 @@ async fn builder(
                 if scanned.is_some() {
                     folders = scanned;
                 }
+                let took = started.elapsed().as_secs_f64();
                 match n {
-                    Some(n) => println!("Готово: страниц HTML {n}"),
-                    None => println!("Доступ к разделам: страницы те же, меню Gopher обновлено"),
+                    Some(n) => println!("Готово за {took:.1} с: страниц HTML {n}"),
+                    None => println!(
+                        "Доступ к разделам ({took:.1} с): страницы те же, меню Gopher обновлено"
+                    ),
                 }
             }
             Ok(Err(e)) => eprintln!("ошибка сборки: {e:#}"),
             Err(e) => eprintln!("ошибка сборки: {e}"),
         }
         let resplit = app.resplit.clone();
-        scan = match every {
+        (scan, why) = match every {
             Some(d) => {
                 tokio::select! {
-                    _ = tokio::time::sleep(d) => true,
-                    _ = rebuild.notified() => true,
-                    _ = resplit.notified() => false,
+                    _ = tokio::time::sleep(d) => (true, "по расписанию"),
+                    _ = rebuild.notified() => (true, "по запросу: админка или SIGHUP"),
+                    _ = resplit.notified() => (false, "разделы изменены"),
                 }
             }
             None => {
                 tokio::select! {
-                    _ = rebuild.notified() => true,
-                    _ = resplit.notified() => false,
+                    _ = rebuild.notified() => (true, "по запросу: админка или SIGHUP"),
+                    _ = resplit.notified() => (false, "разделы изменены"),
                 }
             }
         };
@@ -492,6 +534,30 @@ async fn sweep(auth: Arc<Auth>, app: Arc<AppState>) {
         {
             eprintln!("очистка базы: {e:#}");
         }
+    }
+}
+
+/// While a scan goes on: a line every `STILL_EVERY` with where it is, and the file being
+/// read if that takes long (a stalled network mount shows here, the scan cannot tell).
+async fn scan_watch() {
+    const STILL_EVERY: Duration = Duration::from_secs(30);
+    const SLOW: Duration = Duration::from_secs(10);
+    let mut tick = tokio::time::interval(STILL_EVERY);
+    tick.tick().await;
+    loop {
+        tick.tick().await;
+        let p = podscan::scan::progress();
+        if p.library.is_empty() {
+            continue;
+        }
+        let mut line = format!(
+            "скан идёт: {}: файлов {}, прочитано {}",
+            p.library, p.files, p.read
+        );
+        if let Some(t) = p.since.map(|t| t.elapsed()).filter(|t| *t >= SLOW) {
+            line += &format!("; {} читается уже {} с", p.current, t.as_secs());
+        }
+        println!("{line}");
     }
 }
 
