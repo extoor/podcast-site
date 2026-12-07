@@ -57,7 +57,7 @@ spec:
             tcpSocket: { port: health }
             periodSeconds: 30
           volumeMounts:
-            {{- include "ps.mounts" (list . "ro") | nindent 12 }}
+            {{- include "ps.mounts" (list . "ro" "libs") | nindent 12 }}
             - name: tmp       # Caddy's own data and config (XDG_* point here)
               mountPath: /tmp
             {{- if .Values.soundfonts.enabled }}
@@ -66,7 +66,7 @@ spec:
               readOnly: true
             {{- end }}
       volumes:
-        {{- include "ps.volumes" (list .) | nindent 8 }}
+        {{- include "ps.volumes" (list . "libs") | nindent 8 }}
         {{- if .Values.soundfonts.enabled }}
         - name: soundfonts
           persistentVolumeClaim:

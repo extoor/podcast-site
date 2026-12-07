@@ -53,6 +53,14 @@ spec:
             - {{ .Values.app.rescanHours | quote }}
           env:
             {{- include "ps.buildEnv" . | nindent 12 }}
+            {{- with fromJsonArray (include "ps.libraries" .) }}
+            # the added album libraries: <id>=<folder> by line (mounted by ps.mounts)
+            - name: LIBRARIES
+              value: |
+                {{- range . }}
+                {{ .id }}={{ printf "/libraries/%s" .id }}
+                {{- end }}
+            {{- end }}
             {{- if .Values.app.auth.enabled }}
             - name: SITE_PUBLIC_URL
               value: {{ printf "https://%s" (include "ps.domain" .) | quote }}
@@ -83,12 +91,12 @@ spec:
             tcpSocket: { port: health }
             periodSeconds: 30
           volumeMounts:
-            {{- include "ps.mounts" (list . "rw") | nindent 12 }}
+            {{- include "ps.mounts" (list . "rw" "libs") | nindent 12 }}
             {{- include "ps.rulesMount" . | nindent 12 }}
             - name: data
               mountPath: /data
       volumes:
-        {{- include "ps.volumes" (list .) | nindent 8 }}
+        {{- include "ps.volumes" (list . "libs") | nindent 8 }}
         {{- include "ps.rulesVolume" . | nindent 8 }}
         - name: data
           persistentVolumeClaim:

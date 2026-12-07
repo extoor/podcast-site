@@ -16,6 +16,22 @@ Pre-flight checks against the live cluster. They run only where Helm can read it
 {{- end -}}
 {{- end -}}
 
+{{- if $online -}}
+{{- range fromJsonArray (include "ps.libraries" .) -}}
+{{- $ref := .values.csi.nodePublishSecretRef -}}
+{{- if and (eq .values.type "csi") $ref $ref.name -}}
+{{- $ns := default $.Release.Namespace $ref.namespace -}}
+{{- $secret := lookup "v1" "Secret" $ns $ref.name -}}
+{{- if not $secret -}}
+{{- fail (printf "\n\nНет Secret %s/%s с конфигурацией rclone медиатеки %s. Создайте его:\n  kubectl -n %s create secret generic %s --from-file=configData=rclone.conf\n" $ns $ref.name .id $ns $ref.name) -}}
+{{- end -}}
+{{- if not (hasKey ($secret.data | default dict) "configData") -}}
+{{- fail (printf "\n\nВ Secret %s/%s (медиатека %s) нет ключа configData — драйвер rclone читает только его.\n" $ns $ref.name .id) -}}
+{{- end -}}
+{{- end -}}
+{{- end -}}
+{{- end -}}
+
 {{- if and $online .Values.app.enabled .Values.app.auth.enabled -}}
 {{- $s := lookup "v1" "Secret" .Release.Namespace .Values.app.auth.secretName -}}
 {{- $fix := printf "kubectl -n %s create secret generic %s --from-literal=GOOGLE_CLIENT_ID=<id> --from-literal=GOOGLE_CLIENT_SECRET=<secret>" .Release.Namespace .Values.app.auth.secretName -}}

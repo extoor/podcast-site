@@ -55,6 +55,12 @@
   сайт віддає її під `/modules/…`, а її файли потрапляють у розділ трекерів; так само
   `ay.enabled: true` монтує музику ZX Spectrum (AY) в `/ay` (свій
   `<remote>:<шлях>`), сайт віддає її під `/ay/…`, а її файли PT3 становлять розділ ZX;
+- медіатеки альбомів (FLAC, DSD; тека з файлами — альбом, тека з теками — виконавець)
+  додаються списком `libraries` (потрібен `app.enabled`): у кожного запису `id` і ключі
+  `media`, свій `<remote>:<шлях>` і, якщо треба, свій Secret (`csi.nodePublishSecretRef`);
+  кожна монтується лише для читання в `/libraries/<id>` тільки в застосунку й у вебі, а її
+  файли віддаються під `/lib/<id>/…` через застосунок, який перевіряє, кому їх можна
+  (розділи задаються в адмінці);
 - `gopherd` отримує свою адресу через Multus (`gopher.network`) і слухає порт 70
   без root (sysctl пода `net.ipv4.ip_unprivileged_port_start=0`); меню посилаються на
   `gopher.host` (типово `domain` — те саме ім'я, що й у вебу);
@@ -117,6 +123,11 @@ ay:                        # за бажання: музика ZX Spectrum (AY)
   enabled: true
   csi:
     volumeAttributes: { remote: <remote>, remotePath: <path/to/ay> }
+libraries:                 # за бажання: медіатеки альбомів (потрібен app.enabled)
+  - id: albums
+    csi:
+      volumeAttributes: { remote: <remote>, remotePath: <path/to/albums> }
+      nodePublishSecretRef: { name: <secret> }   # за бажання: інакше Secret від media
 ```
 
 Усі параметри з коментарями — у `deploy/helm/podcast-site/values.yaml`.

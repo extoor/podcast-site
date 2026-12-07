@@ -1,0 +1,7 @@
+# An added album library (rendered with app.enabled in CI): its volume, the mounts in the
+# application and in web, $LIBRARIES. Placeholders only.
+libraries:
+  - id: albums
+    csi:
+      volumeAttributes: { remote: example, remotePath: music/albums }
+      nodePublishSecretRef: { name: podcast-site-rclone-albums }

@@ -217,6 +217,22 @@ ay:
     nodePublishSecretRef: {}
   existingClaim: ""
 
+# Added album libraries (siteapp --library): a folder of files is an album, a folder of
+# folders an artist. Each is a volume of its own, read-only at /libraries/<id> in the
+# application and in web (not in gopherd); its files are served at /lib/<id>/... through
+# the application only, which checks who may have them: app.enabled is required. Each
+# entry: id (lowercase letters, digits, "-"; not media, modules or ay) and the keys of
+# media (type, size, csi, existingClaim; the driver and the size as there by default).
+# Without its own csi.nodePublishSecretRef a library uses media's Secret. Real remotes,
+# paths and Secret names go in your own values, e.g.:
+#   libraries:
+#     - id: albums
+#       csi:
+#         volumeHandle: podcast-site-lib-albums
+#         volumeAttributes: { remote: <remote>, remotePath: <path/to/albums> }
+#         nodePublishSecretRef: { name: <secret with configData> }
+libraries: []
+
 # SoundFonts for the player's MIDI, on a volume of their own: a Job (after install and
 # upgrade) downloads the files of the list, checks their sha256 and keeps them until the
 # list changes (a file already there with the right sum is not downloaded again; files

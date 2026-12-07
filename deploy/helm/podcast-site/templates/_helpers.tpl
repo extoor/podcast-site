@@ -145,6 +145,31 @@ spec:
 {{- end }}
 {{- end -}}
 
+{{/*
+The added album libraries (values.libraries), checked and with media's defaults: a JSON
+list of {id, name, values}; name is the volume's ("lib-<id>").
+*/}}
+{{- define "ps.libraries" -}}
+{{- $out := list }}{{ $seen := dict }}
+{{- if and .Values.libraries (not .Values.app.enabled) }}
+{{- fail "values.libraries needs app.enabled: their files are served through the application only" }}
+{{- end }}
+{{- range $i, $l := .Values.libraries }}
+{{- $id := toString (required (printf "values.libraries[%d].id is required" $i) $l.id) }}
+{{- if not (regexMatch "^[a-z0-9-]{1,32}$" $id) }}
+{{- fail (printf "values.libraries[%d].id %q: lowercase letters, digits and \"-\", up to 32" $i $id) }}
+{{- end }}
+{{- if or (has $id (list "media" "modules" "ay")) (hasKey $seen $id) }}
+{{- fail (printf "values.libraries[%d].id %q: taken" $i $id) }}
+{{- end }}
+{{- $_ := set $seen $id true }}
+{{- $csi := mergeOverwrite (dict "driver" $.Values.media.csi.driver "volumeHandle" (printf "%s-lib-%s" (include "ps.fullname" $) $id) "mountOptions" list "nodePublishSecretRef" dict) (deepCopy ($l.csi | default dict)) }}
+{{- $v := dict "type" ($l.type | default "csi") "size" ($l.size | default $.Values.media.size) "csi" $csi "existingClaim" ($l.existingClaim | default "") }}
+{{- $out = append $out (dict "id" $id "name" (printf "lib-%s" $id) "values" $v) }}
+{{- end }}
+{{- toJson $out }}
+{{- end -}}
+
 {{/* Pod-level settings shared by all pods. */}}
 {{- define "ps.podSpec" -}}
 automountServiceAccountToken: false
@@ -185,7 +210,8 @@ affinity:
 {{- end -}}
 
 {{/* The data volumes: the site (read-only unless "rw" is given), the audio library
-and, when enabled, the module and ZX (AY) libraries. */}}
+and, when enabled, the module and ZX (AY) libraries; with "libs" (ps.volumes: the second
+item, ps.mounts: the third) the added album libraries too, at /libraries/<id>. */}}
 {{- define "ps.volumes" -}}
 {{- $ := index . 0 -}}
 - name: site
@@ -207,6 +233,14 @@ and, when enabled, the module and ZX (AY) libraries. */}}
     claimName: {{ include "ps.libraryClaim" (list $ "ay" $.Values.ay) }}
     readOnly: true
 {{- end }}
+{{- if and (gt (len .) 1) (eq (index . 1) "libs") }}
+{{- range fromJsonArray (include "ps.libraries" $) }}
+- name: {{ .name }}
+  persistentVolumeClaim:
+    claimName: {{ include "ps.libraryClaim" (list $ .name .values) }}
+    readOnly: true
+{{- end }}
+{{- end }}
 {{- end -}}
 
 {{- define "ps.mounts" -}}
@@ -225,6 +259,13 @@ and, when enabled, the module and ZX (AY) libraries. */}}
 - name: ay
   mountPath: /ay
   readOnly: true
+{{- end }}
+{{- if and (gt (len .) 2) (eq (index . 2) "libs") }}
+{{- range fromJsonArray (include "ps.libraries" (index . 0)) }}
+- name: {{ .name }}
+  mountPath: /libraries/{{ .id }}
+  readOnly: true
+{{- end }}
 {{- end }}
 {{- end -}}
 

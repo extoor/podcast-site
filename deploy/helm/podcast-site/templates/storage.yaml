@@ -20,3 +20,6 @@ spec:
 {{- if .Values.ay.enabled }}
 {{- include "ps.library" (list . "ay" .Values.ay) }}
 {{- end }}
+{{- range fromJsonArray (include "ps.libraries" .) }}
+{{- include "ps.library" (list $ .name .values) }}
+{{- end }}

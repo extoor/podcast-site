@@ -56,6 +56,12 @@ The Helm chart `deploy/helm/podcast-site` deploys everything:
   site serves it under `/modules/…` and its files make the "trackers" section; the same
   way `ay.enabled: true` mounts the ZX Spectrum (AY) music at `/ay` (its own
   `<remote>:<path>`), served under `/ay/…`, its PT3 files making the "zx" section;
+- album libraries (FLAC, DSD; a folder of files is an album, a folder of folders an
+  artist) are added as a list, `libraries` (needs `app.enabled`): each entry has an `id`
+  and the keys of `media`, its own `<remote>:<path>` and, if it has to, its own Secret
+  (`csi.nodePublishSecretRef`); each is mounted read-only at `/libraries/<id>` in the
+  application and in web only, and its files are served at `/lib/<id>/…` through the
+  application, which checks who may have them (the sections are set in the admin pages);
 - `gopherd` gets its own address through Multus (`gopher.network`) and listens on
   port 70 without root (the pod sysctl `net.ipv4.ip_unprivileged_port_start=0`); menus
   point to `gopher.host` (default: `domain`, the same name as the web);
@@ -118,6 +124,11 @@ ay:                        # optional: ZX Spectrum (AY) music
   enabled: true
   csi:
     volumeAttributes: { remote: <remote>, remotePath: <path/to/ay> }
+libraries:                 # optional: album libraries (needs app.enabled)
+  - id: albums
+    csi:
+      volumeAttributes: { remote: <remote>, remotePath: <path/to/albums> }
+      nodePublishSecretRef: { name: <secret> }   # optional: media's by default
 ```
 
 All settings with comments are in `deploy/helm/podcast-site/values.yaml`.

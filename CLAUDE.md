@@ -797,8 +797,12 @@
          скачиваемый следующий трек (`gapless`);
        - [x] инкрементальный скан (размер и mtime файла, п. 9): полный скан большой
          медиатеки через rclone — десятки минут (~0,45 с на FLAC), повторный — секунды;
-       - новая медиатека — том rclone в чарте (как `ay`; `<remote>:<путь>` — в `deploy/local/`),
-         Caddy и gopherd — её корень; в Gopher скрытого раздела нет;
+       - [x] 07.12.2026, медиатеки альбомов в чарте — список `libraries` (нужен `app.enabled`;
+         `ps.libraries`: `id`, ключи `media`, свой Secret `csi.nodePublishSecretRef` — иначе от
+         `media`): том rclone каждой — только на чтение в `/libraries/<id>` лишь у app и web,
+         приложению — `$LIBRARIES`, Caddy — `/lib/<id>/…` через приложение; проверка Secret —
+         `checks.yaml`, в CI — `ci/libraries-values.yaml`; `<remote>:<путь>` — в
+         `deploy/local/`; в Gopher скрытого раздела нет;
        - решено 06.12.2026: тома rclone в кластере — к хранилищу S3 напрямую, по внутреннему
          адресу сервиса (`endpoint` в Secret конфига rclone, не в git), не через внешний
          Ingress: Ingress-контроллер строг и отвечает 400 на пути с закодированными символами
