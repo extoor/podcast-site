@@ -301,18 +301,46 @@ fn form(
             list.push((f.clone(), f.clone(), 0));
         }
     }
-    let folders: String = list
-        .iter()
-        .map(|(key, title, n)| {
-            let lib = key.split('/').next().unwrap_or_default();
-            format!(
-                r#"<label><input type="checkbox" name="folder" value="{}"{}> {} <span class="n">{lib} · {n}</span></label>"#,
-                esc(key),
-                checked(d.folders.iter().any(|x| x == key)),
-                esc(title)
-            )
-        })
-        .collect();
+    // by library (the scan's order), one a line, the whole name on hover; folded, open
+    // when some are ticked
+    let mut by_lib: Vec<(&str, String, usize)> = Vec::new();
+    for (key, title, n) in &list {
+        let lib = key.split('/').next().unwrap_or_default();
+        let row = format!(
+            r#"<label title="{t}"><input type="checkbox" name="folder" value="{}"{}> {t} <span class="n">· {n}</span></label>"#,
+            esc(key),
+            checked(d.folders.iter().any(|x| x == key)),
+            t = esc(title)
+        );
+        match by_lib.iter_mut().find(|(l, _, _)| *l == lib) {
+            Some((_, rows, count)) => {
+                rows.push_str(&row);
+                *count += 1;
+            }
+            None => by_lib.push((lib, row, 1)),
+        }
+    }
+    let folders: String = if list.is_empty() {
+        String::new()
+    } else {
+        let groups: String = by_lib
+            .iter()
+            .map(|(lib, rows, count)| {
+                format!(
+                    r#"<div class="lib-h">{} <span class="n">· {count}</span></div><div class="list">{rows}</div>"#,
+                    esc(lib)
+                )
+            })
+            .collect();
+        format!(
+            r#"<details class="folders"{}><summary>{}</summary>{groups}</details>"#,
+            if d.folders.is_empty() { "" } else { " open" },
+            esc(&st
+                .folders_picked
+                .replace("{n}", &d.folders.len().to_string())
+                .replace("{all}", &list.len().to_string()))
+        )
+    };
     // the users, and any the section names that are gone (deleted)
     let mut people: Vec<(i64, String, bool)> = users
         .iter()
@@ -373,7 +401,7 @@ fn form(
 <dt>{l_source}</dt><dd class="checks"><label><input type="radio" name="source" value="lib"{src_lib}> {l_lib}</label><label><input type="radio" name="source" value="local"{src_local}> {l_local}</label></dd>
 <dt>{l_kinds}</dt><dd class="checks">{kinds}</dd>
 <dt>{l_libs}</dt><dd><div class="checks">{libraries}</div><p class="note">{h_libs}</p></dd>
-<dt>{l_folders}</dt><dd><div class="checks">{folders}</div><p class="note">{h_folders}</p></dd>
+<dt>{l_folders}</dt><dd>{folders}<p class="note">{h_folders}</p></dd>
 <dt></dt><dd><label><input type="checkbox" name="podcasts" value="1"{podcasts}> {l_podcasts}</label></dd>
 </dl>
 <div class="actions"><button type="submit">{save}</button>{delete}</div></form>{delete_form}"#,

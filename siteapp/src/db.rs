@@ -1,10 +1,10 @@
 //! The application's own data in SQLite: users, sessions and sign-ins under way.
 //! One connection behind a mutex: every query is small and local.
 
-use anyhow::{Context, Result};
+use anyhow::{Context, Result, bail};
 use podscan::catalog::SectionDef;
 use rusqlite::{Connection, OptionalExtension, params};
-use std::path::Path;
+use std::path::{Path, PathBuf};
 use std::sync::Mutex;
 
 /// The schema, step by step: `user_version` says how many steps a database has had.
@@ -111,7 +111,35 @@ CREATE TABLE file_log (
 );
 CREATE INDEX file_log_hour ON file_log(hour);
 ",
+    "
+-- the site's settings an administrator changes (absent: the program's defaults)
+CREATE TABLE settings (
+    key         TEXT PRIMARY KEY,
+    value       TEXT NOT NULL
+);
+-- a user's own limits on the added libraries' files (NULL: the site's)
+ALTER TABLE users ADD COLUMN limit_files INTEGER;
+ALTER TABLE users ADD COLUMN limit_gb INTEGER;
+",
 ];
+
+/// `<file>.<suffix>` beside `path`.
+fn beside(path: &Path, suffix: &str) -> PathBuf {
+    let mut name = path.file_name().unwrap_or_default().to_owned();
+    name.push(format!(".{suffix}"));
+    path.with_file_name(name)
+}
+
+/// A consistent copy of the database to `to` (through a temporary file: `VACUUM INTO`
+/// writes only a new file, and a half-written copy never takes the old one's place).
+fn copy(conn: &Connection, to: &Path) -> Result<()> {
+    let tmp = beside(to, "tmp");
+    let _ = std::fs::remove_file(&tmp);
+    let target = tmp.to_str().context("путь копии базы — не UTF-8")?;
+    conn.execute("VACUUM INTO ?1", [target])?;
+    std::fs::rename(&tmp, to)?;
+    Ok(())
+}
 
 /// A session not used this long ends (besides its own lifetime, `expires`).
 pub const SESSION_IDLE: i64 = 7 * 24 * 3600;
@@ -185,6 +213,8 @@ pub struct LogEntry {
 
 pub struct Db {
     conn: Mutex<Connection>,
+    /// The file (none: in memory): its copies go beside it.
+    path: Option<PathBuf>,
 }
 
 /// A signed-in user.
@@ -307,21 +337,64 @@ pub struct Login {
 }
 
 impl Db {
+    /// Opens the database at `path` (made if missing) and brings its schema up to date.
+    /// A database a newer program made is refused (this one would not know its tables);
+    /// before a schema change the database is copied beside it (`<file>.v<N>.bak`).
     pub fn open(path: &Path) -> Result<Self> {
         let conn = Connection::open(path)
             .with_context(|| format!("не удалось открыть базу {}", path.display()))?;
-        Self::init(conn)
+        Self::init(conn, Some(path.to_owned()))
     }
 
     pub fn memory() -> Result<Self> {
-        Self::init(Connection::open_in_memory()?)
+        Self::init(Connection::open_in_memory()?, None)
     }
 
-    fn init(mut conn: Connection) -> Result<Self> {
+    /// The database at `from` copied to `to` (consistent, its WAL included), unless `to`
+    /// is there: a database moved to a volume of its own takes the old one along.
+    pub fn adopt(from: &Path, to: &Path) -> Result<bool> {
+        if to.exists() || !from.is_file() || from == to {
+            return Ok(false);
+        }
+        let conn = Connection::open(from)
+            .with_context(|| format!("не удалось открыть базу {}", from.display()))?;
+        copy(&conn, to).with_context(|| format!("копия базы в {}", to.display()))?;
+        Ok(true)
+    }
+
+    /// The database copied to `<file>.daily.bak` (replacing the last one).
+    pub fn backup(&self) -> Result<()> {
+        let Some(path) = &self.path else {
+            return Ok(());
+        };
+        let conn = self.conn.lock().unwrap_or_else(|e| e.into_inner());
+        copy(&conn, &beside(path, "daily.bak"))
+    }
+
+    fn init(mut conn: Connection, path: Option<PathBuf>) -> Result<Self> {
         conn.pragma_update(None, "journal_mode", "WAL")?;
         conn.pragma_update(None, "foreign_keys", true)?;
         conn.pragma_update(None, "busy_timeout", 5000)?;
         let done: i64 = conn.pragma_query_value(None, "user_version", |r| r.get(0))?;
+        let known = MIGRATIONS.len() as i64;
+        if done > known {
+            bail!(
+                "база новее программы: версия схемы {done}, эта программа знает до {known}; \
+                 запустите программу новее или верните копию базы (*.bak рядом с ней)"
+            );
+        }
+        if done > 0
+            && done < known
+            && let Some(p) = &path
+        {
+            let to = beside(p, &format!("v{done}.bak"));
+            copy(&conn, &to)
+                .with_context(|| format!("копия базы перед миграцией: {}", to.display()))?;
+            println!(
+                "База: копия перед миграцией {done} → {known}: {}",
+                to.display()
+            );
+        }
         for (i, step) in MIGRATIONS
             .iter()
             .enumerate()
@@ -335,6 +408,7 @@ impl Db {
         }
         Ok(Self {
             conn: Mutex::new(conn),
+            path,
         })
     }
 
@@ -589,6 +663,55 @@ impl Db {
                 "SELECT id, email, name, created, last_login, blocked, nick FROM users ORDER BY last_login DESC",
             )?;
             q.query_map([], user_row)?.collect()
+        })
+    }
+
+    /// A setting an administrator made (`None`: not made, the program's default).
+    pub fn setting(&self, key: &str) -> Result<Option<String>> {
+        self.with(|c| {
+            c.query_row("SELECT value FROM settings WHERE key = ?1", [key], |r| {
+                r.get(0)
+            })
+            .optional()
+        })
+    }
+
+    /// Makes a setting (`None`: back to the program's default).
+    pub fn set_setting(&self, key: &str, value: Option<&str>) -> Result<()> {
+        self.with(|c| {
+            match value {
+                Some(v) => c.execute(
+                    "INSERT INTO settings (key, value) VALUES (?1, ?2)
+                     ON CONFLICT(key) DO UPDATE SET value = excluded.value",
+                    params![key, v],
+                )?,
+                None => c.execute("DELETE FROM settings WHERE key = ?1", [key])?,
+            };
+            Ok(())
+        })
+    }
+
+    /// A user's own limits: files an hour, GB a day (`None`: the site's).
+    pub fn user_limits(&self, id: i64) -> Result<(Option<i64>, Option<i64>)> {
+        self.with(|c| {
+            c.query_row(
+                "SELECT limit_files, limit_gb FROM users WHERE id = ?1",
+                [id],
+                |r| Ok((r.get(0)?, r.get(1)?)),
+            )
+            .optional()
+            .map(Option::unwrap_or_default)
+        })
+    }
+
+    /// Sets a user's own limits (`None`: the site's).
+    pub fn set_user_limits(&self, id: i64, files: Option<i64>, gb: Option<i64>) -> Result<()> {
+        self.with(|c| {
+            c.execute(
+                "UPDATE users SET limit_files = ?2, limit_gb = ?3 WHERE id = ?1",
+                params![id, files, gb],
+            )?;
+            Ok(())
         })
     }
 
@@ -868,6 +991,98 @@ fn user_row(r: &rusqlite::Row) -> rusqlite::Result<User> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// A folder of its own for a test's files, under the system's temporary folder.
+    fn scratch(name: &str) -> PathBuf {
+        let dir = std::env::temp_dir().join(format!("siteapp-{name}-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        dir
+    }
+
+    /// Every past schema, with a user and a session in it, comes up to date: nothing lost,
+    /// a copy of it beside it.
+    #[test]
+    fn migrations_from_every_version() {
+        let dir = scratch("migrate");
+        for from in 1..MIGRATIONS.len() {
+            let path = dir.join(format!("v{from}.db"));
+            {
+                let c = Connection::open(&path).unwrap();
+                for step in &MIGRATIONS[..from] {
+                    c.execute_batch(step).unwrap();
+                }
+                c.pragma_update(None, "user_version", from as i64).unwrap();
+                c.execute(
+                    "INSERT INTO users (id, google_sub, email, name, created, last_login) VALUES (7, 's', 'a@example.org', 'A', 1, 2)",
+                    [],
+                )
+                .unwrap();
+                c.execute(
+                    "INSERT INTO sessions (token_hash, user_id, csrf, created, expires) VALUES ('h', 7, 'c', 1, 9999999999)",
+                    [],
+                )
+                .unwrap();
+            }
+            let db = Db::open(&path).unwrap();
+            let users = db.users().unwrap();
+            assert_eq!(users.len(), 1, "from {from}");
+            assert_eq!(users[0].email, "a@example.org");
+            assert_eq!(db.user_limits(7).unwrap(), (None, None));
+            let n: i64 = db
+                .with(|c| c.query_row("SELECT count(*) FROM sessions", [], |r| r.get(0)))
+                .unwrap();
+            assert_eq!(n, 1, "from {from}");
+            let v: i64 = db
+                .with(|c| c.pragma_query_value(None, "user_version", |r| r.get(0)))
+                .unwrap();
+            assert_eq!(v, MIGRATIONS.len() as i64);
+            // the copy made before: the old schema, the user in it
+            let bak = Connection::open(dir.join(format!("v{from}.db.v{from}.bak"))).unwrap();
+            let v: i64 = bak
+                .pragma_query_value(None, "user_version", |r| r.get(0))
+                .unwrap();
+            assert_eq!(v, from as i64);
+            // up to date: opened again, no new copy, nothing changes
+            drop(db);
+            Db::open(&path).unwrap();
+        }
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn a_newer_database_is_refused() {
+        let dir = scratch("newer");
+        let path = dir.join("site.db");
+        drop(Db::open(&path).unwrap());
+        Connection::open(&path)
+            .unwrap()
+            .pragma_update(None, "user_version", MIGRATIONS.len() as i64 + 1)
+            .unwrap();
+        let e = Db::open(&path).err().expect("refused");
+        assert!(format!("{e:#}").contains("новее программы"), "{e:#}");
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn adopt_and_backup() {
+        let dir = scratch("adopt");
+        let (old, new) = (dir.join("build.db"), dir.join("data.db"));
+        assert!(!Db::adopt(&old, &new).unwrap(), "nothing to take");
+        {
+            let db = Db::open(&old).unwrap();
+            db.set_setting("limit_files", Some("5")).unwrap();
+        }
+        assert!(Db::adopt(&old, &new).unwrap());
+        assert!(!Db::adopt(&old, &new).unwrap(), "taken once");
+        let db = Db::open(&new).unwrap();
+        assert_eq!(db.setting("limit_files").unwrap().as_deref(), Some("5"));
+        db.backup().unwrap();
+        db.backup().unwrap();
+        let bak = Db::open(&dir.join("data.db.daily.bak")).unwrap();
+        assert_eq!(bak.setting("limit_files").unwrap().as_deref(), Some("5"));
+        let _ = std::fs::remove_dir_all(&dir);
+    }
 
     #[test]
     fn users_sessions_logins() {

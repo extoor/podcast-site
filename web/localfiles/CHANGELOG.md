@@ -13,6 +13,8 @@ and that this file starts with it.
   `moov` box wherever it is (only box headers are read before it): the length from
   `mvhd`, the rate and channels from the sample entry, the title, artist, album and year
   from iTunes' `ilst`.
+- A file's link gets `data-duration` (seconds) once its length is read: the player knows
+  from it how many bytes a few seconds of it are before the first byte comes.
 
 ## 0.6.0
 

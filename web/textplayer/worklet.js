@@ -26,6 +26,9 @@
  * { t: "end", id }, { t: "play", id }, { t: "next", id }, { t: "drop", id }, { t: "jump", id, at }
  * (AAC: the bytes that come next start at file offset `at`),
  * { t: "seek", id, at } (modules), { t: "pause" }, { t: "resume" }, { t: "gapless", on },
+ * { t: "prime", id, bytes } (how many bytes are a few seconds of the stream, a guess before
+ * its bitrate is known: a stream starts, after a seek or a stall goes on, only once it has
+ * that much in, or all of it),
  * { t: "font", id, at, buf } and { t: "fonted", id } (MIDI: parts of its SoundFont, `font`
  * in "open" the page's number of it, then the parts asked for are all in; { t: "fail", id }
  * when it has none),
@@ -46,6 +49,13 @@
 
 // how often the position goes to the page, in render quanta of 128 frames (~0.1 s)
 const REPORT_EVERY = 32;
+// Seconds of sound a stream holds before it is heard: at its start, after a seek and when
+// the bytes ran out. Started on its first bytes, a heavy stream (DSD) on a slow line plays
+// a moment, stops, plays a moment: a stutter until the download is ahead.
+const PRIME = 3;
+// the bytes held before anything says how many those seconds are (the page fetches 200 KB
+// before it knows: less than that)
+const PRIME_UNKNOWN = 100000;
 // Declicking: where the sound breaks off (a switch, a seek, a pause, the network), the
 // last sample goes down to zero over this many frames, and the sound that follows comes
 // up from zero over as many (~5 ms): a jump from the middle of a wave to silence, or to
@@ -105,7 +115,9 @@ class TextPlayerProcessor extends AudioWorkletProcessor {
         // context's rate (-1: none yet)
         this.streams.set(m.id, { id: m.id, mod, flac, h, frames: 0, rate: 0, told: false, rs: -1,
           parts: [], size: 0, failed: false, seekTo: -1, machine: m.machine | 0, format: m.format | 0, font: m.font | 0,
-          seek: !!m.seek, skip: dsd || ogg || aac ? 0 : m.skip || 0, aac, wanted: -1, tools: 0 });
+          seek: !!m.seek, skip: dsd || ogg || aac ? 0 : m.skip || 0, aac, wanted: -1, tools: 0,
+          // held silent until PRIME seconds are in (a module: whole, nothing to wait for)
+          hold: !mod, prime: m.prime | 0, all: false });
         break;
       }
       case "jump":
@@ -123,6 +135,7 @@ class TextPlayerProcessor extends AudioWorkletProcessor {
         }
         break;
       case "end":
+        if (st) st.all = true;
         if (st && st.mod) this.load(st);
         else if (st && st.flac) { w.flac_finish(st.h); this.want(st); }
         else if (st) w.mp3_finish(st.h);
@@ -146,7 +159,11 @@ class TextPlayerProcessor extends AudioWorkletProcessor {
           else st.seekTo = m.at;
         }
         break;
+      case "prime":
+        if (st) st.prime = m.bytes | 0;
+        break;
       case "play":
+        if (st) st.hold = !st.mod;
         if (this.cur && this.cur !== st) this.drop(this.cur);
         this.cut = true;
         if (this.next === st) this.next = null;
@@ -255,6 +272,15 @@ class TextPlayerProcessor extends AudioWorkletProcessor {
   unconvert(st) {
     if (st.rs >= 0) this.w.rs_free(st.rs);
     st.rs = -1;
+  }
+
+  // the bytes that are PRIME seconds of `st`: by its bitrate once decoding says it, else
+  // the page's guess
+  prime(st) {
+    const w = this.w;
+    const kbps = !st.told ? 0 : st.flac ? w.flac_bitrate(st.h) : w.mp3_bitrate(st.h);
+    if (kbps) return Math.max(st.prime, kbps * 125 * PRIME);
+    return st.prime || PRIME_UNKNOWN;
   }
 
   // compressed bytes not decoded yet (a module: none once loaded)
@@ -376,14 +402,24 @@ class TextPlayerProcessor extends AudioWorkletProcessor {
     if (!this.paused) {
       while (this.cur && off < L.length) {
         const st = this.cur;
+        if (st.hold) {
+          if (st.all || this.pending(st) >= this.prime(st)) st.hold = false;
+          else {
+            if (!this.waiting) this.port.postMessage({ t: "waiting", id: st.id });
+            this.waiting = true;
+            break;
+          }
+        }
         const got = this.fill(st, L, R, off);
         off += got;
         st.frames += got;
         if (off >= L.length) break;
         if (!this.ended(st)) {
-          // the bytes ran out before the end: wait for the network
+          // the bytes ran out before the end: wait for the network, until a few
+          // seconds are in again (not on with every piece that comes)
           if (!this.waiting) this.port.postMessage({ t: "waiting", id: st.id });
           this.waiting = true;
+          st.hold = !st.mod;
           break;
         }
         // the end of the track: with gapless, the next one goes on in this very block
@@ -392,6 +428,8 @@ class TextPlayerProcessor extends AudioWorkletProcessor {
         this.drop(st);
         this.cur = next;
         this.next = null;
+        // gapless: it goes on at once, with what it has
+        if (next) next.hold = false;
       }
       if (off === L.length) this.waiting = false;
     }

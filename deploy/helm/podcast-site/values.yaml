@@ -117,8 +117,8 @@ app:
   #   kubectl -n <ns> create secret generic podcast-site-auth \
   #     --from-literal=GOOGLE_CLIENT_ID=<id> --from-literal=GOOGLE_CLIENT_SECRET=<secret>
   # The application then reaches Google over HTTPS (networkPolicy: 443 to public
-  # addresses); its database (users, sessions, the sign-in log) is /site/siteapp.db on
-  # the site volume.
+  # addresses); its database (users, sessions, sections, limits, the logs) is on the
+  # data volume below.
   auth:
     enabled: false
     secretName: podcast-site-auth
@@ -126,6 +126,17 @@ app:
     # administrator, the first one included; with sign-in on, the chart refuses to render
     # without at least one. Real addresses go in your own values (deploy/local), not here.
     admins: []
+  # The application's database (SQLite, /data/siteapp.db) on a volume of its own: the
+  # site volume holds what a scan rebuilds, this one what nothing rebuilds. keep: the
+  # volume outlives the release (helm uninstall, an Argo CD application deleted or
+  # pruned leave it; delete it by hand). Before a schema change and once a day the
+  # application copies the database beside it (siteapp.db.v<N>.bak, siteapp.db.daily.bak).
+  # A database of the site volume's (/site/siteapp.db, before this volume) is copied over
+  # on the first start.
+  data:
+    storageClass: openebs-hostpath
+    size: 1Gi
+    keep: true
   resources:
     requests: { cpu: 20m, memory: 64Mi }
     limits: { memory: 256Mi }

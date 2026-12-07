@@ -348,14 +348,20 @@ a:focus-visible, button:focus-visible { outline: 2px solid var(--cyan); outline-
 .checks label { white-space: nowrap; cursor: pointer; }
 .checks .n { color: var(--dim); }
 input[type=checkbox], input[type=radio] { accent-color: var(--cyan); }
-.form-kv dd { margin-bottom: .35rem; }
+.form-kv dd { margin-bottom: .35rem; min-width: 0; }
+/* the folders to pick: folded (open when some are ticked), by library, one a line */
+details.folders > summary { cursor: pointer; color: var(--cyan); }
+details.folders .lib-h { color: var(--hi); margin: .5rem 0 .1rem; }
+details.folders .list { max-height: 24rem; overflow: auto; border-left: 1px solid var(--line); padding-left: .6rem; }
+details.folders .list label { display: block; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; cursor: pointer; }
+details.folders .list .n { color: var(--dim); }
 .row .path { color: var(--dim); margin-left: .6rem; }
 .msg { margin: 0 0 .6rem; }
 .menu .num { color: var(--gold); margin-right: .45rem; }
 .menu .off .num { color: inherit; }
 main { flex: 1; display: grid; grid-template-columns: minmax(18rem, 38%) 1fr; gap: .6rem; padding: .6rem; }
 main.single { grid-template-columns: 1fr; align-content: start; max-width: 48rem; margin: 0 auto; width: 100%; }
-.side { display: grid; gap: .6rem; align-content: start; }
+.side { display: grid; gap: .6rem; align-content: start; min-width: 0; }
 .pane { border: 1px solid var(--line); border-radius: 6px; margin: 0; padding: .35rem .7rem .6rem; min-width: 0; }
 .pane legend { padding: 0 .35rem; color: var(--hi); font-weight: 600; }
 .pane.focus { border-color: #8a96b8; }
@@ -396,9 +402,16 @@ kbd { font: inherit; background: var(--key); color: #fff; border-radius: 3px; pa
 p { margin: .3rem 0 .6rem; }
 input[type=text] { font: inherit; color: var(--hi); background: #0d111c; border: 1px solid var(--line);
   border-radius: 4px; padding: .1rem .5rem; width: 18rem; max-width: 100%; }
+input[type=text].short { width: 7rem; }
+/* the files a user took: hour, name (cut to the frame), size; where from under them */
+.files { display: grid; grid-template-columns: max-content minmax(0, 1fr) max-content; gap: .05rem 1rem; margin: .2rem 0; }
+.files .name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.files .size { text-align: right; }
+.files .from { grid-column: 2 / 4; margin-bottom: .3rem; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+form.limits { display: flex; flex-wrap: wrap; gap: .4rem 1rem; align-items: center; }
 input[type=text]:focus { outline: 2px solid var(--cyan); outline-offset: 1px; border-color: var(--cyan); }
 form.inline { display: flex; gap: .6rem; flex-wrap: wrap; align-items: center; }
-.note { color: var(--dim); font-size: 13px; margin: .3rem 0 0; }
+.note { color: var(--dim); font-size: 13px; margin: .3rem 0 0; overflow-wrap: anywhere; }
 @media (max-width: 44rem) {
   main { grid-template-columns: 1fr; }
   .keys { display: none; }
@@ -464,6 +477,17 @@ pub struct Text {
     pub files_day: &'static str,
     pub files_summary: &'static str,
     pub files_none: &'static str,
+    /// Limits on the added libraries' files: a user's (title), everyone's (title), the
+    /// two fields, the hints (`{files}`, `{gb}`: what an empty field means), an
+    /// administrator's, a value not taken.
+    pub limits: &'static str,
+    pub limits_site: &'static str,
+    pub limit_files: &'static str,
+    pub limit_gb: &'static str,
+    pub limits_user_hint: &'static str,
+    pub limits_site_hint: &'static str,
+    pub limits_admin: &'static str,
+    pub limits_bad: &'static str,
     pub time: &'static str,
     pub event: &'static str,
     pub ip: &'static str,
@@ -554,6 +578,8 @@ pub struct SecText {
     /// In place of the folders before the first scan.
     pub no_folders: &'static str,
     pub folders: &'static str,
+    /// The folders' fold, closed: how many are ticked (`{n}`) of all (`{all}`).
+    pub folders_picked: &'static str,
     pub podcasts: &'static str,
     pub up: &'static str,
     pub down: &'static str,
@@ -626,6 +652,14 @@ pub const TEXTS: [Text; 3] = [
         files_day: "Closed files, 24 h",
         files_summary: "{n} files, {gb} GB",
         files_none: "none",
+        limits: "Limits",
+        limits_site: "Limits for everyone",
+        limit_files: "files an hour",
+        limit_gb: "GB a day",
+        limits_user_hint: "On the added libraries' files. Empty: as for everyone ({files} files an hour, {gb} GB a day); 0: no limit.",
+        limits_site_hint: "On the added libraries' files (closed sections), per user. Empty: the program's ({files} files an hour, {gb} GB a day); 0: no limit. Administrators have none.",
+        limits_admin: "An administrator: no limits.",
+        limits_bad: "A limit is a whole number from 0 to 1000000, or empty.",
         time: "time",
         event: "event",
         ip: "IP",
@@ -701,9 +735,10 @@ pub const TEXTS: [Text; 3] = [
             kind_names: ["MP3", "tracker modules", "ZX Spectrum music", "FLAC", "DSD"],
             libraries: "libraries",
             libs_hint: "where the files come from: media — podcasts, modules — tracker music, ay — ZX Spectrum music, the others — albums added at start (--library); none ticked — media, modules and ay",
-            folders_hint: "only these folders; none ticked — every folder of the libraries above",
+            folders_hint: "a finer choice than the libraries: the section gets only the folders (podcasts, authors, albums) ticked here; none ticked — every folder of the libraries above",
             no_folders: "the folders appear after the scan (a minute or so)",
             folders: "folders",
+            folders_picked: "only some folders: {n} of {all} ticked",
             podcasts: "group episodes by podcast",
             up: "▲ up",
             down: "▼ down",
@@ -794,6 +829,14 @@ pub const TEXTS: [Text; 3] = [
         files_day: "Закриті файли, 24 год",
         files_summary: "файлів: {n}, {gb} ГБ",
         files_none: "немає",
+        limits: "Ліміти",
+        limits_site: "Ліміти для всіх",
+        limit_files: "файлів на годину",
+        limit_gb: "ГБ на добу",
+        limits_user_hint: "На файли доданих медіатек. Порожньо — як у всіх ({files} файлів на годину, {gb} ГБ на добу); 0 — без ліміту.",
+        limits_site_hint: "На файли доданих медіатек (закриті розділи), для кожного користувача. Порожньо — як у програми ({files} файлів на годину, {gb} ГБ на добу); 0 — без ліміту. Адміністраторів ліміти не стосуються.",
+        limits_admin: "Адміністратор: без лімітів.",
+        limits_bad: "Ліміт — ціле число від 0 до 1000000 або порожньо.",
         time: "час",
         event: "подія",
         ip: "IP",
@@ -875,9 +918,10 @@ pub const TEXTS: [Text; 3] = [
             ],
             libraries: "медіатеки",
             libs_hint: "звідки беруться файли: media — подкасти, modules — трекерна музика, ay — музика ZX Spectrum, інші — альбоми, додані під час запуску (--library); нічого не позначено — media, modules і ay",
-            folders_hint: "лише ці теки; нічого не позначено — усі теки медіатек вище",
+            folders_hint: "точніший вибір, ніж медіатеки: у розділі лише позначені тут теки (подкасти, автори, альбоми); нічого не позначено — усі теки медіатек вище",
             no_folders: "теки з'являться після сканування (приблизно хвилина)",
             folders: "теки",
+            folders_picked: "лише деякі теки: позначено {n} з {all}",
             podcasts: "групувати епізоди за подкастами",
             up: "▲ вище",
             down: "▼ нижче",
@@ -968,6 +1012,14 @@ pub const TEXTS: [Text; 3] = [
         files_day: "Закрытые файлы, 24 ч",
         files_summary: "файлов: {n}, {gb} ГБ",
         files_none: "нет",
+        limits: "Лимиты",
+        limits_site: "Лимиты для всех",
+        limit_files: "файлов в час",
+        limit_gb: "ГБ в сутки",
+        limits_user_hint: "На файлы добавленных медиатек. Пусто — как у всех ({files} файлов в час, {gb} ГБ в сутки); 0 — без лимита.",
+        limits_site_hint: "На файлы добавленных медиатек (закрытые разделы), на каждого пользователя. Пусто — как у программы ({files} файлов в час, {gb} ГБ в сутки); 0 — без лимита. Администраторов лимиты не касаются.",
+        limits_admin: "Администратор: без лимитов.",
+        limits_bad: "Лимит — целое число от 0 до 1000000 или пусто.",
         time: "время",
         event: "событие",
         ip: "IP",
@@ -1049,9 +1101,10 @@ pub const TEXTS: [Text; 3] = [
             ],
             libraries: "медиатеки",
             libs_hint: "откуда берутся файлы: media — подкасты, modules — трекерная музыка, ay — музыка ZX Spectrum, остальные — альбомы, добавленные при запуске (--library); ничего не отмечено — media, modules и ay",
-            folders_hint: "только эти папки; ничего не отмечено — все папки медиатек выше",
+            folders_hint: "выбор точнее, чем медиатеки: в разделе только отмеченные здесь папки (подкасты, авторы, альбомы); ничего не отмечено — все папки медиатек выше",
             no_folders: "папки появятся после скана (примерно минута)",
             folders: "папки",
+            folders_picked: "только некоторые папки: отмечено {n} из {all}",
             podcasts: "группировать эпизоды по подкастам",
             up: "▲ выше",
             down: "▼ ниже",
@@ -1116,6 +1169,46 @@ pub fn language(
 }
 
 /// A form to change a nickname: a text field (`value`) and a save button.
+/// The two limits (files an hour, GB a day) as a form posting to `action`: `values` the
+/// limits set (empty: none), `shown` what an empty field means (its placeholder).
+pub fn limits_form(
+    action: &str,
+    csrf: &str,
+    fields: &[(&str, &str)],
+    t: &Text,
+    values: [&str; 2],
+    shown: [&str; 2],
+) -> String {
+    let mut f = format!(
+        r#"<form method="post" action="{}" class="limits"><input type="hidden" name="csrf" value="{}">"#,
+        esc(action),
+        esc(csrf)
+    );
+    for (k, v) in fields {
+        f.push_str(&format!(
+            r#"<input type="hidden" name="{}" value="{}">"#,
+            esc(k),
+            esc(v)
+        ));
+    }
+    for ((name, label), (value, shown)) in [("files", t.limit_files), ("gb", t.limit_gb)]
+        .into_iter()
+        .zip(values.into_iter().zip(shown))
+    {
+        f.push_str(&format!(
+            r#"<label><input type="text" class="short" name="{name}" value="{}" placeholder="{}" inputmode="numeric" maxlength="7" autocomplete="off"> {}</label>"#,
+            esc(value),
+            esc(shown),
+            esc(label)
+        ));
+    }
+    f.push_str(&format!(
+        r#"<button type="submit">{}</button></form>"#,
+        esc(t.save)
+    ));
+    f
+}
+
 pub fn nick_form(
     action: &str,
     csrf: &str,

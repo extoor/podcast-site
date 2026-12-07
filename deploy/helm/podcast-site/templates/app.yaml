@@ -41,6 +41,8 @@ spec:
             - /ay
             - --build
             - /site
+            - --db
+            - /data/siteapp.db
             - --rules
             - /etc/podcast-site/podcasts.toml
             - --listen
@@ -83,9 +85,36 @@ spec:
           volumeMounts:
             {{- include "ps.mounts" (list . "rw") | nindent 12 }}
             {{- include "ps.rulesMount" . | nindent 12 }}
+            - name: data
+              mountPath: /data
       volumes:
         {{- include "ps.volumes" (list .) | nindent 8 }}
         {{- include "ps.rulesVolume" . | nindent 8 }}
+        - name: data
+          persistentVolumeClaim:
+            claimName: {{ include "ps.fullname" . }}-data
+---
+# The application's database: nothing rebuilds it, so it outlives the release (keep)
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata:
+  name: {{ include "ps.fullname" . }}-data
+  labels:
+    {{- include "ps.labels" . | nindent 4 }}
+    app.kubernetes.io/component: app
+  {{- if .Values.app.data.keep }}
+  annotations:
+    helm.sh/resource-policy: keep
+    argocd.argoproj.io/sync-options: Delete=false,Prune=false
+  {{- end }}
+spec:
+  accessModes: [ReadWriteOnce]
+  {{- with .Values.app.data.storageClass }}
+  storageClassName: {{ . | quote }}
+  {{- end }}
+  resources:
+    requests:
+      storage: {{ .Values.app.data.size }}
 ---
 apiVersion: v1
 kind: Service

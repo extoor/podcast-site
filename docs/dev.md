@@ -178,7 +178,9 @@ Sign-in in development: give it `--public-url http://localhost:8080` (Google acc
 HTTP only for `localhost`: open the site through a port forward, not by the host's name)
 and `GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET`, `SITE_ADMINS` in the environment, with
 `http://localhost:8080/auth/google/callback` among the OAuth client's redirect URIs; the
-database is `build/siteapp.db` (`--db` moves it). `/admin` is the admin page.
+database is `build/siteapp.db` (`--db` moves it; copies beside it before a schema change
+and daily). `/admin` is the admin page; the limits on the added libraries' files are set there
+(`--limit-files`, `--limit-gb`: the defaults).
 
 ### The phone-sized preview
 

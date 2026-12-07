@@ -46,6 +46,7 @@ Taken from the link's `data-*` attributes. All of them are optional.
 | `data-podcast` | Podcast      | the file's album tag, else empty |
 | `data-date`    | Date         | the file's tag, else empty    |
 | `data-size`    | Size (bytes) | empty                         |
+| `data-duration` | — (seconds; with the size, how many bytes a few seconds are before the first byte comes) | empty |
 | `data-format`  | Codec        | read from the file, else bitrate estimated from size and duration |
 
 `data-format` is a ready-made string such as `MPEG-1 Layer III  192 kbps CBR  44.1 kHz  Stereo`
@@ -68,7 +69,9 @@ itself, same origin only.
 | `item`         | `"li"`                  | closest ancestor of the link that gets `playingClass` (the link itself if there is none) |
 | `playingClass` | `"tp-playing"`          | class of the current track, to highlight it in the list |
 | `width`        | `70`                    | inner width of the window, in characters |
-| `bufferTarget` | `60`                    | seconds buffered ahead of the playhead shown as a full `Buf` bar |
+| `bufferTarget` | `60`                    | seconds buffered ahead of the playhead shown as a full `Buf` bar (`<audio>`; with the engine the full bar is its reserve) |
+| `buffer`       | `120`                   | with the engine: seconds downloaded ahead at most, `15`, `30`, `60` or `120` (at most 32 MB of them); after a start or a seek 8 s, then twice what has played since |
+| `bufferCookie` | `"tp_buffer"`           | cookie that keeps the choice made in the options (`O`) for a year; it wins over `buffer` |
 | `spectrum`     | `true`                  | spectrum analyzer under the progress line: LED-style bars of `▂▂` segments, from 50 Hz to 16 kHz (Web Audio) |
 | `spectrumRows` | `18`                    | segments per bar (a segment takes about a third of a line) |
 | `spectrumCookie` | `"tp_spectrum"`      | cookie that keeps the `A` key choice for a year (`1` shown, `0` hidden) |

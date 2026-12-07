@@ -3,8 +3,9 @@
 
 use crate::State;
 use crate::auth::{self, Auth, Client};
-use crate::db::{Event, LOG_DAYS, LogEntry, NickError, Session};
+use crate::db::{Event, LOG_DAYS, LogEntry, NickError, Session, User};
 use crate::ui::{self, Page, Tab, Text, esc};
+use crate::usage::{self, Limits};
 use axum::Router;
 use axum::extract::{Form, Query, State as Shared};
 use axum::http::{HeaderMap, HeaderValue, StatusCode, header};
@@ -79,7 +80,9 @@ pub fn router(app: Arc<App>) -> Router {
             .route("/account/nick", post(account_nick))
             .route("/account/sessions/end", post(end_session))
             .route("/account/sessions/others", post(end_others))
-            .route("/admin/users/sessions", post(admin_end_sessions));
+            .route("/admin/users/sessions", post(admin_end_sessions))
+            .route("/admin/users/limits", post(user_limits))
+            .route("/admin/limits", post(site_limits));
     }
     r.fallback(crate::private::handout).with_state(app)
 }
@@ -651,7 +654,24 @@ async fn admin(
             &esc(t.files_day),
             &files_taken(&auth, t, u.id),
         ));
+        side.push_str(&ui::frame(
+            "",
+            &esc(t.limits),
+            &limits_of(&app, &auth, t, &s, u, q.m.as_deref()),
+        ));
     }
+    side.push_str(&ui::frame(
+        "",
+        &esc(t.limits_site),
+        &site_limits_frame(
+            &app,
+            &auth,
+            t,
+            &s,
+            users.get(at).map(|u| u.id),
+            q.m.as_deref(),
+        ),
+    ));
     side.push_str(&ui::frame("", &esc(t.legend), &notes));
     AdminPage {
         t,
@@ -871,14 +891,16 @@ fn files_taken(auth: &Auth, t: &Text, user: i64) -> String {
         out.push_str(&format!(r#"<p class="dim">{}</p>"#, esc(t.files_none)));
         return out;
     }
-    out.push_str(r#"<div class="entries">"#);
+    // a row: the hour, the album and the file (cut to the frame, the whole path on
+    // hover), the size; under it where from
+    out.push_str(r#"<div class="files">"#);
     for r in &rows {
-        // the album and the file: the end of the path
         let name: Vec<&str> = r.path.rsplit('/').take(2).collect();
         let name = name.into_iter().rev().collect::<Vec<_>>().join(" / ");
         out.push_str(&format!(
-            r#"<span>{}</span><span>{} <span class="dim">{:.0} MB</span></span><span class="dim">{} · {}</span>"#,
+            r#"<span>{}</span><span class="name" title="{}">{}</span><span class="size dim">{:.0} MB</span><span class="from dim">{} · {}</span>"#,
             ui::time(r.hour * 3600),
+            esc(&r.path),
             esc(&name),
             r.bytes as f64 / 1e6,
             esc(&r.ip),
@@ -887,6 +909,181 @@ fn files_taken(auth: &Auth, t: &Text, user: i64) -> String {
     }
     out.push_str("</div>");
     out
+}
+
+/// A limit as a field shows it: files an hour; bytes a day in GB.
+fn limit_texts(l: Limits) -> [String; 2] {
+    [
+        l.files_per_hour.to_string(),
+        (l.bytes_per_day >> 30).to_string(),
+    ]
+}
+
+/// How a limits form went (`?m=`: `<prefix>saved`, `<prefix>bad`).
+fn limits_notice(t: &Text, m: Option<&str>, prefix: &str) -> String {
+    match m.and_then(|m| m.strip_prefix(prefix)) {
+        Some("saved") => format!(r#"<p class="ok">{}</p>"#, esc(t.saved)),
+        Some("bad") => format!(r#"<p class="bad">{}</p>"#, esc(t.limits_bad)),
+        _ => String::new(),
+    }
+}
+
+/// The admin card's limits of a user: their own (empty: the site's, shown as placeholders).
+fn limits_of(app: &App, auth: &Auth, t: &Text, s: &Session, u: &User, m: Option<&str>) -> String {
+    if auth.is_admin(&u.email) {
+        return format!(r#"<p class="dim">{}</p>"#, esc(t.limits_admin));
+    }
+    let site = app.limits.site(&auth.db);
+    let (files, gb) = auth.db.user_limits(u.id).unwrap_or_default();
+    let own = [
+        files.map(|v| v.to_string()).unwrap_or_default(),
+        gb.map(|v| v.to_string()).unwrap_or_default(),
+    ];
+    let shown = limit_texts(site);
+    let id = u.id.to_string();
+    format!(
+        r#"{}<p class="dim">{}</p>{}"#,
+        ui::limits_form(
+            "/admin/users/limits",
+            &s.csrf,
+            &[("id", &id)],
+            t,
+            [&own[0], &own[1]],
+            [&shown[0], &shown[1]],
+        ),
+        esc(&t
+            .limits_user_hint
+            .replace("{files}", &shown[0])
+            .replace("{gb}", &shown[1])),
+        limits_notice(t, m, "lim_")
+    )
+}
+
+/// Everyone's limits (empty: the program's, its options).
+fn site_limits_frame(
+    app: &App,
+    auth: &Auth,
+    t: &Text,
+    s: &Session,
+    back: Option<i64>,
+    m: Option<&str>,
+) -> String {
+    let get = |key| auth.db.setting(key).ok().flatten().unwrap_or_default();
+    let own = [get(usage::FILES_KEY), get(usage::GB_KEY)];
+    let shown = limit_texts(app.limits);
+    let back = back.map(|u| u.to_string()).unwrap_or_default();
+    format!(
+        r#"{}<p class="dim">{}</p>{}"#,
+        ui::limits_form(
+            "/admin/limits",
+            &s.csrf,
+            &[("u", &back)],
+            t,
+            [&own[0], &own[1]],
+            [&shown[0], &shown[1]],
+        ),
+        esc(&t
+            .limits_site_hint
+            .replace("{files}", &shown[0])
+            .replace("{gb}", &shown[1])),
+        limits_notice(t, m, "site_")
+    )
+}
+
+/// A limit as typed: empty — none set; a whole number up to `usage::MAX_SETTING`; else
+/// not taken.
+fn limit_value(s: &str) -> Result<Option<i64>, ()> {
+    let s = s.trim();
+    if s.is_empty() {
+        return Ok(None);
+    }
+    if s.len() > 7 || !s.bytes().all(|b| b.is_ascii_digit()) {
+        return Err(());
+    }
+    match s.parse::<i64>() {
+        Ok(v) if v <= usage::MAX_SETTING => Ok(Some(v)),
+        _ => Err(()),
+    }
+}
+
+#[derive(Deserialize)]
+struct LimitsForm {
+    csrf: String,
+    #[serde(default)]
+    files: String,
+    #[serde(default)]
+    gb: String,
+    /// The user: whose limits (/admin/users/limits), whose card to come back to (/admin/limits).
+    id: Option<i64>,
+    u: Option<String>,
+}
+
+/// An administrator sets a user's own limits.
+async fn user_limits(
+    Shared(app): Shared<Arc<App>>,
+    headers: HeaderMap,
+    Form(f): Form<LimitsForm>,
+) -> Response {
+    let (auth, s) = match admin_session(&app, &headers, "/admin") {
+        Ok(v) => v,
+        Err(r) => return r,
+    };
+    let Some(id) = f.id else {
+        return see_other("/admin", &[]);
+    };
+    if !auth.form_ok(&headers, &s, &f.csrf) {
+        let (t, _) = ui::language(&headers, None);
+        return message(&app, t, StatusCode::FORBIDDEN, t.admin, t.stale_form);
+    }
+    let m = match (limit_value(&f.files), limit_value(&f.gb)) {
+        (Ok(files), Ok(gb)) => match auth.db.set_user_limits(id, files, gb) {
+            Ok(()) => "lim_saved",
+            Err(e) => {
+                eprintln!("лимиты пользователя: {e:#}");
+                "lim_bad"
+            }
+        },
+        _ => "lim_bad",
+    };
+    see_other(&format!("/admin?u={id}&m={m}"), &[])
+}
+
+/// An administrator sets everyone's limits.
+async fn site_limits(
+    Shared(app): Shared<Arc<App>>,
+    headers: HeaderMap,
+    Form(f): Form<LimitsForm>,
+) -> Response {
+    let (auth, s) = match admin_session(&app, &headers, "/admin") {
+        Ok(v) => v,
+        Err(r) => return r,
+    };
+    if !auth.form_ok(&headers, &s, &f.csrf) {
+        let (t, _) = ui::language(&headers, None);
+        return message(&app, t, StatusCode::FORBIDDEN, t.admin, t.stale_form);
+    }
+    let back =
+        f.u.as_deref()
+            .and_then(|u| u.parse::<i64>().ok())
+            .map(|u| format!("u={u}&"))
+            .unwrap_or_default();
+    let m = match (limit_value(&f.files), limit_value(&f.gb)) {
+        (Ok(files), Ok(gb)) => {
+            let set = |key, v: Option<i64>| {
+                auth.db
+                    .set_setting(key, v.map(|v| v.to_string()).as_deref())
+            };
+            match set(usage::FILES_KEY, files).and_then(|()| set(usage::GB_KEY, gb)) {
+                Ok(()) => "site_saved",
+                Err(e) => {
+                    eprintln!("лимиты для всех: {e:#}");
+                    "site_bad"
+                }
+            }
+        }
+        _ => "site_bad",
+    };
+    see_other(&format!("/admin?{back}m={m}"), &[])
 }
 
 /// The profile's sessions: each one's browser, address, sign-in and last use; end one (not

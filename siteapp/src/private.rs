@@ -109,7 +109,11 @@ fn library_file(app: &App, path: &str, headers: &HeaderMap) -> Response {
         };
         let client = Client::of(headers);
         let now = crate::auth::now();
-        if !admin && let Err((what, log)) = app.usage.take(app.limits, user, &rel, bytes, now) {
+        if !admin
+            && let Err((what, log)) =
+                app.usage
+                    .take(app.limits.of(&auth.db, user), user, &rel, bytes, now)
+        {
             if log {
                 let detail = match what {
                     Exceeded::Files => "файлов в час",

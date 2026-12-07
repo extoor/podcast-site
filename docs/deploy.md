@@ -16,6 +16,13 @@ The Helm chart `deploy/helm/podcast-site` deploys everything:
   `siteapp` (in the generator image): a Deployment that builds the site on start and every
   `app.rescanHours` into the site volume (web serves the pages from there), with the
   sections from its database (the admin pages); web hands it sign-in and the admin pages;
+  the database (users, sessions, sections, limits, the logs) is on a volume of its own
+  (`app.data`: `<release>-data`, `openebs-hostpath` by default) that outlives the release:
+  `helm uninstall` and a deleted or pruned Argo CD application leave it (`app.data.keep`;
+  delete it by hand). Before a schema change and once a day the application copies the
+  database beside it (`siteapp.db.v<N>.bak`, `siteapp.db.daily.bak`); a database newer
+  than the program (an image rolled back) stops it with an error instead of being used.
+  A database on the site volume from before is copied over on the first start;
 - with `app.auth.enabled: true` the application signs people in with Google (any Google
   account) and serves the admin pages (`/admin`: the users, the sign-in log) to the e-mails
   in `app.auth.admins` (at least one, or the chart does not render; signing in never makes

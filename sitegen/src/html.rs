@@ -1410,7 +1410,7 @@ impl Layout {
                 .unwrap_or_default();
             let _ = write!(
                 body,
-                r#"<li><span class="num">{num:0width$}. </span><a href="{href}" title="{path}" data-file="{file}" data-title="{t}" data-artist="{a}" data-podcast="{prog}" data-date="{date}" data-size="{size}" data-format="{fmt}">{artist}{t}</a><span class="dots"></span><span class="meta">{meta}</span></li>"#,
+                r#"<li><span class="num">{num:0width$}. </span><a href="{href}" title="{path}" data-file="{file}" data-title="{t}" data-artist="{a}" data-podcast="{prog}" data-date="{date}" data-size="{size}" data-duration="{secs}" data-format="{fmt}">{artist}{t}</a><span class="dots"></span><span class="meta">{meta}</span></li>"#,
                 num = i + 1,
                 href = esc(&media_url(ep)),
                 path = esc(&ep.path),
@@ -1420,6 +1420,7 @@ impl Layout {
                 prog = esc(ep.podcast.as_deref().unwrap_or("")),
                 date = esc(&ep.date.as_deref().map(crate::show_date).unwrap_or_default()),
                 size = ep.size,
+                secs = ep.duration_secs.map(|d| d.to_string()).unwrap_or_default(),
                 fmt = esc(&format_line(ep)),
                 meta = meta
                     .iter()

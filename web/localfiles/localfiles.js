@@ -826,6 +826,8 @@ self.onmessage = async (e) => {
         d.podcast = info.album || "";
         d.date = showDate(info.date);
         d.format = info.format || "";
+        // the length: the player knows from it how many bytes a few seconds are
+        d.duration = info.secs > 0 ? String(Math.round(info.secs)) : "";
         a.innerHTML = (d.artist ? `<span class="artist">${esc(d.artist)} — </span>` : "") + esc(d.title);
         // the first date: every row read so far gets the date column
         if (info.date && !dated) {

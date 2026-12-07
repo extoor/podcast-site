@@ -33,11 +33,15 @@ const APP_HELP: &str = "\
                         (по умолчанию 6; 0 — только при запуске и по SIGHUP)
   --public-url <URL>    адрес сайта снаружи, https://<домен> (по умолчанию
                         $SITE_PUBLIC_URL): обратный адрес входа Google
-  --db <ФАЙЛ>           база приложения, SQLite (по умолчанию <сборка>/siteapp.db)
+  --db <ФАЙЛ>           база приложения, SQLite (по умолчанию <сборка>/siteapp.db;
+                        другой файл: база из сборки, если есть, копируется туда при
+                        первом запуске); копии рядом — перед миграцией (*.v<N>.bak) и
+                        раз в сутки (*.daily.bak)
   --limit-files <N>     файлов добавленных медиатек на пользователя в час
-                        (по умолчанию 60; 0 — без лимита; администраторы — без лимита)
+                        (по умолчанию 60; 0 — без лимита; администраторы — без лимита;
+                        в админке — свои для всех и для каждого пользователя)
   --limit-gb <N>        гигабайт добавленных медиатек на пользователя в сутки
-                        (по умолчанию 100; 0 — без лимита)
+                        (по умолчанию 100; 0 — без лимита; так же в админке)
 
 Вход через Google включается, когда заданы --public-url, $GOOGLE_CLIENT_ID и
 $GOOGLE_CLIENT_SECRET; $SITE_ADMINS — e-mail администраторов через запятую.";
@@ -194,10 +198,13 @@ fn sign_in(app: &App, settings: &Settings) -> Result<Option<Arc<Auth>>> {
         println!("Вход выключен: нет --public-url, $GOOGLE_CLIENT_ID или $GOOGLE_CLIENT_SECRET");
         return Ok(None);
     };
-    let path = app
-        .db
-        .clone()
-        .unwrap_or_else(|| settings.build.join("siteapp.db"));
+    let legacy = settings.build.join("siteapp.db");
+    let path = app.db.clone().unwrap_or_else(|| legacy.clone());
+    // the database given a place of its own (--db): the one in the build folder, if any,
+    // comes along on the first start (it stays where it was)
+    if Db::adopt(&legacy, &path)? {
+        println!("База перенесена: {} → {}", legacy.display(), path.display());
+    }
     let db = Db::open(&path)?;
     let admins: Vec<String> = env("SITE_ADMINS")
         .unwrap_or_default()
@@ -424,10 +431,20 @@ async fn builder(
     }
 }
 
-/// Drops expired sessions and sign-ins, hourly; forgets idle users' counts.
+/// Drops expired sessions and sign-ins, hourly; forgets idle users' counts; copies the
+/// database beside it once a day (the first an hour after the start).
 async fn sweep(auth: Arc<Auth>, app: Arc<AppState>) {
+    let mut hour = 0u32;
     loop {
         tokio::time::sleep(Duration::from_secs(3600)).await;
+        let daily = hour == 0;
+        hour = (hour + 1) % 24;
+        if daily {
+            let a = auth.clone();
+            if let Ok(Err(e)) = tokio::task::spawn_blocking(move || a.db.backup()).await {
+                eprintln!("копия базы: {e:#}");
+            }
+        }
         app.usage.sweep(siteapp::auth::now());
         let a = auth.clone();
         if let Ok(Err(e)) =

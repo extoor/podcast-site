@@ -7,6 +7,22 @@ CI checks that every change to the file bumps it and that this file has an entry
 
 ## 0.18.0
 
+- The engine's download ahead grows instead of filling at once: 8 seconds after a start
+  or a seek, then twice what has played since, up to the reserve chosen in the options
+  (`O`, "Buffer ahead": 15 s, 30 s, 1 min or 2 min; `buffer`, cookie `tp_buffer`), still
+  at most 32 MB. Clicking through a track and moving on fetches a few seconds a click,
+  not two minutes. A request is about 20 s of the stream (less while the reserve is
+  smaller), from 256 KB to 4 MB.
+- A stream is heard only once about 3 seconds of it are in: at its start, after a seek and
+  when the bytes ran out (the worklet holds it silent, `prime`: the bytes the page
+  guesses from the link's size and `data-duration`, then by the stream's bitrate). Before,
+  a heavy stream (DSD) on a slow line played on every piece that came: a stutter. A
+  gapless change goes on at once. While the worklet waits, the page downloads on, whatever
+  its guess said.
+- The `Buf` bar is full at the engine's reserve for the stream (the chosen seconds, or as
+  many as 32 MB are), not at `bufferTarget` (60 s): a DSD128 stream (32 MB: about 24 s)
+  showed a full reserve as 40%.
+
 - AAC (`.aac`, `.m4a`, `.m4b`, `.mp4`) plays through the engine, as it downloads
   (`kind: "aac"`), gapless (MP4: by the edit list). The engine may ask for bytes elsewhere
   in the file (an MP4 file's `moov` after the samples, the sample a seek starts from): the

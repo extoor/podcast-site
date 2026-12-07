@@ -24,7 +24,9 @@
     item: "li",                          // closest element that gets `playingClass`
     playingClass: "tp-playing",
     width: 70,                           // inner width of the window, in columns
-    bufferTarget: 60,                    // seconds buffered ahead that count as a full "Buf"
+    bufferTarget: 60,                    // seconds buffered ahead that count as a full "Buf" (<audio>)
+    buffer: 120,                         // with the engine: seconds downloaded ahead at most (15, 30, 60, 120)
+    bufferCookie: "tp_buffer",           // cookie that keeps the choice in the options
     spectrum: true,                      // spectrum analyzer under "Buf" (same-origin audio only)
     spectrumRows: 18,                    // segments per bar (a segment is about a third of a line)
     spectrumCookie: "tp_spectrum",       // cookie that keeps the A key choice (shown / hidden)
@@ -204,13 +206,13 @@
   HELP.ua = HELP.uk;                    // the country code is a common mistake for the language
   // The O key options, in the page's language.
   const OPTIONS = {
-    en: { title: "Options", font: "MIDI SoundFont", machine: "AY machine", chip: "AY chip", stereo: "AY stereo", gapless: "Gapless playback", spectrum: "Analyzer", mode: "Analyzer mode", theme: "Analyzer theme", fullscreen: "Full screen on open", look: "Window",
+    en: { title: "Options", font: "MIDI SoundFont", machine: "AY machine", chip: "AY chip", stereo: "AY stereo", gapless: "Gapless playback", buffer: "Buffer ahead", sec: "s", min: "min", spectrum: "Analyzer", mode: "Analyzer mode", theme: "Analyzer theme", fullscreen: "Full screen on open", look: "Window",
       on: "on", off: "off", shown: "shown", hidden: "hidden", na: "not available",
       keys: "↑↓ select   ←→ Space change   O Esc close" },
-    ru: { title: "Настройки", font: "SoundFont для MIDI", machine: "Машина для AY", chip: "Чип AY", stereo: "Стерео AY", gapless: "Бесшовное воспроизведение", spectrum: "Анализатор", mode: "Режим анализатора", theme: "Тема анализатора", fullscreen: "Открывать на весь экран", look: "Окно",
+    ru: { title: "Настройки", font: "SoundFont для MIDI", machine: "Машина для AY", chip: "Чип AY", stereo: "Стерео AY", gapless: "Бесшовное воспроизведение", buffer: "Запас буфера", sec: "с", min: "мин", spectrum: "Анализатор", mode: "Режим анализатора", theme: "Тема анализатора", fullscreen: "Открывать на весь экран", look: "Окно",
       on: "вкл", off: "выкл", shown: "показан", hidden: "скрыт", na: "недоступно",
       keys: "↑↓ выбор   ←→ пробел изменить   O Esc закрыть" },
-    uk: { title: "Налаштування", font: "SoundFont для MIDI", machine: "Машина для AY", chip: "Чип AY", stereo: "Стерео AY", gapless: "Безшовне відтворення", spectrum: "Аналізатор", mode: "Режим аналізатора", theme: "Тема аналізатора", fullscreen: "Відкривати на весь екран", look: "Вікно",
+    uk: { title: "Налаштування", font: "SoundFont для MIDI", machine: "Машина для AY", chip: "Чип AY", stereo: "Стерео AY", gapless: "Безшовне відтворення", buffer: "Запас буфера", sec: "с", min: "хв", spectrum: "Аналізатор", mode: "Режим аналізатора", theme: "Тема аналізатора", fullscreen: "Відкривати на весь екран", look: "Вікно",
       on: "увімк", off: "вимк", shown: "показано", hidden: "приховано", na: "недоступно",
       keys: "↑↓ вибір   ←→ пробіл змінити   O Esc закрити" },
   };
@@ -950,12 +952,20 @@ ${lookCss}
   // makes gapless playback possible: the next track is fetched ahead and starts on the
   // very next sample. The object below stands in for the <audio> element: the same
   // properties, methods and events the player uses.
-  const PACE = 120;                     // seconds of compressed audio kept ahead
+  // How much is downloaded ahead of what plays: the reserve the visitor chose (BUFFERS,
+  // seconds; the options), but not at once. After a start or a seek INITIAL seconds, then
+  // twice what has played since, up to the reserve: a listener who clicks through a track
+  // (a few seconds here and there) and moves on fetches a few seconds a click, not minutes.
+  const BUFFERS = [15, 30, 60, 120];
+  const INITIAL = 8;
   const AHEAD = 32 << 20;               // and bytes at most (the worklet holds them: DSD64
                                         // is 5.6 Mbit/s, two minutes of it 85 MB)
-  const CHUNK = 512 * 1024;             // bytes per range request: about 20 s at 192 kbps,
-  const CHUNK_MAX = 4 << 20;            // more for a higher bitrate (about 20 s, up to 4 MB)
-  const chunkOf = (t) => Math.min(CHUNK_MAX, Math.max(CHUNK, Math.round(t.bitrate * 125 * 20)));
+  const CHUNK = 512 * 1024;             // bytes per range request before the bitrate is known,
+  const CHUNK_MIN = 256 * 1024;         // then about 20 s of it (less while the reserve is
+  const CHUNK_MAX = 4 << 20;            // smaller), from 256 KB to 4 MB
+  // the stream's bytes a second: its bitrate once decoding says it, else a guess from the
+  // link (size and length); 0 if neither
+  const rateOf = (t) => (t.bitrate ? t.bitrate * 125 : t.guess);
   // tracker modules: small, downloaded whole, rendered by the engine (no <audio> fallback)
   const TRACKER = /\.(mod|xm|s3m|it|pt3|ts|pt2|pt1|stc|stp|st3|sqt|asc)$/i;
   const AY = /\.(pt3|ts|pt2|pt1|stc|stp|st3|sqt|asc)$/i;
@@ -1044,7 +1054,7 @@ ${lookCss}
       abort: () => { w.abort().catch(() => {}); },
     };
   }
-  function wasmAudio(cfg) {             // cfg: { wasm, worklet, silence, gapless, machine, chip, stereo, next(), fail(), head(url, bytes) }
+  function wasmAudio(cfg) {             // cfg: { wasm, worklet, silence, gapless, buffer, machine, chip, stereo, next(), rate(url), fail(), head(url, bytes) }
     const ev = new EventTarget();
     const fire = (type) => ev.dispatchEvent(new Event(type));
     const AC = global.AudioContext || global.webkitAudioContext;
@@ -1088,7 +1098,17 @@ ${lookCss}
     const byId = (id) => (cur && cur.id === id ? cur : next && next.id === id ? next : null);
     const duration = (t) => !t ? NaN : t.total > 0 ? t.total / t.rate
       : t.bitrate && t.size ? (t.size - t.start) * 8 / (t.bitrate * 1000) : NaN;
-    const ahead = (t) => (t.bitrate ? t.pending / (t.bitrate * 125) : t.pending / 2e5);
+    const ahead = (t) => (rateOf(t) ? t.pending / rateOf(t) : t.pending / 2e5);
+    // the seconds to have ahead now (see INITIAL): only what plays grows it, so a track
+    // fetched ahead for a gapless change gets INITIAL
+    const goal = (t) => {
+      const played = t === cur && !t.seeking ? t.frames / ctx.sampleRate : 0;
+      return Math.min(cfg.buffer, Math.max(INITIAL, 2 * played));
+    };
+    const chunkOf = (t) => (!rateOf(t) ? CHUNK
+      : Math.min(CHUNK_MAX, Math.max(CHUNK_MIN, Math.round(rateOf(t) * Math.min(20, goal(t))))));
+    // the reserve full: the chosen seconds, or as many as AHEAD bytes are
+    const full = (t) => Math.min(cfg.buffer, rateOf(t) ? AHEAD / rateOf(t) : cfg.buffer);
 
     function track(url, base, from) {
       const t = { id: ++seq, url, base, frames: 0, pending: 0, received: 0, done: false,
@@ -1097,7 +1117,9 @@ ${lookCss}
           : DSD.test(pathOf(url)) ? "dsd" : OGG.test(pathOf(url)) ? "ogg" : AAC.test(pathOf(url)) ? "aac"
           : VGM.test(pathOf(url)) ? "vgm" : "mp3",
         file: null, seeking: false, view: null, seek: null, block: 0, granule: 0, warm: 0, head: 0,
-        jump: -1, epoch: 0 };
+        jump: -1, epoch: 0,
+        guess: cfg.rate ? cfg.rate(url) : 0,   // bytes a second by the link (rateOf)
+        starved: false };                      // the worklet waits for a few seconds of it
       if (from) Object.assign(t, { rate: from.rate, total: from.total, bitrate: from.bitrate,
         start: from.start, padding: from.padding, size: from.size, file: from.file, seek: from.seek, block: from.block,
         granule: from.granule, warm: from.warm });
@@ -1109,7 +1131,7 @@ ${lookCss}
       post({ t: "drop", id: t.id });
     }
     // Downloads `t` from byte `offset` in chunks: one short range request each, made only
-    // when the worklet runs low (PACE ahead). No connection is held open for minutes: a
+    // when the worklet runs low (see goal()). No connection is held open for minutes: a
     // paced long download got cut somewhere on the way (a proxy, a port forward) and the
     // player stalled. A failed request is retried with a growing delay while the track
     // is still wanted.
@@ -1191,7 +1213,8 @@ ${lookCss}
         }
       }
       while (t.kind !== "mod" && !ctrl.signal.aborted) {
-        while (t.jump < 0 && (ahead(t) > (t.bitrate ? PACE : 1) || t.pending > AHEAD) && !ctrl.signal.aborted) await tick();
+        // (a worklet waiting for its few seconds gets them, whatever the guess said)
+        while (t.jump < 0 && !t.starved && (ahead(t) > (rateOf(t) ? goal(t) : 1) || t.pending > AHEAD) && !ctrl.signal.aborted) await tick();
         if (ctrl.signal.aborted) return;
         // AAC in MP4: the bytes from where the engine asked (`want`); it was told (`jump`)
         if (t.jump >= 0) { pos = out = t.jump; t.jump = -1; }
@@ -1305,6 +1328,7 @@ ${lookCss}
       next = track(url, 0);
       post({ t: "open", id: next.id, trim: 0, kind: next.kind, machine: cfg.machine, format: ayFormat(next.url), font: cfg.font });
       post({ t: "next", id: next.id });
+      prime(next);
       pump(next, 0);
     }
     // --- tracker views: what a module plays, row by row ---
@@ -1535,9 +1559,14 @@ ${lookCss}
           post({ t: "play", id: cur.id });
           pump(cur, offset);
         }
+        prime(cur);
       }
       fire("durationchange");
       fire("timeupdate");
+    }
+    // the worklet told how many bytes a few seconds of `t` are (its start waits for them)
+    function prime(t) {
+      if (rateOf(t)) post({ t: "prime", id: t.id, bytes: Math.round(rateOf(t) * 3) });
     }
     function message(m) {
       switch (m.t) {
@@ -1561,14 +1590,22 @@ ${lookCss}
         }
         case "time":
           // during a module's seek, reports from before it are stale
-          if (cur && m.id === cur.id && !cur.seeking) { cur.frames = m.frames; cur.pending = m.pending; }
+          if (cur && m.id === cur.id && !cur.seeking) {
+            if (m.frames > cur.frames) cur.starved = false;      // it plays again
+            cur.frames = m.frames;
+            cur.pending = m.pending;
+          }
           if (next && m.nextId === next.id) next.pending = m.nextPending;
           ticks.splice(0).forEach((r) => r());
           fire("timeupdate");
           break;
-        case "waiting":
+        case "waiting": {
+          const t = byId(m.id);
+          if (t) t.starved = true;
+          ticks.splice(0).forEach((r) => r());
           fire("waiting");
           break;
+        }
         case "patterns": {
           const t = byId(m.id);
           if (t) viewOf(t).pat = patterns(m.buf);
@@ -1651,6 +1688,11 @@ ${lookCss}
       },
       get networkState() { return cur && !cur.done ? 2 : 1; },
       get readyState() { return cur && (cur.kind === "mod" ? cur.done : cur.pending > 0) ? 4 : 0; },
+      // the reserve downloaded ahead at most (seconds, one of BUFFERS)
+      get buffer() { return cfg.buffer; },
+      set buffer(s) { cfg.buffer = s; ticks.splice(0).forEach((r) => r()); },
+      // the seconds ahead that are a full reserve for what plays (the "Buf" bar's 100%)
+      get bufferFull() { return cur ? full(cur) : cfg.buffer; },
       get gapless() { return cfg.gapless; },
       set gapless(on) {
         cfg.gapless = !!on;
@@ -1784,6 +1826,12 @@ ${lookCss}
       // the visitor's choice from the options (cookie) over the page's default
       wasm: o.engine.wasm, worklet: o.engine.worklet, silence: o.engine.silence,
       gapless: readCookie(o.gaplessCookie) ? readCookie(o.gaplessCookie) === "1" : o.gapless,
+      buffer: [Number(readCookie(o.bufferCookie)), Number(o.buffer)].find((x) => BUFFERS.includes(x)) || 120,
+      // a file's bytes a second by its link (size and length), before decoding says it
+      rate: (url) => {
+        const a = links.find((l) => l.href === url), size = Number(a && a.dataset.size), secs = Number(a && a.dataset.duration);
+        return size > 0 && secs > 0 ? size / secs : 0;
+      },
       machine: Math.max(0, MACHINES.findIndex((m) => m.id === (readCookie(o.ayMachineCookie) || o.ayMachine))),
       chip: Math.max(0, CHIPS.findIndex((c) => c.id === (readCookie(o.ayChipCookie) || o.ayChip))),
       stereo: Math.max(0, STEREOS.findIndex((x) => x.id === (readCookie(o.ayStereoCookie) || o.ayStereo))),
@@ -1893,10 +1941,13 @@ ${lookCss}
       // Not downloading while it has enough to play: the browser holds all it wants
       // (it suspends at its own limit, and near the end there is nothing left to get).
       const idle = audio.networkState === audio.NETWORK_IDLE && audio.readyState >= audio.HAVE_FUTURE_DATA;
-      const buf = idle ? 1 : Math.min(1, ahead / o.bufferTarget);
+      // a full bar: the engine's reserve for this stream (the chosen seconds, or fewer when
+      // they would be more than it keeps in bytes), the element's bufferTarget
+      const target = audio.bufferFull || o.bufferTarget;
+      const buf = idle ? 1 : Math.min(1, ahead / (target * 0.98));
       // Near the end browsers report little buffered ahead even when all of it is
       // there: with nothing left to download, what is ahead is the rest of the track.
-      if (idle && isFinite(dur)) ahead = Math.max(ahead, Math.min(dur - now, o.bufferTarget));
+      if (idle && isFinite(dur)) ahead = Math.max(ahead, Math.min(dur - now, target));
 
       const title = ` ${fit(o.title, W - 4)} `;
       const left = Math.floor((W - title.length) / 2);
@@ -2760,6 +2811,13 @@ ${lookCss}
         change: () => {
           audio.gapless = !audio.gapless;
           writeCookie(o.gaplessCookie, audio.gapless ? "1" : "0");
+        } },
+      { label: optsText.buffer, can: () => "buffer" in audio,
+        value: () => `‹ ${audio.buffer < 60 ? `${audio.buffer} ${optsText.sec}` : `${audio.buffer / 60} ${optsText.min}`} ›`,
+        change: (back) => {
+          const i = BUFFERS.indexOf(audio.buffer), n = BUFFERS.length;
+          audio.buffer = BUFFERS[((i < 0 ? n - 1 : i) + (back ? n - 1 : 1)) % n];
+          writeCookie(o.bufferCookie, String(audio.buffer));
         } },
       { label: optsText.spectrum, can: () => spec.on,
         value: () => (spec.shown ? `[■] ${optsText.shown}` : `[ ] ${optsText.hidden}`),

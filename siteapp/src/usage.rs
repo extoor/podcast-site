@@ -1,7 +1,10 @@
 //! How much of the added libraries a user takes: at most so many files an hour and so many
 //! bytes a day (a stolen session should not carry the collection away in a night). Counted
 //! in memory, by the byte ranges the player asks for; the administrators are not limited.
+//! The program's limits (its options) are the defaults: an administrator sets the site's
+//! in the admin pages (the `settings` table), and a user's own over those.
 
+use crate::db::Db;
 use std::collections::HashMap;
 use std::sync::Mutex;
 
@@ -19,6 +22,45 @@ impl Default for Limits {
         Self {
             files_per_hour: 60,
             bytes_per_day: 100 << 30,
+        }
+    }
+}
+
+/// The settings keys of the site's limits: files an hour, GB a day.
+pub const FILES_KEY: &str = "limit_files";
+pub const GB_KEY: &str = "limit_gb";
+
+/// The most a limit may be set to (files an hour, GB a day): past it is no limit, `0`.
+pub const MAX_SETTING: i64 = 1_000_000;
+
+impl Limits {
+    /// The site's limits: the administrator's settings over these (the program's).
+    pub fn site(self, db: &Db) -> Self {
+        let get = |key| {
+            db.setting(key)
+                .ok()
+                .flatten()
+                .and_then(|v| v.parse::<i64>().ok())
+        };
+        self.with(get(FILES_KEY), get(GB_KEY))
+    }
+
+    /// `user`'s limits: their own over the site's.
+    pub fn of(self, db: &Db, user: i64) -> Self {
+        let (files, gb) = db.user_limits(user).unwrap_or_default();
+        self.site(db).with(files, gb)
+    }
+
+    /// These with the limits given (files an hour, GB a day; `None`: kept) over them.
+    fn with(self, files: Option<i64>, gb: Option<i64>) -> Self {
+        let fit = |v: i64| v.clamp(0, MAX_SETTING);
+        Self {
+            files_per_hour: files.map_or(self.files_per_hour, |f| {
+                usize::try_from(fit(f)).unwrap_or(0)
+            }),
+            bytes_per_day: gb.map_or(self.bytes_per_day, |g| {
+                u64::try_from(fit(g)).unwrap_or(0) << 30
+            }),
         }
     }
 }
