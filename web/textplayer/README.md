@@ -122,7 +122,10 @@ no links. `setLinks` gives the player another list (a selector or an array of li
 that builds its list, as [localfiles](../localfiles/) does): the window closes, the new
 links play from the next click. A link may be a `blob:` URL of a local file with the
 file's name after `#` (`blob:…#song.mp3`): the player knows its kind from the name and
-reads it by slices, not by Range requests.
+reads it by slices, not by Range requests. The page that made such a URL may also put the
+`File` itself into `TextPlayer.files` (a `Map`: the URL without `#…` → the file): the player
+then slices the file directly (Chrome can't fetch a `blob:` URL of a file picked through the
+File System Access API).
 `TextPlayer.themes` lists the analyzer themes as `{ id, name }`.
 
 `TextPlayer.message({ title, text, ok })` shows a message in a window of the player's look
@@ -141,6 +144,10 @@ returns a Promise resolved then.
 | `scope`     | Scope     | an oscilloscope: the wave (about 23 ms) as a thin line of Braille dots in the theme's darker colors, steady on a rising zero crossing |
 | `vu`        | VU        | left and right levels with peak hold, on a dB scale |
 | `stars`     | Stars     | a starfield, faster when louder |
+| `pattern`   | Pattern   | tracker modules and AY music only: the pattern playing, as its tracker shows it |
+| `channels`  | Channels  | tracker modules and AY music only: a bar per channel with its note and instrument |
+| `piano`     | Piano     | AY music only: each channel's note on an 8-octave keyboard |
+| `registers` | Registers | AY music only: the chip's 14 registers, each channel's note, period, volume and mixer |
 
 Every mode uses the color theme and is as high as the spectrum: switching does not move
 the window. Braille
@@ -154,6 +161,7 @@ the analyzer names the new one (`─ Fire ─`). Each colors the segments by the
 | id | name | colors |
 |---|---|---|
 | `classic`   | Classic   | green, yellow, red bands, as on hi-fi LED meters (CSS variables below) |
+| `fire`      | Fire      | dark red, red, orange, yellow |
 | `ice`       | Ice       | navy, blue, sky blue, cyan |
 | `rainbow`   | Rainbow   | violet, blue, green, yellow, red |
 | `matrix`    | Matrix    | dark to bright green |
@@ -256,7 +264,7 @@ Content-Security-Policy needs `script-src 'self' 'wasm-unsafe-eval'` and `connec
 
 - Keys: Space — next track, `P` — previous, `<` `>` or `←` `→` — seek 10 seconds, `↑` `↓` — seek a minute,
   `S` — pause, `+` `-` — volume, `A` — show / hide the spectrum analyzer (the window
-  resizes to fit, the choice is kept in a cookie), `T` / `Shift+T` — next / previous analyzer
+  resizes to fit, the choice is kept in a cookie), `V` / `Shift+V` — next / previous analyzer mode (see below), `T` / `Shift+T` — next / previous analyzer
   theme (kept in a cookie too; shows a hidden analyzer), `H` — a detailed help in place of
   the key line (every key and the mouse, in the page's language), `Ctrl+A` (or a click on
 the window's title) — about the player: its version, the engine and its version, the
@@ -270,7 +278,7 @@ touch screen the `[↗]` in the top border is this button, as a phone can't deta
 keeps the player open), `Shift+H` — in the same
 place, what the analyzer's current mode shows (its own text for each mode; it follows a
 change of mode), `O` — the options in its
-  place: the window (Grey or a dark neon look: Synthwave, Cyberpunk, Acid, Sunset, Midnight, Black edge), the output and casting (see below), gapless playback, the cover, the analyzer and its theme (`↑↓` pick, `←→` / Space / Enter
+  place: the window (Grey or a dark neon look: Synthwave, Cyberpunk, Acid, Sunset, Midnight, Black edge), the output and casting (see below), gapless playback, the cover, the analyzer, its mode and theme, the MIDI SoundFont, the AY machine, chip and stereo (see the engine above), full screen on open (touch screens only) (`↑↓` pick, `←→` / Space / Enter
   change; each choice is kept in a cookie), `Esc` or
   Backspace — close (with the help open: close the help). Keys are matched by `e.code`, so they
   work in any keyboard layout. Back to the browser (from another app or tab), the focus is
