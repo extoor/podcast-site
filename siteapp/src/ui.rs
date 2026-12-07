@@ -86,6 +86,47 @@ if(!src){say(t);return}var sc=d.createElement('script');sc.src=src;sc.onload=sho
 
 /// A moment for a page: UTC in `<time datetime>` (shown as `… UTC` without JS), turned
 /// into the browser's time zone by `ADMIN_JS`.
+/// A browser's User-Agent in a few words: `Chrome · Android` (`?` when unknown).
+pub fn device(agent: &str) -> String {
+    let has = |s: &str| agent.contains(s);
+    let browser = if has("Edg/") || has("EdgA/") || has("EdgiOS/") {
+        "Edge"
+    } else if has("OPR/") || has("Opera") {
+        "Opera"
+    } else if has("YaBrowser/") {
+        "Yandex"
+    } else if has("Firefox/") || has("FxiOS/") {
+        "Firefox"
+    } else if has("Chrome/") || has("CriOS/") {
+        "Chrome"
+    } else if has("Safari/") {
+        "Safari"
+    } else {
+        ""
+    };
+    let os = if has("Android") {
+        "Android"
+    } else if has("iPhone") || has("iPad") || has("iPod") {
+        "iOS"
+    } else if has("Windows") {
+        "Windows"
+    } else if has("CrOS") {
+        "ChromeOS"
+    } else if has("Macintosh") || has("Mac OS X") {
+        "macOS"
+    } else if has("Linux") {
+        "Linux"
+    } else {
+        ""
+    };
+    match (browser, os) {
+        ("", "") => "?".to_owned(),
+        (b, "") => b.to_owned(),
+        ("", o) => o.to_owned(),
+        (b, o) => format!("{b} · {o}"),
+    }
+}
+
 pub fn time(t: i64) -> String {
     let s = when(t);
     let (date, hm) = s.split_once(' ').unwrap_or((&s, ""));
@@ -404,6 +445,25 @@ pub struct Text {
     pub ev_blocked: &'static str,
     pub ev_failed: &'static str,
     pub ev_out: &'static str,
+    /// A session used from another address or browser.
+    pub ev_moved: &'static str,
+    /// The profile's sessions: the frame, a row's "signed in" and "active", the
+    /// browser's own, end one, end the others, done; the admin's "end all".
+    pub sessions: &'static str,
+    pub sess_since: &'static str,
+    pub sess_used: &'static str,
+    pub this_device: &'static str,
+    pub end_session: &'static str,
+    pub end_others: &'static str,
+    pub sessions_note: &'static str,
+    pub sessions_ended: &'static str,
+    pub end_all: &'static str,
+    /// A user went past a limit; the admin card's frame of files taken (24 h): its
+    /// title, the summary (`{n}` files, `{gb}`), none.
+    pub ev_limit: &'static str,
+    pub files_day: &'static str,
+    pub files_summary: &'static str,
+    pub files_none: &'static str,
     pub time: &'static str,
     pub event: &'static str,
     pub ip: &'static str,
@@ -552,6 +612,20 @@ pub const TEXTS: [Text; 3] = [
         ev_blocked: "refused: blocked",
         ev_failed: "sign-in failed",
         ev_out: "signed out",
+        ev_moved: "session moved: another IP or browser",
+        sessions: "Sessions",
+        sess_since: "signed in",
+        sess_used: "active",
+        this_device: "this browser",
+        end_session: "end",
+        end_others: "sign out everywhere else",
+        sessions_note: "Where you are signed in. A session unused for a week ends by itself. One you do not know: end it (and the others).",
+        sessions_ended: "Sessions ended.",
+        end_all: "end all sessions",
+        ev_limit: "limit reached",
+        files_day: "Closed files, 24 h",
+        files_summary: "{n} files, {gb} GB",
+        files_none: "none",
         time: "time",
         event: "event",
         ip: "IP",
@@ -706,6 +780,20 @@ pub const TEXTS: [Text; 3] = [
         ev_blocked: "відмова: заблокований",
         ev_failed: "вхід не вдався",
         ev_out: "вийшов",
+        ev_moved: "сесія змінила IP або браузер",
+        sessions: "Сесії",
+        sess_since: "вхід",
+        sess_used: "активність",
+        this_device: "цей браузер",
+        end_session: "завершити",
+        end_others: "вийти на всіх інших пристроях",
+        sessions_note: "Де ви ввійшли. Сесія, якою не користувалися тиждень, завершується сама. Незнайому завершіть (і решту).",
+        sessions_ended: "Сесії завершено.",
+        end_all: "завершити всі сесії",
+        ev_limit: "досягнуто ліміту",
+        files_day: "Закриті файли, 24 год",
+        files_summary: "файлів: {n}, {gb} ГБ",
+        files_none: "немає",
         time: "час",
         event: "подія",
         ip: "IP",
@@ -866,6 +954,20 @@ pub const TEXTS: [Text; 3] = [
         ev_blocked: "отказ: заблокирован",
         ev_failed: "вход не удался",
         ev_out: "вышел",
+        ev_moved: "сессия сменила IP или браузер",
+        sessions: "Сессии",
+        sess_since: "вход",
+        sess_used: "активность",
+        this_device: "этот браузер",
+        end_session: "завершить",
+        end_others: "выйти на всех других устройствах",
+        sessions_note: "Где вы вошли. Сессия, которой не пользовались неделю, завершается сама. Незнакомую завершите (и остальные).",
+        sessions_ended: "Сессии завершены.",
+        end_all: "завершить все сессии",
+        ev_limit: "достигнут лимит",
+        files_day: "Закрытые файлы, 24 ч",
+        files_summary: "файлов: {n}, {gb} ГБ",
+        files_none: "нет",
         time: "время",
         event: "событие",
         ip: "IP",
@@ -1081,6 +1183,31 @@ pub fn button(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn devices() {
+        for (agent, want) in [
+            (
+                "Mozilla/5.0 (Linux; Android 14; Pixel 8) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0 Mobile Safari/537.36",
+                "Chrome · Android",
+            ),
+            (
+                "Mozilla/5.0 (iPhone; CPU iPhone OS 18_1 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/18.1 Mobile/15E148 Safari/604.1",
+                "Safari · iOS",
+            ),
+            (
+                "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0 Safari/537.36 Edg/131.0",
+                "Edge · Windows",
+            ),
+            (
+                "Mozilla/5.0 (Macintosh; Intel Mac OS X 14.7; rv:133.0) Gecko/20100101 Firefox/133.0",
+                "Firefox · macOS",
+            ),
+            ("curl/8.5", "?"),
+        ] {
+            assert_eq!(device(agent), want);
+        }
+    }
 
     #[test]
     fn languages() {

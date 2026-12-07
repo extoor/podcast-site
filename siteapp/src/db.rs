@@ -89,7 +89,32 @@ CREATE TABLE challenges (
     expires     INTEGER NOT NULL
 );
 ",
+    "
+-- where a session is used from (the last request), and when: the profile lists them, a
+-- session unused for SESSION_IDLE ends
+ALTER TABLE sessions ADD COLUMN ip TEXT NOT NULL DEFAULT '';
+ALTER TABLE sessions ADD COLUMN agent TEXT NOT NULL DEFAULT '';
+ALTER TABLE sessions ADD COLUMN last_seen INTEGER NOT NULL DEFAULT 0;
+UPDATE sessions SET last_seen = created;
+",
+    "
+-- the added libraries' files a user took, by the hour: from where, how much
+CREATE TABLE file_log (
+    user_id     INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    hour        INTEGER NOT NULL,
+    path        TEXT NOT NULL,
+    ip          TEXT NOT NULL DEFAULT '',
+    agent       TEXT NOT NULL DEFAULT '',
+    bytes       INTEGER NOT NULL DEFAULT 0,
+    requests    INTEGER NOT NULL DEFAULT 0,
+    PRIMARY KEY (user_id, hour, path)
+);
+CREATE INDEX file_log_hour ON file_log(hour);
+",
 ];
+
+/// A session not used this long ends (besides its own lifetime, `expires`).
+pub const SESSION_IDLE: i64 = 7 * 24 * 3600;
 
 /// Sign-ins under way at most (each lives ten minutes).
 const MAX_LOGINS: i64 = 10_000;
@@ -113,6 +138,10 @@ pub enum Event {
     Failed,
     /// Signed out.
     Out,
+    /// A session used from another address or browser than before (stolen?).
+    Moved,
+    /// A user went past a limit of the added libraries (files an hour, bytes a day).
+    Limit,
 }
 
 impl Event {
@@ -122,6 +151,8 @@ impl Event {
             Event::Blocked => "blocked",
             Event::Failed => "failed",
             Event::Out => "out",
+            Event::Moved => "moved",
+            Event::Limit => "limit",
         }
     }
 
@@ -130,6 +161,8 @@ impl Event {
             "in" => Event::In,
             "blocked" => Event::Blocked,
             "out" => Event::Out,
+            "moved" => Event::Moved,
+            "limit" => Event::Limit,
             _ => Event::Failed,
         }
     }
@@ -204,6 +237,34 @@ pub enum NickError {
 pub struct Session {
     pub user: User,
     pub csrf: String,
+    /// Where it was used from last (`Client`), and when.
+    pub ip: String,
+    pub agent: String,
+    pub last_seen: i64,
+}
+
+/// A user's file of the added libraries within an hour.
+#[derive(Debug, Clone, PartialEq)]
+pub struct FileUse {
+    /// Unix hours.
+    pub hour: i64,
+    pub path: String,
+    pub ip: String,
+    pub agent: String,
+    pub bytes: i64,
+}
+
+/// A session as the profile lists it.
+#[derive(Debug, Clone, PartialEq)]
+pub struct SessionInfo {
+    /// Its row: names it in forms (never the token's hash).
+    pub id: i64,
+    pub created: i64,
+    pub last_seen: i64,
+    pub ip: String,
+    pub agent: String,
+    /// The session of the browser asking.
+    pub current: bool,
 }
 
 /// A passkey of a user.
@@ -343,6 +404,7 @@ impl Db {
         })
     }
 
+    #[allow(clippy::too_many_arguments)]
     pub fn add_session(
         &self,
         token_hash: &str,
@@ -350,33 +412,96 @@ impl Db {
         csrf: &str,
         now: i64,
         expires: i64,
+        ip: &str,
+        agent: &str,
     ) -> Result<()> {
         self.with(|c| {
             c.execute(
-                "INSERT INTO sessions (token_hash, user_id, csrf, created, expires)
-                 VALUES (?1, ?2, ?3, ?4, ?5)",
-                params![token_hash, user_id, csrf, now, expires],
+                "INSERT INTO sessions (token_hash, user_id, csrf, created, expires, ip, agent, last_seen)
+                 VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?4)",
+                params![token_hash, user_id, csrf, now, expires, ip, agent],
             )
         })?;
         Ok(())
     }
 
-    /// The session of a token hash, if it is live and its user not blocked.
+    /// The session of a token hash, if it is live (not past its lifetime, used within
+    /// `SESSION_IDLE`) and its user not blocked.
     pub fn session(&self, token_hash: &str, now: i64) -> Result<Option<Session>> {
         self.with(|c| {
             c.query_row(
-                "SELECT u.id, u.email, u.name, u.created, u.last_login, u.blocked, u.nick, s.csrf
+                "SELECT u.id, u.email, u.name, u.created, u.last_login, u.blocked, u.nick, s.csrf,
+                        s.ip, s.agent, s.last_seen
                  FROM sessions s JOIN users u ON u.id = s.user_id
-                 WHERE s.token_hash = ?1 AND s.expires > ?2 AND u.blocked = 0",
-                params![token_hash, now],
+                 WHERE s.token_hash = ?1 AND s.expires > ?2 AND s.last_seen > ?2 - ?3
+                       AND u.blocked = 0",
+                params![token_hash, now, SESSION_IDLE],
                 |r| {
                     Ok(Session {
                         user: user_row(r)?,
                         csrf: r.get(7)?,
+                        ip: r.get(8)?,
+                        agent: r.get(9)?,
+                        last_seen: r.get(10)?,
                     })
                 },
             )
             .optional()
+        })
+    }
+
+    /// A session used now, from this address and browser.
+    pub fn touch_session(&self, token_hash: &str, now: i64, ip: &str, agent: &str) -> Result<()> {
+        self.with(|c| {
+            c.execute(
+                "UPDATE sessions SET last_seen = ?2, ip = ?3, agent = ?4 WHERE token_hash = ?1",
+                params![token_hash, now, ip, agent],
+            )
+        })?;
+        Ok(())
+    }
+
+    /// A user's live sessions, the most recently used first; `current`: the asking
+    /// browser's (its token's hash).
+    pub fn user_sessions(&self, user_id: i64, now: i64, current: &str) -> Result<Vec<SessionInfo>> {
+        self.with(|c| {
+            let mut q = c.prepare(
+                "SELECT rowid, created, last_seen, ip, agent, token_hash = ?4 FROM sessions
+                 WHERE user_id = ?1 AND expires > ?2 AND last_seen > ?2 - ?3
+                 ORDER BY last_seen DESC",
+            )?;
+            q.query_map(params![user_id, now, SESSION_IDLE, current], |r| {
+                Ok(SessionInfo {
+                    id: r.get(0)?,
+                    created: r.get(1)?,
+                    last_seen: r.get(2)?,
+                    ip: r.get(3)?,
+                    agent: r.get(4)?,
+                    current: r.get(5)?,
+                })
+            })?
+            .collect()
+        })
+    }
+
+    /// Ends a session of a user, by its row (another user's: nothing).
+    pub fn end_user_session(&self, user_id: i64, id: i64) -> Result<()> {
+        self.with(|c| {
+            c.execute(
+                "DELETE FROM sessions WHERE user_id = ?1 AND rowid = ?2",
+                params![user_id, id],
+            )
+        })?;
+        Ok(())
+    }
+
+    /// Ends a user's sessions but the one of `keep` (a token's hash; empty: all of them).
+    pub fn end_sessions(&self, user_id: i64, keep: &str) -> Result<usize> {
+        self.with(|c| {
+            c.execute(
+                "DELETE FROM sessions WHERE user_id = ?1 AND token_hash <> ?2",
+                params![user_id, keep],
+            )
         })
     }
 
@@ -652,9 +777,70 @@ impl Db {
         })
     }
 
+    /// A request for a file of the added libraries: counted in its hour's row.
+    pub fn file_used(
+        &self,
+        user_id: i64,
+        now: i64,
+        path: &str,
+        ip: &str,
+        agent: &str,
+        bytes: u64,
+    ) -> Result<()> {
+        self.with(|c| {
+            c.execute(
+                "INSERT INTO file_log (user_id, hour, path, ip, agent, bytes, requests)
+                 VALUES (?1, ?2, ?3, ?4, ?5, ?6, 1)
+                 ON CONFLICT (user_id, hour, path) DO UPDATE SET
+                   bytes = bytes + excluded.bytes, requests = requests + 1,
+                   ip = excluded.ip, agent = excluded.agent",
+                params![user_id, now / 3600, path, ip, agent, bytes as i64],
+            )
+        })?;
+        Ok(())
+    }
+
+    /// A user's files since `since`: how many different ones, how many bytes, and the
+    /// latest rows (newest first, at most `limit`).
+    pub fn file_usage(
+        &self,
+        user_id: i64,
+        since: i64,
+        limit: i64,
+    ) -> Result<(i64, i64, Vec<FileUse>)> {
+        self.with(|c| {
+            let (n, bytes) = c.query_row(
+                "SELECT count(DISTINCT path), coalesce(sum(bytes), 0) FROM file_log
+                 WHERE user_id = ?1 AND hour >= ?2",
+                params![user_id, since / 3600],
+                |r| Ok((r.get(0)?, r.get(1)?)),
+            )?;
+            let mut q = c.prepare(
+                "SELECT hour, path, ip, agent, bytes FROM file_log WHERE user_id = ?1
+                 ORDER BY hour DESC, rowid DESC LIMIT ?2",
+            )?;
+            let rows = q
+                .query_map(params![user_id, limit], |r| {
+                    Ok(FileUse {
+                        hour: r.get(0)?,
+                        path: r.get(1)?,
+                        ip: r.get(2)?,
+                        agent: r.get(3)?,
+                        bytes: r.get(4)?,
+                    })
+                })?
+                .collect::<rusqlite::Result<_>>()?;
+            Ok((n, bytes, rows))
+        })
+    }
+
     /// Drops expired sessions and sign-ins, and log entries past `LOG_DAYS`.
     pub fn sweep(&self, now: i64) -> Result<()> {
         self.with(|c| {
+            c.execute(
+                "DELETE FROM file_log WHERE hour < ?1",
+                params![(now - LOG_DAYS * 86_400) / 3600],
+            )?;
             c.execute("DELETE FROM sessions WHERE expires <= ?1", params![now])?;
             c.execute("DELETE FROM logins WHERE expires <= ?1", params![now])?;
             c.execute("DELETE FROM challenges WHERE expires <= ?1", params![now])?;
@@ -705,7 +891,7 @@ mod tests {
             ("b@example.org", 10, 20)
         );
 
-        db.add_session("h", u.id, "c", 20, 100).unwrap();
+        db.add_session("h", u.id, "c", 20, 100, "", "").unwrap();
         assert_eq!(db.session("h", 50).unwrap().unwrap().user.id, u.id);
         assert!(db.session("h", 100).unwrap().is_none(), "expired");
         db.set_blocked(u.id, true).unwrap();
@@ -716,9 +902,39 @@ mod tests {
         assert!(db.sign_in("sub", "b@example.org", "B", 30).unwrap().blocked);
         db.set_blocked(u.id, false).unwrap();
         assert!(!db.sign_in("sub", "b@example.org", "B", 30).unwrap().blocked);
-        db.add_session("h2", u.id, "c", 30, 100).unwrap();
+        db.add_session("h2", u.id, "c", 30, 100, "", "").unwrap();
         db.end_session("h2").unwrap();
         assert!(db.session("h2", 50).unwrap().is_none());
+
+        // a session unused for SESSION_IDLE ends; one in use goes on
+        let far = 10 * SESSION_IDLE;
+        db.add_session("i1", u.id, "c", 0, far, "192.0.2.1", "A")
+            .unwrap();
+        db.add_session("i2", u.id, "c", 0, far, "192.0.2.2", "B")
+            .unwrap();
+        db.touch_session("i2", SESSION_IDLE - 10, "192.0.2.3", "B")
+            .unwrap();
+        assert!(
+            db.session("i1", SESSION_IDLE + 5).unwrap().is_none(),
+            "idle"
+        );
+        let s = db.session("i2", SESSION_IDLE + 5).unwrap().unwrap();
+        assert_eq!(
+            (s.ip.as_str(), s.last_seen),
+            ("192.0.2.3", SESSION_IDLE - 10)
+        );
+        let list = db.user_sessions(u.id, SESSION_IDLE + 5, "i2").unwrap();
+        assert_eq!(list.len(), 1);
+        assert!(list[0].current);
+        // another user's session is not ended by its row
+        let id = db.user_sessions(u.id, 1, "").unwrap()[0].id;
+        db.end_user_session(u.id + 1000, id).unwrap();
+        assert_eq!(db.user_sessions(u.id, 1, "").unwrap().len(), 2);
+        db.add_session("i3", u.id, "c", 0, far, "", "").unwrap();
+        assert_eq!(db.end_sessions(u.id, "i3").unwrap(), 2, "all but this one");
+        assert!(db.session("i3", 5).unwrap().is_some());
+        db.end_sessions(u.id, "").unwrap();
+        assert!(db.session("i3", 5).unwrap().is_none());
         assert_eq!(db.users().unwrap().len(), 1);
 
         let other = db.sign_in("sub2", "c@example.org", "", 30).unwrap();

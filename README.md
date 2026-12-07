@@ -174,6 +174,10 @@ GitHub Actions (`.github/workflows/`):
   trusted proxies (`TRUSTED_PROXIES`, in the chart `web.trustedProxies`, default
   `private_ranges`) and goes first in the access log line. The log is in the Combined Log
   Format (as Apache and nginx write it).
+- Requests are limited per visitor's address (the caddy-ratelimit plugin): 600 a minute
+  in all and 20 a minute to sign in (`RATE_LIMIT`, `RATE_LIMIT_SIGN_IN`; in the chart
+  `web.rateLimit`), past them 429. It stops one client hammering the site or guessing
+  sign-ins, not a flood of traffic: that is for the network in front.
 - Health checks have their own endpoints, reachable only from Kubernetes: Caddy answers
   `GET /health` on port 8081, which is in neither the Service nor the Ingress (200 once the
   site is built, 503 before); gopherd answers the `/health` selector (with the root menu)

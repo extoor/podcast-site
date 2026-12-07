@@ -11,7 +11,7 @@ Kubernetes ([deploy.ru.md](deploy.ru.md)); хост — только для ра
 
 - образ Rust (`mcr.microsoft.com/devcontainers/rust`) с целями musl и
   `wasm32-unknown-unknown`, `cargo-audit` и `cargo-deny`;
-- Caddy из официального репозитория с плагином лога (`caddy add-package`);
+- Caddy из официального репозитория с плагинами лога и ограничения запросов (`caddy add-package`);
 - Chromium, Node.js, GPG (коммиты подписываются через проброшенный агент), GitHub CLI;
 - свой Docker (docker-in-docker) для сборки образов через `docker buildx`.
 

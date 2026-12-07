@@ -186,7 +186,7 @@ fn sign_in(auth: &Auth, headers: &HeaderMap, a: &Assertion) -> anyhow::Result<Ou
         return Ok(Outcome::Blocked(user));
     }
     auth.db.passkey_used(key.id, user.id, count, auth::now())?;
-    let session = auth.open_session(user.id)?;
+    let session = auth.open_session(user.id, &Client::of(headers))?;
     Ok(Outcome::In(user, session, key.name))
 }
 

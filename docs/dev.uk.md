@@ -11,7 +11,7 @@ Kubernetes ([deploy.uk.md](deploy.uk.md)); хост — лише для розр
 
 - образ Rust (`mcr.microsoft.com/devcontainers/rust`) із цілями musl і
   `wasm32-unknown-unknown`, `cargo-audit` і `cargo-deny`;
-- Caddy з офіційного репозиторію з плагіном журналу (`caddy add-package`);
+- Caddy з офіційного репозиторію з плагінами журналу й обмеження запитів (`caddy add-package`);
 - Chromium, Node.js, GPG (коміти підписуються через проброшений агент), GitHub CLI;
 - власний Docker (docker-in-docker) для збирання образів через `docker buildx`.
 

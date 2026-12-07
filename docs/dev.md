@@ -11,7 +11,7 @@ Kubernetes ([deploy.md](deploy.md)); the host only develops.
 
 - the Rust image (`mcr.microsoft.com/devcontainers/rust`), with the musl targets and
   `wasm32-unknown-unknown`, `cargo-audit` and `cargo-deny`;
-- Caddy from its official repository, with the log plugin added (`caddy add-package`);
+- Caddy from its official repository, with the log and rate-limit plugins added (`caddy add-package`);
 - Chromium, Node.js, GPG (commits are signed through the forwarded agent), the GitHub CLI;
 - Docker of its own (docker-in-docker), for building the images with `docker buildx`.
 

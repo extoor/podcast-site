@@ -34,11 +34,16 @@ const APP_HELP: &str = "\
   --public-url <URL>    адрес сайта снаружи, https://<домен> (по умолчанию
                         $SITE_PUBLIC_URL): обратный адрес входа Google
   --db <ФАЙЛ>           база приложения, SQLite (по умолчанию <сборка>/siteapp.db)
+  --limit-files <N>     файлов добавленных медиатек на пользователя в час
+                        (по умолчанию 60; 0 — без лимита; администраторы — без лимита)
+  --limit-gb <N>        гигабайт добавленных медиатек на пользователя в сутки
+                        (по умолчанию 100; 0 — без лимита)
 
 Вход через Google включается, когда заданы --public-url, $GOOGLE_CLIENT_ID и
 $GOOGLE_CLIENT_SECRET; $SITE_ADMINS — e-mail администраторов через запятую.";
 
 struct App {
+    limits: siteapp::usage::Limits,
     listen: SocketAddr,
     health: SocketAddr,
     rescan: Option<Duration>,
@@ -61,6 +66,8 @@ fn parse() -> Result<Option<(Settings, App)>> {
         .ok()
         .filter(|v| !v.is_empty());
     let mut db = None;
+    let mut limit_files = "60".to_owned();
+    let mut limit_gb = "100".to_owned();
     let settings = Settings::parse(std::env::args().skip(1), &usage, &mut |arg, value| {
         match arg {
             "--listen" => listen = value()?,
@@ -68,6 +75,8 @@ fn parse() -> Result<Option<(Settings, App)>> {
             "--rescan" => rescan = value()?,
             "--public-url" => public_url = Some(value()?),
             "--db" => db = Some(PathBuf::from(value()?)),
+            "--limit-files" => limit_files = value()?,
+            "--limit-gb" => limit_gb = value()?,
             _ => return Ok(false),
         }
         Ok(true)
@@ -84,7 +93,19 @@ fn parse() -> Result<Option<(Settings, App)>> {
         .ok()
         .filter(|h: &f64| h.is_finite() && *h >= 0.0 && *h <= 24.0 * 365.0)
         .with_context(|| format!("некорректный --rescan: {rescan:?}"))?;
+    let limits = siteapp::usage::Limits {
+        files_per_hour: limit_files
+            .parse()
+            .with_context(|| format!("некорректный --limit-files: {limit_files:?}"))?,
+        bytes_per_day: limit_gb
+            .parse::<u64>()
+            .ok()
+            .filter(|g| *g < 1 << 30)
+            .with_context(|| format!("некорректный --limit-gb: {limit_gb:?}"))?
+            << 30,
+    };
     let app = App {
+        limits,
         listen: addr("--listen", &listen)?,
         health: addr("--health", &health)?,
         rescan: (hours > 0.0).then(|| Duration::from_secs_f64(hours * 3600.0)),
@@ -108,6 +129,8 @@ async fn main() -> Result<()> {
     let shared = Arc::new(AppState {
         pages: Default::default(),
         build: settings.build.clone(),
+        limits: app.limits,
+        usage: Default::default(),
         auth,
         rescan: rebuild.clone(),
         resplit: Arc::new(Notify::new()),
@@ -138,7 +161,7 @@ async fn main() -> Result<()> {
     ));
     tokio::spawn(on_hangup(rebuild));
     if let Some(auth) = shared.auth.clone() {
-        tokio::spawn(sweep(auth));
+        tokio::spawn(sweep(auth, shared.clone()));
     }
 
     let site = routes::router(shared.clone());
@@ -259,8 +282,28 @@ fn publish(
             .iter()
             .map(|s| s.id.clone())
             .collect(),
+        files: Arc::new(library_files(&built.catalog)),
     });
     Ok(pages)
+}
+
+/// The added libraries' files (`lib/…`) and the sections each one is in.
+fn library_files(
+    catalog: &podscan::catalog::Catalog,
+) -> std::collections::HashMap<String, (Vec<String>, u64)> {
+    let mut files: std::collections::HashMap<String, (Vec<String>, u64)> = Default::default();
+    for s in &catalog.sections {
+        for e in s.folders.iter().flat_map(|f| &f.episodes) {
+            if e.path.starts_with("lib/") {
+                let (ids, size) = files.entry(e.path.clone()).or_default();
+                *size = e.size;
+                if !ids.contains(&s.id) {
+                    ids.push(s.id.clone());
+                }
+            }
+        }
+    }
+    files
 }
 
 /// What the admin pages show of a scan: the folders and their files by kind.
@@ -381,10 +424,11 @@ async fn builder(
     }
 }
 
-/// Drops expired sessions and sign-ins, hourly.
-async fn sweep(auth: Arc<Auth>) {
+/// Drops expired sessions and sign-ins, hourly; forgets idle users' counts.
+async fn sweep(auth: Arc<Auth>, app: Arc<AppState>) {
     loop {
         tokio::time::sleep(Duration::from_secs(3600)).await;
+        app.usage.sweep(siteapp::auth::now());
         let a = auth.clone();
         if let Ok(Err(e)) =
             tokio::task::spawn_blocking(move || a.db.sweep(siteapp::auth::now())).await

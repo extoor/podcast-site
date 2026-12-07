@@ -13,6 +13,7 @@ pub mod private;
 pub mod routes;
 pub mod sections;
 pub mod ui;
+pub mod usage;
 pub mod webauthn;
 
 use std::sync::RwLock;
@@ -30,6 +31,9 @@ pub struct Published {
     pub player_js: Option<String>,
     /// The sections that have pages (ids, the switcher's order).
     pub sections: Vec<String>,
+    /// The files of the added libraries (`lib/<id>/…`, as the catalog has them): the
+    /// sections each one is in (who may have it) and its size.
+    pub files: std::sync::Arc<std::collections::HashMap<String, (Vec<String>, u64)>>,
 }
 
 /// What the server shares: the last build (none before the first one).

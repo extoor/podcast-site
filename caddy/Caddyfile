@@ -16,6 +16,9 @@
 	# No admin API: the config is static, nothing should be able to change it at runtime.
 	admin off
 
+	# the rate limits (caddy-ratelimit) before anything else answers
+	order rate_limit before basic_auth
+
 	# Caddy's own messages (start, config, errors) as plain text lines, not JSON, and
 	# without colour codes (they'd show up as garbage in kubectl logs); the access log has
 	# its own format below.
@@ -194,8 +197,69 @@
 	error 404
 }
 
+# The added libraries' files (/lib/<id>/...): no route to them but this one. Every
+# request (Range included) is asked of the application: a file the visitor may have gets
+# X-Accel-Redirect to /<id>/<path> under LIBRARIES_DIR (each library mounted there under
+# its id) and its type (X-Content-Type: never sniffed), sent from here with Range; else
+# the error page of its answer (401: signed out, 404: not theirs or not there).
+(library_app) {
+	reverse_proxy {$APP_UPSTREAM:127.0.0.1:8082} {
+		header_up X-Real-IP {client_ip}
+		@accel header X-Accel-Redirect *
+		handle_response @accel {
+			root * {$LIBRARIES_DIR:/libraries}
+			rewrite * {rp.header.X-Accel-Redirect}
+			header Content-Type {rp.header.X-Content-Type}
+			# whose it is depends on the cookie: checked again on every use
+			header Cache-Control "private, no-cache"
+			file_server {
+				hide .*
+			}
+		}
+		@not_found status 404
+		handle_response @not_found {
+			error 404
+		}
+		@error_page header X-Error-Page 1
+		handle_response @error_page {
+			error "{rp.status_text}" {rp.status_code}
+		}
+	}
+}
+
+# Static pages: no added libraries.
+(library_static) {
+	error 404
+}
+
+# Requests a visitor (client_ip: their own address behind a trusted proxy) may make: a
+# client hammering the site, trying sign-ins or fetching everything gets 429 (the error
+# page) until the window moves on. Not a defence against a flood of traffic (that is
+# the edge's, before the cluster). The caddy-ratelimit plugin (docker/Dockerfile).
+(rate_limits) {
+	rate_limit {
+		# sign-in: few a minute
+		zone sign_in {
+			match {
+				path /auth/google /auth/google/* /auth/passkey/*
+			}
+			key {client_ip}
+			events {$RATE_LIMIT_SIGN_IN:20}
+			window 1m
+		}
+		# anything: a page with the player is about ten requests, the player a request
+		# every few seconds
+		zone visitor {
+			key {client_ip}
+			events {$RATE_LIMIT:600}
+			window 1m
+		}
+	}
+}
+
 {$SITE_ADDRESS::8080} {
 	import access_log
+	import rate_limits
 
 	import csp_matchers
 	import security_headers
@@ -210,6 +274,10 @@
 	}
 	handle_path /ay/* {
 		import audio_library {$AY_DIR:/media/ay}
+	}
+	# The added libraries (siteapp --library): through the application only.
+	handle /lib/* {
+		import library_{$PAGES:static}
 	}
 
 	# SoundFonts for the player's MIDI (sitegen --soundfont): their own volume, filled by

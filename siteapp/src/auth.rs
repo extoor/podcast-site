@@ -26,7 +26,7 @@ const ISSUERS: [&str; 2] = ["https://accounts.google.com", "accounts.google.com"
 
 /// How long a sign-in may take at Google.
 const LOGIN_TTL: i64 = 600;
-/// How long a session lasts.
+/// How long a session lasts at most (one unused for `db::SESSION_IDLE` ends sooner).
 pub const SESSION_TTL: i64 = 30 * 24 * 3600;
 
 /// The OAuth client made in Google Cloud.
@@ -68,7 +68,8 @@ impl Client {
                 .parse::<std::net::IpAddr>()
                 .map(|ip| ip.to_string())
                 .unwrap_or_default(),
-            agent: text("user-agent").to_owned(),
+            // kept in the database: a bounded length
+            agent: text("user-agent").chars().take(300).collect(),
         }
     }
 }
@@ -245,7 +246,9 @@ impl Auth {
         if user.blocked {
             return Err((Some(user), anyhow::Error::new(Blocked)));
         }
-        let session = self.open_session(user.id).map_err(fail)?;
+        let session = self
+            .open_session(user.id, &Client::of(headers))
+            .map_err(fail)?;
         Ok((
             [session, self.cookie("login", "", 0)],
             login.return_to,
@@ -253,13 +256,20 @@ impl Auth {
         ))
     }
 
-    /// A new session of a user: its cookie.
-    pub fn open_session(&self, user_id: i64) -> Result<HeaderValue> {
+    /// A new session of a user, from `client`: its cookie.
+    pub fn open_session(&self, user_id: i64, client: &Client) -> Result<HeaderValue> {
         let token = random(32)?;
         let csrf = random(32)?;
         let t = now();
-        self.db
-            .add_session(&sha256_hex(&token), user_id, &csrf, t, t + SESSION_TTL)?;
+        self.db.add_session(
+            &sha256_hex(&token),
+            user_id,
+            &csrf,
+            t,
+            t + SESSION_TTL,
+            &client.ip,
+            &client.agent,
+        )?;
         Ok(self.cookie("session", &token, SESSION_TTL))
     }
 
@@ -355,7 +365,36 @@ impl Auth {
     pub fn session(&self, headers: &HeaderMap) -> Option<(Session, String)> {
         let token = cookie(headers, &self.cookie_name("session"))?;
         let hash = sha256_hex(&token);
-        let s = self.db.session(&hash, now()).ok().flatten()?;
+        let t = now();
+        let s = self.db.session(&hash, t).ok().flatten()?;
+        // where and when it is used: kept (a write a minute at most, or on a change), and a
+        // change of address or browser goes into the sign-in log
+        let client = Client::of(headers);
+        let moved = !client.ip.is_empty()
+            && ((!s.ip.is_empty() && s.ip != client.ip)
+                || (!s.agent.is_empty() && s.agent != client.agent));
+        if moved || (!client.ip.is_empty() && t - s.last_seen >= 60) {
+            if moved {
+                let detail = format!(
+                    "{} → {}{}",
+                    s.ip,
+                    client.ip,
+                    if s.agent != client.agent {
+                        format!(
+                            "; {} → {}",
+                            crate::ui::device(&s.agent),
+                            crate::ui::device(&client.agent)
+                        )
+                    } else {
+                        String::new()
+                    }
+                );
+                self.log(Event::Moved, Some(&s.user), &detail, &client);
+            }
+            if let Err(e) = self.db.touch_session(&hash, t, &client.ip, &client.agent) {
+                eprintln!("сессия: {e:#}");
+            }
+        }
         Some((s, hash))
     }
 
@@ -531,6 +570,9 @@ mod tests {
         let s = Session {
             user: u,
             csrf: "c".into(),
+            ip: String::new(),
+            agent: String::new(),
+            last_seen: 1,
         };
         let mut h = HeaderMap::new();
         assert!(!a.form_ok(&h, &s, "c"), "no origin");

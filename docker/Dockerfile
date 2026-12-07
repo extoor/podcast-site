@@ -24,17 +24,19 @@
 # time; CI builds with --pull and rebuilds weekly, so the web image always carries the
 # current Caddy.
 
-# --- caddy: Caddy with the transform-encoder log plugin --------------------------------
+# --- caddy: Caddy with the transform-encoder log plugin and rate limits ----------------
 # The access log is in the Combined Log Format, which only this plugin (from the Caddy
-# project) can write. xcaddy builds the builder image's Caddy version; Go cross-compiles,
-# so this stage runs on the build machine. The plugin has no releases: pinned to a commit.
+# project) can write; caddy-ratelimit limits requests per visitor (caddy/Caddyfile).
+# xcaddy builds the builder image's Caddy version; Go cross-compiles, so this stage runs
+# on the build machine. The plugins have no fitting releases: pinned to commits.
 FROM --platform=$BUILDPLATFORM docker.io/library/caddy:2-builder-alpine AS caddy
 ARG TARGETOS TARGETARCH
 ARG TRANSFORM_ENCODER=github.com/caddyserver/transform-encoder@ba4124974830222da7f12a091cf11ddf4d49363f
+ARG RATELIMIT=github.com/mholt/caddy-ratelimit@5625512f24f6f59d6f64fb3aafe5eecff0b286db
 # XCADDY_SETCAP=0: the builder image would give the binary cap_net_bind_service, and a
 # binary with file capabilities can't start once every capability is dropped
 RUN GOOS=$TARGETOS GOARCH=$TARGETARCH CGO_ENABLED=0 XCADDY_SETCAP=0 \
-    xcaddy build --output /out/caddy --with "$TRANSFORM_ENCODER"
+    xcaddy build --output /out/caddy --with "$TRANSFORM_ENCODER" --with "$RATELIMIT"
 
 # --- build -----------------------------------------------------------------------------
 FROM --platform=$BUILDPLATFORM docker.io/library/rust:1.100.1-slim-bookworm AS build

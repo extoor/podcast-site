@@ -34,6 +34,10 @@ spec:
               value: {{ join " " .Values.web.trustedProxies | quote }}
             - name: LOG_PROBES
               value: {{ .Values.web.logProbes | toString | quote }}
+            - name: RATE_LIMIT
+              value: {{ .Values.web.rateLimit.perMinute | int | toString | quote }}
+            - name: RATE_LIMIT_SIGN_IN
+              value: {{ .Values.web.rateLimit.signInPerMinute | int | toString | quote }}
             {{- if .Values.app.enabled }}
             # sign-in and the admin pages from the site application
             - name: PAGES

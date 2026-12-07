@@ -19,6 +19,9 @@ pub struct App {
     pub pages: State,
     /// The build folder: the closed sections' files are under its `private/`.
     pub build: std::path::PathBuf,
+    /// How much of the added libraries a user may take, and what they took lately.
+    pub limits: crate::usage::Limits,
+    pub usage: crate::usage::Usage,
     /// Sign-in, if configured (the OAuth client and the public origin are known).
     pub auth: Option<Arc<Auth>>,
     /// Asks the builder to scan the libraries again (the admin pages' button).
@@ -73,7 +76,10 @@ pub fn router(app: Arc<App>) -> Router {
             .route("/admin/sections/delete", post(crate::sections::delete))
             .route("/admin/rescan", post(crate::sections::rescan))
             .route("/account", get(account))
-            .route("/account/nick", post(account_nick));
+            .route("/account/nick", post(account_nick))
+            .route("/account/sessions/end", post(end_session))
+            .route("/account/sessions/others", post(end_others))
+            .route("/admin/users/sessions", post(admin_end_sessions));
     }
     r.fallback(crate::private::handout).with_state(app)
 }
@@ -357,6 +363,7 @@ fn notice(t: &Text, m: Option<&str>) -> String {
         Some("saved") => format!(r#"<p class="ok">{}</p>"#, esc(t.saved)),
         Some("taken") => format!(r#"<p class="bad">{}</p>"#, esc(t.nick_taken)),
         Some("invalid") => format!(r#"<p class="bad">{}</p>"#, esc(t.nick_invalid)),
+        Some("ended") => format!(r#"<p class="ok">{}</p>"#, esc(t.sessions_ended)),
         _ => String::new(),
     }
 }
@@ -422,6 +429,8 @@ fn event_mark(e: Event) -> &'static str {
         Event::Blocked => r#"<span class="mark bad">✗</span>"#,
         Event::Failed => r#"<span class="mark gold">!</span>"#,
         Event::Out => r#"<span class="mark">◄</span>"#,
+        Event::Moved => r#"<span class="mark gold">⇄</span>"#,
+        Event::Limit => r#"<span class="mark bad">⧗</span>"#,
     }
 }
 
@@ -431,6 +440,8 @@ fn event_name(t: &Text, e: Event) -> &'static str {
         Event::Blocked => t.ev_blocked,
         Event::Failed => t.ev_failed,
         Event::Out => t.ev_out,
+        Event::Moved => t.ev_moved,
+        Event::Limit => t.ev_limit,
     }
 }
 
@@ -550,6 +561,21 @@ async fn admin(
                     "b",
                 )
             };
+            let action = if u.id == s.user.id {
+                action
+            } else {
+                format!(
+                    "{action}{}",
+                    ui::button(
+                        "/admin/users/sessions",
+                        &s.csrf,
+                        &[("id", &id)],
+                        t.end_all,
+                        "danger",
+                        ""
+                    )
+                )
+            };
             let nick = format!(
                 "{}{}",
                 ui::nick_form("/admin/users/nick", &s.csrf, &[("id", &id)], t, &u.nick),
@@ -618,6 +644,13 @@ async fn admin(
     let mut side = ui::frame("", &esc(t.details), &details);
     if !recent.is_empty() {
         side.push_str(&ui::frame("", &esc(t.recent), &recent));
+    }
+    if let Some(u) = users.get(at) {
+        side.push_str(&ui::frame(
+            "",
+            &esc(t.files_day),
+            &files_taken(&auth, t, u.id),
+        ));
     }
     side.push_str(&ui::frame("", &esc(t.legend), &notes));
     AdminPage {
@@ -819,6 +852,201 @@ async fn block(
     see_other(&format!("/admin?u={}", f.id), &[])
 }
 
+/// The admin card's closed files of a user: the last day's count and bytes, the latest
+/// ones (hour, file, how much, from where).
+fn files_taken(auth: &Auth, t: &Text, user: i64) -> String {
+    let (n, bytes, rows) = auth
+        .db
+        .file_usage(user, auth::now() - 86_400, 8)
+        .unwrap_or_default();
+    let gb = format!("{:.1}", bytes as f64 / f64::from(1u32 << 30));
+    let mut out = format!(
+        "<p>{}</p>",
+        esc(&t
+            .files_summary
+            .replace("{n}", &n.to_string())
+            .replace("{gb}", &gb))
+    );
+    if rows.is_empty() {
+        out.push_str(&format!(r#"<p class="dim">{}</p>"#, esc(t.files_none)));
+        return out;
+    }
+    out.push_str(r#"<div class="entries">"#);
+    for r in &rows {
+        // the album and the file: the end of the path
+        let name: Vec<&str> = r.path.rsplit('/').take(2).collect();
+        let name = name.into_iter().rev().collect::<Vec<_>>().join(" / ");
+        out.push_str(&format!(
+            r#"<span>{}</span><span>{} <span class="dim">{:.0} MB</span></span><span class="dim">{} · {}</span>"#,
+            ui::time(r.hour * 3600),
+            esc(&name),
+            r.bytes as f64 / 1e6,
+            esc(&r.ip),
+            esc(&ui::device(&r.agent)),
+        ));
+    }
+    out.push_str("</div>");
+    out
+}
+
+/// The profile's sessions: each one's browser, address, sign-in and last use; end one (not
+/// this browser's: that is «sign out»), end all the others.
+fn sessions_list(
+    auth: &Auth,
+    s: &Session,
+    headers: &HeaderMap,
+    t: &Text,
+    m: Option<&str>,
+) -> String {
+    let current = auth.session(headers).map(|(_, h)| h).unwrap_or_default();
+    let list = auth
+        .db
+        .user_sessions(s.user.id, auth::now(), &current)
+        .unwrap_or_default();
+    let mut rows = String::new();
+    if m == Some("ended") {
+        rows.push_str(&format!(r#"<p class="ok">{}</p>"#, esc(t.sessions_ended)));
+    }
+    for x in &list {
+        let end = if x.current {
+            format!(r#"<span class="gold">{}</span>"#, esc(t.this_device))
+        } else {
+            ui::button(
+                "/account/sessions/end",
+                &s.csrf,
+                &[("id", &x.id.to_string())],
+                t.end_session,
+                "link danger",
+                "",
+            )
+        };
+        rows.push_str(&format!(
+            r#"<div class="pk"><span class="pk-name">{}</span><span class="dim">{}</span><span class="dim">{} {}</span><span class="dim">{} {}</span>{end}</div>"#,
+            esc(&ui::device(&x.agent)),
+            esc(if x.ip.is_empty() { "?" } else { &x.ip }),
+            esc(t.sess_since),
+            ui::time(x.created),
+            esc(t.sess_used),
+            ui::time(x.last_seen),
+        ));
+    }
+    let others = if list.iter().any(|x| !x.current) {
+        format!(
+            r#"<div class="actions">{}</div>"#,
+            ui::button(
+                "/account/sessions/others",
+                &s.csrf,
+                &[],
+                t.end_others,
+                "danger",
+                ""
+            )
+        )
+    } else {
+        String::new()
+    };
+    format!(
+        r#"{rows}{others}<p class="note">{}</p>"#,
+        esc(t.sessions_note)
+    )
+}
+
+#[derive(Deserialize)]
+struct SessionForm {
+    csrf: String,
+    id: i64,
+}
+
+/// Ends one of the user's own sessions (another browser's).
+async fn end_session(
+    Shared(app): Shared<Arc<App>>,
+    headers: HeaderMap,
+    Form(f): Form<SessionForm>,
+) -> Response {
+    let (auth, s) = match user_session(&app, &headers, "/account") {
+        Ok(v) => v,
+        Err(r) => return r,
+    };
+    if !auth.form_ok(&headers, &s, &f.csrf) {
+        let (t, _) = ui::language(&headers, None);
+        return message(&app, t, StatusCode::FORBIDDEN, t.profile, t.stale_form);
+    }
+    if let Err(e) = auth.db.end_user_session(s.user.id, f.id) {
+        eprintln!("сессии: {e:#}");
+    }
+    see_other("/account?m=ended", &[])
+}
+
+/// Ends all the user's sessions but this browser's.
+async fn end_others(
+    Shared(app): Shared<Arc<App>>,
+    headers: HeaderMap,
+    Form(f): Form<CsrfForm>,
+) -> Response {
+    let (auth, s) = match user_session(&app, &headers, "/account") {
+        Ok(v) => v,
+        Err(r) => return r,
+    };
+    if !auth.form_ok(&headers, &s, &f.csrf) {
+        let (t, _) = ui::language(&headers, None);
+        return message(&app, t, StatusCode::FORBIDDEN, t.profile, t.stale_form);
+    }
+    let keep = auth.session(&headers).map(|(_, h)| h).unwrap_or_default();
+    match auth.db.end_sessions(s.user.id, &keep) {
+        Ok(n) if n > 0 => auth.log(
+            Event::Out,
+            Some(&s.user),
+            &format!("другие сессии: {n}"),
+            &Client::of(&headers),
+        ),
+        Ok(_) => {}
+        Err(e) => eprintln!("сессии: {e:#}"),
+    }
+    see_other("/account?m=ended", &[])
+}
+
+#[derive(Deserialize)]
+struct UserForm {
+    csrf: String,
+    id: i64,
+}
+
+/// An administrator ends all sessions of a user (not their own: that is «sign out»).
+async fn admin_end_sessions(
+    Shared(app): Shared<Arc<App>>,
+    headers: HeaderMap,
+    Form(f): Form<UserForm>,
+) -> Response {
+    let (auth, s) = match admin_session(&app, &headers, "/admin") {
+        Ok(v) => v,
+        Err(r) => return r,
+    };
+    if !auth.form_ok(&headers, &s, &f.csrf) {
+        let (t, _) = ui::language(&headers, None);
+        return message(&app, t, StatusCode::FORBIDDEN, t.admin, t.stale_form);
+    }
+    if f.id != s.user.id {
+        match auth.db.end_sessions(f.id, "") {
+            Ok(n) if n > 0 => {
+                let user = auth
+                    .db
+                    .users()
+                    .ok()
+                    .and_then(|u| u.into_iter().find(|u| u.id == f.id));
+                auth.log(
+                    Event::Out,
+                    user.as_ref(),
+                    &format!("сессии завершил администратор: {n}"),
+                    &Client::of(&headers),
+                );
+            }
+            Ok(_) => {}
+            Err(e) => eprintln!("админка: {e:#}"),
+        }
+    }
+    see_other(&format!("/admin?u={}&m=ended", f.id), &[])
+}
+
 #[derive(Deserialize)]
 struct NickForm {
     csrf: String,
@@ -934,9 +1162,14 @@ async fn account(
         esc(t.pk.hint),
     );
     let body = format!(
-        "{}{}",
+        "{}{}{}",
         ui::frame("focus", &esc(t.profile), &inner),
-        ui::frame("", &esc(t.pk.title), &passkeys)
+        ui::frame("", &esc(t.pk.title), &passkeys),
+        ui::frame(
+            "",
+            &esc(t.sessions),
+            &sessions_list(&auth, &s, &headers, t, q.m.as_deref())
+        )
     );
     let admin = auth.is_admin(&u.email);
     let keys: &[ui::Key] = &[
