@@ -9,6 +9,7 @@
 pub mod auth;
 pub mod db;
 pub mod passkey;
+pub mod private;
 pub mod routes;
 pub mod sections;
 pub mod ui;
@@ -27,6 +28,8 @@ pub struct Published {
     /// The player's script (`player/textplayer.<hash>.js`): its message window shows the
     /// application's pages' errors.
     pub player_js: Option<String>,
+    /// The sections that have pages (ids, the switcher's order).
+    pub sections: Vec<String>,
 }
 
 /// What the server shares: the last build (none before the first one).

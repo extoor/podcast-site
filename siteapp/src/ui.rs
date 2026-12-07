@@ -475,6 +475,12 @@ pub struct SecText {
     /// `{chars}`: the characters the banner font has.
     pub banner_hint: &'static str,
     pub visible: &'static str,
+    /// Who sees the section: the field, then everyone, signed-in, the users ticked.
+    pub access: [&'static str; 4],
+    pub users: &'static str,
+    pub users_hint: &'static str,
+    /// In place of the users when there are none yet.
+    pub no_users: &'static str,
     pub source: &'static str,
     pub from_libraries: &'static str,
     pub local: &'static str,
@@ -506,7 +512,7 @@ pub struct SecText {
     pub deleted: &'static str,
     pub rescan_started: &'static str,
     /// Why a section was not saved, by `check_sections`' code.
-    pub errors: [(&'static str, &'static str); 13],
+    pub errors: [(&'static str, &'static str); 14],
 }
 
 pub const TEXTS: [Text; 3] = [
@@ -605,6 +611,15 @@ pub const TEXTS: [Text; 3] = [
             banner: "banner",
             banner_hint: "two lines of the pixel font: {chars}",
             visible: "show on the site",
+            access: [
+                "access",
+                "everyone",
+                "signed-in visitors",
+                "only the users ticked",
+            ],
+            users: "users",
+            users_hint: "with «only the users ticked»: who sees the section and its files (administrators see everything); everyone else gets «not found»",
+            no_users: "nobody has signed in yet",
             source: "source",
             from_libraries: "from the libraries",
             local: "the visitor's own folder (LOCAL)",
@@ -645,7 +660,8 @@ pub const TEXTS: [Text; 3] = [
                 ("folders", "Unknown folder."),
                 ("id-taken", "Another section has this id."),
                 ("path-taken", "Another section has this path."),
-                ("root-hidden", "The site's root can't be hidden."),
+                ("root-hidden", "The site's root can't be hidden or closed."),
+                ("users", "Unknown user."),
                 (
                     "no-root",
                     "The site needs a root: a section with an empty path.",
@@ -749,6 +765,15 @@ pub const TEXTS: [Text; 3] = [
             banner: "банер",
             banner_hint: "два рядки піксельного шрифту: {chars}",
             visible: "показувати на сайті",
+            access: [
+                "доступ",
+                "усім",
+                "тим, хто ввійшов",
+                "лише позначеним користувачам",
+            ],
+            users: "користувачі",
+            users_hint: "для «лише позначеним»: хто бачить розділ і його файли (адміністратори бачать усе); решта отримує «не знайдено»",
+            no_users: "ще ніхто не входив",
             source: "джерело",
             from_libraries: "з медіатек",
             local: "тека відвідувача (LOCAL)",
@@ -795,7 +820,8 @@ pub const TEXTS: [Text; 3] = [
                 ("folders", "Невідома тека."),
                 ("id-taken", "Такий id уже є в іншого розділу."),
                 ("path-taken", "Такий шлях уже є в іншого розділу."),
-                ("root-hidden", "Корінь сайту не можна приховати."),
+                ("root-hidden", "Корінь сайту не можна приховати чи закрити."),
+                ("users", "Невідомий користувач."),
                 (
                     "no-root",
                     "Сайту потрібен корінь: розділ з порожнім шляхом.",
@@ -899,6 +925,15 @@ pub const TEXTS: [Text; 3] = [
             banner: "баннер",
             banner_hint: "две строки пиксельного шрифта: {chars}",
             visible: "показывать на сайте",
+            access: [
+                "доступ",
+                "всем",
+                "вошедшим",
+                "только отмеченным пользователям",
+            ],
+            users: "пользователи",
+            users_hint: "для «только отмеченным»: кто видит раздел и его файлы (администраторы видят всё); остальные получают «не найдено»",
+            no_users: "ещё никто не входил",
             source: "источник",
             from_libraries: "из медиатек",
             local: "папка посетителя (LOCAL)",
@@ -945,7 +980,8 @@ pub const TEXTS: [Text; 3] = [
                 ("folders", "Неизвестная папка."),
                 ("id-taken", "Такой id уже есть у другого раздела."),
                 ("path-taken", "Такой путь уже есть у другого раздела."),
-                ("root-hidden", "Корень сайта нельзя скрыть."),
+                ("root-hidden", "Корень сайта нельзя скрыть или закрыть."),
+                ("users", "Неизвестный пользователь."),
                 ("no-root", "Сайту нужен корень: раздел с пустым путём."),
                 ("gone", "Такого раздела уже нет."),
             ],

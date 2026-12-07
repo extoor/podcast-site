@@ -170,6 +170,9 @@ pub struct Site {
     /// Everything under `www/`: the pages, icons, fonts, the player's engine, robots.txt,
     /// with gzip copies.
     pub www: Vec<(String, Vec<u8>)>,
+    /// Closed sections' pages, with gzip copies: under `private/www/` (`PRIVATE`), handed
+    /// out by the site application.
+    pub private: Vec<(String, Vec<u8>)>,
 }
 
 /// Builds the site: scans first with `--scan` (writing `catalog.json` and the playlists,
@@ -248,19 +251,19 @@ pub fn render(catalog: Catalog, s: &Settings) -> Result<Site> {
             Ok((p, page))
         })
         .collect::<Result<_>>()?;
-    // gzip copies next to the pages too
-    let mut www = podscan::gz::with_copies(
-        pages
-            .iter()
-            .map(|(p, t)| (p.clone(), t.clone().into_bytes()))
-            .collect(),
-    );
+    // gzip copies next to the pages too; a closed section's apart
+    let (closed, open): (Vec<_>, Vec<_>) = pages
+        .iter()
+        .map(|(p, t)| (p.clone(), t.clone().into_bytes()))
+        .partition(|(p, _)| r.is_private(p));
+    let mut www = podscan::gz::with_copies(open);
     www.extend(data.files);
     Ok(Site {
         catalog: data.renderer.catalog().clone(),
         menus: data.menus,
         pages,
         www,
+        private: podscan::gz::with_copies(closed),
     })
 }
 
@@ -269,6 +272,10 @@ pub fn render(catalog: Catalog, s: &Settings) -> Result<Site> {
 pub fn write(s: &Settings, site: &Site) -> Result<()> {
     replace_dir(&s.build.join("gopher"), &site.menus)?;
     replace_dir(&s.build.join("www"), &site.www)?;
+    let private = s.build.join(podscan::catalog::PRIVATE);
+    fs::create_dir_all(&private)
+        .with_context(|| format!("не удалось создать {}", private.display()))?;
+    replace_dir(&private.join("www"), &site.private)?;
     Ok(())
 }
 

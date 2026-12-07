@@ -17,6 +17,8 @@ use std::sync::Arc;
 /// Everything the routes share.
 pub struct App {
     pub pages: State,
+    /// The build folder: the closed sections' files are under its `private/`.
+    pub build: std::path::PathBuf,
     /// Sign-in, if configured (the OAuth client and the public origin are known).
     pub auth: Option<Arc<Auth>>,
     /// Asks the builder to scan the libraries again (the admin pages' button).
@@ -73,7 +75,7 @@ pub fn router(app: Arc<App>) -> Router {
             .route("/account", get(account))
             .route("/account/nick", post(account_nick));
     }
-    r.fallback(nothing).with_state(app)
+    r.fallback(crate::private::handout).with_state(app)
 }
 
 /// An error answered with the site's error page of its code: Caddy puts it in place of
@@ -83,14 +85,6 @@ pub(crate) fn error_page(status: StatusCode) -> Response {
     let h = r.headers_mut();
     h.insert(header::CACHE_CONTROL, HeaderValue::from_static("no-store"));
     h.insert("x-error-page", HeaderValue::from_static("1"));
-    r
-}
-
-/// Anything else: the pages of the site are files Caddy serves.
-async fn nothing() -> Response {
-    let mut r = (StatusCode::NOT_FOUND, "404 Not Found").into_response();
-    r.headers_mut()
-        .insert(header::CACHE_CONTROL, HeaderValue::from_static("no-store"));
     r
 }
 
@@ -286,10 +280,24 @@ async fn me(Shared(app): Shared<Arc<App>>, headers: HeaderMap) -> Response {
     let (status, body) = match auth.session(&headers) {
         Some((s, _)) => {
             let u = &s.user;
+            let admin = auth.is_admin(&u.email);
+            // the sections this visitor sees (with the closed ones they may): the account
+            // script redraws the switcher with them
+            let built = app.pages.get().map(|p| p.sections).unwrap_or_default();
+            let sections: Vec<serde_json::Value> = auth
+                .db
+                .sections()
+                .unwrap_or_default()
+                .iter()
+                .filter(|d| built.contains(&d.id))
+                .filter(|d| crate::sections::can_see(d, Some((u.id, admin))))
+                .map(|d| serde_json::json!({"id": d.id, "label": d.label, "path": d.path}))
+                .collect();
             let body = serde_json::json!({
                 "name": u.shown_name(),
-                "admin": auth.is_admin(&u.email),
+                "admin": admin,
                 "csrf": s.csrf,
+                "sections": sections,
             });
             (StatusCode::OK, body.to_string())
         }

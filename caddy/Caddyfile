@@ -135,26 +135,63 @@
 # they are; their CSP is in security_headers.
 (pages_app) {
 	@own path /auth/* /admin /admin/* /account /account/*
-	reverse_proxy @own {$APP_UPSTREAM:127.0.0.1:8082} {
-		# the visitor's address for the sign-in log: client_ip (trusted proxies already
-		# applied); set here, so a client's own X-Real-IP never gets through
+	# in this order: the application's own pages, the files, then (none there) the
+	# application again for a closed section's page
+	route {
+		reverse_proxy @own {$APP_UPSTREAM:127.0.0.1:8082} {
+			# the visitor's address for the sign-in log: client_ip (trusted proxies already
+			# applied); set here, so a client's own X-Real-IP never gets through
+			header_up X-Real-IP {client_ip}
+			# its 404 (the admin pages to a non-admin, a path it does not have) becomes ours:
+			# the same error page as for any missing page, nothing tells them apart
+			@not_found status 404
+			handle_response @not_found {
+				error 404
+			}
+			# an error it wants shown as the site's page (a blocked account's sign-in: 403)
+			@error_page header X-Error-Page 1
+			handle_response @error_page {
+				error "{rp.status_text}" {rp.status_code}
+			}
+		}
+		file_server {
+			hide .*
+			precompressed gzip
+			pass_thru
+		}
+		import private_app {uri}
+	}
+}
+
+# A page or playlist the build folder does not have: maybe a closed section's (written
+# under private/, no route of its own). The application (the request's path in {args[0]})
+# checks who asks: one who may see the section gets X-Accel-Redirect to the file, sent from
+# here (ETag, gzip copies); anyone else a 404, the same as for a page that is not there.
+(private_app) {
+	reverse_proxy {$APP_UPSTREAM:127.0.0.1:8082} {
+		rewrite {args[0]}
 		header_up X-Real-IP {client_ip}
-		# its 404 (the admin pages to a non-admin, a path it does not have) becomes ours:
-		# the same error page as for any missing page, nothing tells them apart
+		@accel header X-Accel-Redirect *
+		handle_response @accel {
+			root * {$BUILD_DIR:build}/private
+			rewrite * {rp.header.X-Accel-Redirect}
+			# whose it is depends on the cookie: never in a shared cache
+			header Cache-Control "private, no-cache"
+			file_server {
+				hide .*
+				precompressed gzip
+			}
+		}
 		@not_found status 404
 		handle_response @not_found {
 			error 404
 		}
-		# an error it wants shown as the site's page (a blocked account's sign-in: 403)
-		@error_page header X-Error-Page 1
-		handle_response @error_page {
-			error "{rp.status_text}" {rp.status_code}
-		}
 	}
-	file_server {
-		hide .*
-		precompressed gzip
-	}
+}
+
+# Static pages: no closed sections.
+(private_static) {
+	error 404
 }
 
 {$SITE_ADDRESS::8080} {
@@ -196,8 +233,14 @@
 		header Content-Disposition attachment
 		# rebuilt with the catalog: checked on every use (a 304 when unchanged)
 		header Cache-Control no-cache
-		file_server {
-			precompressed gzip
+		route {
+			file_server {
+				hide .*
+				precompressed gzip
+				pass_thru
+			}
+			# a closed section's playlist (see private_app)
+			import private_{$PAGES:static} /playlists{uri}
 		}
 	}
 
@@ -239,6 +282,8 @@
 	handle_errors {
 		import security_headers
 		header Cache-Control no-store
+		# a playlist's attachment header is not for its error page
+		header -Content-Disposition
 		vars err_lang en
 		@cookie_uk header_regexp Cookie (^|;\s*)lang=uk(;|$)
 		@cookie_ru header_regexp Cookie (^|;\s*)lang=ru(;|$)

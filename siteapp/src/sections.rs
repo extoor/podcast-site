@@ -8,7 +8,7 @@ use crate::ui::{self, Tab, Text, esc};
 use axum::extract::{Form, Query, State as Shared};
 use axum::http::{HeaderMap, HeaderValue, StatusCode};
 use axum::response::Response;
-use podscan::catalog::{KINDS, LIBRARIES, SectionDef, check_sections};
+use podscan::catalog::{Access, KINDS, LIBRARIES, SectionDef, check_sections};
 use serde::Deserialize;
 use std::sync::Arc;
 
@@ -21,6 +21,19 @@ pub struct SecQuery {
     lang: Option<String>,
     /// After a form: how it went.
     m: Option<String>,
+}
+
+/// Whether a visitor sees a section (its pages, its place in the switcher, its files):
+/// `viewer` — the signed-in user's id and whether they are an administrator, `None` for a
+/// visitor not signed in (or blocked). A hidden section: nobody.
+pub fn can_see(d: &SectionDef, viewer: Option<(i64, bool)>) -> bool {
+    d.visible
+        && match (d.access, viewer) {
+            (Access::All, _) => true,
+            (_, None) => false,
+            (Access::SignedIn, Some(_)) => true,
+            (Access::Users, Some((id, admin))) => admin || d.users.contains(&id),
+        }
 }
 
 /// A section not saved yet: empty, shown, from the libraries.
@@ -36,6 +49,8 @@ fn blank() -> SectionDef {
         folders: Vec::new(),
         podcasts: false,
         visible: true,
+        access: Access::All,
+        users: Vec::new(),
     }
 }
 
@@ -127,6 +142,8 @@ fn render(
         let sel = !new && d.id == draft.id;
         let mark = if !d.visible {
             r#"<span class="mark">○</span>"#
+        } else if d.access != Access::All {
+            r#"<span class="mark gold">◆</span>"#
         } else if d.path.is_empty() {
             r#"<span class="mark gold">⌂</span>"#
         } else {
@@ -185,7 +202,12 @@ fn render(
         ),
     );
 
-    let form = form(t, s, draft, new, &lib.folders, &lib.added);
+    let users = app
+        .auth
+        .as_ref()
+        .and_then(|a| a.db.users().ok())
+        .unwrap_or_default();
+    let form = form(t, s, draft, new, &lib.folders, &lib.added, &users);
     let title = if new {
         esc(st.new_title)
     } else {
@@ -219,6 +241,7 @@ fn form(
     new: bool,
     folders: &[(String, String, [usize; KINDS.len()])],
     added: &[String],
+    users: &[crate::db::User],
 ) -> String {
     let st = &t.s;
     let checked = |on: bool| if on { " checked" } else { "" };
@@ -290,6 +313,48 @@ fn form(
             )
         })
         .collect();
+    // the users, and any the section names that are gone (deleted)
+    let mut people: Vec<(i64, String, bool)> = users
+        .iter()
+        .map(|u| (u.id, format!("{} · {}", u.shown_name(), u.email), u.blocked))
+        .collect();
+    for id in &d.users {
+        if !people.iter().any(|(i, _, _)| i == id) {
+            people.push((*id, format!("#{id}"), true));
+        }
+    }
+    let people: String = people
+        .iter()
+        .map(|(id, name, dim)| {
+            format!(
+                r#"<label{}><input type="checkbox" name="user" value="{id}"{}> {}</label>"#,
+                if *dim { r#" class="dim""# } else { "" },
+                checked(d.users.contains(id)),
+                esc(name)
+            )
+        })
+        .collect();
+    let people = if people.is_empty() {
+        format!(r#"<span class="dim">{}</span>"#, esc(st.no_users))
+    } else {
+        people
+    };
+    let access: String = [Access::All, Access::SignedIn, Access::Users]
+        .iter()
+        .zip(&st.access[1..])
+        .map(|(a, name)| {
+            let v = match a {
+                Access::All => "all",
+                Access::SignedIn => "signed-in",
+                Access::Users => "users",
+            };
+            format!(
+                r#"<label><input type="radio" name="access" value="{v}"{}> {}</label>"#,
+                checked(d.access == *a),
+                esc(name)
+            )
+        })
+        .collect();
     let folders = if folders.is_empty() {
         format!(r#"<span class="dim">{}</span>"#, esc(st.no_folders))
     } else {
@@ -303,6 +368,8 @@ fn form(
 <dt>{l_label}</dt><dd>{label}</dd>
 <dt>{l_banner}</dt><dd>{b1}<br>{b2}<p class="note">{h_banner}</p></dd>
 <dt></dt><dd><label><input type="checkbox" name="visible" value="1"{visible}> {l_visible}</label></dd>
+<dt>{l_access}</dt><dd class="checks">{access}</dd>
+<dt>{l_users}</dt><dd><div class="checks">{people}</div><p class="note">{h_users}</p></dd>
 <dt>{l_source}</dt><dd class="checks"><label><input type="radio" name="source" value="lib"{src_lib}> {l_lib}</label><label><input type="radio" name="source" value="local"{src_local}> {l_local}</label></dd>
 <dt>{l_kinds}</dt><dd class="checks">{kinds}</dd>
 <dt>{l_libs}</dt><dd><div class="checks">{libraries}</div><p class="note">{h_libs}</p></dd>
@@ -324,6 +391,9 @@ fn form(
         h_banner = esc(&st.banner_hint.replace("{chars}", sitegen::banner::CHARSET)),
         visible = checked(d.visible),
         l_visible = esc(st.visible),
+        l_access = esc(st.access[0]),
+        l_users = esc(st.users),
+        h_users = esc(st.users_hint),
         l_source = esc(st.source),
         src_lib = checked(!d.local),
         src_local = checked(d.local),
@@ -413,7 +483,18 @@ fn from_form(fields: &[(String, String)]) -> (String, SectionDef) {
         folders: all("folder"),
         podcasts: one("podcasts") == "1",
         visible: one("visible") == "1",
+        access: match one("access").as_str() {
+            "signed-in" => Access::SignedIn,
+            "users" => Access::Users,
+            _ => Access::All,
+        },
+        users: all("user").iter().filter_map(|u| u.parse().ok()).collect(),
     };
+    d.users.sort_unstable();
+    d.users.dedup();
+    if d.access != Access::Users {
+        d.users.clear();
+    }
     if local {
         d.kinds.clear();
         d.libraries.clear();
@@ -476,6 +557,12 @@ pub async fn save(
             t.db_error,
         );
     };
+    // the users the section had: kept even if they are gone from the database
+    let had: Vec<i64> = defs
+        .iter()
+        .find(|d| d.id == orig)
+        .map(|d| d.users.clone())
+        .unwrap_or_default();
     let new = orig.is_empty();
     let error = |code: &str, draft: &SectionDef, defs: &[SectionDef]| {
         let note = format!(r#"<p class="bad msg">{}</p>"#, esc(&error_text(t, code)));
@@ -518,6 +605,18 @@ pub async fn save(
     }
     if !draft.banner.iter().all(|l| sitegen::banner::drawable(l)) {
         return error("banner-chars", &draft, &listed());
+    }
+    let known: Vec<i64> = auth
+        .db
+        .users()
+        .map(|u| u.iter().map(|u| u.id).collect())
+        .unwrap_or_default();
+    if draft
+        .users
+        .iter()
+        .any(|u| !known.contains(u) && !had.contains(u))
+    {
+        return error("users", &draft, &listed());
     }
     // libraries: the built-in, the added (or ones the section had already)
     let before = || {
@@ -735,6 +834,35 @@ mod tests {
         assert!(d.visible && !d.podcasts && !d.local);
         let (_, d) = from_form(&f(&[("path", ""), ("source", "local"), ("kind", "mp3")]));
         assert!(d.local && d.kinds.is_empty() && d.path.is_empty() && !d.visible);
+        let (_, d) = from_form(&f(&[
+            ("access", "users"),
+            ("user", "7"),
+            ("user", "3"),
+            ("user", "7"),
+            ("user", "x"),
+        ]));
+        assert_eq!((d.access, d.users.as_slice()), (Access::Users, &[3, 7][..]));
+        // users only with «only the users ticked»
+        let (_, d) = from_form(&f(&[("access", "signed-in"), ("user", "3")]));
+        assert_eq!((d.access, d.users.len()), (Access::SignedIn, 0));
+        let (_, d) = from_form(&f(&[("access", "<b>")]));
+        assert_eq!(d.access, Access::All);
+    }
+
+    #[test]
+    fn who_sees_a_section() {
+        let mut d = blank();
+        let (anon, user, other, admin) =
+            (None, Some((3, false)), Some((5, false)), Some((9, true)));
+        assert!([anon, user, other, admin].iter().all(|v| can_see(&d, *v)));
+        d.access = Access::SignedIn;
+        assert!(!can_see(&d, anon) && can_see(&d, user) && can_see(&d, other));
+        d.access = Access::Users;
+        d.users = vec![3];
+        assert!(!can_see(&d, anon) && can_see(&d, user) && !can_see(&d, other));
+        assert!(can_see(&d, admin), "administrators see everything");
+        d.visible = false;
+        assert!(!can_see(&d, user) && !can_see(&d, admin), "hidden: nobody");
     }
 
     #[test]
@@ -753,6 +881,7 @@ mod tests {
                 "path-taken",
                 "root-hidden",
                 "no-root",
+                "users",
                 "gone",
             ] {
                 assert!(

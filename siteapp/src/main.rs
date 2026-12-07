@@ -107,6 +107,7 @@ async fn main() -> Result<()> {
     let rebuild = Arc::new(Notify::new());
     let shared = Arc::new(AppState {
         pages: Default::default(),
+        build: settings.build.clone(),
         auth,
         rescan: rebuild.clone(),
         resplit: Arc::new(Notify::new()),
@@ -252,6 +253,12 @@ fn publish(
         pages,
         fonts_css,
         player_js,
+        sections: built
+            .catalog
+            .sections
+            .iter()
+            .map(|s| s.id.clone())
+            .collect(),
     });
     Ok(pages)
 }

@@ -2,8 +2,8 @@
 //! Used by the `podscan` CLI and by `sitegen --scan` (one command for a container).
 
 use crate::catalog::{
-    ADDED, Catalog, Episode, FORMAT_VERSION, Folder, LIBRARIES, Section, SectionDef, kind_of,
-    library_id, library_of,
+    ADDED, Access, Catalog, Episode, FORMAT_VERSION, Folder, LIBRARIES, PRIVATE, Section,
+    SectionDef, kind_of, library_id, library_of,
 };
 use crate::podcasts::{self, PodcastRules};
 use crate::{m3u, scan};
@@ -176,16 +176,27 @@ pub fn assemble(o: &Options, folders: Vec<Folder>) -> Result<Catalog> {
         sections: sections(folders, &o.sections),
     };
 
-    let mut playlists: Vec<(String, String)> = Vec::new();
+    // a closed section's playlists: in the private part of the build folder
+    let private = o.out.join(PRIVATE);
+    let base = |access: Access| {
+        if access == Access::All {
+            &o.out
+        } else {
+            &private
+        }
+    };
+    let mut playlists: Vec<(&Path, String, String)> = Vec::new();
     for section in catalog.sections.iter().filter(|s| !s.local) {
+        let at = base(section.access);
         let all_episodes = || section.folders.iter().flat_map(|p| &p.episodes);
         let by_path: HashMap<&str, _> = all_episodes().map(|e| (e.path.as_str(), e)).collect();
         playlists.push((
+            at,
             section.all_playlist.clone(),
             m3u::render("Все эпизоды", all_episodes()),
         ));
         for p in &section.folders {
-            playlists.push((p.playlist.clone(), m3u::render(&p.title, &p.episodes)));
+            playlists.push((at, p.playlist.clone(), m3u::render(&p.title, &p.episodes)));
         }
         for a in &section.podcasts {
             let title = a.name.as_deref().unwrap_or("Без подкаста");
@@ -194,42 +205,46 @@ pub fn assemble(o: &Options, folders: Vec<Folder>) -> Result<Catalog> {
                 .episodes
                 .iter()
                 .filter_map(|path| by_path.get(path.as_str()).copied());
-            playlists.push((a.playlist.clone(), m3u::render(title, eps)));
+            playlists.push((at, a.playlist.clone(), m3u::render(title, eps)));
         }
     }
 
     // Write playlists and remove stale ones in each directory (of every section,
-    // also of one that has no episodes any more); a section gone takes its folder along.
+    // also of one that has no episodes any more); a section gone (or now in the other
+    // part: opened or closed) takes its folder along.
     let mut keep: HashMap<PathBuf, HashSet<String>> = HashMap::new();
-    let paths: Vec<&str> = o
-        .sections
-        .iter()
-        .filter(|d| !d.local)
-        .map(|d| d.path.as_str())
-        .collect();
-    remove_gone_sections(&o.out.join("playlists"), &paths)?;
-    for path in &paths {
-        for sub in ["", "dir", "podcast"] {
-            let dir = o.out.join(format!("playlists/{path}{sub}"));
-            fs::create_dir_all(&dir)
-                .with_context(|| format!("не удалось создать {}", dir.display()))?;
-            keep.insert(dir, HashSet::new());
+    for open in [true, false] {
+        let paths: Vec<&str> = o
+            .sections
+            .iter()
+            .filter(|d| !d.local && (d.access == Access::All) == open)
+            .map(|d| d.path.as_str())
+            .collect();
+        let at = if open { &o.out } else { &private };
+        remove_gone_sections(&at.join("playlists"), &paths)?;
+        for path in &paths {
+            for sub in ["", "dir", "podcast"] {
+                let dir = at.join(format!("playlists/{path}{sub}"));
+                fs::create_dir_all(&dir)
+                    .with_context(|| format!("не удалось создать {}", dir.display()))?;
+                keep.insert(dir, HashSet::new());
+            }
         }
     }
     // Every playlist twice: `.m3u8` (the web) and `.m3u` (Gopher), the same text; each
     // with a gzip copy for the web (Caddy sends it as it is).
-    for (rel, text) in &playlists {
+    for (at, rel, text) in &playlists {
         let gz = crate::gz::gzip(text.as_bytes());
         for rel in [rel.clone(), m3u::m3u_path(rel)] {
-            let path = o.out.join(&rel);
+            let path = at.join(&rel);
             write_atomic(&path, text.as_bytes())?;
             let mut names = vec![rel.clone()];
             if let Some(gz) = &gz {
-                write_atomic(&o.out.join(format!("{rel}.gz")), gz)?;
+                write_atomic(&at.join(format!("{rel}.gz")), gz)?;
                 names.push(format!("{rel}.gz"));
             }
             for name in names {
-                let path = o.out.join(name);
+                let path = at.join(name);
                 if let (Some(dir), Some(name)) =
                     (path.parent(), path.file_name().and_then(|n| n.to_str()))
                 {
@@ -274,6 +289,7 @@ fn sections(folders: Vec<Folder>, defs: &[SectionDef]) -> Vec<Section> {
             all_playlist: format!("playlists/{path}all.m3u8"),
             folders,
             podcasts,
+            access: d.access,
         };
         if d.local {
             out.push(section(Vec::new(), Vec::new()));
@@ -515,6 +531,8 @@ mod tests {
             folders: vec!["media/kiss".into()],
             podcasts: false,
             visible: true,
+            access: Default::default(),
+            users: Vec::new(),
         });
         assert_eq!(check_sections(&defs), Ok(()));
         let s = sections(folders, &defs);
@@ -549,6 +567,8 @@ mod tests {
             folders: vec![],
             podcasts: false,
             visible: true,
+            access: Default::default(),
+            users: Vec::new(),
         });
         assert_eq!(check_sections(&defs), Ok(()));
         let s = sections(folders, &defs);
@@ -560,6 +580,52 @@ mod tests {
             mp3.folders[0].slug, "kiss",
             "the MP3 of an added library stays out"
         );
+    }
+
+    /// A closed section's playlists are in the private part, an open one's where they
+    /// were; closing a section takes its open playlists away.
+    #[test]
+    fn closed_sections_playlists_are_private() {
+        let out = std::env::temp_dir().join(format!("podscan-private-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&out);
+        let mut defs = presets();
+        defs[1].access = Access::Users;
+        let o = Options {
+            media: out.join("none"),
+            modules: None,
+            ay: None,
+            libraries: Vec::new(),
+            out: out.clone(),
+            rules: out.join("none.toml"),
+            base_url: "http://x".into(),
+            sections: presets(),
+        };
+        let folders = || {
+            vec![
+                folder("kiss", &["media/kiss/a.mp3"]),
+                folder("hoff", &["modules/hoff/b.xm"]),
+            ]
+        };
+        assemble(&o, folders()).unwrap();
+        assert!(out.join("playlists/trackers/dir/hoff.m3u8").exists());
+        let o = Options {
+            sections: defs,
+            ..o
+        };
+        let c = assemble(&o, folders()).unwrap();
+        assert_eq!(c.sections[1].access, Access::Users);
+        assert!(
+            out.join("private/playlists/trackers/dir/hoff.m3u8")
+                .exists()
+        );
+        assert!(out.join("private/playlists/trackers/all.m3u").exists());
+        assert!(
+            !out.join("playlists/trackers").exists(),
+            "no open copy left"
+        );
+        assert!(out.join("playlists/dir/kiss.m3u8").exists());
+        assert!(!out.join("private/playlists/dir").exists());
+        fs::remove_dir_all(&out).unwrap();
     }
 
     #[test]
@@ -589,6 +655,9 @@ mod tests {
         defs[0].visible = false;
         assert_eq!(check_sections(&defs), Err(("mp3".into(), "root-hidden")));
         defs[0].visible = true;
+        defs[0].access = crate::catalog::Access::SignedIn;
+        assert_eq!(check_sections(&defs), Err(("mp3".into(), "root-hidden")));
+        defs[0].access = crate::catalog::Access::All;
         defs[1].kinds = vec!["wav".into()];
         assert_eq!(check_sections(&defs), Err(("trackers".into(), "kinds")));
         defs[1].kinds = vec!["trackers".into()];

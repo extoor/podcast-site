@@ -102,10 +102,30 @@ pub struct SectionDef {
     /// Shown on the site; a hidden one has no pages, menus or playlists.
     #[serde(default = "shown")]
     pub visible: bool,
+    /// Who sees it (and its files): everyone, signed-in visitors, or `users` only (and
+    /// the administrators). The root is everyone's.
+    #[serde(default)]
+    pub access: Access,
+    /// With [`Access::Users`]: the users (ids of the site application's database).
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub users: Vec<i64>,
 }
 
 fn shown() -> bool {
     true
+}
+
+/// Who sees a section.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "kebab-case")]
+pub enum Access {
+    /// Everyone: static pages, the switcher, Gopher.
+    #[default]
+    All,
+    /// Signed-in visitors (not blocked).
+    SignedIn,
+    /// The section's `users` and the administrators.
+    Users,
 }
 
 /// The sections the site starts with: MP3 podcasts at the root, tracker modules, ZX
@@ -122,6 +142,8 @@ pub fn presets() -> Vec<SectionDef> {
         folders: Vec::new(),
         podcasts: id == "mp3",
         visible: true,
+        access: Access::All,
+        users: Vec::new(),
     };
     vec![
         def("mp3", "", "MP3", ["KISS FM", "PODCASTS"], &["mp3"]),
@@ -210,7 +232,7 @@ pub fn check_sections(defs: &[SectionDef]) -> Result<(), (String, &'static str)>
         }
     }
     match defs.iter().find(|d| d.path.is_empty()) {
-        Some(root) if root.visible => Ok(()),
+        Some(root) if root.visible && root.access == Access::All => Ok(()),
         Some(root) => Err((root.id.clone(), "root-hidden")),
         None => Err((String::new(), "no-root")),
     }
@@ -255,7 +277,15 @@ pub struct Section {
     /// Podcasts (shows) sorted by name; the "no podcast" group comes last. Empty in a
     /// section without podcasts (`SectionDef::podcasts`): only folders.
     pub podcasts: Vec<Podcast>,
+    /// Who sees it ([`SectionDef::access`]): a closed one's pages and playlists are in
+    /// the build folder's [`PRIVATE`], not in Gopher; the site application checks.
+    #[serde(default)]
+    pub access: Access,
 }
+
+/// The build folder's part with the pages and playlists of closed sections (`www/`,
+/// `playlists/` under it): no route of its own, the site application hands them out.
+pub const PRIVATE: &str = "private";
 
 impl Catalog {
     /// Every episode of every section.
