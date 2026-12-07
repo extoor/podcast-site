@@ -208,7 +208,7 @@ fn library_check(app: &App, path: &str, headers: &HeaderMap) -> Result<String, R
             .db
             .file_used(user, now, &rel, &client.ip, &client.agent, bytes)
         {
-            eprintln!("журнал файлов: {e:#}");
+            qlog::error!("журнал файлов: {e:#}");
         }
     }
     Ok(rel)
@@ -254,7 +254,7 @@ async fn search(app: &Arc<App>, path: &str, headers: &HeaderMap) -> Option<Respo
     let found = match tokio::task::spawn_blocking(move || au.search(&asked)).await {
         Ok(Ok(found)) => found,
         Ok(Err(e)) => {
-            eprintln!("Audius: поиск: {e:#}");
+            qlog::error!("Audius: поиск: {e:#}");
             return Some(error_page(StatusCode::BAD_GATEWAY));
         }
         Err(_) => return Some(error_page(StatusCode::BAD_GATEWAY)),

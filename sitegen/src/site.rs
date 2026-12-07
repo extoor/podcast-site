@@ -141,9 +141,7 @@ impl Settings {
         build::check_libraries(&libraries)?;
         let scan = if scan {
             let base_url = base_url.unwrap_or_else(|| {
-                eprintln!(
-                    "предупреждение: --base-url не задан, используется http://localhost:8080"
-                );
+                qlog::warn!("--base-url не задан, используется http://localhost:8080");
                 "http://localhost:8080".to_owned()
             });
             Some(Options {
@@ -191,7 +189,7 @@ pub fn build(s: &Settings) -> Result<Site> {
     let catalog = match &s.scan {
         Some(o) => {
             let catalog = build::run(o)?;
-            println!("Скан: {}", build::summary(&catalog));
+            qlog::info!("Скан: {}", build::summary(&catalog));
             catalog
         }
         None => read_catalog(&s.build.join("catalog.json"))?,

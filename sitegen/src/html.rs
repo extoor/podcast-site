@@ -1145,7 +1145,7 @@ fn built_time(unix: u64) -> String {
     if unix == 0 {
         return String::new();
     }
-    let (y, m, d) = civil_date(unix / 86_400);
+    let (y, m, d) = qlog::civil_date(unix / 86_400);
     let (h, min) = (unix % 86_400 / 3600, unix % 3600 / 60);
     format!(
         "<time class=\"built\" datetime=\"{y:04}-{m:02}-{d:02}T{h:02}:{min:02}:00Z\">\
@@ -1155,20 +1155,6 @@ fn built_time(unix: u64) -> String {
          if(!isNaN(d))t.textContent=p(d.getDate())+\".\"+p(d.getMonth()+1)+\".\"+d.getFullYear()+\
          \" \"+p(d.getHours())+\":\"+p(d.getMinutes())}})</script>"
     )
-}
-
-/// Days since 1970-01-01 → (year, month, day) in the proleptic Gregorian calendar
-/// (H. Hinnant's `civil_from_days`).
-fn civil_date(days: u64) -> (u64, u64, u64) {
-    let z = days + 719_468;
-    let era = z / 146_097;
-    let doe = z % 146_097;
-    let yoe = (doe - doe / 1460 + doe / 36_524 - doe / 146_096) / 365;
-    let doy = doe - (365 * yoe + yoe / 4 - yoe / 100);
-    let mp = (5 * doy + 2) / 153;
-    let d = doy - (153 * mp + 2) / 5 + 1;
-    let m = if mp < 10 { mp + 3 } else { mp - 9 };
-    (yoe + era * 400 + u64::from(m <= 2), m, d)
 }
 
 /// `rev <commit>` in the footer: a link to the commit when it is a clean one.
@@ -1943,9 +1929,9 @@ mod tests {
 
     #[test]
     fn build_time() {
-        assert_eq!(civil_date(0), (1970, 1, 1));
-        assert_eq!(civil_date(11_016), (2000, 2, 29));
-        assert_eq!(civil_date(20_785), (2026, 11, 28));
+        assert_eq!(qlog::civil_date(0), (1970, 1, 1));
+        assert_eq!(qlog::civil_date(11_016), (2000, 2, 29));
+        assert_eq!(qlog::civil_date(20_785), (2026, 11, 28));
         let t = built_time(1_795_865_100);
         assert!(
             t.contains(r#"datetime="2026-11-28T11:25:00Z">28.11.2026 11:25 UTC</time>"#),

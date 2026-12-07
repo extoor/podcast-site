@@ -211,7 +211,7 @@ impl Auth {
             agent: client.agent.clone(),
         };
         if let Err(e) = self.db.log(&entry) {
-            eprintln!("журнал входов: {e:#}");
+            qlog::error!("журнал входов: {e:#}");
         }
     }
 
@@ -392,7 +392,7 @@ impl Auth {
                 self.log(Event::Moved, Some(&s.user), &detail, &client);
             }
             if let Err(e) = self.db.touch_session(&hash, t, &client.ip, &client.agent) {
-                eprintln!("сессия: {e:#}");
+                qlog::error!("сессия: {e:#}");
             }
         }
         Some((s, hash))

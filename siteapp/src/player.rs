@@ -426,7 +426,7 @@ pub async fn save(
     match auth.db.set_setting(KEY, value.as_deref()) {
         Ok(()) => back("saved"),
         Err(e) => {
-            eprintln!("настройки плеера: {e:#}");
+            qlog::error!("настройки плеера: {e:#}");
             message(
                 &app,
                 t,

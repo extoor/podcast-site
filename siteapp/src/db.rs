@@ -390,7 +390,7 @@ impl Db {
             let to = beside(p, &format!("v{done}.bak"));
             copy(&conn, &to)
                 .with_context(|| format!("копия базы перед миграцией: {}", to.display()))?;
-            println!(
+            qlog::info!(
                 "База: копия перед миграцией {done} → {known}: {}",
                 to.display()
             );

@@ -69,8 +69,8 @@ impl PodcastRules {
         let text = match std::fs::read_to_string(path) {
             Ok(t) => t,
             Err(e) if e.kind() == std::io::ErrorKind::NotFound => {
-                eprintln!(
-                    "предупреждение: {} не найден, подкасты берутся только из тегов",
+                qlog::warn!(
+                    "{} не найден, подкасты берутся только из тегов",
                     path.display()
                 );
                 return Ok(Self::default());

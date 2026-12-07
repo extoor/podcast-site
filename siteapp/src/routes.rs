@@ -44,7 +44,7 @@ pub struct App {
 pub fn section_defs(app: &App) -> Vec<podscan::catalog::SectionDef> {
     match &app.auth {
         Some(auth) => auth.db.sections().unwrap_or_else(|e| {
-            eprintln!("разделы из базы: {e:#}; взяты исходные");
+            qlog::warn!("разделы из базы: {e:#}; взяты исходные");
             podscan::catalog::presets()
         }),
         None => podscan::catalog::presets(),
@@ -155,7 +155,7 @@ async fn journal(
             (Some(to), None) => to.to_owned(),
             _ => res.status().as_u16().to_string(),
         };
-        println!(
+        qlog::info!(
             "админка: {}: {path} → {end}",
             who.as_deref().unwrap_or("не вошёл")
         );
@@ -342,7 +342,7 @@ async fn login(Shared(app): Shared<Arc<App>>, headers: HeaderMap) -> Response {
             see_other(&url, &cookies)
         }
         Ok(Err(e)) => {
-            eprintln!("вход: {e:#}");
+            qlog::error!("вход: {e:#}");
             message(
                 &app,
                 t,
@@ -378,7 +378,7 @@ async fn callback(
     };
     let (t, _) = ui::language(&headers, None);
     if let Some(e) = q.error {
-        eprintln!("вход: Google вернул ошибку {e:?}");
+        qlog::error!("вход: Google вернул ошибку {e:?}");
         let detail = format!("Google: {}", e.chars().take(60).collect::<String>());
         auth.log(Event::Failed, None, &detail, &Client::of(&headers));
         return message(&app, t, StatusCode::BAD_REQUEST, t.sign_in, t.cancelled);
@@ -391,7 +391,7 @@ async fn callback(
         // blocked: the site's error page (Caddy draws it, X-Error-Page), not a retry
         Ok(Err(e)) if e.is::<auth::Blocked>() => error_page(StatusCode::FORBIDDEN),
         Ok(Err(e)) => {
-            eprintln!("вход не удался: {e:#}");
+            qlog::error!("вход не удался: {e:#}");
             message(&app, t, StatusCode::BAD_REQUEST, t.sign_in, t.failed)
         }
         Err(_) => message(
@@ -420,7 +420,7 @@ async fn logout(
     match auth.session(&headers) {
         Some((s, hash)) if auth.form_ok(&headers, &s, &f.csrf) => {
             if let Err(e) = auth.db.end_session(&hash) {
-                eprintln!("выход: {e:#}");
+                qlog::error!("выход: {e:#}");
             }
             auth.log(Event::Out, Some(&s.user), "", &Client::of(&headers));
             see_other("/", &[auth.clear_session()])
@@ -531,7 +531,7 @@ fn nick_result(r: anyhow::Result<std::result::Result<(), NickError>>) -> &'stati
         Ok(Err(NickError::Taken)) => "taken",
         Ok(Err(NickError::Invalid)) => "invalid",
         Err(e) => {
-            eprintln!("ник: {e:#}");
+            qlog::error!("ник: {e:#}");
             "error"
         }
     }
@@ -634,7 +634,7 @@ async fn admin(
     let users = match auth.db.users() {
         Ok(u) => u,
         Err(e) => {
-            eprintln!("админка: {e:#}");
+            qlog::error!("админка: {e:#}");
             return message(
                 &app,
                 t,
@@ -871,7 +871,7 @@ async fn admin_log(
     let entries: Vec<LogEntry> = match auth.db.log_entries(None, LOG_PAGE) {
         Ok(e) => e,
         Err(e) => {
-            eprintln!("админка: {e:#}");
+            qlog::error!("админка: {e:#}");
             return message(
                 &app,
                 t,
@@ -1025,7 +1025,7 @@ async fn block(
     if f.id != s.user.id
         && let Err(e) = auth.db.set_blocked(f.id, f.blocked != 0)
     {
-        eprintln!("админка: {e:#}");
+        qlog::error!("админка: {e:#}");
     }
     see_other(&format!("/admin/users/{}", f.id), &[])
 }
@@ -1202,7 +1202,7 @@ async fn user_limits(
         (Ok(files), Ok(gb)) => match auth.db.set_user_limits(id, files, gb) {
             Ok(()) => "lim_saved",
             Err(e) => {
-                eprintln!("лимиты пользователя: {e:#}");
+                qlog::error!("лимиты пользователя: {e:#}");
                 "lim_bad"
             }
         },
@@ -1238,7 +1238,7 @@ async fn site_limits(
             match set(usage::FILES_KEY, files).and_then(|()| set(usage::GB_KEY, gb)) {
                 Ok(()) => "site_saved",
                 Err(e) => {
-                    eprintln!("лимиты для всех: {e:#}");
+                    qlog::error!("лимиты для всех: {e:#}");
                     "site_bad"
                 }
             }
@@ -1331,7 +1331,7 @@ async fn end_session(
         return message(&app, t, StatusCode::FORBIDDEN, t.profile, t.stale_form);
     }
     if let Err(e) = auth.db.end_user_session(s.user.id, f.id) {
-        eprintln!("сессии: {e:#}");
+        qlog::error!("сессии: {e:#}");
     }
     back("/account", "ended")
 }
@@ -1359,7 +1359,7 @@ async fn end_others(
             &Client::of(&headers),
         ),
         Ok(_) => {}
-        Err(e) => eprintln!("сессии: {e:#}"),
+        Err(e) => qlog::error!("сессии: {e:#}"),
     }
     back("/account", "ended")
 }
@@ -1400,7 +1400,7 @@ async fn admin_end_sessions(
                 );
             }
             Ok(_) => {}
-            Err(e) => eprintln!("админка: {e:#}"),
+            Err(e) => qlog::error!("админка: {e:#}"),
         }
     }
     back(&format!("/admin/users/{}", f.id), "ended")

@@ -149,7 +149,7 @@ async fn main() -> Result<()> {
             if settings.scan.is_none() {
                 bail!("--audius — только со сканом (--scan)");
             }
-            println!("Audius: медиатека {}", siteapp::audius::LIBRARY);
+            qlog::info!("Audius: медиатека {}", siteapp::audius::LIBRARY);
             Some(Arc::new(siteapp::audius::Audius::new(name)?))
         }
         None => None,
@@ -188,9 +188,10 @@ async fn main() -> Result<()> {
     let health = TcpListener::bind(app.health)
         .await
         .with_context(|| format!("не удалось открыть {}", app.health))?;
-    println!(
+    qlog::info!(
         "siteapp: страницы — {}, проверки — {}",
-        app.listen, app.health
+        app.listen,
+        app.health
     );
 
     tokio::spawn(builder(
@@ -232,7 +233,7 @@ fn sign_in(app: &App, settings: &Settings) -> Result<Option<Arc<Auth>>> {
         env("GOOGLE_CLIENT_ID"),
         env("GOOGLE_CLIENT_SECRET"),
     ) else {
-        println!("Вход выключен: нет --public-url, $GOOGLE_CLIENT_ID или $GOOGLE_CLIENT_SECRET");
+        qlog::warn!("Вход выключен: нет --public-url, $GOOGLE_CLIENT_ID или $GOOGLE_CLIENT_SECRET");
         return Ok(None);
     };
     let legacy = settings.build.join("siteapp.db");
@@ -240,7 +241,7 @@ fn sign_in(app: &App, settings: &Settings) -> Result<Option<Arc<Auth>>> {
     // the database given a place of its own (--db): the one in the build folder, if any,
     // comes along on the first start (it stays where it was)
     if Db::adopt(&legacy, &path)? {
-        println!("База перенесена: {} → {}", legacy.display(), path.display());
+        qlog::info!("База перенесена: {} → {}", legacy.display(), path.display());
     }
     let db = Db::open(&path)?;
     let admins: Vec<String> = env("SITE_ADMINS")
@@ -249,7 +250,7 @@ fn sign_in(app: &App, settings: &Settings) -> Result<Option<Arc<Auth>>> {
         .map(|a| a.trim().to_ascii_lowercase())
         .filter(|a| !a.is_empty())
         .collect();
-    println!(
+    qlog::info!(
         "Вход через Google: {origin}, база {}, администраторов {}",
         path.display(),
         admins.len()
@@ -446,7 +447,7 @@ async fn builder(
         })
         .await;
         if let Ok(Ok(n)) = quick {
-            println!("Страницы из прошлого скана: {n}");
+            qlog::info!("Страницы из прошлого скана: {n}");
         }
     }
     // the folders of the last scan (none yet: a change of sections scans)
@@ -457,7 +458,7 @@ async fn builder(
         let (s, a, known) = (settings.clone(), app.clone(), folders.clone());
         let full = scan || known.is_none();
         let started = std::time::Instant::now();
-        println!(
+        qlog::info!(
             "Сборка ({why}): {}",
             if full {
                 "скан медиатек"
@@ -493,7 +494,7 @@ async fn builder(
                     if let Some(au) = &a.audius {
                         match au.folders(&o.base_url) {
                             Ok(more) => f.extend(more),
-                            Err(e) => eprintln!("Audius: {e:#}"),
+                            Err(e) => qlog::error!("Audius: {e:#}"),
                         }
                     }
                     Arc::new(f)
@@ -510,7 +511,7 @@ async fn builder(
             }
             let catalog = build::assemble(&o, scanned.as_ref().clone())?;
             if full {
-                println!("Скан: {}", build::summary(&catalog));
+                qlog::info!("Скан: {}", build::summary(&catalog));
             }
             let n = publish(&s, &a, catalog)?;
             Ok((Some(scanned), Some(n)))
@@ -534,14 +535,14 @@ async fn builder(
                 }
                 let took = started.elapsed().as_secs_f64();
                 match n {
-                    Some(n) => println!("Готово за {took:.1} с: страниц HTML {n}"),
-                    None => println!(
+                    Some(n) => qlog::info!("Готово за {took:.1} с: страниц HTML {n}"),
+                    None => qlog::info!(
                         "Доступ к разделам ({took:.1} с): страницы те же, меню Gopher обновлено"
                     ),
                 }
             }
-            Ok(Err(e)) => eprintln!("ошибка сборки: {e:#}"),
-            Err(e) => eprintln!("ошибка сборки: {e}"),
+            Ok(Err(e)) => qlog::error!("ошибка сборки: {e:#}"),
+            Err(e) => qlog::error!("ошибка сборки: {e}"),
         }
         let resplit = app.resplit.clone();
         (scan, why) = match every {
@@ -573,7 +574,7 @@ async fn sweep(auth: Arc<Auth>, app: Arc<AppState>) {
         if daily {
             let a = auth.clone();
             if let Ok(Err(e)) = tokio::task::spawn_blocking(move || a.db.backup()).await {
-                eprintln!("копия базы: {e:#}");
+                qlog::error!("копия базы: {e:#}");
             }
         }
         app.usage.sweep(siteapp::auth::now());
@@ -581,7 +582,7 @@ async fn sweep(auth: Arc<Auth>, app: Arc<AppState>) {
         if let Ok(Err(e)) =
             tokio::task::spawn_blocking(move || a.db.sweep(siteapp::auth::now())).await
         {
-            eprintln!("очистка базы: {e:#}");
+            qlog::error!("очистка базы: {e:#}");
         }
     }
 }
@@ -606,7 +607,7 @@ async fn scan_watch() {
         if let Some(t) = p.since.map(|t| t.elapsed()).filter(|t| *t >= SLOW) {
             line += &format!("; {} читается уже {} с", p.current, t.as_secs());
         }
-        println!("{line}");
+        qlog::info!("{line}");
     }
 }
 
@@ -616,11 +617,11 @@ async fn on_hangup(rebuild: Arc<Notify>) {
     {
         use tokio::signal::unix::{SignalKind, signal};
         let Ok(mut hup) = signal(SignalKind::hangup()) else {
-            eprintln!("SIGHUP недоступен: пересборка только по расписанию");
+            qlog::warn!("SIGHUP недоступен: пересборка только по расписанию");
             return;
         };
         while hup.recv().await.is_some() {
-            println!("SIGHUP: пересборка");
+            qlog::info!("SIGHUP: пересборка");
             rebuild.notify_one();
         }
     }

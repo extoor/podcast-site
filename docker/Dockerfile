@@ -75,6 +75,7 @@ RUN case "$TARGETARCH" in \
  && echo "$t" > /rust-target \
  && rustup target add "$t" wasm32-unknown-unknown
 COPY Cargo.toml Cargo.lock ./
+COPY qlog qlog
 COPY podscan podscan
 COPY sitegen sitegen
 COPY siteapp siteapp

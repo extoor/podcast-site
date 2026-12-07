@@ -83,7 +83,7 @@ pub async fn login_options(Shared(app): Shared<Arc<App>>, headers: HeaderMap) ->
             &[cookie],
         ),
         Err(e) => {
-            eprintln!("passkey: {e:#}");
+            qlog::error!("passkey: {e:#}");
             answer(StatusCode::SERVICE_UNAVAILABLE, json!({}), &[])
         }
     }
@@ -237,7 +237,7 @@ pub async fn register_options(
             &[cookie],
         ),
         Err(e) => {
-            eprintln!("passkey: {e:#}");
+            qlog::error!("passkey: {e:#}");
             answer(StatusCode::SERVICE_UNAVAILABLE, json!({}), &[])
         }
     }
@@ -318,7 +318,7 @@ pub async fn register(
             &[clear],
         ),
         Ok(Err(e)) => {
-            eprintln!("passkey не добавлен: {e:#}");
+            qlog::error!("passkey не добавлен: {e:#}");
             answer(
                 StatusCode::BAD_REQUEST,
                 json!({ "error": t.pk.failed }),
@@ -351,7 +351,7 @@ pub async fn delete(
         return error_page(StatusCode::FORBIDDEN);
     }
     if let Err(e) = auth.db.delete_passkey(s.user.id, f.id) {
-        eprintln!("passkey: {e:#}");
+        qlog::error!("passkey: {e:#}");
     }
     crate::routes::back("/account", "pk-deleted")
 }
