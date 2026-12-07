@@ -12,9 +12,10 @@ The Helm chart `deploy/helm/podcast-site` deploys everything:
   `Certificate`, both Traefik `IngressRoute`s (`web`, port 80, redirects to HTTPS
   through the `redirect-scheme` middleware; `websecure` has none) and the playlists' base
   URL all come from it;
-- the web server is Caddy (`web.server: caddy`, the `web` image) or nginx (`web.server:
-  nginx`, the `web-nginx` image): the same site, settings and headers, either one; each
-  image takes the newest Caddy or nginx when it is built (weekly at least);
+- the web server is nginx (`web.server: nginx`, the `web-nginx` image), which takes the
+  newest nginx when it is built (weekly at least). `web.server: caddy` (the `web` image,
+  `caddy/Caddyfile`) still works but is no longer built or kept in line since 07.12.2026:
+  its image is the last one pushed;
 - `app.enabled: true` (off by default) replaces the generator with the site application
   `siteapp` (in the generator image): a Deployment that builds the site on start and every
   `app.rescanHours` into the site volume (web serves the pages from there), with the
@@ -134,7 +135,7 @@ gopher:
     address: 192.0.2.41/24
     gateway: 192.0.2.1
 web:
-  server: caddy            # or nginx: the same site on nginx (image web-nginx)
+  server: nginx            # the default (image web-nginx)
   trustedProxies: [<traefik-pod-cidr>]   # default private_ranges
 media:
   csi:
@@ -405,7 +406,7 @@ credentials.
 
 Install the controller with its Helm chart into the Argo CD namespace (the chart installs
 the `ImageUpdater` CRD too), then its configuration, `deploy/argocd/image-updater.yaml` (an
-`ImageUpdater` resource: the images, `web-nginx` too, strategy `digest`, platforms amd64 and arm64).
+`ImageUpdater` resource: the three images, strategy `digest`, platforms amd64 and arm64).
 Chart 1.5.0 ships v1.5.0; `image.tag` takes the v1.5.1 build (the same CRD; a newer Go
 for CVE-2026-78659 and Argo CD 3.6.2) until a chart with it comes out:
 

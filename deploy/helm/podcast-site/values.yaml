@@ -22,15 +22,15 @@ image:
   pullPolicy: Always
 imagePullSecrets: []
 
-# --- web: Caddy or nginx, behind Traefik ----------------------------------------------
+# --- web: nginx, behind Traefik ----------------------------------------------
 web:
-  # The web server: caddy (image web, caddy/Caddyfile) or nginx (image web-nginx,
-  # nginx/): the same site, the same settings below.
-  server: caddy
+  # The web server: nginx (image web-nginx, nginx/). caddy (image web, caddy/Caddyfile)
+  # is still accepted but no longer built or kept in line with nginx since 07.12.2026: its
+  # image is the last one pushed, and the site may need what it lacks.
+  server: nginx
   replicas: 1
-  # Proxies whose X-Real-IP (Caddy: or X-Forwarded-For) the web server believes (the
-  # access log and the limits get the visitor's address): CIDRs or private_ranges; e.g.
-  # the pod CIDR of Traefik.
+  # Proxies whose X-Real-IP the web server believes (the access log and the limits get
+  # the visitor's address): CIDRs or private_ranges; e.g. the pod CIDR of Traefik.
   trustedProxies: [private_ranges]
   # Log the Kubernetes probes (GET /health on the internal port 8081, every 10 s)
   logProbes: false
@@ -166,7 +166,7 @@ app:
     limits: { memory: 256Mi }
 
 # --- storage ---------------------------------------------------------------------------
-# The built site: written by the generator, read by gopherd and Caddy. ReadWriteOnce is
+# The built site: written by the generator, read by gopherd and the web server. ReadWriteOnce is
 # "one node": the chart keeps all pods of the release on one node (podAffinity). With a
 # node-local class (openebs-hostpath) that node is fixed, and the site is down while it
 # is; with a replicated class (Mayastor, e.g. mayastor-thin-r3, or Ceph RBD) the pods

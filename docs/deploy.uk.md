@@ -12,9 +12,10 @@
   `Certificate` cert-manager, обидва `IngressRoute` Traefik (`web`, порт 80, перенаправляє на
   HTTPS через middleware `redirect-scheme`; у `websecure` middleware немає) і базова адреса
   в плейлистах;
-- вебсервер — Caddy (`web.server: caddy`, образ `web`) або nginx (`web.server: nginx`,
-  образ `web-nginx`): той самий сайт, налаштування й заголовки, будь-який із двох; кожен
-  образ під час збирання бере останній Caddy чи nginx (щонайменше щотижня);
+- вебсервер — nginx (`web.server: nginx`, образ `web-nginx`), під час збирання образ бере
+  останній nginx (щонайменше щотижня). `web.server: caddy` (образ `web`,
+  `caddy/Caddyfile`) ще працює, але з 07.12.2026 не збирається й не звіряється з nginx:
+  його образ — останній надісланий;
 - `app.enabled: true` (типово вимкнено) замінює генератор застосунком сайту `siteapp` (в
   образі generator): Deployment, що збирає сайт під час запуску й кожні `app.rescanHours` і
   пише його в том сайту (сторінки віддає веб), з розділами зі своєї бази (адмінка); веб
@@ -131,7 +132,7 @@ gopher:
     address: 192.0.2.41/24
     gateway: 192.0.2.1
 web:
-  server: caddy            # або nginx: той самий сайт на nginx (образ web-nginx)
+  server: nginx            # типово (образ web-nginx)
   trustedProxies: [<traefik-pod-cidr>]   # типово private_ranges
 media:
   csi:
@@ -399,7 +400,7 @@ Helm-параметр Application `image.tags.<образ>` у `latest@sha256:<d
 Образи публічні, облікові дані реєстру не потрібні.
 
 Установіть контролер Helm-чартом у неймспейс Argo CD (чарт ставить і CRD `ImageUpdater`),
-потім його налаштування — `deploy/argocd/image-updater.yaml` (ресурс `ImageUpdater`: образи, і `web-nginx`,
+потім його налаштування — `deploy/argocd/image-updater.yaml` (ресурс `ImageUpdater`: три образи,
 стратегія `digest`, платформи amd64 і arm64). У чарті 1.5.0 — v1.5.0; `image.tag` бере
 збирання v1.5.1 (той самий CRD; новіший Go через CVE-2026-78659 і Argo CD 3.6.2), поки не вийшов
 чарт із ним:

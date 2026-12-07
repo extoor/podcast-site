@@ -14,7 +14,7 @@
   `docs/dev.md` / `docs/dev.ru.md`.
 - Разработка идёт в dev-контейнере (`.devcontainer/`, образ `mcr.microsoft.com/devcontainers/rust`),
   подключение из VS Code через Remote-SSH. Установка инструментов — `.devcontainer/post-create.sh`
-  (Caddy из официального репозитория, Chromium, musl-цели Rust, cargo-audit/deny, GPG);
+  (Caddy из официального репозитория — для `dev/preview`, Chromium, musl-цели Rust, cargo-audit/deny, GPG);
   свой Docker внутри — фича docker-in-docker (контейнер привилегированный).
 - Аудио: три rclone-монтирования (`<remote>:<путь>`, настоящие имена — только в `deploy/local/`)
   → `/media/podcasts` (подкасты), `/media/trackers` (трекерные модули), `/media/ay` (музыка ZX
@@ -30,7 +30,7 @@
 - Репозиторий: https://github.com/extoor/podcast-site (публичный, remote `github`). Ветка `main`
   защищена ruleset'ом: только через pull request, подписанные коммиты, без force push, слияние
   squash/merge и только с зелёными проверками (`fmt, clippy, tests`, `cargo audit, cargo deny`,
-  `inlined scripts, Caddyfile`, `no secrets in git`, `helm chart`, `generator`, `gopherd`, `web`,
+  `inlined scripts, nginx`, `no secrets in git`, `helm chart`, `generator`, `gopherd`, `web-nginx`,
   `pull request from beta`). В `main` — только PR из `beta` (проверка `pull request from beta`
   в `ci.yml`; Dependabot шлёт PR в `beta`). Порядок работы: рабочая ветка → слияние в `beta`
   (напрямую, это выпуск на beta) → PR `beta` → `main`: `gh pr create --base main --head beta`,
@@ -342,7 +342,12 @@
    клавиши его.
 3. **Gopher-сервер** — свой, на Rust (tokio). Отдаёт `build/gopher`,
    плейлисты и, при необходимости, аудио.
-4. **HTTPS** — Caddy (или nginx — п. 12 дорожной карты, тот же сайт), конфиг `caddy/Caddyfile`: отдаёт `build/www`, плейлисты и аудио из
+4. **HTTPS** — nginx (решено 07.12.2026: только nginx, конфиг `nginx/`, образ `web-nginx`, в чарте
+   `web.server: nginx` по умолчанию). Caddy (`caddy/Caddyfile`, цель `web` в Dockerfile) заморожен:
+   не собирается, не проверяется в CI, правки сайта в него не переносятся, но и не удаляется —
+   при возврате сначала привести в соответствие с `nginx/` и вернуть `web` в `images.yml`. Ниже
+   (и в дорожной карте) описано устройство на Caddy — nginx делает то же своими средствами
+   (п. 12). Было: Caddy, конфиг `caddy/Caddyfile`: отдаёт `build/www`, плейлисты и аудио из
    `/media/podcasts` (под `/media/` — только `*.mp3` и модули `*.mod/*.xm/*.s3m/*.it`: в библиотеке есть чужой
    `index.html`; модулям — явный `Content-Type: application/octet-stream`, иначе тип угадывается
    по содержимому).
@@ -483,14 +488,14 @@
        хост и порт Gopher — `--gopher-host`, `--gopher-port`).
    Dev-запуск в контейнере (порты 7070 и 8080 опубликованы и на radxa, `appPort`):
    `cargo run -p podscan -- --base-url http://<dev-host>:8080`, затем sitegen, затем
-   `cargo run -p gopherd -- --listen 0.0.0.0:7070` и `caddy run --config caddy/Caddyfile --adapter caddyfile`.
+   `cargo run -p gopherd -- --listen 0.0.0.0:7070` и nginx в Docker (`docs/dev.md`).
 4. [x] Gopher-сервер `gopherd` (tokio): селекторы `/`, `/podcast/<slug>/`, `/dir/<slug>/`,
        `/playlists/…`, `/media/…`, `/modules/…`; запуск: `cargo run -p gopherd -- --listen 127.0.0.1:7070`.
        Тесты атак — `gopherd/tests/server.rs`.
    CI — GitHub Actions (`.github/workflows/`): `ci.yml` — fmt, clippy, тесты, cargo audit/deny,
-   JS-модули, Caddyfile, gitleaks; `images.yml` — образы amd64+arm64 в GHCR
-   (`ghcr.io/<owner>/<repo>/{generator,gopherd,web,web-nginx}`) из main и тегов `v*`, PR — только сборка,
-   еженедельная пересборка (свежий Caddy); push в main собирает образы, только если менялись
+   JS-модули, конфиг nginx, gitleaks; `images.yml` — образы amd64+arm64 в GHCR
+   (`ghcr.io/<owner>/<repo>/{generator,gopherd,web-nginx}`) из main и тегов `v*`, PR — только сборка,
+   еженедельная пересборка (свежий nginx); push в main собирает образы, только если менялись
    их исходники (`paths` без `*.md`: документация, чарт, `deploy/` приложение не перезапускают;
    для PR фильтра нет — проверки обязательные). Dependabot — actions, cargo, базовые образы.
    Docker в dev-контейнере — для локальной проверки сборки.
@@ -804,6 +809,9 @@
        nginx); образ `web-nginx` (`nginx:alpine` — всегда последний mainline: `--pull` и
        еженедельная пересборка, как у Caddy); чарт — `web.server: caddy | nginx` (образ
        `ps.webImage`, им же Job SoundFont'ов), Image Updater следит и за `web-nginx`.
+       В тот же день nginx стал единственным (по умолчанию `web.server: nginx`; образ `web`
+       не собирается, Image Updater его не отслеживает, проверка Caddyfile из CI убрана,
+       job CI — `inlined scripts, nginx`; `caddy/` оставлен как был, см. «Архитектура», п. 4).
        Протокол приложения общий для обоих: `X-Accel-Redirect` — только внутренние пути с
        префиксом (`/_site/…` — папка сборки, `/_lib/<id>/…` — медиатеки, `/_error/<код>` —
        страница ошибки; nginx ищет location по ним заново, публичный путь дал бы петлю),

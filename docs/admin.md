@@ -3,7 +3,7 @@
 # The admin pages
 
 The admin pages exist only when the site runs as an application (`siteapp`, in the chart
-`app.enabled`; Caddy with `PAGES=app`): the static site has no sign-in and no admin. How to
+`app.enabled`; nginx with `PAGES=app`): the static site has no sign-in and no admin. How to
 switch it on (the Google client, the Secret, the administrators) is in
 [deploy.md](deploy.md).
 
@@ -122,7 +122,7 @@ with «end» for one and «sign out everywhere else».
 
 ## Security
 
-The admin pages are the application's own pages behind Caddy, with their own strict CSP (no
+The admin pages are the application's own pages behind nginx, with their own strict CSP (no
 inline scripts). A form is accepted only with the session's CSRF token and from the site's
 own pages (Origin/Referer). The session is an `HttpOnly` cookie; the database keeps only its
 hash. A session not used for a week ends by itself.

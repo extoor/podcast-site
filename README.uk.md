@@ -42,10 +42,10 @@
 | [`podscan`](podscan/) | Сканує медіатеку. За одне невелике читання бере з кожного файлу ID3-тег і перший MPEG-фрейм (версія, бітрейт, CBR/VBR, частота, канали, тривалість) — файл повністю не завантажується. Якщо тегів немає, виконавець і назва розбираються з імені файлу. Пише `catalog.json` і плейлисти. |
 | [`podcasts.toml`](podcasts.toml) | Правила, за якими епізоди потрапляють у подкасти (шоу): варіанти написання тегу альбому й префікси імен файлів. |
 | [`sitegen`](sitegen/) | Будує з `catalog.json` меню Gopher і HTML-сторінки. |
-| [`siteapp`](siteapp/) | Сайт як застосунок (axum): збирає сайт, як `sitegen --scan`, далі за розкладом і за SIGHUP, і пише сторінки на том сайту, а Caddy віддає їх файлами (ETag, gzip); Caddy передає йому вхід і адмінку (`PAGES=app`). Основа динамічного сайту. |
+| [`siteapp`](siteapp/) | Сайт як застосунок (axum): збирає сайт, як `sitegen --scan`, далі за розкладом і за SIGHUP, і пише сторінки на том сайту, а nginx віддає їх файлами (ETag, gzip); nginx передає йому вхід і адмінку (`PAGES=app`). Основа динамічного сайту. |
 | [`gopherd`](gopherd/) | Gopher-сервер лише для читання (Rust, tokio). |
-| [`caddy/Caddyfile`](caddy/Caddyfile) | Конфіг вебсервера: сторінки, плейлисти, аудіо з Range-запитами (перемотування). |
-| [`nginx`](nginx/) | Той самий вебсервер на nginx замість Caddy (`web.server` у чарті): той самий сайт, налаштування й заголовки. |
+| [`nginx`](nginx/) | Конфіг вебсервера (nginx): сторінки, плейлисти, аудіо з Range-запитами (перемотування), заголовки, ліміти. |
+| [`caddy/Caddyfile`](caddy/Caddyfile) | Те саме на Caddy, яким було 07.12.2026: більше не підтримується й не збирається, залишене на випадок повернення. |
 | [`web/textplayer`](web/textplayer/) | Аудіоплеєр у стилі DOS; окремий модуль без залежностей, годиться й для інших проєктів. |
 | [`audiocore`](audiocore/) | Звуковий рушій плеєра (Rust → WebAssembly): потоковий MP3 з безшовним відтворенням, трекерні модулі (MOD, XM, S3M, IT, на xmrsplayer) і AY-музика (PT3, зокрема TurboSound); sitegen кладе його на сайт як `player/audiocore.<геш>.wasm`. |
 | [`web/keynav`](web/keynav/) | Навігація сторінками з клавіатури: ↑↓ — вибір, Enter — відкрити або грати, Backspace — назад. |
@@ -73,13 +73,13 @@ KissFM). В одній теці можуть лежати епізоди баг�
 | `/lib/<id>/<шлях>` | файли доданих медіатек (альбоми: FLAC, DSD, MP3; `lib/audius/<id>.mp3` — треки Audius: перенаправлення до сховища Audius, медіа браузер завантажує сам; `lib/audius/<id>.jpg` — його зображення, через застосунок) через застосунок, лише тим, хто бачить їхній розділ (інакше 404, без входу 401) | — |
 | `/<розділ>/search/<слова>/` | пошук треків Audius у розділі з ними (поле пошуку — на його сторінці; слова — частина шляху, сторінка створюється на запит) | — |
 
-Сторінки, файли плеєра й плейлисти збираються разом із копіями в gzip (`<файл>.gz`); Caddy
-віддає їх як є (`precompressed gzip`), а не стискає кожну відповідь.
+Сторінки, файли плеєра й плейлисти збираються разом із копіями в gzip (`<файл>.gz`); nginx
+віддає їх як є (`gzip_static`), а не стискає кожну відповідь.
 
 ## Запуск
 
-Розробка йде в dev-контейнері (`.devcontainer/`, образ Rust): він ставить Caddy і
-публікує на хості порти 7070 (Gopher) і 8080 (HTTP). Медіатеки — монтування rclone на
+Розробка йде в dev-контейнері (`.devcontainer/`, образ Rust, зі своїм Docker для nginx):
+він публікує на хості порти 7070 (Gopher) і 8080 (HTTP). Медіатеки — монтування rclone на
 хості (`/media/podcasts`, `/media/trackers`, `/media/ay`), у контейнері — лише для читання:
 як налаштувати їх користувацькими юнітами systemd і все оточення — у
 [docs/dev.uk.md](docs/dev.uk.md).
@@ -93,33 +93,28 @@ cargo run --release -p sitegen -- --gopher-host <хост> --gopher-port 7070
 
 # 3. сервери
 cargo run --release -p gopherd -- --listen 0.0.0.0:7070
-caddy run --config caddy/Caddyfile --adapter caddyfile
+docker run --rm --network host -e SITE_ADDRESS=:8080 -e BUILD_DIR="$PWD/build" \
+  -v "$PWD/build:$PWD/build:ro" -v /media:/media:ro -v "$PWD/nginx:/etc/nginx/site:ro" \
+  nginx:alpine sh /etc/nginx/site/entrypoint.sh
 ```
 
 Далі: `http://<хост>:8080/` у браузері й `gopher://<хост>:7070/` у Gopher-клієнті
 (або `curl gopher://<хост>:7070/1/`). Параметри кожної програми — через `--help`.
 
-У продакшені Caddy бере з оточення `SITE_ADDRESS` (домен; сертифікат він отримає сам),
-`BUILD_DIR`, `MEDIA_DIR`, `MODULES_DIR` і `AY_DIR`. Той самий сайт на nginx (ті самі
-налаштування; звичайний HTTP, TLS — попереду), через Docker:
-
-```bash
-docker run --rm --network host -e SITE_ADDRESS=:8080 -e BUILD_DIR="$PWD/build" \
-  -v "$PWD/build:$PWD/build:ro" -v "$PWD/nginx:/etc/nginx/site:ro" \
-  nginx:alpine sh /etc/nginx/site/entrypoint.sh
-```
+Налаштування nginx бере з оточення (`SITE_ADDRESS`, `BUILD_DIR`, `MEDIA_DIR`,
+`MODULES_DIR`, `AY_DIR` та інші — [docs/dev.uk.md](docs/dev.uk.md)); він говорить звичайним
+HTTP, TLS — у того, хто стоїть попереду (у Kubernetes — Ingress).
 
 ## Образи контейнерів
 
 У продакшені все працює в Kubernetes (dev-сервер — лише для розробки).
-`docker/Dockerfile` збирає чотири образи, кожен під `linux/amd64` і `linux/arm64` з одним тегом:
+`docker/Dockerfile` збирає три образи, кожен під `linux/amd64` і `linux/arm64` з одним тегом:
 
 | Ціль | Що це | Як запускається |
 |------|---------|-----------------|
 | `generator` | `sitegen --scan`: просканувати медіатеку й зібрати сайт однією командою; також `siteapp`, сайт як застосунок | CronJob; `siteapp` — Deployment (`app.enabled`) |
 | `gopherd` | Gopher-сервер | Deployment |
-| `web` | Caddy з `caddy/Caddyfile`, звичайний HTTP на 8080 (TLS — на Ingress) | Deployment |
-| `web-nginx` | те саме на nginx (`nginx/`), замість `web`: `web.server: nginx` у чарті | Deployment |
+| `web-nginx` | nginx з `nginx/`, звичайний HTTP на 8080 (TLS — на Ingress) | Deployment |
 
 ```bash
 docker buildx build --pull --platform linux/amd64,linux/arm64 -f docker/Dockerfile \
@@ -127,11 +122,10 @@ docker buildx build --pull --platform linux/amd64,linux/arm64 -f docker/Dockerfi
 ```
 
 Усі образи rootless: працюють від UID/GID 65532 (числом — щоб `runAsNonRoot` у Kubernetes
-міг це перевірити), без capabilities і без запису в кореневу ФС. Образ `web` бере останній
-Caddy 2.x на момент збирання (`caddy:2-builder-alpine` і `caddy:2-alpine` з `--pull`), зібраний
-із плагіном [transform-encoder](https://github.com/caddyserver/transform-encoder) для журналу
-доступу, — його треба регулярно перезбирати. Образ `web-nginx` так само бере останній
-nginx mainline (`nginx:alpine` з `--pull`).
+міг це перевірити), без capabilities і без запису в кореневу ФС. Образ `web-nginx` бере останній
+nginx mainline на момент збирання (`nginx:alpine` з `--pull`; CI перезбирає його щотижня).
+У Dockerfile лишилася ціль Caddy `web` (Caddy з `caddy/Caddyfile`) — з 07.12.2026 її ніхто
+не збирає.
 
 Бінарники Rust крос-компілюються на рідній архітектурі машини збирання в статичні
 musl-файли через `cargo-zigbuild` (Zig компілює й лінкує C-частини — SQLite і криптографію TLS
@@ -141,7 +135,7 @@ musl-файли через `cargo-zigbuild` (Zig компілює й лінку�
 
 ## Kubernetes
 
-Усе розгортає Helm-чарт `deploy/helm/podcast-site`: генератор (CronJob), Caddy за Traefik із
+Усе розгортає Helm-чарт `deploy/helm/podcast-site`: генератор (CronJob), nginx за Traefik із
 сертифікатом cert-manager, gopherd на своїй адресі (Multus) і аудіо через rclone CSI-драйвер —
 усе без root, Pod Security «restricted». Ставиться через Helm або ArgoCD.
 
@@ -155,14 +149,14 @@ musl-файли через `cargo-zigbuild` (Zig компілює й лінку�
 GitHub Actions (`.github/workflows/`):
 
 - `ci.yml` на кожен push і pull request: `cargo fmt`, `clippy -D warnings`, тести,
-  `cargo audit`, `cargo deny`, вбудовувані JS-модулі, `Caddyfile` з останнім Caddy, конфіг nginx з останнім nginx
+  `cargo audit`, `cargo deny`, вбудовувані JS-модулі, конфіг nginx з останнім nginx
   (статичні сторінки й застосунок сайту) і
   gitleaks по всій історії (у публічному репозиторії не має бути секретів) і Helm-чарт
   (`helm lint`, kubeconform зі схемами cert-manager і Traefik).
-- `images.yml`: чотири образи під amd64 + arm64 у
-  `ghcr.io/<owner>/<repo>/{generator,gopherd,web,web-nginx}`
+- `images.yml`: три образи під amd64 + arm64 у
+  `ghcr.io/<owner>/<repo>/{generator,gopherd,web-nginx}`
   з `main` і тегів `v*` (для pull request — лише збирання); раз на тиждень образи
-  перезбираються з останніми Caddy, nginx і свіжими базовими образами. Push у `main`, де змінилися
+  перезбираються з останнім nginx і свіжими базовими образами. Push у `main`, де змінилися
   лише документація, чарт або `deploy/`, образи не збирає — робочий сайт не зачіпається.
   Останній коміт, що змінював вихідний код образів, передається як `GIT_COMMIT` і слугує версією
   сайту: `rev <короткий геш>` унизу кожної сторінки (посилання
@@ -178,36 +172,30 @@ GitHub Actions (`.github/workflows/`):
   й віддає файл, лише якщо він усередині свого кореня. Довжина запиту, тайм-аути на читання й
   запис і кількість з'єднань обмежені. Сервер лише читає файли. Атаки покрито
   інтеграційними тестами (`gopherd/tests/server.rs`).
-- Caddy віддає з медіатеки лише MP3 і трекерні модулі (модулі — завжди як
-  `application/octet-stream`, не за вмістом), надсилає Content Security Policy, яка
-  дозволяє лише файли самого сайту (шрифти теж: без CDN) і вбудований код сторінок, і
-  працює з
-  вимкненим адмін-API. Адреса відвідувача (`X-Real-IP`, `X-Forwarded-For`) приймається лише
-  від довірених проксі (`TRUSTED_PROXIES`, у чарті `web.trustedProxies`, типово
-  `private_ranges`) і стоїть першою в рядку журналу доступу. Журнал — у форматі Combined (як в Apache
-  і nginx).
-- Запити обмежено для кожної адреси відвідувача (плагін caddy-ratelimit): 600 на хвилину
+- nginx віддає з медіатек лише аудіофайли (модулі — завжди як
+  `application/octet-stream`, не за вмістом) і надсилає Content Security Policy, яка
+  дозволяє лише файли самого сайту (шрифти теж: без CDN) і вбудований код сторінок. Адреса
+  відвідувача (`X-Real-IP`) приймається лише від довірених проксі (`TRUSTED_PROXIES`, у чарті
+  `web.trustedProxies`, типово `private_ranges`) і стоїть першою в рядку журналу доступу.
+  Журнал — у форматі Combined. Кожне налаштування перевіряється, перш ніж потрапити в конфіг
+  (`nginx/entrypoint.sh`); заголовок `Server` — `nginx` без версії (прибрати його nginx не вміє).
+- Запити обмежено для кожної адреси відвідувача (`limit_req`): 600 на хвилину
   загалом і 20 на хвилину на вхід (`RATE_LIMIT`, `RATE_LIMIT_SIGN_IN`; у чарті
   `web.rateLimit`), понад це — 429. Це зупиняє одного клієнта, що засипає сайт запитами чи
   підбирає вхід, але не потік трафіку: від нього захищає мережа перед сайтом.
-- У перевірок свої адреси, доступні лише з Kubernetes: Caddy відповідає на `GET /health`
+- У перевірок свої адреси, доступні лише з Kubernetes: nginx відповідає на `GET /health`
   на порту 8081, якого немає ні в Service, ні в Ingress (200, коли сайт зібрано, до того 503);
   gopherd відповідає на селектор `/health` (кореневим меню) лише з loopback пода, звідки
   приходять його exec-проби, для решти це неіснуючий шлях. Перевірки не журналюються;
   `web.logProbes` і `gopher.logProbes` у чарті це вмикають.
-- З `web.server: nginx` (образ `web-nginx`) усе сказане вище діє й на nginx: ті самі
-  медіатеки, заголовки й CSP, адреса відвідувача з `X-Real-IP` лише від довірених проксі
-  (`real_ip`), ті самі ліміти (`limit_req`, 429), порт перевірок; кожне налаштування
-  перевіряється, перш ніж потрапити в конфіг (`nginx/entrypoint.sh`). Його заголовок
-  `Server` — `nginx` без версії (прибрати його nginx не вміє).
 - Усе, що береться з тегів та імен файлів, у HTML екранується, а в меню Gopher
   очищується від табуляцій і переведень рядка.
 - Без `unsafe`; `cargo audit` і `cargo deny` — перед кожним комітом.
 
 ## Стан
 
-Працює: сканування, плейлисти, меню й сервер Gopher, HTML-сторінки, плеєр, Caddy
-у розробці, multi-arch rootless-образи в GHCR, Helm-чарт. Сайт працює в Kubernetes:
+Працює: сканування, плейлисти, меню й сервер Gopher, HTML-сторінки, плеєр, nginx,
+multi-arch rootless-образи в GHCR, Helm-чарт. Сайт працює в Kubernetes:
 веб через HTTPS і Gopher на порту 70 власної адреси.
 
 ## Ліцензія

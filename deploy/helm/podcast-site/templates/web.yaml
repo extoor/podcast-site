@@ -1,4 +1,4 @@
-# The web server (web.server: Caddy or nginx, the same site): pages, playlists, audio;
+# The web server (web.server: nginx, or the unmaintained Caddy): pages, playlists, audio;
 # plain HTTP on 8080, TLS ends at Traefik.
 apiVersion: apps/v1
 kind: Deployment

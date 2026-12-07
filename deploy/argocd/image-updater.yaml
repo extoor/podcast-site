@@ -35,15 +35,7 @@ spec:
           manifestTargets:
             helm:
               tag: image.tags.gopherd
-        - alias: web
-          imageName: ghcr.io/extoor/podcast-site/web:latest
-          commonUpdateSettings:
-            updateStrategy: digest
-            platforms: [linux/amd64, linux/arm64]
-          manifestTargets:
-            helm:
-              tag: image.tags.web
-        - alias: web-nginx               # web.server: nginx
+        - alias: web-nginx
           imageName: ghcr.io/extoor/podcast-site/web-nginx:latest
           commonUpdateSettings:
             updateStrategy: digest
@@ -69,15 +61,7 @@ spec:
           manifestTargets:
             helm:
               tag: image.tags.gopherd
-        - alias: web
-          imageName: ghcr.io/extoor/podcast-site/web:beta
-          commonUpdateSettings:
-            updateStrategy: digest
-            platforms: [linux/amd64, linux/arm64]
-          manifestTargets:
-            helm:
-              tag: image.tags.web
-        - alias: web-nginx               # web.server: nginx
+        - alias: web-nginx
           imageName: ghcr.io/extoor/podcast-site/web-nginx:beta
           commonUpdateSettings:
             updateStrategy: digest

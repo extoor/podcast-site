@@ -42,10 +42,10 @@ never per request; the servers only read files.
 | [`podscan`](podscan/) | Scans the media library. Reads the ID3 tag and the first MPEG frame of each file (version, bitrate, CBR/VBR, sample rate, channels, duration) in one small read, without downloading the file. Without tags, artist and title are parsed from the file name. Writes `catalog.json` and the playlists. |
 | [`podcasts.toml`](podcasts.toml) | Rules that assign episodes to podcasts (shows): spellings of the album tag and file name prefixes. |
 | [`sitegen`](sitegen/) | Builds the Gopher menus and the HTML pages from `catalog.json`. |
-| [`siteapp`](siteapp/) | The site as an application (axum): builds the site as `sitegen --scan` does, again on a schedule and on SIGHUP, and writes the pages to the site volume, which Caddy serves as files (ETag, gzip); Caddy hands it sign-in and the admin pages (`PAGES=app`). The base of the dynamic site. |
+| [`siteapp`](siteapp/) | The site as an application (axum): builds the site as `sitegen --scan` does, again on a schedule and on SIGHUP, and writes the pages to the site volume, which nginx serves as files (ETag, gzip); nginx hands it sign-in and the admin pages (`PAGES=app`). The base of the dynamic site. |
 | [`gopherd`](gopherd/) | Read-only Gopher server (Rust, tokio). |
-| [`caddy/Caddyfile`](caddy/Caddyfile) | Web server config: pages, playlists, audio with Range requests (seeking). |
-| [`nginx`](nginx/) | The same web server on nginx instead of Caddy (the chart's `web.server`): the same site, settings and headers. |
+| [`nginx`](nginx/) | Web server config (nginx): pages, playlists, audio with Range requests (seeking), headers, limits. |
+| [`caddy/Caddyfile`](caddy/Caddyfile) | The same on Caddy, as it was on 07.12.2026: no longer maintained or built, kept for a possible return. |
 | [`web/textplayer`](web/textplayer/) | The DOS-style audio player; a standalone module with no dependencies, usable in other projects. |
 | [`audiocore`](audiocore/) | The player's audio engine (Rust → WebAssembly): streaming MP3 with gapless playback, tracker modules (MOD, XM, S3M, IT, on xmrsplayer) and AY music (PT3, TurboSound too); sitegen puts it on the site as `player/audiocore.<hash>.wasm`. |
 | [`web/keynav`](web/keynav/) | Keyboard navigation for the pages: ↑↓ to select, Enter to open or play, Backspace to go back. |
@@ -74,15 +74,15 @@ The web and Gopher use the same paths:
 | `/<section>/search/<words>/` | a search of Audius's tracks, in the section that has them (its page has the box; the words are part of the path, the page is made when asked for) | — |
 
 The pages, the player's files and the playlists are built with gzip copies next to them
-(`<file>.gz`); Caddy sends those as they are (`precompressed gzip`) instead of compressing
+(`<file>.gz`); nginx sends those as they are (`gzip_static`) instead of compressing
 every response.
 
 ## Running it
 
-Development happens in the dev container (`.devcontainer/`, Rust image); it installs
-Caddy and publishes ports 7070 (Gopher) and 8080 (HTTP) on the host. The audio libraries
-are rclone mounts on the host (`/media/podcasts`, `/media/trackers`, `/media/ay`), read-only
-in the container: how to set them up as systemd user units, and the whole environment, is
+Development happens in the dev container (`.devcontainer/`, Rust image, with its own
+Docker for nginx); it publishes ports 7070 (Gopher) and 8080 (HTTP) on the host. The audio
+libraries are rclone mounts on the host (`/media/podcasts`, `/media/trackers`,
+`/media/ay`), read-only in the container: how to set them up as systemd user units, and the whole environment, is
 in [docs/dev.md](docs/dev.md).
 
 ```bash
@@ -94,33 +94,28 @@ cargo run --release -p sitegen -- --gopher-host <host> --gopher-port 7070
 
 # 3. servers
 cargo run --release -p gopherd -- --listen 0.0.0.0:7070
-caddy run --config caddy/Caddyfile --adapter caddyfile
+docker run --rm --network host -e SITE_ADDRESS=:8080 -e BUILD_DIR="$PWD/build" \
+  -v "$PWD/build:$PWD/build:ro" -v /media:/media:ro -v "$PWD/nginx:/etc/nginx/site:ro" \
+  nginx:alpine sh /etc/nginx/site/entrypoint.sh
 ```
 
 Then open `http://<host>:8080/` in a browser and `gopher://<host>:7070/` in a Gopher
 client (or `curl gopher://<host>:7070/1/`). Each tool prints its options with `--help`.
 
-For production, Caddy takes `SITE_ADDRESS` (the domain; it gets a certificate itself),
-`BUILD_DIR`, `MEDIA_DIR`, `MODULES_DIR` and `AY_DIR` from the environment. The same site
-on nginx instead (the same settings; plain HTTP, TLS in front), with Docker:
-
-```bash
-docker run --rm --network host -e SITE_ADDRESS=:8080 -e BUILD_DIR="$PWD/build" \
-  -v "$PWD/build:$PWD/build:ro" -v "$PWD/nginx:/etc/nginx/site:ro" \
-  nginx:alpine sh /etc/nginx/site/entrypoint.sh
-```
+nginx takes its settings from the environment (`SITE_ADDRESS`, `BUILD_DIR`, `MEDIA_DIR`,
+`MODULES_DIR`, `AY_DIR` and the rest: [docs/dev.md](docs/dev.md)); it speaks plain HTTP,
+TLS is for whatever is in front (the Ingress in Kubernetes).
 
 ## Container images
 
 Production runs in Kubernetes (the dev server only develops). `docker/Dockerfile` builds
-four images, each for `linux/amd64` and `linux/arm64` under one tag:
+three images, each for `linux/amd64` and `linux/arm64` under one tag:
 
 | Target | What it is | Runs as |
 |--------|------------|---------|
 | `generator` | `sitegen --scan`: scan the library and build the site in one command; also `siteapp`, the site as an application | CronJob; `siteapp` a Deployment (`app.enabled`) |
 | `gopherd` | the Gopher server | Deployment |
-| `web` | Caddy with `caddy/Caddyfile`, plain HTTP on 8080 (TLS at the Ingress) | Deployment |
-| `web-nginx` | the same on nginx (`nginx/`), instead of `web`: the chart's `web.server: nginx` | Deployment |
+| `web-nginx` | nginx with `nginx/`, plain HTTP on 8080 (TLS at the Ingress) | Deployment |
 
 ```bash
 docker buildx build --pull --platform linux/amd64,linux/arm64 -f docker/Dockerfile \
@@ -128,11 +123,10 @@ docker buildx build --pull --platform linux/amd64,linux/arm64 -f docker/Dockerfi
 ```
 
 All images are rootless: they run as UID/GID 65532 (numeric, so Kubernetes' `runAsNonRoot`
-can verify it), need no capabilities and no writable root filesystem. The `web` image takes
-the newest Caddy 2.x at build time (`caddy:2-builder-alpine` and `caddy:2-alpine` with
-`--pull`), built with the [transform-encoder](https://github.com/caddyserver/transform-encoder)
-plugin for the access log; rebuild it regularly. The `web-nginx` image takes the newest
-nginx mainline the same way (`nginx:alpine` with `--pull`).
+can verify it), need no capabilities and no writable root filesystem. The `web-nginx`
+image takes the newest nginx mainline at build time (`nginx:alpine` with `--pull`; CI
+rebuilds it weekly). The Dockerfile still has the Caddy target `web` (Caddy with
+`caddy/Caddyfile`), which nothing builds since 07.12.2026.
 
 The Rust binaries are cross-compiled on the build machine's own architecture into static
 musl executables with `cargo-zigbuild` (Zig compiles and links the C parts, siteapp's
@@ -144,7 +138,7 @@ is its health check.
 
 ## Kubernetes
 
-The Helm chart `deploy/helm/podcast-site` deploys everything: the generator (a CronJob), Caddy
+The Helm chart `deploy/helm/podcast-site` deploys everything: the generator (a CronJob), nginx
 behind Traefik with a cert-manager certificate, gopherd on its own address (Multus) and the
 audio through the rclone CSI driver, all rootless under Pod Security "restricted". It installs
 with Helm or ArgoCD.
@@ -159,13 +153,12 @@ with Helm or ArgoCD.
 GitHub Actions (`.github/workflows/`):
 
 - `ci.yml` on every push and pull request: `cargo fmt`, `clippy -D warnings`, tests,
-  `cargo audit`, `cargo deny`, the inlined JavaScript modules, the `Caddyfile` with the
-  newest Caddy, the nginx configuration with the newest nginx (static pages and the site
+  `cargo audit`, `cargo deny`, the inlined JavaScript modules, the nginx configuration with the newest nginx (static pages and the site
   application), gitleaks over the whole history (no secrets in this public repository), and
   the Helm chart (`helm lint`, kubeconform with the cert-manager and Traefik schemas).
-- `images.yml`: the four images for amd64 + arm64, pushed to
-  `ghcr.io/<owner>/<repo>/{generator,gopherd,web,web-nginx}` from `main` and `v*` tags (pull requests
-  only build them); a weekly run rebuilds them with the newest Caddy, nginx and base images.
+- `images.yml`: the three images for amd64 + arm64, pushed to
+  `ghcr.io/<owner>/<repo>/{generator,gopherd,web-nginx}` from `main` and `v*` tags (pull requests
+  only build them); a weekly run rebuilds them with the newest nginx and base images.
   A push to `main` that changes only docs, the chart or `deploy/` builds nothing, so the
   running site is left alone. The last commit that changed the images' sources goes in as
   `GIT_COMMIT` and is the site's version: `rev <short hash>` at the
@@ -181,38 +174,33 @@ GitHub Actions (`.github/workflows/`):
   and serves it only if it stays inside its root. Request length, read and write
   timeouts and the number of connections are limited. It only reads files.
   Attacks are covered by integration tests (`gopherd/tests/server.rs`).
-- Caddy serves only MP3 files and tracker modules from the media library (modules always
-  as `application/octet-stream`, never by their contents), sends a Content Security Policy
+- nginx serves only audio files from the media libraries (modules always as
+  `application/octet-stream`, never by their contents) and sends a Content Security Policy
   that allows only the site's own files (the fonts too: no CDN) and the pages' inline
-  code, and has its admin API
-  turned off. The visitor's address (`X-Real-IP`, `X-Forwarded-For`) is believed only from
-  trusted proxies (`TRUSTED_PROXIES`, in the chart `web.trustedProxies`, default
-  `private_ranges`) and goes first in the access log line. The log is in the Combined Log
-  Format (as Apache and nginx write it).
-- Requests are limited per visitor's address (the caddy-ratelimit plugin): 600 a minute
+  code. The visitor's address (`X-Real-IP`) is believed only from trusted proxies
+  (`TRUSTED_PROXIES`, in the chart `web.trustedProxies`, default `private_ranges`) and
+  goes first in the access log line. The log is in the Combined Log Format. Every setting
+  is checked before it goes into the configuration (`nginx/entrypoint.sh`); the `Server`
+  header says `nginx` without a version (nginx can't drop it).
+- Requests are limited per visitor's address (`limit_req`): 600 a minute
   in all and 20 a minute to sign in (`RATE_LIMIT`, `RATE_LIMIT_SIGN_IN`; in the chart
   `web.rateLimit`), past them 429. It stops one client hammering the site or guessing
   sign-ins, not a flood of traffic: that is for the network in front.
-- Health checks have their own endpoints, reachable only from Kubernetes: Caddy answers
+- Health checks have their own endpoints, reachable only from Kubernetes: nginx answers
   `GET /health` on port 8081, which is in neither the Service nor the Ingress (200 once the
   site is built, 503 before); gopherd answers the `/health` selector (with the root menu)
   only from the pod's loopback address, where its exec probes come from, and for anyone else
   it's a missing path. The checks are not logged; `web.logProbes` and `gopher.logProbes`
   in the chart turn that on.
-- With `web.server: nginx` (the `web-nginx` image) all of the above holds on nginx: the
-  same libraries, headers and CSP, the visitor's address from `X-Real-IP` of trusted
-  proxies only (`real_ip`), the same limits (`limit_req`, 429), the health port; every
-  setting is checked before it goes into the configuration (`nginx/entrypoint.sh`). Its
-  `Server` header says `nginx` without a version (nginx can't drop it).
 - Everything taken from tags and file names is escaped in HTML and cleaned of tabs
   and line breaks in Gopher menus.
 - No `unsafe` code; `cargo audit` and `cargo deny` run before every commit.
 
 ## Status
 
-Working: scanning, playlists, Gopher menus and server, HTML pages, the player, Caddy
-in development, multi-arch rootless images in GHCR, the Helm chart. The site runs in
-Kubernetes: the web over HTTPS and Gopher on port 70 of its own address.
+Working: scanning, playlists, Gopher menus and server, HTML pages, the player, nginx,
+multi-arch rootless images in GHCR, the Helm chart. The site runs in Kubernetes:
+the web over HTTPS and Gopher on port 70 of its own address.
 
 ## License
 

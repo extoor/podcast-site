@@ -77,7 +77,7 @@ jobs:
       - run: cargo deny check
 
   web:
-    name: inlined scripts, Caddyfile
+    name: inlined scripts, nginx
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v7
@@ -129,12 +129,6 @@ jobs:
             # sitegen inlines them into <script>: a closing tag would end the script early
             if grep -qi '</script' "$f"; then echo "$f: closing script tag" >&2; exit 1; fi
           done
-      # the same Caddy as in the web image: the newest 2.x with the log plugin
-      - name: Caddyfile is valid (newest Caddy)
-        run: |
-          docker buildx build --pull -f docker/Dockerfile --target caddy -t caddy-check --load .
-          docker run --rm -v "$PWD/caddy:/etc/caddy:ro" caddy-check \
-            /out/caddy validate --config /etc/caddy/Caddyfile --adapter caddyfile
       # the same nginx as in the web-nginx image (the newest mainline): its configuration as
       # nginx/entrypoint.sh writes it, with static pages and with the site application
       - name: nginx configuration is valid (newest nginx)

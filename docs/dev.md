@@ -11,7 +11,9 @@ Kubernetes ([deploy.md](deploy.md)); the host only develops.
 
 - the Rust image (`mcr.microsoft.com/devcontainers/rust`), with the musl targets and
   `wasm32-unknown-unknown`, `cargo-audit` and `cargo-deny`;
-- Caddy from its official repository, with the log and rate-limit plugins added (`caddy add-package`);
+- Caddy from its official repository, for the phone-sized preview below (the site itself runs on
+  nginx; the log and rate-limit plugins are added with `caddy add-package` for the old
+  `caddy/Caddyfile`);
 - Chromium, Node.js, GPG (commits are signed through the forwarded agent), the GitHub CLI;
 - Docker of its own (docker-in-docker), for building the images with `docker buildx`.
 
@@ -153,13 +155,24 @@ cargo build --release -p audiocore --target wasm32-unknown-unknown
 cargo run --release -p sitegen -- --scan --base-url http://<host>:8080 \
   --gopher-host <host> --engine target/wasm32-unknown-unknown/release/audiocore.wasm
 cargo run --release -p gopherd -- --listen 0.0.0.0:7070
-caddy run --config caddy/Caddyfile --adapter caddyfile
+docker run --rm --network host -u 65532:65532 --read-only --tmpfs /tmp \
+  -e SITE_ADDRESS=:8080 -e HEALTH_ADDRESS=127.0.0.1:8081 -e BUILD_DIR="$PWD/build" \
+  -v "$PWD/build:$PWD/build:ro" -v /media:/media:ro -v "$PWD/nginx:/etc/nginx/site:ro" \
+  nginx:alpine sh /etc/nginx/site/entrypoint.sh
 ```
+
+nginx (the `web-nginx` image's, `nginx/`) runs in Docker with the host's network (the dev
+container's own Docker), the build folder, the libraries and `nginx/` mounted read-only,
+as the image runs it: UID 65532, a read-only root. Its settings are in the environment
+(`nginx/entrypoint.sh` checks each): `SITE_ADDRESS`, `HEALTH_ADDRESS`, `BUILD_DIR`,
+`MEDIA_DIR`, `MODULES_DIR`, `AY_DIR`, `SOUNDFONTS_DIR`, `LIBRARIES_DIR`, `PAGES`,
+`APP_UPSTREAM`, `MEDIA_SOURCES`, `TRUSTED_PROXIES`, `RATE_LIMIT`, `RATE_LIMIT_SIGN_IN`,
+`LOG_PROBES`. Changed files of `nginx/` take a restart of the container.
 
 `sitegen --scan` scans all three libraries (`--media`, `--modules`, `--ay` move them) and
 builds the site into `build/`; `--engine` puts the player's WebAssembly engine on it
 (without it MP3 plays through `<audio>`, and modules not at all). Rebuild the engine
-whenever `audiocore` or the worklet changes. gopherd and Caddy take the same defaults
+whenever `audiocore` or the worklet changes. gopherd and nginx take the same defaults
 (`/media/podcasts`, `/media/trackers`, `/media/ay`). `--library <id>=<dir>` (repeatable,
 or lines `<id>=<dir>` in `$LIBRARIES`) adds a library of albums (FLAC, DSF, MP3): a folder
 with files is an album, `CD1`/`Disc 2` folders are its discs, a folder of folders is an
@@ -167,7 +180,7 @@ artist; its files are at `/lib/<id>/…` and only in sections that name it (admi
 siteapp's `--audius <app name>` (or `$AUDIUS_APP_NAME`) adds Audius as the library
 `audius`: its charts, genres, playlists and artists as folders at every scan, a search
 on its section's page, its tracks checked by the application (`/lib/audius/<id>.mp3`)
-and fetched by the browser from Audius's storage — run Caddy with
+and fetched by the browser from Audius's storage — run nginx with
 `MEDIA_SOURCES='https://*.r2.cloudflarestorage.com'`, or the pages' CSP stops the player.
 A scan reads only new and changed files (size and time of change): the rest comes from
 `build/scan-cache.json`; delete it to read everything again.
@@ -176,24 +189,14 @@ The site as an application instead of the static pages: `cargo run --release -p 
 --base-url http://<host>:8080 --gopher-host <host> --engine <wasm>` takes sitegen's options
 plus `--listen` (default `127.0.0.1:8082`), `--health` (`127.0.0.1:8083`, `GET /health`)
 and `--rescan <hours>` (6; 0: only on start); `kill -HUP` rebuilds at once. It writes the
-pages into the build folder, as sitegen does; Caddy hands it sign-in and the admin pages
-with `PAGES=app` (`APP_UPSTREAM`, default `127.0.0.1:8082`).
+pages into the build folder, as sitegen does; nginx hands it the pages, sign-in and the
+admin pages with `-e PAGES=app` (`APP_UPSTREAM`, default `127.0.0.1:8082`). What the
+application lets through goes by `X-Accel-Redirect` to an internal path (`/_site/…`,
+`/_lib/…`, `/_error/<code>`), which nginx maps to its files and error pages.
 
-nginx instead of Caddy (the `web-nginx` image, `nginx/`): the same settings by environment,
-run in Docker with the host's network (the dev container's own Docker), the build folder,
-the libraries and `nginx/` mounted read-only; another port, so both can run side by side:
-
-```sh
-docker run --rm --network host -u 65532:65532 --read-only --tmpfs /tmp \
-  -e SITE_ADDRESS=:8180 -e HEALTH_ADDRESS=127.0.0.1:8181 -e PAGES=app \
-  -e BUILD_DIR="$PWD/build" -e APP_UPSTREAM=127.0.0.1:8082 \
-  -v "$PWD/build:$PWD/build:ro" -v /media:/media:ro -v "$PWD/nginx:/etc/nginx/site:ro" \
-  nginx:alpine sh /etc/nginx/site/entrypoint.sh
-```
-
-The application answers both alike: what it hands over goes by `X-Accel-Redirect` to an
-internal path (`/_site/…`, `/_lib/…`, `/_error/<code>`), which Caddy and nginx each map to
-their files and error pages.
+`caddy/Caddyfile` is the same site on Caddy as it was on 07.12.2026: no longer kept in line
+with nginx or built into an image. Going back to it means bringing it in line with
+`nginx/` first.
 
 Sign-in in development: give it `--public-url http://localhost:8080` (Google accepts plain
 HTTP only for `localhost`: open the site through a port forward, not by the host's name)

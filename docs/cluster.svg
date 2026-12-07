@@ -136,7 +136,7 @@
 <text x="428" y="527" text-anchor="middle" class="tag" fill="#c4b5fd">PRODUCTION ONLY</text>
 
 <text x="680" y="406" class="h">web</text>
-<text x="720" y="406" class="s">Deployment · Caddy</text>
+<text x="720" y="406" class="s">Deployment · nginx</text>
 <text x="680" y="432" class="b">:8080 from Traefik only</text>
 <text x="680" y="452" class="b">site, libraries, SoundFonts</text>
 <text x="680" y="472" class="b">all mounted read-only</text>

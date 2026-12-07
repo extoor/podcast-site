@@ -27,7 +27,7 @@ MIDI нужны SoundFont'ы: файлы `.sf2` — в `build/soundfonts/` (не
 `fluid-soundfont_3.1.orig.tar.gz` из пула Debian, `pool/main/f/fluid-soundfont/`);
 оба есть и среди ассетов релиза
 [`soundfonts-1`](https://github.com/extoor/podcast-site/releases/tag/soundfonts-1). Для
-dev-сайта (Caddy отдаёт `build/soundfonts/` под `/soundfonts/`) передайте их sitegen:
+dev-сайта (nginx отдаёт `build/soundfonts/` под `/soundfonts/`) передайте их sitegen:
 `--soundfont GeneralUser-GS.sf2="GeneralUser GS 2.0"`, по разу на файл.
 
 ## banner-svg.py: баннер сайта в SVG

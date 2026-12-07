@@ -28,7 +28,7 @@ offers each one in the player's options. The two the site uses: GeneralUser GS
 `fluid-soundfont_3.1.orig.tar.gz` from Debian's pool, `pool/main/f/fluid-soundfont/`);
 both are also assets of the release
 [`soundfonts-1`](https://github.com/extoor/podcast-site/releases/tag/soundfonts-1). For the
-dev site (Caddy serves `build/soundfonts/` under `/soundfonts/`) give them to sitegen:
+dev site (nginx serves `build/soundfonts/` under `/soundfonts/`) give them to sitegen:
 `--soundfont GeneralUser-GS.sf2="GeneralUser GS 2.0"`, once per file.
 
 ## banner-svg.py: the site banner as SVG

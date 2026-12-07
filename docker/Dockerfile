@@ -4,9 +4,10 @@
 #   generator  sitegen --scan: scans the media library and builds the site (a CronJob);
 #              also siteapp, the site as an application (the chart's app.enabled)
 #   gopherd    the Gopher server
-#   web        Caddy with caddy/Caddyfile: pages, playlists, audio
-#   web-nginx  the same site on nginx (nginx/): the chart's web.server picks one
-#   caddy      only Caddy with the log plugin (/out/caddy): CI validates the Caddyfile with it
+#   web-nginx  nginx with nginx/: pages, playlists, audio (the chart's web server)
+#   web        the same on Caddy (caddy/Caddyfile); not built by CI since 07.12.2026 and
+#              not kept in line with nginx/, kept for a possible return
+#   caddy      only Caddy with the log plugin (/out/caddy), for the web target
 #
 # Build and push (from the repository root):
 #   docker buildx build --pull --platform linux/amd64,linux/arm64 -f docker/Dockerfile \
@@ -21,9 +22,8 @@
 # cargo-zigbuild are release downloads pinned by version and sha256.
 
 # Base images are written out in FROM lines (not ARGs) so Dependabot can update them.
-# Caddy is the floating caddy:2-alpine / caddy:2-builder-alpine: the newest 2.x at build
-# time; CI builds with --pull and rebuilds weekly, so the web image always carries the
-# current Caddy.
+# nginx is the floating nginx:alpine (the newest mainline at build time; CI builds with
+# --pull and rebuilds weekly), Caddy likewise caddy:2-alpine / caddy:2-builder-alpine.
 
 # --- caddy: Caddy with the transform-encoder log plugin and rate limits ----------------
 # The access log is in the Combined Log Format, which only this plugin (from the Caddy
@@ -138,7 +138,7 @@ CMD ["--listen", "0.0.0.0:7070", "--build", "/site", "--media", "/media", "--mod
 HEALTHCHECK --interval=30s --timeout=5s \
   CMD ["/usr/local/bin/gopherd", "--check", "127.0.0.1:7070"]
 
-# --- web: Deployment -------------------------------------------------------------------
+# --- web: Caddy instead of nginx (not built by CI, see above) ------------------------
 # Caddy on 8080 (plain HTTP: TLS is the Ingress's job), BUILD_DIR=/site, MEDIA_DIR=/media,
 # MODULES_DIR=/modules, AY_DIR=/ay, SOUNDFONTS_DIR=/soundfonts.
 # The official binary is replaced with ours (with the log plugin). It has no file

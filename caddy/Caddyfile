@@ -1,5 +1,10 @@
 # HTTP(S) server for the site: generated pages, playlists and audio.
 #
+# NOT MAINTAINED since 07.12.2026: the site runs on nginx (nginx/, image web-nginx). This
+# file is kept for a possible return, as it was then; neither CI nor the image builds use
+# it. Going back means bringing it in line with nginx/ first (what the site application
+# answers, new routes and headers), then building the web image again.
+#
 # Dev (from the repository root):
 #   caddy run --config caddy/Caddyfile --adapter caddyfile
 # Kubernetes: the `web` image (docker/Dockerfile) sets SITE_ADDRESS=:8080 (plain HTTP,
