@@ -5,6 +5,28 @@ MAJOR for incompatible changes to options, the API or the CSS variables, MINOR f
 features, PATCH for fixes. The version lives in one place, `VERSION` in `textplayer.js`;
 CI checks that every change to the file bumps it and that this file has an entry for it.
 
+## 0.20.0
+
+- The output, in the options (`O`): the system's default or a device the visitor picks (a
+  USB DAC, headphones, HDMI), kept in a cookie (`outputCookie`, `tp_output`). The browser
+  names its outputs only when allowed: Firefox's own dialog (`selectAudioOutput`), else the
+  microphone asked for once and closed at once (nothing is recorded), and the list from
+  then on, following devices plugged in and out. With the engine, another output makes the
+  audio context again on that device (`sinkId`), so that its rate is the device's, and the
+  track goes on where it was; an element (and the analyser's context behind it) is sent
+  there with `setSinkId`.
+- The codec line says whether the rate is converted: `Out: 44.1→48 kHz` (the track's rate
+  to the device's, by the engine) or `Out: 48 kHz direct`; beside a long codec, which keeps
+  its text, `Out: →48 kHz` or `Out: direct` (the track's own rate is in the codec).
+- Play on, in the options: the browser's Chromecast / AirPlay picker (Remote Playback API)
+  for the track playing, when a device can play it (MP3, FLAC, WAV, Ogg, AAC: not the
+  engine's own formats). Connected, the element on the device is the player's audio (the
+  engine closed, no analyzer, `Out: cast`); a file the device can't play plays here again,
+  with a message; the device let go, the engine takes over where the device was. A device
+  that can't fetch a file (a closed section: no sign-in on it) gets a message.
+- The engine's `sourceRate`: the rate of the track's samples.
+- Option values longer than the window are cut with `…`.
+
 ## 0.19.0
 
 - The cover: the picture the file carries (the front cover of an ID3v2 tag, `APIC` or

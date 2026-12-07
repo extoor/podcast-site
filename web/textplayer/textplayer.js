@@ -15,7 +15,7 @@
 
   // Semantic version of this module, its only copy: the title and TextPlayer.version
   // show it. Bump it with every change and add a CHANGELOG.md entry (CI checks).
-  const VERSION = "0.19.0";
+  const VERSION = "0.20.0";
 
   const DEFAULTS = {
     links: "a[data-tp]",                 // CSS selector or an array of <a> elements
@@ -56,6 +56,7 @@
     lookCookie: "tp_look",               // cookie that keeps the choice in the options
     cover: true,                         // with the engine: the file's own picture (ID3, FLAC) beside the analyzer
     coverCookie: "tp_cover",             // cookie that keeps the choice in the options
+    outputCookie: "tp_output",           // the audio output picked in the options (a device id; none: the system's)
   };
 
   // The H key help, in the page's language. Each row: the keys, what they do (wrapped
@@ -72,7 +73,7 @@
         ["A", "show / hide the analyzer"],
         ["V  Shift+V", "next / previous analyzer mode"],
         ["T  Shift+T", "next / previous analyzer theme"],
-        ["O", "options: window, gapless, analyzer, theme"],
+        ["O", "options: window, output, cast, gapless, analyzer, theme"],
         ["H  Shift+H", "this help / what the analyzer mode shows"],
         ["Ctrl+A", "about the player (or a click on the title)"],
         ["D", "detach into a small window over all others, or [↗]"],
@@ -92,7 +93,7 @@
         ["A", "показать / спрятать анализатор"],
         ["V  Shift+V", "следующий / предыдущий режим анализатора"],
         ["T  Shift+T", "следующая / предыдущая тема анализатора"],
-        ["O", "настройки: окно, бесшовность, анализатор, тема"],
+        ["O", "настройки: окно, выход, трансляция, бесшовность, анализатор, тема"],
         ["H  Shift+H", "эта справка / что показывает режим анализатора"],
         ["Ctrl+A", "о плеере (или клик по заголовку окна)"],
         ["D", "открепить в маленькое окно поверх всех, или [↗]"],
@@ -112,7 +113,7 @@
         ["A", "показати / сховати аналізатор"],
         ["V  Shift+V", "наступний / попередній режим аналізатора"],
         ["T  Shift+T", "наступна / попередня тема аналізатора"],
-        ["O", "налаштування: вікно, безшовність, аналізатор, тема"],
+        ["O", "налаштування: вікно, вихід, трансляція, безшовність, аналізатор, тема"],
         ["H  Shift+H", "ця довідка / що показує режим аналізатора"],
         ["Ctrl+A", "про плеєр (або клік по заголовку вікна)"],
         ["D", "відкріпити в маленьке вікно поверх усіх, або [↗]"],
@@ -208,12 +209,24 @@
   // The O key options, in the page's language.
   const OPTIONS = {
     en: { title: "Options", font: "MIDI SoundFont", machine: "AY machine", chip: "AY chip", stereo: "AY stereo", gapless: "Gapless playback", spectrum: "Analyzer", mode: "Analyzer mode", theme: "Analyzer theme", fullscreen: "Full screen on open", look: "Window", cover: "Cover",
+      output: "Output", system: "system default", device: "a device", list: "Enter: list the devices", gone: "not connected",
+      cast: "Play on", castPick: "Enter: Chromecast / AirPlay", casting: "the device", castNo: "not in this browser",
+      castFail: "The device couldn't play this file. Files of closed sections need a sign-in, which a device can't do yet.",
+      castSkip: "This file is for the player only (the device can't play it): it plays here.",
       on: "on", off: "off", shown: "shown", hidden: "hidden", na: "not available",
       keys: "↑↓ select   ←→ Space change   O Esc close" },
     ru: { title: "Настройки", font: "SoundFont для MIDI", machine: "Машина для AY", chip: "Чип AY", stereo: "Стерео AY", gapless: "Бесшовное воспроизведение", spectrum: "Анализатор", mode: "Режим анализатора", theme: "Тема анализатора", fullscreen: "Открывать на весь экран", look: "Окно", cover: "Обложка",
+      output: "Выход", system: "по умолчанию в системе", device: "устройство", list: "Enter: список устройств", gone: "не подключено",
+      cast: "Играть на", castPick: "Enter: Chromecast / AirPlay", casting: "устройстве", castNo: "нет в этом браузере",
+      castFail: "Устройство не смогло сыграть этот файл. Файлам закрытых разделов нужен вход, а устройство пока так не умеет.",
+      castSkip: "Этот файл играет только сам плеер (устройство его не сыграет): он звучит здесь.",
       on: "вкл", off: "выкл", shown: "показан", hidden: "скрыт", na: "недоступно",
       keys: "↑↓ выбор   ←→ пробел изменить   O Esc закрыть" },
     uk: { title: "Налаштування", font: "SoundFont для MIDI", machine: "Машина для AY", chip: "Чип AY", stereo: "Стерео AY", gapless: "Безшовне відтворення", spectrum: "Аналізатор", mode: "Режим аналізатора", theme: "Тема аналізатора", fullscreen: "Відкривати на весь екран", look: "Вікно", cover: "Обкладинка",
+      output: "Вихід", system: "типовий у системі", device: "пристрій", list: "Enter: список пристроїв", gone: "не підключено",
+      cast: "Грати на", castPick: "Enter: Chromecast / AirPlay", casting: "пристрої", castNo: "немає в цьому браузері",
+      castFail: "Пристрій не зміг зіграти цей файл. Файлам закритих розділів потрібен вхід, а пристрій поки так не вміє.",
+      castSkip: "Цей файл грає лише сам плеєр (пристрій його не зіграє): він звучить тут.",
       on: "увімк", off: "вимк", shown: "показано", hidden: "приховано", na: "недоступно",
       keys: "↑↓ вибір   ←→ пробіл змінити   O Esc закрити" },
   };
@@ -1302,14 +1315,20 @@ ${lookCss}
       abort: () => { w.abort().catch(() => {}); },
     };
   }
-  function wasmAudio(cfg) {             // cfg: { wasm, worklet, silence, gapless, buffering, machine, chip, stereo, next(), rate(url), fail(), head(url, bytes), cover(url, bytes), coverWanted(url) }
+  function wasmAudio(cfg) {             // cfg: { wasm, worklet, silence, gapless, buffering, machine, chip, stereo, sink, next(), rate(url), fail(), head(url, bytes), cover(url, bytes), coverWanted(url) }
     const ev = new EventTarget();
     const fire = (type) => ev.dispatchEvent(new Event(type));
     const AC = global.AudioContext || global.webkitAudioContext;
     let ctx;
     // the device's own rate: a stream at another one is converted once, by the engine
-    // (a windowed sinc), not again by the browser on its way to the device
-    try { ctx = new AC({ latencyHint: "playback" }); } catch { ctx = new AC(); }
+    // (a windowed sinc), not again by the browser on its way to the device. An output
+    // picked in the options (`sink`, a device id) is opened as the context's own, so
+    // that its rate is that device's (setSinkId later would leave the old rate, and the
+    // browser would convert again); one no longer there: the system's.
+    for (const opts of [cfg.sink ? { latencyHint: "playback", sinkId: cfg.sink } : null, { latencyHint: "playback" }, undefined]) {
+      if (opts === null) continue;
+      try { ctx = new AC(opts); break; } catch { /* the next, plainer one */ }
+    }
     const gain = ctx.createGain();
     gain.connect(ctx.destination);
     // Media keys and the system's "now playing" go to the page's media session, which
@@ -1978,9 +1997,12 @@ ${lookCss}
       get readyState() { return cur && (cur.kind === "mod" ? cur.done : cur.pending > 0) ? 4 : 0; },
       // the site's Buffering settings came: downloads waiting go on by them
       buffering(json) { cfg.buffering.set(json); ticks.splice(0).forEach((r) => r()); },
-      // the seconds ahead that are a full reserve for what plays (the "Buf" bar's 100%)
       // the rate the browser plays at (the device's; the engine converts every stream to it)
       get outputRate() { return ctx.sampleRate; },
+      // the rate the track's samples come at, once decoding says it (0 before): another
+      // than outputRate is converted by the engine
+      get sourceRate() { return cur ? cur.rate : 0; },
+      // the seconds ahead that are a full reserve for what plays (the "Buf" bar's 100%)
       get bufferFull() { return cur ? full(cur) : cfg.buffering.of("mp3").reserve; },
       get gapless() { return cfg.gapless; },
       set gapless(on) {
@@ -2111,7 +2133,12 @@ ${lookCss}
     const canEngine = o.engine && o.engine.wasm && o.engine.worklet && sameOrigin
       && global.AudioWorkletNode && global.WebAssembly
       && links.every((a) => /\.mp3$/i.test(pathOf(a.href)) || FLAC.test(pathOf(a.href)) || WAV.test(pathOf(a.href)) || DSD.test(pathOf(a.href)) || OGG.test(pathOf(a.href)) || AAC.test(pathOf(a.href)) || VGM.test(pathOf(a.href)) || whole(a.href));
-    let audio = canEngine ? wasmAudio({
+    // The audio output picked in the options (a device id; "": the system's): the
+    // engine opens its context on it, an element is sent to it (setSinkId).
+    let sink = readCookie(o.outputCookie) || "";
+    // casting (below): the element on the device while connected; why it can't
+    let cast = null, castNote = "";
+    const engineCfg = {
       // the visitor's choice from the options (cookie) over the page's default
       wasm: o.engine.wasm, worklet: o.engine.worklet, silence: o.engine.silence,
       gapless: readCookie(o.gaplessCookie) ? readCookie(o.gaplessCookie) === "1" : o.gapless,
@@ -2140,10 +2167,17 @@ ${lookCss}
       fail: () => {
         audio = new Audio();
         bind(audio);
+        sinkElement();
         if (spec.an) Object.assign(spec, { an: null, ctx: null });   // rebuilt for the element
         if (cur >= 0 && !overlay.hidden) open(cur);
       },
-    }) : new Audio();
+    };
+    // The engine, on the output picked; made again for another output (its context's
+    // rate is the device's), with the choices the old one had
+    const makeEngine = (prev) => wasmAudio(Object.assign({}, engineCfg, { sink },
+      prev && "gapless" in prev ? { gapless: prev.gapless, machine: prev.ayMachine, chip: prev.ayChip,
+        stereo: prev.ayStereo, font: "midiFont" in prev ? prev.midiFont : engineCfg.font } : {}));
+    let audio = canEngine ? makeEngine() : new Audio();
     audio.preload = "auto";
     // the site's Buffering settings (the engine only): until they come, the defaults
     if (o.buffering && typeof audio.buffering === "function") {
@@ -2324,14 +2358,21 @@ ${lookCss}
         ...(() => {
           const codec = a.format || (kbps ? `${kbps} kbps` : "");
           const hz = audio.tap && audio.outputRate;
-          if (!hz) return [row(L("Codec:   "), V(fit(codec, W - 11)))];
+          if (!hz && !cast) return [row(L("Codec:   "), V(fit(codec, W - 11)))];
           // under "Vol:" (its label, a bar of 13, " " and 5 for the dB): the same column;
-          // short of room, the fields one space apart, not two; still short, at the end
-          const hz1 = `${+(hz / 1000).toFixed(1)} kHz`;
+          // short of room, the fields one space apart, not two; still short, at the end.
+          // The engine's rate, and whether the track's own is converted to it: "44.1→48
+          // kHz" converted (once, by the engine), "48 kHz direct" not; casting: the device
+          // A long codec keeps its text: the rate's shorter forms first ("→48 kHz" or
+          // "direct": the track's own rate is in the codec), the codec cut only past them.
+          const k = (x) => +(x / 1000).toFixed(1), from = hz && audio.sourceRate;
+          const forms = cast ? ["cast"] : from && from !== hz ? [`${k(from)}→${k(hz)} kHz`, `→${k(hz)} kHz`]
+            : from ? [`${k(hz)} kHz direct`, "direct"] : [`${k(hz)} kHz`];
           const roomFor = (out) => W - 2 - 9 - 2 - 5 - out.length;
           const squeeze = (n) => (codec.length > n ? codec.replace(/ {2,}/g, " ") : codec);
-          let out = hz1.padEnd(13 + 6);
-          if (squeeze(roomFor(out)).length > roomFor(out)) out = hz1;
+          const fits = (out) => squeeze(roomFor(out)).length <= roomFor(out);
+          let out = forms[0].padEnd(13 + 6);
+          if (!fits(out)) out = forms.find(fits) || forms[forms.length - 1];
           const room = roomFor(out);
           return [row(...spread([L("Codec:   "), V(fit(squeeze(room), room))], [L("Out: "), V(out)]))];
         })(),
@@ -3002,7 +3043,7 @@ ${lookCss}
       specFlash(spec.viz.name);
     }
     function specStart() {
-      if (!spec.on || !spec.shown) return;
+      if (!spec.on || !spec.shown || cast) return;   // casting: the sound is on the device
       if (!spec.an) {
         try {
           const AC = global.AudioContext || global.webkitAudioContext;
@@ -3025,6 +3066,7 @@ ${lookCss}
             src.connect(spec.an);
             src.connect(split);
             spec.an.connect(spec.ctx.destination);
+            if (sink && spec.ctx.setSinkId) spec.ctx.setSinkId(sink).catch(() => {});
           }
           spec.data = new Float32Array(spec.an.frequencyBinCount);
           spec.wave = new Float32Array(spec.an.fftSize);
@@ -3150,6 +3192,11 @@ ${lookCss}
     }
     function open(i) {
       if (i < 0 || i >= links.length) return;
+      // casting, a file the device can't play: it plays here again (the device idle)
+      if (cast && !castable(links[i].href)) {
+        castOff(false);
+        message({ title: optsText.cast, text: optsText.castSkip, lookCookie: o.lookCookie });
+      }
       // without the engine: the tags from the file's first 64 KB (same origin only)
       if (!audio.tap && sameOrigin && missing(links[i])) {
         const url = links[i].href;
@@ -3213,6 +3260,19 @@ ${lookCss}
           autoFull = !autoFull;
           writeCookie(o.fullscreenCookie, autoFull ? "1" : "0");
         } }] : []),
+      // the output: the system's or a device the browser names; none named yet, Enter
+      // asks the browser for them
+      ...(canSink ? [{ label: optsText.output, can: () => !cast,
+        value: () => (sinks.length ? `‹ ${sinkName()} ›` : `${sinkName()} (${optsText.list})`),
+        change: (back) => {
+          if (!sinks.length) { sinkAsk(); return; }
+          const ids = ["", ...sinks.map((x) => x.id)], i = Math.max(0, ids.indexOf(sink));
+          sinkSet(ids[(i + (back ? ids.length - 1 : 1)) % ids.length]);
+        } }] : []),
+      // cast: the browser's device picker for the track playing (a file a device plays)
+      ...(canCast ? [{ label: optsText.cast, can: () => !!cast || (cur >= 0 && castable(links[cur].href)),
+        value: () => (cast ? `[■] ${optsText.casting}` : castNote || optsText.castPick),
+        change: () => castStart() }] : []),
       { label: optsText.gapless, can: () => "gapless" in audio,
         value: () => (audio.gapless ? `[■] ${optsText.on}` : `[ ] ${optsText.off}`),
         change: () => {
@@ -3270,7 +3330,7 @@ ${lookCss}
         // a click on the row picks it and changes its value
         const at = `data-opt="${i}"`;
         lines.push(row(seg(mark, "tp-va", at), seg(fit(x.label, lw), i === optsAt ? "tp-ttl" : "tp-lb", at),
-          seg(" ".repeat(lw - Math.min(lw, x.label.length) + 3), "", at), seg(x.can() ? x.value() : optsText.na, "tp-va", at)));
+          seg(" ".repeat(lw - Math.min(lw, x.label.length) + 3), "", at), seg(fit(x.can() ? x.value() : optsText.na, W - 2 - 2 - lw - 3), "tp-va", at)));
       });
       lines.push(row(seg("")), row(seg(optsText.keys, "tp-help")));   // the keys, a line apart
       return lines;
@@ -3433,6 +3493,134 @@ ${lookCss}
       });
     }
     bind(audio);
+
+    // --- the audio output: which device the sound goes to ----------------------------
+    // The options list the system's outputs (a USB DAC, headphones, HDMI) and send the
+    // sound to the one picked, kept in a cookie. A browser names its outputs (and gives
+    // their ids) only to a page allowed to: Firefox asks which output in its own dialog
+    // (selectAudioOutput), Chrome only after the microphone was allowed once (the player
+    // records nothing: it closes the microphone at once). The sound still goes through
+    // the system's mixer: not exclusive, not bit for bit.
+    const media = global.navigator && global.navigator.mediaDevices;
+    const AC = global.AudioContext || global.webkitAudioContext;
+    const canSink = !!(media && media.enumerateDevices) && ((canEngine && AC && "setSinkId" in AC.prototype)
+      || (global.HTMLMediaElement && "setSinkId" in global.HTMLMediaElement.prototype));
+    let sinks = [];                       // [{ id, label }]: the outputs the browser names
+    function sinkList() {
+      if (!canSink) return Promise.resolve();
+      return media.enumerateDevices().then((all) => {
+        sinks = all.filter((d) => d.kind === "audiooutput" && d.deviceId && d.deviceId !== "default" && d.deviceId !== "communications")
+          .map((d) => ({ id: d.deviceId, label: d.label }));
+        if (optsShown && !overlay.hidden) render();
+      }).catch(() => {});
+    }
+    if (canSink) {
+      sinkList();
+      if (media.addEventListener) media.addEventListener("devicechange", sinkList);
+    }
+    // the outputs named: Firefox's dialog picks one at once; elsewhere the microphone,
+    // allowed once, opens the list (and is closed again)
+    function sinkAsk() {
+      if (media.selectAudioOutput) {
+        return media.selectAudioOutput().then((d) => sinkList().then(() => sinkSet(d.deviceId))).catch(() => {});
+      }
+      if (!media.getUserMedia) return Promise.resolve();
+      return media.getUserMedia({ audio: true })
+        .then((stream) => { stream.getTracks().forEach((t) => t.stop()); return sinkList(); })
+        .catch(() => {});
+    }
+    // an element (no engine, or a cast ended) to the output; through the analyser too
+    function sinkElement() {
+      if (!canSink || audio.tap) return;
+      if (audio.setSinkId) audio.setSinkId(sink).catch(() => {});
+      if (spec.ctx && spec.ctx.setSinkId) spec.ctx.setSinkId(sink).catch(() => {});
+    }
+    // another output picked: the engine is made again on it (its rate the device's) and
+    // goes on where it was; an element is just sent there
+    function sinkSet(id) {
+      sink = id;
+      writeCookie(o.outputCookie, sink);
+      if (cast) return;                   // the cast's device plays it: the output waits
+      if (!audio.tap) { sinkElement(); return; }
+      const at = audio.currentTime, playing = !audio.paused;
+      const prev = audio;
+      prev.destroy();
+      audio = makeEngine(prev);
+      audio.preload = "auto";
+      bind(audio);
+      if (spec.an) Object.assign(spec, { an: null, ctx: null });   // rebuilt on the new context
+      if (cur >= 0) resumeAt(cur, at, playing);
+    }
+    // the track opened again at a time: the time is set once its length is known
+    function resumeAt(i, at, playing) {
+      open(i);
+      if (!playing) audio.pause();
+      if (!(at > 0.5)) return;
+      const a = audio;
+      const go = () => {
+        if (a !== audio || !(a.duration > 0)) return;
+        a.removeEventListener("durationchange", go);
+        a.removeEventListener("loadedmetadata", go);
+        a.currentTime = Math.min(at, a.duration - 0.5);
+      };
+      a.addEventListener("durationchange", go);
+      a.addEventListener("loadedmetadata", go);
+      go();
+    }
+    const sinkName = () => {
+      if (!sink) return optsText.system;
+      const s = sinks.find((x) => x.id === sink);
+      return s ? s.label || optsText.device : sinks.length ? optsText.gone : optsText.device;
+    };
+
+    // --- cast: the track on a Chromecast or AirPlay device (Remote Playback API) -------
+    // The device fetches the file itself, by its address: only what it can play (not the
+    // engine's own formats: modules, AY, DSD, VGM, MIDI), and only files open to all (a
+    // device has no sign-in). An element is offered to the browser's own device picker;
+    // once connected, it is the player's audio (no analyzer: the sound is not here), the
+    // engine closed. The device let go (in the browser's cast menu): the engine again,
+    // where the device was.
+    const canCast = !!(global.HTMLMediaElement && "remote" in global.HTMLMediaElement.prototype);
+    const castable = (url) => !whole(url) && !AY.test(pathOf(url)) && !DSD.test(pathOf(url)) && !VGM.test(pathOf(url));
+    function castStart() {
+      if (!canCast || cast || cur < 0 || !castable(links[cur].href)) return;
+      const el = new Audio();
+      el.preload = "auto";
+      el.src = links[cur].href;
+      try { el.currentTime = audio.currentTime; } catch { /* set once it plays */ }
+      el.remote.addEventListener("connect", () => castOn(el));
+      el.remote.addEventListener("disconnect", () => { if (cast === el) castOff(); });
+      el.addEventListener("error", () => {
+        if (cast !== el) return;
+        message({ title: optsText.cast, text: optsText.castFail, lookCookie: o.lookCookie });
+      });
+      el.remote.prompt().catch((e) => {
+        castNote = e && e.name === "NotSupportedError" ? optsText.castNo : "";
+        if (!overlay.hidden) render();
+      });
+    }
+    function castOn(el) {
+      const at = audio.currentTime, playing = !audio.paused;
+      if (audio.destroy) audio.destroy(); else { audio.pause(); audio.removeAttribute("src"); }
+      cast = el;
+      audio = el;
+      bind(el);
+      if (spec.an) Object.assign(spec, { an: null, ctx: null });
+      el.currentTime = at;
+      if (playing) el.play().catch(() => {});
+      render();
+    }
+    function castOff(resume = true) {
+      const el = cast, at = el.currentTime, playing = !el.paused;
+      cast = null;
+      el.pause();
+      audio = canEngine ? makeEngine() : new Audio();
+      audio.preload = "auto";
+      bind(audio);
+      sinkElement();
+      if (resume && cur >= 0) resumeAt(cur, at, playing);
+      render();
+    }
 
     // --- media session: media keys and the system's "now playing" -------------------
     // Play/pause, next/previous, seeking from the keyboard's media keys, headphones and

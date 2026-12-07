@@ -72,7 +72,7 @@ it), the player keeps its middle square at up to 1024 pixels (a bigger one scale
 never up) and scales that to the size shown, with Lanczos-3 in linear light. The player
 keeps the file's metadata as the bytes pass (an ID3 tag, FLAC's blocks: downloaded anyway
 before the sound; at most 16 MB), with nothing asked for twice. On by default; "Cover" in
-the options (`O`) turns it off (then no metadata is kept).no metadata is kept).
+the options (`O`) turns it off (then no metadata is kept).
 
 ## `attach` options
 
@@ -115,6 +115,7 @@ the options (`O`) turns it off (then no metadata is kept).no metadata is kept).
 | `lookCookie`   | `"tp_look"`             | cookie that keeps the choice made in the options (`O`); it wins over `look` |
 | `cover`        | `true`                  | with the engine: the picture the file carries beside the analyzer (see below) |
 | `coverCookie`  | `"tp_cover"`            | cookie that keeps the choice made in the options (`O`); it wins over `cover` |
+| `outputCookie` | `"tp_output"`           | cookie that keeps the audio output picked in the options (a device id; none: the system's) |
 
 `attach` returns `{ open(index), close(), audio, setLinks(links) }`, or `null` if there are
 no links. `setLinks` gives the player another list (a selector or an array of links; a page
@@ -174,7 +175,8 @@ bit-exact with minimp3. What it adds:
   end of the track stays exact after it;
 - the audio context runs at the device's own rate: a file at another rate is converted
   once, by the engine's windowed-sinc filter (flat to 19.8 kHz at 44.1 kHz, aliasing down
-  by about 120 dB), not again by the browser; at the device's rate it plays bit for bit.
+  by about 120 dB), not again by the browser; at the device's rate it plays bit for bit (the
+  window's codec line says which: see [Output and casting](#output-and-casting)).
 
 The engine also plays **tracker modules** — MOD, XM, S3M, IT (xmrsplayer inside audiocore):
 a module is downloaded whole in one request and rendered at the audio context's rate; a
@@ -268,7 +270,7 @@ touch screen the `[↗]` in the top border is this button, as a phone can't deta
 keeps the player open), `Shift+H` — in the same
 place, what the analyzer's current mode shows (its own text for each mode; it follows a
 change of mode), `O` — the options in its
-  place: the window (Grey or a dark neon look: Synthwave, Cyberpunk, Acid, Sunset, Midnight, Black edge), gapless playback, the cover, the analyzer and its theme (`↑↓` pick, `←→` / Space / Enter
+  place: the window (Grey or a dark neon look: Synthwave, Cyberpunk, Acid, Sunset, Midnight, Black edge), the output and casting (see below), gapless playback, the cover, the analyzer and its theme (`↑↓` pick, `←→` / Space / Enter
   change; each choice is kept in a cookie), `Esc` or
   Backspace — close (with the help open: close the help). Keys are matched by `e.code`, so they
   work in any keyboard layout. Back to the browser (from another app or tab), the focus is
@@ -281,6 +283,31 @@ change of mode), `O` — the options in its
   `+-` each sign is a button of its own); a click on the title of the help or the options
   closes them, a click on an option changes it; Shift+click on `H` is `Shift+H`. A click
   on the analyzer does nothing (its modes and themes: `V`, `T`, the options).
+
+## Output and casting
+
+**Output** (in the options, `O`): the sound goes to the system's default output, or to one
+the visitor picks — a USB DAC, headphones, HDMI (`setSinkId`: Chrome, Edge, Firefox; kept
+in the `outputCookie` cookie). A browser names its outputs only to a page allowed to: in
+Firefox, Enter on the option opens the browser's own dialog to pick one; in Chrome and Edge
+it asks once for the microphone, which the player closes at once (it records nothing), and
+the outputs are listed from then on. With the engine, another output makes the audio
+context again on that device, so that its rate is the device's (the track goes on where it
+was). The sound still goes through the system's mixer: not exclusive, not bit for bit (a
+page can't do that: it takes a native player).
+
+The codec line says whether the rate is converted: `Out: 44.1→48 kHz` — the track's rate to
+the device's, once, by the engine; `Out: 48 kHz direct` — the same rate, not converted. Beside
+a long codec the shorter forms: `Out: →48 kHz` and `Out: direct` (the track's own rate is
+in the codec).
+
+**Play on** (the options): the browser's own picker of Chromecast and AirPlay devices
+(Remote Playback API: Chrome on Android, Safari; where the browser can't, the option says
+so). The device fetches the file itself by its address, so it plays only what it can (MP3,
+FLAC, WAV, Ogg, AAC: not modules, AY music, DSD, VGM or MIDI) and only files open to all (a
+device can't sign in). While casting the window shows `Out: cast` and no analyzer (the
+sound is not here); the next file the device can't play plays here again. Letting the
+device go (the browser's cast menu) brings the sound back here, where the device was.
 
 **Seeking requires the server to support Range requests (status 206).** Without them the
 browser cannot jump to a position in the file.
