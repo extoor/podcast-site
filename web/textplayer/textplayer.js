@@ -15,7 +15,7 @@
 
   // Semantic version of this module, its only copy: the title and TextPlayer.version
   // show it. Bump it with every change and add a CHANGELOG.md entry (CI checks).
-  const VERSION = "0.20.1";
+  const VERSION = "0.20.2";
 
   const DEFAULTS = {
     links: "a[data-tp]",                 // CSS selector or an array of <a> elements
@@ -462,10 +462,10 @@ ${lookCss}
   const isWide = new RegExp(`[${WIDE}]`, "u"), wideAll = new RegExp(`[${WIDE}]`, "gu");
   const isZero = /[\p{Mn}\p{Me}\u200B-\u200F\u2060\uFEFF]/u;
   const cols = (c) => (isWide.test(c) ? 2 : isZero.test(c) ? 0 : 1);
-  const cells = (s) => { let n = 0; for (const c of String(s)) n += cols(c); return n; };
+  const textCols = (s) => { let n = 0; for (const c of String(s)) n += cols(c); return n; };
   const fit = (s, n) => {
     s = String(s ?? "");
-    if (cells(s) <= n) return s;
+    if (textCols(s) <= n) return s;
     let out = "", k = 0;
     for (const c of s) {
       if (k + cols(c) > n - 1) break;
@@ -480,7 +480,7 @@ ${lookCss}
     const body = s.inner ?? esc(s.t).replace(wideAll, (c) => `<span class="tp-w">${c}</span>`);
     return s.cls || s.attrs ? `<span class="${s.cls}" ${s.attrs}>${body}</span>` : body;
   };
-  const width = (segs) => segs.reduce((n, s) => n + cells(s.t), 0);
+  const width = (segs) => segs.reduce((n, s) => n + textCols(s.t), 0);
   const bar = (frac, n) => {
     const k = Math.round(Math.min(1, Math.max(0, frac || 0)) * n);
     return "█".repeat(k) + "░".repeat(n - k);
@@ -3342,7 +3342,7 @@ ${lookCss}
         } },
     ];
     function optsRows() {
-      const list = optsList(), lw = Math.min(40, Math.max(...list.map((x) => cells(x.label))));
+      const list = optsList(), lw = Math.min(40, Math.max(...list.map((x) => textCols(x.label))));
       const lines = [];
       list.forEach((x, i) => {
         // the picked row: a marker and the label highlighted; the value three columns on
@@ -3350,7 +3350,7 @@ ${lookCss}
         // a click on the row picks it and changes its value
         const at = `data-opt="${i}"`;
         lines.push(row(seg(mark, "tp-va", at), seg(fit(x.label, lw), i === optsAt ? "tp-ttl" : "tp-lb", at),
-          seg(" ".repeat(lw - Math.min(lw, cells(x.label)) + 3), "", at), seg(fit(x.can() ? x.value() : optsText.na, W - 2 - 2 - lw - 3), "tp-va", at)));
+          seg(" ".repeat(lw - Math.min(lw, textCols(x.label)) + 3), "", at), seg(fit(x.can() ? x.value() : optsText.na, W - 2 - 2 - lw - 3), "tp-va", at)));
       });
       lines.push(row(seg("")), row(seg(optsText.keys, "tp-help")));   // the keys, a line apart
       return lines;
