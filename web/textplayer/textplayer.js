@@ -15,7 +15,7 @@
 
   // Semantic version of this module, its only copy: the title and TextPlayer.version
   // show it. Bump it with every change and add a CHANGELOG.md entry (CI checks).
-  const VERSION = "0.18.1";
+  const VERSION = "0.18.2";
 
   const DEFAULTS = {
     links: "a[data-tp]",                 // CSS selector or an array of <a> elements
@@ -1764,6 +1764,8 @@ ${lookCss}
       // the site's Buffering settings came: downloads waiting go on by them
       buffering(json) { cfg.buffering.set(json); ticks.splice(0).forEach((r) => r()); },
       // the seconds ahead that are a full reserve for what plays (the "Buf" bar's 100%)
+      // the rate the browser plays at (the device's; the engine converts every stream to it)
+      get outputRate() { return ctx.sampleRate; },
       get bufferFull() { return cur ? full(cur) : cfg.buffering.of("mp3").reserve; },
       get gapless() { return cfg.gapless; },
       set gapless(on) {
@@ -2052,7 +2054,21 @@ ${lookCss}
             L("Size: "), V(size >= 1e6 ? `${Math.round(size / 1e6)} MB` : size > 0 ? `${Math.max(1, Math.round(size / 1e3))} KB` : "")),
         sep(),
         // stream info from the page (e.g. parsed from the MPEG header); else an estimate
-        row(L("Codec:   "), V(fit(a.format || (kbps ? `${kbps} kbps` : ""), W - 11))),
+        // and on the right, with the engine, the rate it all leaves the browser at
+        ...(() => {
+          const codec = a.format || (kbps ? `${kbps} kbps` : "");
+          const hz = audio.tap && audio.outputRate;
+          if (!hz) return [row(L("Codec:   "), V(fit(codec, W - 11)))];
+          // under "Vol:" (its label, a bar of 13, " " and 5 for the dB): the same column;
+          // short of room, the fields one space apart, not two; still short, at the end
+          const hz1 = `${+(hz / 1000).toFixed(1)} kHz`;
+          const roomFor = (out) => W - 2 - 9 - 2 - 5 - out.length;
+          const squeeze = (n) => (codec.length > n ? codec.replace(/ {2,}/g, " ") : codec);
+          let out = hz1.padEnd(13 + 6);
+          if (squeeze(roomFor(out)).length > roomFor(out)) out = hz1;
+          const room = roomFor(out);
+          return [row(...spread([L("Codec:   "), V(fit(squeeze(room), room))], [L("Out: "), V(out)]))];
+        })(),
         // decoder left, buffer (time buffered ahead, as on the progress line) in the
         // middle, volume right: the free columns are shared out between them
         row(...spread(

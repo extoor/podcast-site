@@ -5,6 +5,13 @@ MAJOR for incompatible changes to options, the API or the CSS variables, MINOR f
 features, PATCH for fixes. The version lives in one place, `VERSION` in `textplayer.js`;
 CI checks that every change to the file bumps it and that this file has an entry for it.
 
+## 0.18.2
+
+- The codec line shows, on the right (under it "Vol:" starts in the same column), the rate the sound leaves the browser at
+  ("Out: 48 kHz": the device's, every stream converted to it once by the engine), with
+  the engine only (`<audio>` does not say it). Short of room, the codec's fields come one
+  space apart, not two, and, still short (a long MP3 line), "Out:" moves to the end.
+
 ## 0.18.1
 
 - A FLAC seek no longer hangs with a few seconds in "Buf" and no sound. Three causes,
