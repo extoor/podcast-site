@@ -72,7 +72,8 @@ ${rows}
 </ul>
 <script src="/textplayer.js"></script>
 <script>
-  TextPlayer.attach({ links: "li a", engine: { wasm: "/audiocore.wasm", worklet: "/worklet.js", soundfonts: ${JSON.stringify(soundfonts())} } });
+  // the help's language from the address's #: /#ru, /#uk (default: English)
+  TextPlayer.attach({ links: "li a", lang: location.hash.slice(1), engine: { wasm: "/audiocore.wasm", worklet: "/worklet.js", soundfonts: ${JSON.stringify(soundfonts())} } });
 </script>`;
 }
 

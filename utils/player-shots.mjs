@@ -1,0 +1,103 @@
+#!/usr/bin/env node
+// Screenshots of every panel of the text player, to look at after a change to it: the
+// window playing, the options (O), the help (H), the analyzer's help (Shift+H) and About
+// (Ctrl+A). Drives headless Chromium over the DevTools protocol (Node's own WebSocket)
+// on a page of utils/player-test.mjs, already running. Not for production.
+//
+//   node utils/player-test.mjs <folder> --port 8088 &
+//   node utils/player-shots.mjs [http://127.0.0.1:8088/] [out-dir] [--lang ru]
+//
+// A folder with a file whose name has wide characters (山本剛.mp3) checks those too.
+
+import fs from "node:fs";
+import path from "node:path";
+import { spawn } from "node:child_process";
+
+const args = process.argv.slice(2);
+const langAt = args.indexOf("--lang");
+const lang = langAt >= 0 ? args.splice(langAt, 2)[1] : "";
+const url = args[0] || "http://127.0.0.1:8088/";
+const out = path.resolve(args[1] || "build/player-shots");
+fs.mkdirSync(out, { recursive: true });
+
+const port = 9300 + Math.floor(Math.random() * 500);
+const browser = process.env.CHROMIUM || "chromium";
+// no --autoplay-policy flag: with it the page never finishes loading; clicks go with
+// userGesture instead. Chromium's profile in out/ (a snap Chromium can't write to /tmp).
+const chrome = spawn(browser, ["--headless", "--no-sandbox", "--disable-gpu", `--remote-debugging-port=${port}`,
+  "--remote-allow-origins=*", "--window-size=1280,1000", `--user-data-dir=${path.join(out, ".profile")}`, "about:blank"],
+  { stdio: "ignore" });
+const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+const quit = (code) => { chrome.kill(); process.exit(code); };
+
+let target;
+for (let i = 0; i < 50 && !target; i++) {
+  await sleep(200);
+  try {
+    target = (await (await fetch(`http://127.0.0.1:${port}/json`)).json()).find((t) => t.type === "page");
+  } catch { /* not up yet */ }
+}
+if (!target) { console.error("Chromium не запустился"); quit(1); }
+
+const ws = new WebSocket(target.webSocketDebuggerUrl);
+let id = 0;
+const waiting = new Map();
+ws.onmessage = (e) => {
+  const m = JSON.parse(e.data);
+  if (waiting.has(m.id)) { waiting.get(m.id)(m); waiting.delete(m.id); }
+};
+await new Promise((r) => { ws.onopen = r; });
+const call = (method, params = {}) => new Promise((resolve, reject) => {
+  const i = ++id;
+  waiting.set(i, (m) => (m.error ? reject(new Error(`${method}: ${m.error.message}`)) : resolve(m.result)));
+  ws.send(JSON.stringify({ id: i, method, params }));
+});
+const run = async (expression) => {
+  const r = await call("Runtime.evaluate", { expression, userGesture: true, awaitPromise: true, returnByValue: true });
+  if (r.exceptionDetails) throw new Error(r.exceptionDetails.text);
+  return r.result.value;
+};
+// a key as the player sees it: e.code, with Shift (8) or Ctrl (2)
+const key = async (code, keyName, modifiers = 0) => {
+  for (const type of ["keyDown", "keyUp"]) await call("Input.dispatchKeyEvent", { type, code, key: keyName, modifiers });
+  await sleep(500);
+};
+const shot = async (name) => {
+  const { data } = await call("Page.captureScreenshot", { format: "png" });
+  const file = path.join(out, `${name}.png`);
+  fs.writeFileSync(file, Buffer.from(data, "base64"));
+  console.log(file);
+};
+
+try {
+  await call("Page.enable");
+  // the language: the test page takes it from the address's # (utils/player-test.mjs)
+  await call("Page.navigate", { url: lang ? `${url.split("#")[0]}#${lang}` : url });
+  await sleep(2500);
+  // the first link the player plays: one with wide characters in its name if there is
+  const opened = await run(`(() => {
+    const links = [...document.querySelectorAll("a[href]")].filter((a) => !a.href.endsWith("/"));
+    const a = links.find((l) => /[\\u3000-\\u9fff\\uac00-\\ud7a3\\uff00-\\uff60]/.test(l.textContent)) || links[0];
+    if (!a) return "";
+    a.click();
+    return a.textContent;
+  })()`);
+  if (!opened) { console.error("на странице нет ссылок на файлы"); quit(1); }
+  await sleep(3000);
+  await shot("1-window");
+  await key("KeyO", "o");
+  await shot("2-options");
+  await key("KeyO", "o");
+  await key("KeyH", "h");
+  await shot("3-help");
+  await key("KeyH", "h");
+  await key("KeyH", "H", 8);
+  await shot("4-analyzer-help");
+  await key("KeyH", "H", 8);
+  await key("KeyA", "a", 2);
+  await shot("5-about");
+  quit(0);
+} catch (e) {
+  console.error(e.message);
+  quit(1);
+}

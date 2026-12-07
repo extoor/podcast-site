@@ -30,6 +30,22 @@ MIDI нужны SoundFont'ы: файлы `.sf2` — в `build/soundfonts/` (не
 dev-сайта (nginx отдаёт `build/soundfonts/` под `/soundfonts/`) передайте их sitegen:
 `--soundfont GeneralUser-GS.sf2="GeneralUser GS 2.0"`, по разу на файл.
 
+Язык справки: `#ru` или `#uk` в конце адреса (`http://localhost:8088/#ru`), без него —
+английский.
+
+## player-shots.mjs: снимки всех панелей плеера
+
+После любой правки плеера: снимки окна во время воспроизведения, настроек (`O`), справки
+(`H`), справки анализатора (`Shift+H`) и «О плеере» (`Ctrl+A`), чтобы просмотреть каждый
+(рамки замкнуты, колонки ровные, ничего не обрезано). Управляет headless Chromium на
+запущенной странице `player-test.mjs`; открывается первый файл с широкими символами в имени
+(`山本剛.mp3`), если такой есть в папке. PNG — в `build/player-shots/`.
+
+```sh
+node utils/player-test.mjs path/to/folder --port 8088 &
+node utils/player-shots.mjs http://127.0.0.1:8088/ build/player-shots --lang ru
+```
+
 ## banner-svg.py: баннер сайта в SVG
 
 Рисует баннер пиксельным шрифтом сайта («QUASAR / RADIO», «TRACKER / MUSIC» и другие)

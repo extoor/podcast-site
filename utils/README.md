@@ -31,6 +31,22 @@ both are also assets of the release
 dev site (nginx serves `build/soundfonts/` under `/soundfonts/`) give them to sitegen:
 `--soundfont GeneralUser-GS.sf2="GeneralUser GS 2.0"`, once per file.
 
+The help's language: `#ru` or `#uk` at the end of the address (`http://localhost:8088/#ru`),
+English without it.
+
+## player-shots.mjs: screenshots of every panel of the player
+
+After any change to the player: screenshots of the window playing, the options (`O`), the
+help (`H`), the analyzer's help (`Shift+H`) and About (`Ctrl+A`), to look at each one
+(frames closed, columns aligned, nothing cut). Drives headless Chromium on a running
+`player-test.mjs` page; the first file whose name has wide characters (`山本剛.mp3`) is the
+one opened, if the folder has one. PNG files into `build/player-shots/`.
+
+```sh
+node utils/player-test.mjs path/to/folder --port 8088 &
+node utils/player-shots.mjs http://127.0.0.1:8088/ build/player-shots --lang ru
+```
+
 ## banner-svg.py: the site banner as SVG
 
 Draws a banner in the pixel font of the site («QUASAR / RADIO», «TRACKER / MUSIC» and

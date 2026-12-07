@@ -5,6 +5,12 @@ MAJOR for incompatible changes to options, the API or the CSS variables, MINOR f
 features, PATCH for fixes. The version lives in one place, `VERSION` in `textplayer.js`;
 CI checks that every change to the file bumps it and that this file has an entry for it.
 
+## 0.20.2
+
+- The options (`O`) are aligned again: 0.20.1's column measure was shadowed by another
+  function of the same name inside the player, the column width became NaN, and every
+  label and value was cut with `…`.
+
 ## 0.20.1
 
 - Wide characters (Chinese, Japanese, Korean, fullwidth forms, pictographs) take two
