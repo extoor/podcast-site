@@ -2,8 +2,8 @@
 //! Used by the `podscan` CLI and by `sitegen --scan` (one command for a container).
 
 use crate::catalog::{
-    ADDED, Access, Catalog, Episode, FORMAT_VERSION, Folder, LIBRARIES, PRIVATE, Section,
-    SectionDef, kind_of, library_id, library_of,
+    ADDED, Catalog, Episode, FORMAT_VERSION, Folder, LIBRARIES, Section, SectionDef, kind_of,
+    library_id, library_of,
 };
 use crate::podcasts::{self, PodcastRules};
 use crate::{m3u, scan};
@@ -176,64 +176,35 @@ pub fn assemble(o: &Options, folders: Vec<Folder>) -> Result<Catalog> {
         sections: sections(folders, &o.sections),
     };
 
-    // a closed section's playlists: in the private part of the build folder
-    let private = o.out.join(PRIVATE);
-    let base = |access: Access| {
-        if access == Access::All {
-            &o.out
-        } else {
-            &private
-        }
-    };
-    let mut playlists: Vec<(&Path, String, String)> = Vec::new();
-    for section in catalog.sections.iter().filter(|s| !s.local) {
-        let at = base(section.access);
-        let all_episodes = || section.folders.iter().flat_map(|p| &p.episodes);
-        let by_path: HashMap<&str, _> = all_episodes().map(|e| (e.path.as_str(), e)).collect();
-        playlists.push((
-            at,
-            section.all_playlist.clone(),
-            m3u::render("Все эпизоды", all_episodes()),
-        ));
-        for p in &section.folders {
-            playlists.push((at, p.playlist.clone(), m3u::render(&p.title, &p.episodes)));
-        }
-        for a in &section.podcasts {
-            let title = a.name.as_deref().unwrap_or("Без подкаста");
-            // Paths come from this same section, so all of them are found.
-            let eps = a
-                .episodes
-                .iter()
-                .filter_map(|path| by_path.get(path.as_str()).copied());
-            playlists.push((at, a.playlist.clone(), m3u::render(title, eps)));
-        }
+    // Every section's playlists in one tree, whoever may see them: opening, closing or
+    // hiding a section moves nothing (the site application checks each request). The
+    // private part of older builds goes.
+    let old = o.out.join("private");
+    if old.exists() {
+        fs::remove_dir_all(&old)
+            .with_context(|| format!("не удалось удалить {}", old.display()))?;
     }
-
-    // Write playlists and remove stale ones in each directory (of every section,
-    // also of one that has no episodes any more); a section gone (or now in the other
-    // part: opened or closed) takes its folder along.
+    let playlists = playlists(&catalog);
     let mut keep: HashMap<PathBuf, HashSet<String>> = HashMap::new();
-    for open in [true, false] {
-        let paths: Vec<&str> = o
-            .sections
-            .iter()
-            .filter(|d| !d.local && (d.access == Access::All) == open)
-            .map(|d| d.path.as_str())
-            .collect();
-        let at = if open { &o.out } else { &private };
-        remove_gone_sections(&at.join("playlists"), &paths)?;
-        for path in &paths {
-            for sub in ["", "dir", "podcast"] {
-                let dir = at.join(format!("playlists/{path}{sub}"));
-                fs::create_dir_all(&dir)
-                    .with_context(|| format!("не удалось создать {}", dir.display()))?;
-                keep.insert(dir, HashSet::new());
-            }
+    let paths: Vec<&str> = o
+        .sections
+        .iter()
+        .filter(|d| !d.local)
+        .map(|d| d.path.as_str())
+        .collect();
+    let at = &o.out;
+    remove_gone_sections(&at.join("playlists"), &paths)?;
+    for path in &paths {
+        for sub in ["", "dir", "podcast"] {
+            let dir = at.join(format!("playlists/{path}{sub}"));
+            fs::create_dir_all(&dir)
+                .with_context(|| format!("не удалось создать {}", dir.display()))?;
+            keep.insert(dir, HashSet::new());
         }
     }
     // Every playlist twice: `.m3u8` (the web) and `.m3u` (Gopher), the same text; each
     // with a gzip copy for the web (Caddy sends it as it is).
-    for (at, rel, text) in &playlists {
+    for (rel, text) in &playlists {
         let gz = crate::gz::gzip(text.as_bytes());
         for rel in [rel.clone(), m3u::m3u_path(rel)] {
             let path = at.join(&rel);
@@ -273,12 +244,13 @@ fn library(f: &Folder) -> &str {
         .unwrap_or_default()
 }
 
-/// Splits the scanned folders into the shown sections (`defs`, in their order): each takes
-/// the files of its kinds from its libraries and folders, so a folder can be in several. A
-/// section without episodes is left out, except the root (`""`); the local one has none.
+/// Splits the scanned folders into the sections (`defs`, in their order; hidden ones too,
+/// so showing one again is only a switch): each takes the files of its kinds from its
+/// libraries and folders, so a folder can be in several. A section without episodes is left
+/// out, except the root (`""`); the local one has none.
 fn sections(folders: Vec<Folder>, defs: &[SectionDef]) -> Vec<Section> {
     let mut out = Vec::new();
-    for d in defs.iter().filter(|d| d.visible) {
+    for d in defs {
         let path = d.path.as_str();
         let section = |folders, podcasts| Section {
             id: d.id.clone(),
@@ -290,6 +262,7 @@ fn sections(folders: Vec<Folder>, defs: &[SectionDef]) -> Vec<Section> {
             folders,
             podcasts,
             access: d.access,
+            visible: d.visible,
         };
         if d.local {
             out.push(section(Vec::new(), Vec::new()));
@@ -339,6 +312,43 @@ fn sections(folders: Vec<Folder>, defs: &[SectionDef]) -> Vec<Section> {
             Vec::new()
         };
         out.push(section(mine, podcasts));
+    }
+    out
+}
+
+/// Every playlist of the catalog's sections (the local one has none): its path
+/// (`playlists/…m3u8`) and text.
+pub fn playlists(catalog: &Catalog) -> Vec<(String, String)> {
+    catalog
+        .sections
+        .iter()
+        .flat_map(section_playlists)
+        .collect()
+}
+
+/// A section's playlists (none for the local one): path (`playlists/…m3u8`) and text.
+pub fn section_playlists(section: &Section) -> Vec<(String, String)> {
+    let mut out = Vec::new();
+    if section.local {
+        return out;
+    }
+    let all_episodes = || section.folders.iter().flat_map(|p| &p.episodes);
+    let by_path: HashMap<&str, _> = all_episodes().map(|e| (e.path.as_str(), e)).collect();
+    out.push((
+        section.all_playlist.clone(),
+        m3u::render("Все эпизоды", all_episodes()),
+    ));
+    for p in &section.folders {
+        out.push((p.playlist.clone(), m3u::render(&p.title, &p.episodes)));
+    }
+    for a in &section.podcasts {
+        let title = a.name.as_deref().unwrap_or("Без подкаста");
+        // Paths come from this same section, so all of them are found.
+        let eps = a
+            .episodes
+            .iter()
+            .filter_map(|path| by_path.get(path.as_str()).copied());
+        out.push((a.playlist.clone(), m3u::render(title, eps)));
     }
     out
 }
@@ -537,8 +547,10 @@ mod tests {
         assert_eq!(check_sections(&defs), Ok(()));
         let s = sections(folders, &defs);
         let ids: Vec<&str> = s.iter().map(|s| s.id.as_str()).collect();
-        assert_eq!(ids, ["mp3", "trackers", "local", "kiss-all"]);
-        let kiss = &s[3];
+        // the hidden one built too, marked
+        assert_eq!(ids, ["mp3", "trackers", "zx", "local", "kiss-all"]);
+        assert!(!s[2].visible && s[1].visible);
+        let kiss = &s[4];
         assert_eq!((kiss.folders.len(), kiss.folders[0].episodes.len()), (1, 2));
         assert_eq!(kiss.folders[0].playlist, "playlists/kiss/dir/kiss.m3u8");
         assert!(kiss.podcasts.is_empty());
@@ -582,14 +594,16 @@ mod tests {
         );
     }
 
-    /// A closed section's playlists are in the private part, an open one's where they
-    /// were; closing a section takes its open playlists away.
+    /// Closing or hiding a section moves none of its playlists: one tree for all; the
+    /// private part of an older build goes.
     #[test]
-    fn closed_sections_playlists_are_private() {
+    fn closing_a_section_moves_nothing() {
         let out = std::env::temp_dir().join(format!("podscan-private-{}", std::process::id()));
         let _ = fs::remove_dir_all(&out);
+        fs::create_dir_all(out.join("private/playlists/trackers")).unwrap();
         let mut defs = presets();
-        defs[1].access = Access::Users;
+        defs[1].access = crate::catalog::Access::Users;
+        defs[2].visible = false;
         let o = Options {
             media: out.join("none"),
             modules: None,
@@ -604,27 +618,27 @@ mod tests {
             vec![
                 folder("kiss", &["media/kiss/a.mp3"]),
                 folder("hoff", &["modules/hoff/b.xm"]),
+                folder("zx", &["ay/zx/c.pt3"]),
             ]
         };
         assemble(&o, folders()).unwrap();
-        assert!(out.join("playlists/trackers/dir/hoff.m3u8").exists());
+        let hoff = out.join("playlists/trackers/dir/hoff.m3u8");
+        let zx = out.join("playlists/zx/dir/zx.m3u8");
+        assert!(hoff.exists() && zx.exists());
         let o = Options {
             sections: defs,
             ..o
         };
         let c = assemble(&o, folders()).unwrap();
-        assert_eq!(c.sections[1].access, Access::Users);
-        assert!(
-            out.join("private/playlists/trackers/dir/hoff.m3u8")
-                .exists()
-        );
-        assert!(out.join("private/playlists/trackers/all.m3u").exists());
-        assert!(
-            !out.join("playlists/trackers").exists(),
-            "no open copy left"
-        );
+        assert!(!c.sections[1].public() && !c.sections[2].public());
+        assert!(!c.sections[2].visible, "a hidden section is built too");
+        assert!(hoff.exists() && zx.exists());
+        assert!(out.join("playlists/trackers/all.m3u").exists());
         assert!(out.join("playlists/dir/kiss.m3u8").exists());
-        assert!(!out.join("private/playlists/dir").exists());
+        assert!(
+            !out.join("private").exists(),
+            "the old private part is gone"
+        );
         fs::remove_dir_all(&out).unwrap();
     }
 

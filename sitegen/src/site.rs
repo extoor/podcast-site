@@ -51,7 +51,16 @@ pub struct Settings {
     pub engine: Option<PathBuf>,
     /// `--soundfont`: SoundFonts for MIDI under `/soundfonts/`.
     pub soundfonts: Vec<Soundfont>,
+    /// The pages are handed out by the site application (siteapp, which sets this): it
+    /// checks every request, so a closed or hidden section's pages are in the same tree as
+    /// everyone's; the section switcher is drawn by the page's script from `/auth/me`
+    /// (who sees what changes without a page written), and `www/.app` tells a web server
+    /// left serving the files itself (Caddy without `PAGES=app`) to refuse.
+    pub app: bool,
 }
+
+/// The mark of a build the site application hands out (see [`Settings::app`]).
+pub const APP_MARK: &str = ".app";
 
 /// One parameter the shared ones don't know, given to the program's own parser with a
 /// way to take its value; it says whether it knew the parameter.
@@ -156,6 +165,7 @@ impl Settings {
             scan,
             engine,
             soundfonts,
+            app: false,
         }))
     }
 }
@@ -163,16 +173,14 @@ impl Settings {
 /// A built site, in memory.
 pub struct Site {
     pub catalog: Catalog,
-    /// Gopher menus (and robots.txt): path under `gopher/` → text.
+    /// Gopher menus (and robots.txt, the open sections' playlists): path under `gopher/` →
+    /// text.
     pub menus: Vec<(String, String)>,
     /// HTML pages: path under `www/` → text (also in `www`).
     pub pages: Vec<(String, String)>,
-    /// Everything under `www/`: the pages, icons, fonts, the player's engine, robots.txt,
-    /// with gzip copies.
+    /// Everything under `www/`: the pages (of every section, closed and hidden ones too),
+    /// icons, fonts, the player's engine, robots.txt, with gzip copies.
     pub www: Vec<(String, Vec<u8>)>,
-    /// Closed sections' pages, with gzip copies: under `private/www/` (`PRIVATE`), handed
-    /// out by the site application.
-    pub private: Vec<(String, Vec<u8>)>,
 }
 
 /// Builds the site: scans first with `--scan` (writing `catalog.json` and the playlists,
@@ -200,8 +208,7 @@ pub struct Data {
 
 /// The data of a catalog: menus, the renderer and the site's own files.
 pub fn prepare(catalog: Catalog, s: &Settings) -> Result<Data> {
-    let mut menus = gopher::menus(&catalog, &s.server)?;
-    menus.push(("robots.txt".to_owned(), crate::ROBOTS_TXT.to_owned()));
+    let menus = gopher_files(&catalog, s)?;
     let engine = match &s.engine {
         Some(path) => {
             let mut e = Engine::new(fs::read(path).with_context(|| {
@@ -212,7 +219,8 @@ pub fn prepare(catalog: Catalog, s: &Settings) -> Result<Data> {
         }
         None => None,
     };
-    let renderer = html::Renderer::new(catalog, &s.server, engine.as_ref())?;
+    let mut renderer = html::Renderer::new(catalog, &s.server, engine.as_ref())?;
+    renderer.drawn_switcher(s.app);
     let mut www: Vec<(String, Vec<u8>)> = Vec::new();
     www.extend(crate::icon::files()?);
     www.extend(crate::fonts::files());
@@ -229,6 +237,9 @@ pub fn prepare(catalog: Catalog, s: &Settings) -> Result<Data> {
         "robots.txt".to_owned(),
         crate::ROBOTS_TXT.as_bytes().to_vec(),
     ));
+    if s.app {
+        www.push((APP_MARK.to_owned(), Vec::new()));
+    }
     Ok(Data {
         renderer,
         menus,
@@ -251,32 +262,53 @@ pub fn render(catalog: Catalog, s: &Settings) -> Result<Site> {
             Ok((p, page))
         })
         .collect::<Result<_>>()?;
-    // gzip copies next to the pages too; a closed section's apart
-    let (closed, open): (Vec<_>, Vec<_>) = pages
-        .iter()
-        .map(|(p, t)| (p.clone(), t.clone().into_bytes()))
-        .partition(|(p, _)| r.is_private(p));
-    let mut www = podscan::gz::with_copies(open);
+    // gzip copies next to the pages too
+    let mut www = podscan::gz::with_copies(
+        pages
+            .iter()
+            .map(|(p, t)| (p.clone(), t.clone().into_bytes()))
+            .collect(),
+    );
     www.extend(data.files);
     Ok(Site {
         catalog: data.renderer.catalog().clone(),
         menus: data.menus,
         pages,
         www,
-        private: podscan::gz::with_copies(closed),
     })
 }
 
 /// Writes the menus to `<build>/gopher` and the web files to `<build>/www`, each folder
-/// swapped in whole.
+/// swapped in whole; the private part of older builds goes.
 pub fn write(s: &Settings, site: &Site) -> Result<()> {
-    replace_dir(&s.build.join("gopher"), &site.menus)?;
+    write_gopher(s, &site.menus)?;
     replace_dir(&s.build.join("www"), &site.www)?;
-    let private = s.build.join(podscan::catalog::PRIVATE);
-    fs::create_dir_all(&private)
-        .with_context(|| format!("не удалось создать {}", private.display()))?;
-    replace_dir(&private.join("www"), &site.private)?;
+    let old = s.build.join("private");
+    if old.exists() {
+        fs::remove_dir_all(&old)
+            .with_context(|| format!("не удалось удалить {}", old.display()))?;
+    }
     Ok(())
+}
+
+/// Writes Gopher's tree alone (`<build>/gopher`, swapped in whole): what changes when a
+/// section is opened, closed, hidden or shown — the web's files stay as they are.
+pub fn write_gopher(s: &Settings, menus: &[(String, String)]) -> Result<()> {
+    replace_dir(&s.build.join("gopher"), menus)
+}
+
+/// Gopher's tree of a catalog: the menus, robots.txt, the open sections' playlists
+/// (`.m3u`: the Spectrum's players know no other; in Gopher's own tree — the web's are
+/// everyone's in one tree, checked per request by the site application).
+pub fn gopher_files(catalog: &Catalog, s: &Settings) -> Result<Vec<(String, String)>> {
+    let mut menus = gopher::menus(catalog, &s.server)?;
+    menus.push(("robots.txt".to_owned(), crate::ROBOTS_TXT.to_owned()));
+    for section in catalog.sections.iter().filter(|s| s.public()) {
+        for (rel, text) in build::section_playlists(section) {
+            menus.push((podscan::m3u::m3u_path(&rel), text));
+        }
+    }
+    Ok(menus)
 }
 
 /// `catalog.json` of the last scan, in the format this build understands.

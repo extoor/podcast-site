@@ -218,6 +218,8 @@ pub enum Tab {
     Users,
     Log,
     Sections,
+    /// The player's download settings.
+    Player,
     /// The signed-in user's own page (everyone signed in).
     Profile,
 }
@@ -316,11 +318,17 @@ impl Page<'_> {
         );
         let menu = match self.tab {
             Some(_) if self.admin => format!(
-                r#"<nav class="menu">{}{}{}{}{back}</nav>"#,
+                r#"<nav class="menu">{}{}{}{}{}{back}</nav>"#,
                 tab("1", Tab::Users, "/admin", t.users),
                 tab("2", Tab::Log, "/admin/log", t.log),
                 tab("3", Tab::Sections, "/admin/sections", t.sections),
-                tab("4", Tab::Profile, "/account", t.profile),
+                tab(
+                    "4",
+                    Tab::Player,
+                    "/admin/player",
+                    crate::player::texts(t).tab
+                ),
+                tab("5", Tab::Profile, "/account", t.profile),
             ),
             Some(_) => format!(
                 r#"<nav class="menu">{}{back}</nav>"#,
@@ -818,7 +826,7 @@ pub const TEXTS: [Text; 3] = [
                 "only the users ticked",
             ],
             users: "users",
-            users_hint: "who sees the section and its files (administrators see everything); everyone else gets «not found»",
+            users_hint: "who sees the section and its files (administrators too: only when ticked); everyone else gets «not found»",
             no_users: "nobody has signed in yet",
             source: "source",
             from_libraries: "from the libraries",
@@ -1003,7 +1011,7 @@ pub const TEXTS: [Text; 3] = [
                 "лише позначеним користувачам",
             ],
             users: "користувачі",
-            users_hint: "хто бачить розділ і його файли (адміністратори бачать усе); решта отримує «не знайдено»",
+            users_hint: "хто бачить розділ і його файли (адміністратори теж — лише позначені); решта отримує «не знайдено»",
             no_users: "ще ніхто не входив",
             source: "джерело",
             from_libraries: "з медіатек",
@@ -1194,7 +1202,7 @@ pub const TEXTS: [Text; 3] = [
                 "только отмеченным пользователям",
             ],
             users: "пользователи",
-            users_hint: "кто видит раздел и его файлы (администраторы видят всё); остальные получают «не найдено»",
+            users_hint: "кто видит раздел и его файлы (администраторы тоже — только отмеченные); остальные получают «не найдено»",
             no_users: "ещё никто не входил",
             source: "источник",
             from_libraries: "из медиатек",

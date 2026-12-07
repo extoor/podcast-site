@@ -18,7 +18,7 @@ use std::sync::Arc;
 /// Everything the routes share.
 pub struct App {
     pub pages: State,
-    /// The build folder: the closed sections' files are under its `private/`.
+    /// The build folder: the pages under its `www/`, the playlists under `playlists/`.
     pub build: std::path::PathBuf,
     /// How much of the added libraries a user may take, and what they took lately.
     pub limits: crate::usage::Limits,
@@ -31,6 +31,22 @@ pub struct App {
     pub resplit: Arc<tokio::sync::Notify>,
     /// What the last scan found, for the admin pages.
     pub library: std::sync::RwLock<Library>,
+    /// The sections and the catalog last put up: a change of who sees a section only
+    /// (access, users, shown) rewrites Gopher's menus from it, no page.
+    pub last:
+        std::sync::Mutex<Option<(Vec<podscan::catalog::SectionDef>, podscan::catalog::Catalog)>>,
+}
+
+/// The site's sections: from the database (an administrator may have changed them), else
+/// the presets (no sign-in: nothing closed).
+pub fn section_defs(app: &App) -> Vec<podscan::catalog::SectionDef> {
+    match &app.auth {
+        Some(auth) => auth.db.sections().unwrap_or_else(|e| {
+            eprintln!("разделы из базы: {e:#}; взяты исходные");
+            podscan::catalog::presets()
+        }),
+        None => podscan::catalog::presets(),
+    }
 }
 
 /// The libraries as the last scan found them.
@@ -47,13 +63,16 @@ pub struct Library {
 }
 
 pub fn router(app: Arc<App>) -> Router {
-    let mut r = Router::new();
+    // for every page's script, with or without sign-in: the sections it may show, the
+    // player's download settings
+    let mut r = Router::new()
+        .route("/auth/me", get(me))
+        .route("/auth/player", get(crate::player::json));
     if app.auth.is_some() {
         r = r
             .route("/auth/google", get(login))
             .route("/auth/google/callback", get(callback))
             .route("/auth/logout", post(logout))
-            .route("/auth/me", get(me))
             .route("/auth/blocked", get(crate::webauthn::blocked))
             .route(
                 "/auth/passkey/options",
@@ -82,7 +101,9 @@ pub fn router(app: Arc<App>) -> Router {
             .route("/account/sessions/others", post(end_others))
             .route("/admin/users/sessions", post(admin_end_sessions))
             .route("/admin/users/limits", post(user_limits))
-            .route("/admin/limits", post(site_limits));
+            .route("/admin/limits", post(site_limits))
+            .route("/admin/player", get(crate::player::page))
+            .route("/admin/player/save", post(crate::player::save));
     }
     r.fallback(crate::private::handout).with_state(app)
 }
@@ -280,36 +301,44 @@ async fn logout(
 /// theirs asks): `{"name", "admin", "csrf"}` (the CSRF token for signing out from the
 /// page), or 401. Only the site's own pages can read it (no CORS); never cached.
 async fn me(Shared(app): Shared<Arc<App>>, headers: HeaderMap) -> Response {
-    let Some(auth) = &app.auth else {
-        return not_found();
+    // the sections this visitor sees (the closed ones they may too): the page's script
+    // draws the switcher with them; signed out — the open ones (401); no sign-in at all —
+    // the open ones and 404 (no account buttons)
+    let built = app.pages.get().map(|p| p.sections).unwrap_or_default();
+    let defs = section_defs(&app);
+    let sections = |viewer| -> Vec<serde_json::Value> {
+        defs.iter()
+            .filter(|d| built.contains(&d.id))
+            .filter(|d| crate::sections::can_see(d, viewer))
+            .map(|d| serde_json::json!({"id": d.id, "label": d.label, "path": d.path}))
+            .collect()
     };
-    let (status, body) = match auth.session(&headers) {
-        Some((s, _)) => {
-            let u = &s.user;
-            let admin = auth.is_admin(&u.email);
-            // the sections this visitor sees (with the closed ones they may): the account
-            // script redraws the switcher with them
-            let built = app.pages.get().map(|p| p.sections).unwrap_or_default();
-            let sections: Vec<serde_json::Value> = auth
-                .db
-                .sections()
-                .unwrap_or_default()
-                .iter()
-                .filter(|d| built.contains(&d.id))
-                .filter(|d| crate::sections::can_see(d, Some((u.id, admin))))
-                .map(|d| serde_json::json!({"id": d.id, "label": d.label, "path": d.path}))
-                .collect();
-            let body = serde_json::json!({
-                "name": u.shown_name(),
-                "admin": admin,
-                "csrf": s.csrf,
-                "sections": sections,
-            });
-            (StatusCode::OK, body.to_string())
-        }
-        None => (StatusCode::UNAUTHORIZED, "{}".to_owned()),
+    let (status, body) = match &app.auth {
+        None => (
+            StatusCode::NOT_FOUND,
+            serde_json::json!({ "sections": sections(None) }),
+        ),
+        Some(auth) => match auth.session(&headers) {
+            Some((s, _)) => {
+                let u = &s.user;
+                let admin = auth.is_admin(&u.email);
+                (
+                    StatusCode::OK,
+                    serde_json::json!({
+                        "name": u.shown_name(),
+                        "admin": admin,
+                        "csrf": s.csrf,
+                        "sections": sections(Some((u.id, admin))),
+                    }),
+                )
+            }
+            None => (
+                StatusCode::UNAUTHORIZED,
+                serde_json::json!({ "sections": sections(None) }),
+            ),
+        },
     };
-    let mut r = (status, body).into_response();
+    let mut r = (status, body.to_string()).into_response();
     let h = r.headers_mut();
     h.insert(
         header::CONTENT_TYPE,
@@ -682,7 +711,7 @@ async fn admin(
             ("Enter", t.key_fields, "press:enter"),
             ("Esc", t.key_back, "press:escape"),
             ("B", t.key_block, "press:b"),
-            ("1-4", t.key_menu, ""),
+            ("1-5", t.key_menu, ""),
             ("Q", t.to_site.trim_start_matches("◄ "), "/"),
         ],
         cookie,
@@ -822,7 +851,7 @@ async fn admin_log(
             ("↑↓", t.key_select, ""),
             ("Enter", t.key_fields, "press:enter"),
             ("Esc", t.key_back, "press:escape"),
-            ("1-4", t.key_menu, ""),
+            ("1-5", t.key_menu, ""),
             ("Q", t.to_site.trim_start_matches("◄ "), "/"),
         ],
         cookie,
@@ -1373,7 +1402,7 @@ async fn account(
     let keys: &[ui::Key] = &[
         ("↑↓", t.key_fields, ""),
         ("P", "passkey", "press:p"),
-        ("1-4", t.key_menu, ""),
+        ("1-5", t.key_menu, ""),
         ("Q", t.to_site.trim_start_matches("◄ "), "/"),
     ];
     let out = ui::button("/auth/logout", &s.csrf, &[], t.sign_out, "link", "");

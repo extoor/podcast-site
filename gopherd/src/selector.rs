@@ -15,7 +15,7 @@ pub const MAX_SELECTOR: usize = 255;
 pub enum Root {
     /// Generated menus: `build/gopher` (a directory means its `gophermap`).
     Menus,
-    /// `/playlists/…` → `build/playlists`.
+    /// `/playlists/…` → `build/gopher/playlists`.
     Playlists,
     /// `/media/…` → the audio library.
     Media,

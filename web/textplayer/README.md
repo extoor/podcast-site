@@ -70,8 +70,7 @@ itself, same origin only.
 | `playingClass` | `"tp-playing"`          | class of the current track, to highlight it in the list |
 | `width`        | `70`                    | inner width of the window, in characters |
 | `bufferTarget` | `60`                    | seconds buffered ahead of the playhead shown as a full `Buf` bar (`<audio>`; with the engine the full bar is its reserve) |
-| `buffer`       | `120`                   | with the engine: seconds downloaded ahead at most, `15`, `30`, `60` or `120` (at most 32 MB of them); after a start or a seek 8 s, then twice what has played since |
-| `bufferCookie` | `"tp_buffer"`           | cookie that keeps the choice made in the options (`O`) for a year; it wins over `buffer` |
+| `buffering`    | `null`                  | with the engine: a URL of the site's download settings (JSON `{ all: {...}, flac: {...}, ... }`, the `Buffering` class in `textplayer.js` describes every parameter: reserve, first request, request size, waiting before the sound — per kind of file); without it, or until it comes, the defaults (2 min ahead at most, 32 MB, 8 s after a start or a seek, a 4 s first request, 3 s waited for) |
 | `spectrum`     | `true`                  | spectrum analyzer under the progress line: LED-style bars of `▂▂` segments, from 50 Hz to 16 kHz (Web Audio) |
 | `spectrumRows` | `18`                    | segments per bar (a segment takes about a third of a line) |
 | `spectrumCookie` | `"tp_spectrum"`      | cookie that keeps the `A` key choice for a year (`1` shown, `0` hidden) |
@@ -292,6 +291,7 @@ values.
 | `--tp-font-size`  | `min(16px, calc((100vw - 2rem) / 44))` | font size: the window fits a phone screen |
 | `--tp-z`          | `1000`       | z-index |
 | `--tp-spec-low`, `--tp-spec-mid`, `--tp-spec-high` | `#1a1`, `#cc0`, `#d22` | analyzer segments in the Classic theme: bottom, middle, top |
+| `--tp-mark-font` | `"JetBrains Mono Box", "JetBrains Mono", "DejaVu Sans Mono", monospace` | font of the play/pause mark (▶, ▌▐): one the page loads, so that the mark is the same in every system (JetBrains Mono's box drawing and shapes; the site loads them as "JetBrains Mono Box"); the waiting snake takes `--tp-braille-font` |
 | `--tp-braille-font` | `"Noto Sans Symbols 2", "DejaVu Sans Mono", "DejaVu Sans", sans-serif` | font of the Scope's Braille dots: one that draws the raised dots only (macOS's own Braille font draws the others as rings); load Noto Sans Symbols 2 from Google Fonts for it |
 
 How the analyzer works: as many bands as fit the window edge to edge (23 at the default width),

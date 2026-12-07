@@ -9,6 +9,7 @@
 pub mod auth;
 pub mod db;
 pub mod passkey;
+pub mod player;
 pub mod private;
 pub mod routes;
 pub mod sections;

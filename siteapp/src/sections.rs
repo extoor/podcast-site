@@ -25,14 +25,16 @@ pub struct SecQuery {
 
 /// Whether a visitor sees a section (its pages, its place in the switcher, its files):
 /// `viewer` — the signed-in user's id and whether they are an administrator, `None` for a
-/// visitor not signed in (or blocked). A hidden section: nobody.
+/// visitor not signed in (or blocked). The same rule for administrators (decided
+/// 07.12.2026): «only the users ticked» means them too; they edit any section in the admin
+/// pages all the same. A hidden section: nobody.
 pub fn can_see(d: &SectionDef, viewer: Option<(i64, bool)>) -> bool {
     d.visible
         && match (d.access, viewer) {
             (Access::All, _) => true,
             (_, None) => false,
             (Access::SignedIn, Some(_)) => true,
-            (Access::Users, Some((id, admin))) => admin || d.users.contains(&id),
+            (Access::Users, Some((id, _))) => d.users.contains(&id),
         }
 }
 
@@ -231,7 +233,7 @@ fn render(
             ("N", t.key_new, "press:n"),
             ("Del", t.key_delete, "press:del"),
             ("R", t.key_rescan, "press:r"),
-            ("1-4", t.key_menu, ""),
+            ("1-5", t.key_menu, ""),
             ("Q", t.to_site.trim_start_matches("◄ "), "/"),
         ],
         cookie: None,
@@ -920,7 +922,9 @@ mod tests {
         d.access = Access::Users;
         d.users = vec![3];
         assert!(!can_see(&d, anon) && can_see(&d, user) && !can_see(&d, other));
-        assert!(can_see(&d, admin), "administrators see everything");
+        assert!(!can_see(&d, admin), "administrators too: only when ticked");
+        d.users.push(9);
+        assert!(can_see(&d, admin));
         d.visible = false;
         assert!(!can_see(&d, user) && !can_see(&d, admin), "hidden: nobody");
     }

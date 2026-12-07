@@ -1,8 +1,9 @@
-//! Closed sections' pages and playlists: written apart (the build folder's `private/`), with
-//! no route of their own. Caddy asks here for any page or playlist it does not have; a
-//! visitor who may see the section gets `X-Accel-Redirect` to the file and Caddy sends it
-//! (ETag, gzip copies); anyone else the same 404 as for a page that is not there, so a
-//! closed section is not shown to exist.
+//! Every page and playlist (`PAGES=app`): one tree on disk for all sections, open, closed
+//! and hidden (the build folder's `www/` and `playlists/`); opening, closing or hiding a
+//! section moves no file. Caddy asks here for each one; a visitor who may see its section
+//! gets `X-Accel-Redirect` to the file and Caddy sends it (ETag, gzip copies, its cache
+//! header from `X-Page-Cache`); anyone else the same 404 as for a page that is not there,
+//! so a closed section is not shown to exist.
 //!
 //! The same for the added libraries' files (`/lib/<id>/…`, every request of the player's,
 //! Range included): a file the visitor may have (in a section they see) — `X-Accel-Redirect`
@@ -17,11 +18,14 @@ use crate::usage::{Exceeded, requested};
 use axum::extract::State as Shared;
 use axum::http::{HeaderMap, HeaderValue, Method, StatusCode, Uri, header};
 use axum::response::{IntoResponse, Response};
-use podscan::catalog::{Access, PRIVATE, SectionDef};
+use podscan::catalog::{Access, SectionDef};
 use std::sync::Arc;
 
-/// What Caddy sends when the application says so (an internal path under `private/`).
+/// What Caddy sends when the application says so (an internal path in the build folder).
 pub const ACCEL: &str = "x-accel-redirect";
+
+/// The `Cache-Control` Caddy gives a page or playlist sent on `X-Accel-Redirect`.
+pub const PAGE_CACHE: &str = "x-page-cache";
 
 /// The signed-in visitor: their id and whether they are an administrator (`None`: not
 /// signed in, or blocked — a blocked user's sessions do not count).
@@ -31,7 +35,8 @@ pub fn viewer(app: &App, headers: &HeaderMap) -> Option<(i64, bool)> {
     Some((s.user.id, auth.is_admin(&s.user.email)))
 }
 
-/// Anything else asked of the application: a closed section's page or playlist, or 404.
+/// Anything else asked of the application: a page or a playlist (or an added library's
+/// file), or 404.
 pub async fn handout(
     Shared(app): Shared<Arc<App>>,
     method: Method,
@@ -50,18 +55,35 @@ pub async fn handout(
         }
         return library_file(&app, uri.path(), &headers);
     }
-    match closed_file(&app, uri.path(), &headers) {
-        Some(to) => {
+    match page_file(&app, uri.path(), &headers) {
+        Page::Send { to, open } => {
             let mut r = StatusCode::OK.into_response();
             let h = r.headers_mut();
             match HeaderValue::from_str(&to) {
                 Ok(v) => h.insert(ACCEL, v),
                 Err(_) => return error_page(StatusCode::NOT_FOUND),
             };
+            // whose it is depends on the cookie: never in a shared cache
+            h.insert(
+                PAGE_CACHE,
+                HeaderValue::from_static(if open {
+                    "no-cache"
+                } else {
+                    "private, no-cache"
+                }),
+            );
             h.insert(header::CACHE_CONTROL, HeaderValue::from_static("no-store"));
             r
         }
-        None => error_page(StatusCode::NOT_FOUND),
+        Page::Folder(to) => match HeaderValue::from_str(&to) {
+            Ok(v) => {
+                let mut r = StatusCode::PERMANENT_REDIRECT.into_response();
+                r.headers_mut().insert(header::LOCATION, v);
+                r
+            }
+            Err(_) => error_page(StatusCode::NOT_FOUND),
+        },
+        Page::None => error_page(StatusCode::NOT_FOUND),
     }
 }
 
@@ -199,20 +221,43 @@ fn plain_file(p: &str) -> bool {
         && !p.chars().any(|c| c.is_control() || c == '\\')
 }
 
-/// The internal path (`/www/…`, `/playlists/…` under `private/`) of `path` if it is a
-/// closed section's file the visitor may see and it is there.
-fn closed_file(app: &App, path: &str, headers: &HeaderMap) -> Option<String> {
-    let (kind, rel) = file_of(path)?;
-    let auth = app.auth.as_ref()?;
-    let defs = auth.db.sections().ok()?;
-    let d = section_of(&defs, kind, &rel)?;
-    if d.access == Access::All || !can_see(d, viewer(app, headers)) {
-        return None;
+/// What a page or playlist request gets.
+enum Page {
+    /// The file (`/www/…`, `/playlists/…` in the build folder; Caddy finds out whether it
+    /// is there); `open`: everyone's (else whose it is depends on the cookie).
+    Send {
+        to: String,
+        open: bool,
+    },
+    /// A folder named without its `/`: there (any such path, so nothing is told).
+    Folder(String),
+    None,
+}
+
+/// What `path` gets: its file if the visitor may see its section (the root's, and
+/// anything outside a section, everyone may), else nothing.
+fn page_file(app: &App, path: &str, headers: &HeaderMap) -> Page {
+    let Some((kind, rel)) = file_of(path) else {
+        return Page::None;
+    };
+    // a folder without its slash (no dot in the last part): the same path with it
+    if kind == "www"
+        && !path.ends_with('/')
+        && !rel.rsplit('/').next().unwrap_or_default().contains('.')
+    {
+        return Page::Folder(format!("{path}/"));
     }
-    let file = app.build.join(PRIVATE).join(kind).join(&rel);
-    // a file of its own (not a link, not a folder)
-    let meta = std::fs::symlink_metadata(&file).ok()?;
-    meta.is_file().then(|| format!("/{kind}/{rel}"))
+    let defs = crate::routes::section_defs(app);
+    let open = match section_of(&defs, kind, &rel) {
+        None => true,
+        Some(d) if d.access == Access::All && d.visible => true,
+        Some(d) if can_see(d, viewer(app, headers)) => false,
+        Some(_) => return Page::None,
+    };
+    Page::Send {
+        to: format!("/{kind}/{rel}"),
+        open,
+    }
 }
 
 /// The part of the build folder (`www`, `playlists`) and the file in it a request path
@@ -234,8 +279,8 @@ fn file_of(path: &str) -> Option<(&'static str, String)> {
     plain.then_some((kind, rest))
 }
 
-/// The closed section a file is in: its path in front (after the language's directory, for
-/// a page), the longest; never the root (it is everyone's).
+/// The section a file is in: its path in front (after the language's directory, for a
+/// page), the longest; never the root (it is everyone's).
 fn section_of<'a>(defs: &'a [SectionDef], kind: &str, rel: &str) -> Option<&'a SectionDef> {
     let rest = if kind == "www" {
         sitegen::html::LANGS
@@ -311,7 +356,7 @@ mod tests {
     }
 
     #[test]
-    fn the_closed_section_of_a_file() {
+    fn the_section_of_a_file() {
         let mut defs = podscan::catalog::presets();
         defs[1].access = Access::Users;
         let id = |kind, rel| section_of(&defs, kind, rel).map(|d| d.id.as_str());

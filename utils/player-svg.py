@@ -115,7 +115,7 @@ def colours(row, kind):
     out = [FRAME if c in BOX else VALUE for c in row]
     if kind == "border":
         return [FRAME] * len(row)
-    if kind == "progress":  # "► 00:25 ░░░… 59:59": all of it in the label colour
+    if kind == "progress":  # "▶ 00:25 ░░░… 59:59": all of it in the label colour
         return [FRAME if c in BOX else LABEL for c in row]
     if kind == "help":  # the keys in black, the " | " between them in the frame colour
         return [FRAME if c in BOX or c == "|" else HELP for c in row]
@@ -128,7 +128,7 @@ def colours(row, kind):
 def kind_of(n, row, rows):
     if n == 0 or n == len(rows) - 1 or row.lstrip().startswith("╟"):
         return "border"
-    if "►" in row or "║ ║ " in row[:4]:
+    if "►" in row or "▶" in row or "║ ║ " in row[:4]:
         return "progress"
     if "Spc:" in row:
         return "help"

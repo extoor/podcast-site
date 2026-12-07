@@ -277,15 +277,22 @@ pub struct Section {
     /// Podcasts (shows) sorted by name; the "no podcast" group comes last. Empty in a
     /// section without podcasts (`SectionDef::podcasts`): only folders.
     pub podcasts: Vec<Podcast>,
-    /// Who sees it ([`SectionDef::access`]): a closed one's pages and playlists are in
-    /// the build folder's [`PRIVATE`], not in Gopher; the site application checks.
+    /// Who sees it ([`SectionDef::access`]): its pages and playlists are in the same
+    /// tree as everyone's (the site application checks each request); not in Gopher.
     #[serde(default)]
     pub access: Access,
+    /// Shown ([`SectionDef::visible`]): a hidden one is built too (showing it again is only
+    /// a switch), but nobody gets it, and it is in no switcher and not in Gopher.
+    #[serde(default = "shown")]
+    pub visible: bool,
 }
 
-/// The build folder's part with the pages and playlists of closed sections (`www/`,
-/// `playlists/` under it): no route of its own, the site application hands them out.
-pub const PRIVATE: &str = "private";
+impl Section {
+    /// Everyone's: in Gopher, in every page's switcher.
+    pub fn public(&self) -> bool {
+        self.access == Access::All && self.visible
+    }
+}
 
 impl Catalog {
     /// Every episode of every section.

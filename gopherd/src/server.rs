@@ -28,7 +28,7 @@ const CHUNK: usize = 64 * 1024;
 pub struct Config {
     /// Generated menus (`build/gopher`).
     pub menus: PathBuf,
-    /// Playlists (`build/playlists`).
+    /// Playlists (`build/gopher/playlists`: the open sections' only).
     pub playlists: PathBuf,
     /// Audio library (read-only mount).
     pub media: PathBuf,

@@ -12,11 +12,11 @@ use axum::extract::State as Shared;
 use axum::http::StatusCode;
 use axum::response::{IntoResponse, Response};
 use podscan::build;
-use podscan::catalog::{Folder, KINDS, SectionDef};
+use podscan::catalog::{Catalog, Folder, KINDS, SectionDef};
 use siteapp::Published;
 use siteapp::auth::{Auth, Google};
 use siteapp::db::Db;
-use siteapp::routes::{self, App as AppState};
+use siteapp::routes::{self, App as AppState, section_defs};
 use sitegen::site::{self, Settings};
 use std::net::SocketAddr;
 use std::path::PathBuf;
@@ -128,6 +128,9 @@ async fn main() -> Result<()> {
         return Ok(());
     };
     let auth = sign_in(&app, &settings)?;
+    // every page and playlist handed out by this application (it checks who sees what)
+    let mut settings = settings;
+    settings.app = true;
     let settings = Arc::new(settings);
     let rebuild = Arc::new(Notify::new());
     let shared = Arc::new(AppState {
@@ -144,6 +147,7 @@ async fn main() -> Result<()> {
                 .collect(),
             ..Default::default()
         }),
+        last: Default::default(),
     });
 
     let pages = TcpListener::bind(app.listen)
@@ -245,26 +249,53 @@ fn origin(url: &str) -> Result<String> {
     Ok(u.to_ascii_lowercase())
 }
 
-/// The site's sections: from the database (an administrator may have changed them),
-/// else the presets.
-fn section_defs(app: &AppState) -> Vec<SectionDef> {
-    match &app.auth {
-        Some(auth) => auth.db.sections().unwrap_or_else(|e| {
-            eprintln!("разделы из базы: {e:#}; взяты исходные");
-            podscan::catalog::presets()
-        }),
-        None => podscan::catalog::presets(),
+/// The catalog with who sees each section as the sections say now (`catalog.json` of an
+/// earlier scan may be older than a change in the admin pages).
+fn with_access(mut catalog: Catalog, defs: &[SectionDef]) -> Catalog {
+    for s in &mut catalog.sections {
+        if let Some(d) = defs.iter().find(|d| d.id == s.id) {
+            s.access = d.access;
+            s.visible = d.visible;
+        }
     }
+    catalog
+}
+
+/// The sections as they are but for who sees them (access, users, shown).
+fn same_but_access(a: &[SectionDef], b: &[SectionDef]) -> bool {
+    let plain = |d: &SectionDef| SectionDef {
+        access: Default::default(),
+        users: Vec::new(),
+        visible: true,
+        ..d.clone()
+    };
+    a.len() == b.len() && a.iter().zip(b).all(|(a, b)| plain(a) == plain(b))
+}
+
+/// A change of who sees the sections only: Gopher's menus and playlists again (the open
+/// sections are its own), the web's files as they are (the application checks every
+/// request). `None`: the sections changed otherwise, or nothing is up yet.
+fn reaccess(settings: &Settings, app: &AppState) -> Option<Result<()>> {
+    let defs = section_defs(app);
+    let mut last = app.last.lock().unwrap_or_else(|e| e.into_inner());
+    let (old, catalog) = last.as_ref()?;
+    if !same_but_access(old, &defs) {
+        return None;
+    }
+    let catalog = with_access(catalog.clone(), &defs);
+    let done =
+        site::gopher_files(&catalog, settings).and_then(|m| site::write_gopher(settings, &m));
+    if done.is_ok() {
+        *last = Some((defs, catalog));
+    }
+    Some(done)
 }
 
 /// Puts the site of a catalog in place: the Gopher menus, the pages and the site's own
 /// files in the build folder.
-fn publish(
-    settings: &Settings,
-    app: &AppState,
-    catalog: podscan::catalog::Catalog,
-) -> Result<usize> {
-    let built = site::render(catalog, settings)?;
+fn publish(settings: &Settings, app: &AppState, catalog: Catalog) -> Result<usize> {
+    let defs = section_defs(app);
+    let built = site::render(with_access(catalog, &defs), settings)?;
     site::write(settings, &built)?;
     let fonts_css = built
         .www
@@ -291,6 +322,7 @@ fn publish(
             .collect(),
         files: Arc::new(library_files(&built.catalog)),
     });
+    *app.last.lock().unwrap_or_else(|e| e.into_inner()) = Some((defs, built.catalog));
     Ok(pages)
 }
 
@@ -371,11 +403,16 @@ async fn builder(
                 .scanning = true;
         }
         let result = tokio::task::spawn_blocking(move || -> Result<_> {
+            // who sees a section changed, nothing else: no page is written
+            if !full && let Some(done) = reaccess(&s, &a) {
+                done?;
+                return Ok((None, None));
+            }
             let Some(o) = &s.scan else {
                 // no scan: the catalog as it is
                 let catalog = site::read_catalog(&s.build.join("catalog.json"))?;
                 let n = publish(&s, &a, catalog)?;
-                return Ok((None, n));
+                return Ok((None, Some(n)));
             };
             let mut o = o.clone();
             o.sections = section_defs(&a);
@@ -388,7 +425,7 @@ async fn builder(
                 println!("Скан: {}", build::summary(&catalog));
             }
             let n = publish(&s, &a, catalog)?;
-            Ok((Some(scanned), n))
+            Ok((Some(scanned), Some(n)))
         })
         .await;
         {
@@ -407,7 +444,10 @@ async fn builder(
                 if scanned.is_some() {
                     folders = scanned;
                 }
-                println!("Готово: страниц HTML {n}");
+                match n {
+                    Some(n) => println!("Готово: страниц HTML {n}"),
+                    None => println!("Доступ к разделам: страницы те же, меню Gopher обновлено"),
+                }
             }
             Ok(Err(e)) => eprintln!("ошибка сборки: {e:#}"),
             Err(e) => eprintln!("ошибка сборки: {e}"),

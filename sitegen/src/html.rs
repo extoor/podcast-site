@@ -10,7 +10,7 @@ use crate::banner;
 use crate::engine::Engine;
 use crate::gopher::Server;
 use anyhow::{Context, Result};
-use podscan::catalog::{Access, AudioInfo, Catalog, Episode, LosslessInfo, ModuleInfo, Section};
+use podscan::catalog::{AudioInfo, Catalog, Episode, LosslessInfo, ModuleInfo, Section};
 use podscan::text::encode_path;
 use std::collections::HashMap;
 use std::fmt::Write;
@@ -29,8 +29,8 @@ struct SecLook {
     id: String,
     path: String,
     label: String,
-    /// Everyone's ([`Access::All`]): in every page's switcher; a closed one only in its
-    /// own pages' (the account script adds it for those who may see it).
+    /// Everyone's ([`Section::public`]): in every page's switcher; a closed or hidden one
+    /// only in its own pages' (the account script adds it for those who may see it).
     open: bool,
     /// The banner's lines, as one line: the pages' titles.
     title: String,
@@ -311,7 +311,7 @@ else{a=d.createElement("a");a.href="/"+s.path}a.textContent=s.label;nav.append(a
 nav.hidden=list.length<2}
 fetch("/auth/me",{credentials:"same-origin",cache:"no-store"}).then(function(r){
 if(r.status==200)return r.json().then(function(j){me=j;draw();sections(j.sections)});
-if(r.status==401)draw()}).catch(function(){});
+if(r.status==401)return r.json().then(function(j){draw();sections(j.sections)},function(){draw()})}).catch(function(){});
 d.addEventListener("click",function(e){if(menu&&e.composedPath().indexOf(el)<0)close(false)});
 d.addEventListener("keydown",function(e){
 if(el.hidden||e.ctrlKey||e.metaKey||e.altKey||e.defaultPrevented||paused())return;
@@ -896,21 +896,18 @@ impl Renderer {
         None
     }
 
-    /// Whether the page at `path` (as [`Renderer::render`] takes it) is a closed
-    /// section's: written apart (`PRIVATE`), handed out by the site application.
-    pub fn is_private(&self, path: &str) -> bool {
-        let rest = path.strip_suffix("index.html").unwrap_or(path);
-        let rest = LANGS
-            .iter()
-            .skip(1)
-            .find_map(|l| rest.strip_prefix(&lang_dir(l)))
-            .unwrap_or(rest);
-        self.catalog
-            .sections
-            .iter()
-            .filter(|s| rest.starts_with(s.path.as_str()))
-            .max_by_key(|s| s.path.len())
-            .is_some_and(|s| s.access != Access::All)
+    /// `true` (the site application): the section switcher is drawn by the page's script
+    /// from `/auth/me` (who sees which section), the page has only the current one:
+    /// opening, closing, hiding a section changes no page; the player takes its download
+    /// settings from `/auth/player`.
+    pub fn drawn_switcher(&mut self, on: bool) {
+        self.layout.drawn_switcher = on;
+        // and the player's download settings from it too (the admin pages, "Player"): a
+        // change needs no page written
+        const BUFFERING: &str = r#", buffering: "/auth/player""#;
+        if on && !self.layout.engine.is_empty() && !self.layout.engine.ends_with(BUFFERING) {
+            self.layout.engine.push_str(BUFFERING);
+        }
     }
 
     fn episode(&self, path: &str) -> Option<&Episode> {
@@ -1077,6 +1074,8 @@ struct Layout {
     built: String,
     /// The engine option of `TextPlayer.attach` (`, engine: {...}`), or nothing.
     engine: String,
+    /// The switcher drawn by the account script alone (`Renderer::drawn_switcher`).
+    drawn_switcher: bool,
 }
 
 impl Layout {
@@ -1094,6 +1093,7 @@ impl Layout {
             localfiles: script_tag(&crate::assets::assets().localfiles.url),
             built: String::new(),
             engine: String::new(),
+            drawn_switcher: false,
         })
     }
 
@@ -1105,7 +1105,7 @@ impl Layout {
                 id: s.id.clone(),
                 path: s.path.clone(),
                 label: s.label.clone(),
-                open: s.access == Access::All,
+                open: s.public(),
                 title: s.banner.join(" "),
             })
             .collect();
@@ -1142,15 +1142,15 @@ impl Layout {
         Ok(banner)
     }
 
-    /// The section switcher under the banner (`MP3 | TRACKER`): to the other
-    /// sections' index in the same language. The open sections and this one; the account
-    /// script redraws it with the closed ones the visitor may see (`data-cur`,
-    /// `data-lang`). Hidden with a single section.
+    /// The section switcher under the banner (`MP3 | TRACKER`): to the other sections'
+    /// index. The open sections and this one; the account script redraws it with the
+    /// sections the visitor may see (`data-cur`). Hidden with a single section. Drawn by
+    /// the script alone (`drawn_switcher`): only this one, hidden, in the page.
     fn switcher(&self, sec: Sec) -> String {
         let shown: Vec<&SecLook> = self
             .sections
             .iter()
-            .filter(|s| s.open || s.id == sec.id)
+            .filter(|s| (s.open && !self.drawn_switcher) || s.id == sec.id)
             .collect();
         let mut out = format!(
             r#"<nav class="sections" aria-label="Section" data-cur="{}"{}>"#,
@@ -1479,8 +1479,9 @@ mod tests {
         }
     }
 
-    /// A closed section: its pages apart, not in the other pages' switcher (the account
-    /// script adds it), in its own; not in Gopher.
+    /// A closed section: its pages with everyone's, not in the other pages' switcher (the
+    /// account script adds it), in its own; not in Gopher, its playlists neither. Drawn by
+    /// the script alone: no page shows another section.
     #[test]
     fn closed_sections() {
         let server = Server {
@@ -1488,7 +1489,7 @@ mod tests {
             port: 70,
         };
         let mut defs = podscan::catalog::presets();
-        defs[1].access = Access::Users;
+        defs[1].access = podscan::catalog::Access::Users;
         let sections: Vec<Section> = defs[..3]
             .iter()
             .map(|d| Section {
@@ -1501,6 +1502,7 @@ mod tests {
                 folders: Vec::new(),
                 podcasts: Vec::new(),
                 access: d.access,
+                visible: d.visible,
             })
             .collect();
         let catalog = Catalog {
@@ -1509,26 +1511,39 @@ mod tests {
             base_url: "http://x".into(),
             sections,
         };
-        let r = Renderer::new(catalog.clone(), &server, None).unwrap();
-        for (path, private) in [
-            ("index.html", false),
-            ("trackers/index.html", true),
-            ("ru/trackers/index.html", true),
-            ("ua/zx/index.html", false),
+        let mut r = Renderer::new(catalog.clone(), &server, None).unwrap();
+        let paths = r.paths();
+        for p in [
+            "index.html",
+            "trackers/index.html",
+            "ru/trackers/index.html",
         ] {
-            assert_eq!(r.is_private(path), private, "{path}");
+            assert!(paths.iter().any(|x| x == p), "{p}");
         }
         let root = r.render("index.html").unwrap();
         assert!(root.contains(r#">ZX</a>"#) && !root.contains(">TRACKER<"));
         assert!(root.contains(r#"data-cur="mp3""#));
         let own = r.render("trackers/index.html").unwrap();
         assert!(own.contains(r#"<span class="cur" aria-current="true">TRACKER</span>"#));
-        let menus = crate::gopher::menus(&catalog, &server).unwrap();
+        let s = crate::site::Settings {
+            build: "build".into(),
+            server: server.clone(),
+            scan: None,
+            engine: None,
+            soundfonts: Vec::new(),
+            app: true,
+        };
+        let menus = crate::site::gopher_files(&catalog, &s).unwrap();
         assert!(
             menus
                 .iter()
-                .all(|(p, t)| !p.starts_with("trackers/") && !t.contains("TRACKER"))
+                .all(|(p, t)| !p.contains("trackers/") && !t.contains("TRACKER"))
         );
+        assert!(menus.iter().any(|(p, _)| p == "playlists/zx/all.m3u"));
+        // drawn by the script: the page has only its own section
+        r.drawn_switcher(true);
+        let root = r.render("index.html").unwrap();
+        assert!(!root.contains(r#">ZX</a>"#) && root.contains(r#"data-cur="mp3" hidden"#));
     }
 
     #[test]
@@ -1551,6 +1566,7 @@ mod tests {
                 folders: Vec::new(),
                 podcasts: Vec::new(),
                 access: d.access,
+                visible: d.visible,
             })
             .collect();
         layout.set_sections(&sections).unwrap();

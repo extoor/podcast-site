@@ -184,11 +184,11 @@ pub fn menus(catalog: &Catalog, server: &Server) -> Result<Files> {
     let web = &catalog.base_url;
 
     let mut files = Vec::new();
-    // the visitor's own music is web only; Gopher has no sign-in: open sections only
+    // the visitor's own music is web only; Gopher has no sign-in: shown, open sections only
     let sections: Vec<_> = catalog
         .sections
         .iter()
-        .filter(|s| !s.local && s.access == podscan::catalog::Access::All)
+        .filter(|s| !s.local && s.public())
         .collect();
     for section in &sections {
         let at = section.path.as_str();

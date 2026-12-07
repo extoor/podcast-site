@@ -25,8 +25,7 @@
     playingClass: "tp-playing",
     width: 70,                           // inner width of the window, in columns
     bufferTarget: 60,                    // seconds buffered ahead that count as a full "Buf" (<audio>)
-    buffer: 120,                         // with the engine: seconds downloaded ahead at most (15, 30, 60, 120)
-    bufferCookie: "tp_buffer",           // cookie that keeps the choice in the options
+    buffering: null,                     // with the engine: a URL of the site's Buffering settings (JSON), else the defaults
     spectrum: true,                      // spectrum analyzer under "Buf" (same-origin audio only)
     spectrumRows: 18,                    // segments per bar (a segment is about a third of a line)
     spectrumCookie: "tp_spectrum",       // cookie that keeps the A key choice (shown / hidden)
@@ -206,13 +205,13 @@
   HELP.ua = HELP.uk;                    // the country code is a common mistake for the language
   // The O key options, in the page's language.
   const OPTIONS = {
-    en: { title: "Options", font: "MIDI SoundFont", machine: "AY machine", chip: "AY chip", stereo: "AY stereo", gapless: "Gapless playback", buffer: "Buffer ahead", sec: "s", min: "min", spectrum: "Analyzer", mode: "Analyzer mode", theme: "Analyzer theme", fullscreen: "Full screen on open", look: "Window",
+    en: { title: "Options", font: "MIDI SoundFont", machine: "AY machine", chip: "AY chip", stereo: "AY stereo", gapless: "Gapless playback", spectrum: "Analyzer", mode: "Analyzer mode", theme: "Analyzer theme", fullscreen: "Full screen on open", look: "Window",
       on: "on", off: "off", shown: "shown", hidden: "hidden", na: "not available",
       keys: "↑↓ select   ←→ Space change   O Esc close" },
-    ru: { title: "Настройки", font: "SoundFont для MIDI", machine: "Машина для AY", chip: "Чип AY", stereo: "Стерео AY", gapless: "Бесшовное воспроизведение", buffer: "Запас буфера", sec: "с", min: "мин", spectrum: "Анализатор", mode: "Режим анализатора", theme: "Тема анализатора", fullscreen: "Открывать на весь экран", look: "Окно",
+    ru: { title: "Настройки", font: "SoundFont для MIDI", machine: "Машина для AY", chip: "Чип AY", stereo: "Стерео AY", gapless: "Бесшовное воспроизведение", spectrum: "Анализатор", mode: "Режим анализатора", theme: "Тема анализатора", fullscreen: "Открывать на весь экран", look: "Окно",
       on: "вкл", off: "выкл", shown: "показан", hidden: "скрыт", na: "недоступно",
       keys: "↑↓ выбор   ←→ пробел изменить   O Esc закрыть" },
-    uk: { title: "Налаштування", font: "SoundFont для MIDI", machine: "Машина для AY", chip: "Чип AY", stereo: "Стерео AY", gapless: "Безшовне відтворення", buffer: "Запас буфера", sec: "с", min: "хв", spectrum: "Аналізатор", mode: "Режим аналізатора", theme: "Тема аналізатора", fullscreen: "Відкривати на весь екран", look: "Вікно",
+    uk: { title: "Налаштування", font: "SoundFont для MIDI", machine: "Машина для AY", chip: "Чип AY", stereo: "Стерео AY", gapless: "Безшовне відтворення", spectrum: "Аналізатор", mode: "Режим аналізатора", theme: "Тема аналізатора", fullscreen: "Відкривати на весь екран", look: "Вікно",
       on: "увімк", off: "вимк", shown: "показано", hidden: "приховано", na: "недоступно",
       keys: "↑↓ вибір   ←→ пробіл змінити   O Esc закрити" },
   };
@@ -354,6 +353,21 @@ ${lookCss}
 /* the state glyph may come from a fallback font with a taller line (Menlo lacks
    some of these): keep it out of the line height, or the window jumps on pause */
 .tp-win .tp-st { line-height: 0; }
+/* the play/pause mark: one column, out of the line height, on the digits' baseline (an
+   inline block's baseline is its line's), drawn in fonts the page has, not the system's
+   (Menlo drew ► low and Braille with rings for the unlit dots), solid (thin lines caught
+   the eye): ▶ sits where the digits do, as wide as high: narrowed to an even (equilateral)
+   triangle; the pause is "▌▐" (two bars, a cell between them) halved both ways into one
+   column, about the middle of the line (the box of a line 0 high is there): the
+   triangle's height; the snake in the analyzer's Braille font, raised dots only */
+.tp-win .tp-mark { display: inline-block; width: 1ch; line-height: 0; }
+.tp-win .tp-mark > span {
+  font-family: var(--tp-mark-font, "JetBrains Mono Box", "JetBrains Mono", "DejaVu Sans Mono", monospace); }
+.tp-win .tp-mark > .tp-pl { display: inline-block; transform: scaleX(0.866); }
+.tp-win .tp-mark > .tp-pa {
+  display: inline-block; margin-right: -1ch; transform: scale(0.5); transform-origin: 0 50%; }
+.tp-win .tp-mark > .tp-sn {
+  font-family: var(--tp-braille-font, "Noto Sans Symbols 2", "DejaVu Sans Mono", "DejaVu Sans", sans-serif); }
 /* spectrum analyzer: segments of LED bars. The whole analyzer is one inline block
    with its own, tight line height: a segment is "▂" (a quarter of a cell), so the
    segments come thick with thin gaps; the frame's "║" overlap and stay one line. */
@@ -952,17 +966,59 @@ ${lookCss}
   // makes gapless playback possible: the next track is fetched ahead and starts on the
   // very next sample. The object below stands in for the <audio> element: the same
   // properties, methods and events the player uses.
-  // How much is downloaded ahead of what plays: the reserve the visitor chose (BUFFERS,
-  // seconds; the options), but not at once. After a start or a seek INITIAL seconds, then
-  // twice what has played since, up to the reserve: a listener who clicks through a track
-  // (a few seconds here and there) and moves on fetches a few seconds a click, not minutes.
-  const BUFFERS = [15, 30, 60, 120];
-  const INITIAL = 8;
-  const AHEAD = 32 << 20;               // and bytes at most (the worklet holds them: DSD64
-                                        // is 5.6 Mbit/s, two minutes of it 85 MB)
-  const CHUNK = 512 * 1024;             // bytes per range request before the bitrate is known,
-  const CHUNK_MIN = 256 * 1024;         // then about 20 s of it (less while the reserve is
-  const CHUNK_MAX = 4 << 20;            // smaller), from 256 KB to 4 MB
+  /**
+   * How the engine downloads a stream and when it is heard: one set of parameters for every
+   * kind of file (`all`), and per kind (`mp3`, `flac`, `wav`, `dsd`, `ogg`, `aac`, `vgm`) the
+   * ones that differ. The site sets them (the `buffering` option: a URL of a JSON object
+   * `{ all: {...}, flac: {...}, ... }`; the site application's admin pages, "Player"), else
+   * the defaults below. Tracker modules, AY music, TFC, SAA and MIDI are downloaded whole:
+   * none of this is for them.
+   *
+   * Where the bytes are kept: nowhere but in memory. The page fetches ranges of the file
+   * (HTTP Range, `chunk` seconds of it each) and hands every one to the worklet, which keeps
+   * what is not decoded yet and drops what was played. Nothing goes to the browser's HTTP
+   * cache for later (each range is asked once; a seek asks again from its byte), nothing to
+   * disk. The next track (gapless) is fetched the same way, `initial` seconds of it.
+   *
+   * - `reserve`  s   the most downloaded ahead of what plays (seconds of the stream);
+   * - `initial`  s   ahead right after a start or a seek: the reserve grows from it…
+   * - `growth`   ×   …to `growth` times what has played since (a listener who clicks through
+   *                  a track fetches a few seconds a click, not minutes), up to `reserve`;
+   * - `maxMb`    MB  and never more bytes ahead than this (DSD64 is 700 KB a second);
+   * - `first`    s   the first request after a start or a seek: small, so the sound starts
+   *                  as soon as it is in;
+   * - `chunk`    s   each later request (less while the reserve is smaller)…
+   * - `chunkMinKb`, `chunkMaxKb`  …within these sizes;
+   * - `wait`         hold the sound until `prime` seconds are in (at a start, after a seek,
+   *                  when the bytes ran out), rather than play each piece as it comes (a
+   *                  stutter on a slow line); a gapless change goes on at once either way;
+   * - `prime`    s   how many.
+   */
+  class Buffering {
+    constructor() { this.sets = { all: { ...Buffering.DEFAULTS } }; }
+    // the site's settings over the defaults (unknown names and bad values are left out)
+    set(json) {
+      const clean = (o) => {
+        const out = {};
+        for (const [k, v] of Object.entries(o || {})) {
+          if (!(k in Buffering.DEFAULTS)) continue;
+          if (k === "wait" ? typeof v === "boolean" : Number.isFinite(v) && v >= 0) out[k] = v;
+        }
+        return out;
+      };
+      const all = { ...Buffering.DEFAULTS, ...clean(json && json.all) };
+      this.sets = { all };
+      for (const kind of Buffering.KINDS) {
+        if (json && json[kind]) this.sets[kind] = { ...all, ...clean(json[kind]) };
+      }
+    }
+    // the parameters of a kind of stream
+    of(kind) { return this.sets[kind] || this.sets.all; }
+  }
+  Buffering.KINDS = ["mp3", "flac", "wav", "dsd", "ogg", "aac", "vgm"];
+  Buffering.DEFAULTS = Object.freeze({ reserve: 120, initial: 8, growth: 2, maxMb: 32, first: 4,
+    chunk: 20, chunkMinKb: 256, chunkMaxKb: 4096, wait: true, prime: 3 });
+  const CHUNK = 512 * 1024;             // bytes per range request before the rate is known
   // the stream's bytes a second: its bitrate once decoding says it, else a guess from the
   // link (size and length); 0 if neither
   const rateOf = (t) => (t.bitrate ? t.bitrate * 125 : t.guess);
@@ -1054,7 +1110,7 @@ ${lookCss}
       abort: () => { w.abort().catch(() => {}); },
     };
   }
-  function wasmAudio(cfg) {             // cfg: { wasm, worklet, silence, gapless, buffer, machine, chip, stereo, next(), rate(url), fail(), head(url, bytes) }
+  function wasmAudio(cfg) {             // cfg: { wasm, worklet, silence, gapless, buffering, machine, chip, stereo, next(), rate(url), fail(), head(url, bytes) }
     const ev = new EventTarget();
     const fire = (type) => ev.dispatchEvent(new Event(type));
     const AC = global.AudioContext || global.webkitAudioContext;
@@ -1099,16 +1155,22 @@ ${lookCss}
     const duration = (t) => !t ? NaN : t.total > 0 ? t.total / t.rate
       : t.bitrate && t.size ? (t.size - t.start) * 8 / (t.bitrate * 1000) : NaN;
     const ahead = (t) => (rateOf(t) ? t.pending / rateOf(t) : t.pending / 2e5);
-    // the seconds to have ahead now (see INITIAL): only what plays grows it, so a track
-    // fetched ahead for a gapless change gets INITIAL
+    const params = (t) => cfg.buffering.of(t.kind);
+    const maxBytes = (t) => params(t).maxMb * 1048576;
+    // the seconds to have ahead now (see Buffering): only what plays grows it, so a track
+    // fetched ahead for a gapless change gets `initial`
     const goal = (t) => {
-      const played = t === cur && !t.seeking ? t.frames / ctx.sampleRate : 0;
-      return Math.min(cfg.buffer, Math.max(INITIAL, 2 * played));
+      const p = params(t), played = t === cur && !t.seeking ? t.frames / ctx.sampleRate : 0;
+      return Math.min(p.reserve, Math.max(p.initial, p.growth * played));
     };
-    const chunkOf = (t) => (!rateOf(t) ? CHUNK
-      : Math.min(CHUNK_MAX, Math.max(CHUNK_MIN, Math.round(rateOf(t) * Math.min(20, goal(t))))));
-    // the reserve full: the chosen seconds, or as many as AHEAD bytes are
-    const full = (t) => Math.min(cfg.buffer, rateOf(t) ? AHEAD / rateOf(t) : cfg.buffer);
+    // the bytes of the next request: `first` seconds after a start or a seek, then `chunk`
+    const chunkOf = (t) => {
+      const p = params(t), secs = t.asked ? Math.min(p.chunk, goal(t)) : p.first;
+      if (!rateOf(t)) return CHUNK;
+      return Math.min(p.chunkMaxKb * 1024, Math.max(p.chunkMinKb * 1024, Math.round(rateOf(t) * secs)));
+    };
+    // the reserve full: `reserve` seconds, or as many as `maxMb` are
+    const full = (t) => Math.min(params(t).reserve, rateOf(t) ? maxBytes(t) / rateOf(t) : params(t).reserve);
 
     function track(url, base, from) {
       const t = { id: ++seq, url, base, frames: 0, pending: 0, received: 0, done: false,
@@ -1117,7 +1179,7 @@ ${lookCss}
           : DSD.test(pathOf(url)) ? "dsd" : OGG.test(pathOf(url)) ? "ogg" : AAC.test(pathOf(url)) ? "aac"
           : VGM.test(pathOf(url)) ? "vgm" : "mp3",
         file: null, seeking: false, view: null, seek: null, block: 0, granule: 0, warm: 0, head: 0,
-        jump: -1, epoch: 0,
+        jump: -1, epoch: 0, asked: 0,        // range requests made (the first is `first` seconds)
         guess: cfg.rate ? cfg.rate(url) : 0,   // bytes a second by the link (rateOf)
         starved: false };                      // the worklet waits for a few seconds of it
       if (from) Object.assign(t, { rate: from.rate, total: from.total, bitrate: from.bitrate,
@@ -1214,13 +1276,14 @@ ${lookCss}
       }
       while (t.kind !== "mod" && !ctrl.signal.aborted) {
         // (a worklet waiting for its few seconds gets them, whatever the guess said)
-        while (t.jump < 0 && !t.starved && (ahead(t) > (rateOf(t) ? goal(t) : 1) || t.pending > AHEAD) && !ctrl.signal.aborted) await tick();
+        while (t.jump < 0 && !t.starved && (ahead(t) > (rateOf(t) ? goal(t) : 1) || t.pending > maxBytes(t)) && !ctrl.signal.aborted) await tick();
         if (ctrl.signal.aborted) return;
         // AAC in MP4: the bytes from where the engine asked (`want`); it was told (`jump`)
         if (t.jump >= 0) { pos = out = t.jump; t.jump = -1; }
         const epoch = t.epoch;
         try {
           const res = await getBytes(t.url, pos, pos + chunkOf(t) - 1, ctrl.signal);
+          t.asked++;
           // asked elsewhere meanwhile: these bytes are not wanted
           if (epoch !== t.epoch) { await res.arrayBuffer().catch(() => {}); continue; }
           if (res.status === 416) break;                  // asked past the end
@@ -1564,9 +1627,11 @@ ${lookCss}
       fire("durationchange");
       fire("timeupdate");
     }
-    // the worklet told how many bytes a few seconds of `t` are (its start waits for them)
+    // tells the worklet how long `t` waits before it is heard (`prime` seconds, none without
+    // `wait`) and how many bytes those seconds are by the link (0: unknown yet)
     function prime(t) {
-      if (rateOf(t)) post({ t: "prime", id: t.id, bytes: Math.round(rateOf(t) * 3) });
+      const p = params(t), seconds = p.wait ? p.prime : 0;
+      post({ t: "prime", id: t.id, seconds, bytes: Math.round(rateOf(t) * seconds) });
     }
     function message(m) {
       switch (m.t) {
@@ -1688,11 +1753,10 @@ ${lookCss}
       },
       get networkState() { return cur && !cur.done ? 2 : 1; },
       get readyState() { return cur && (cur.kind === "mod" ? cur.done : cur.pending > 0) ? 4 : 0; },
-      // the reserve downloaded ahead at most (seconds, one of BUFFERS)
-      get buffer() { return cfg.buffer; },
-      set buffer(s) { cfg.buffer = s; ticks.splice(0).forEach((r) => r()); },
+      // the site's Buffering settings came: downloads waiting go on by them
+      buffering(json) { cfg.buffering.set(json); ticks.splice(0).forEach((r) => r()); },
       // the seconds ahead that are a full reserve for what plays (the "Buf" bar's 100%)
-      get bufferFull() { return cur ? full(cur) : cfg.buffer; },
+      get bufferFull() { return cur ? full(cur) : cfg.buffering.of("mp3").reserve; },
       get gapless() { return cfg.gapless; },
       set gapless(on) {
         cfg.gapless = !!on;
@@ -1826,7 +1890,7 @@ ${lookCss}
       // the visitor's choice from the options (cookie) over the page's default
       wasm: o.engine.wasm, worklet: o.engine.worklet, silence: o.engine.silence,
       gapless: readCookie(o.gaplessCookie) ? readCookie(o.gaplessCookie) === "1" : o.gapless,
-      buffer: [Number(readCookie(o.bufferCookie)), Number(o.buffer)].find((x) => BUFFERS.includes(x)) || 120,
+      buffering: new Buffering(),
       // a file's bytes a second by its link (size and length), before decoding says it
       rate: (url) => {
         const a = links.find((l) => l.href === url), size = Number(a && a.dataset.size), secs = Number(a && a.dataset.duration);
@@ -1853,6 +1917,13 @@ ${lookCss}
       },
     }) : new Audio();
     audio.preload = "auto";
+    // the site's Buffering settings (the engine only): until they come, the defaults
+    if (o.buffering && typeof audio.buffering === "function") {
+      global.fetch(o.buffering, { credentials: "same-origin", cache: "no-store" })
+        .then((r) => (r.ok ? r.json() : null))
+        .then((j) => { if (j && typeof audio.buffering === "function") audio.buffering(j); })
+        .catch(() => {});
+    }
 
     const overlay = doc.createElement("div");
     overlay.className = touch ? "tp-overlay tp-touch" : "tp-overlay";
@@ -1984,7 +2055,8 @@ ${lookCss}
         )),
         // the playback section: progress (and the analyzer), between two separators
         sep(),
-        row(seg(audio.paused ? "║" : "►", "tp-lb tp-st"), L(" " + ct + " "),
+        row(seg(" ", "tp-lb tp-mark", "", snake.on ? snake.html()
+              : audio.paused ? '<span class="tp-pa">▌▐</span>' : '<span class="tp-pl">▶</span>'), L(" " + ct + " "),
             seg(bar(audio.currentTime / dur, pw), "tp-lb tp-slider", 'data-act="seek"'), L(" " + dt)),
         // the analyzer belongs to the playback section: no separator above it
         // the analyzer: a gap line (frame only), the drawing, a gap line: the same space
@@ -2812,13 +2884,6 @@ ${lookCss}
           audio.gapless = !audio.gapless;
           writeCookie(o.gaplessCookie, audio.gapless ? "1" : "0");
         } },
-      { label: optsText.buffer, can: () => "buffer" in audio,
-        value: () => `‹ ${audio.buffer < 60 ? `${audio.buffer} ${optsText.sec}` : `${audio.buffer / 60} ${optsText.min}`} ›`,
-        change: (back) => {
-          const i = BUFFERS.indexOf(audio.buffer), n = BUFFERS.length;
-          audio.buffer = BUFFERS[((i < 0 ? n - 1 : i) + (back ? n - 1 : 1)) % n];
-          writeCookie(o.bufferCookie, String(audio.buffer));
-        } },
       { label: optsText.spectrum, can: () => spec.on,
         value: () => (spec.shown ? `[■] ${optsText.shown}` : `[ ] ${optsText.hidden}`),
         change: () => specToggle() },
@@ -2887,6 +2952,7 @@ ${lookCss}
       return true;
     }
     function close() {
+      snake.stop();
       helpShown = false;
       optsShown = false;
       audio.pause();
@@ -2922,7 +2988,57 @@ ${lookCss}
       links.forEach(bindLink);
     }
 
+    // While the player should play and no music plays (a start, a seek, the bytes ran out;
+    // the engine or <audio>, whatever the reason), the play/pause mark is a snake of three
+    // dots running round the square of a Braille cell. It is told by the time alone: it has
+    // not moved for STILL ms while not paused (the engine reports it every ~85 ms); events
+    // say less (the engine tells "waiting" once per stall, a seek moves the time at once).
+    const snake = {
+      STILL: 400,
+      on: false, n: 0, timer: 0, last: -1, since: 0,
+      // the cell's edge, clockwise from the top left: dots 1 4 5 6 8 7 3 2
+      ring: [0x01, 0x08, 0x10, 0x20, 0x80, 0x40, 0x04, 0x02],
+      frame() {
+        const r = this.ring, i = this.n % r.length;
+        return String.fromCharCode(0x2800 | r[i] | r[(i + 7) % 8] | r[(i + 6) % 8]);
+      },
+      html() { return `<span class="tp-sn">${this.frame()}</span>`; },
+      // looks at the time while it should play
+      watch() {
+        if (this.timer) return;
+        this.last = -1;
+        this.timer = global.setInterval(() => this.tick(), 100);
+      },
+      tick() {
+        if (audio.paused || overlay.hidden) return this.stop();
+        const t = audio.currentTime, now = global.performance.now();
+        if (t !== this.last) {
+          this.last = t;
+          this.since = now;
+          if (this.on) { this.on = false; render(); }
+        } else if (!this.on) {
+          if (now - this.since >= this.STILL) { this.on = true; render(); }
+        } else {
+          this.n++;
+          const el = overlay.querySelector(".tp-mark");
+          if (el) el.innerHTML = this.html();
+        }
+      },
+      stop() {
+        global.clearInterval(this.timer);
+        this.timer = 0;
+        if (this.on) { this.on = false; if (!overlay.hidden) render(); }
+      },
+    };
+
     function bind(a) {
+      // the snake looks at the time while it should play
+      for (const ev of ["play", "playing", "waiting", "seeking", "timeupdate"]) {
+        a.addEventListener(ev, () => { if (a === audio && !a.paused && !overlay.hidden) snake.watch(); });
+      }
+      for (const ev of ["pause", "ended", "emptied"]) {
+        a.addEventListener(ev, () => { if (a === audio) snake.stop(); });
+      }
       for (const ev of ["timeupdate", "progress", "suspend", "waiting", "volumechange", "play", "pause", "durationchange", "loadedmetadata"]) {
         a.addEventListener(ev, () => { if (a === audio && !overlay.hidden) render(); });
       }
