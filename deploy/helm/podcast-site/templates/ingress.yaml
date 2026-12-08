@@ -11,8 +11,10 @@ metadata:
     {{- include "ps.labels" . | nindent 4 }}
 spec:
   secretName: {{ include "ps.tlsSecret" . }}
+  {{- with .Values.certificate.privateKey }}
   privateKey:
-    rotationPolicy: Always   # a new key on every renewal (the default since cert-manager 1.18)
+    {{- toYaml . | nindent 4 }}
+  {{- end }}
   issuerRef:
     name: {{ required "values.certificate.issuerRef.name is required" .Values.certificate.issuerRef.name }}
     kind: {{ .Values.certificate.issuerRef.kind }}
