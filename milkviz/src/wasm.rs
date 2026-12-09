@@ -182,7 +182,12 @@ pub extern "C" fn mv_load(len: u32, w: u32, h: u32, mx: u32, my: u32, seed: u32)
             mesh_x: (mx as usize).clamp(8, 192),
             mesh_y: (my as usize).clamp(8, 144),
         };
-        st.engine = Some(Engine::new(&preset, opts, seed as u64));
+        // the sound and the frame count go on from the preset before (MilkDrop's are the
+        // plugin's)
+        st.engine = Some(match st.engine.take() {
+            Some(prev) => Engine::next(&preset, opts, seed as u64, prev),
+            None => Engine::new(&preset, opts, seed as u64),
+        });
         st.text = Vec::new();
     })
 }

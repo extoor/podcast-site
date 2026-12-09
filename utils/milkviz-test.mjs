@@ -171,7 +171,10 @@ if (shots) {
   delete env.WAYLAND_DISPLAY;
   const chrome = spawn(process.env.CHROMIUM || "chromium", ["--headless=new", "--no-sandbox", "--use-angle=swiftshader",
     "--enable-unsafe-swiftshader", `--remote-debugging-port=${dbg}`, "--remote-allow-origins=*",
-    "--window-size=520,560", `--user-data-dir=${path.join(out, ".profile")}`, "about:blank"], { stdio: "ignore", env });
+    "--window-size=520,560", `--user-data-dir=${path.join(out, ".profile")}`,
+    // gently: one renderer, one raster thread, a small JS heap (a long run once hung the machine)
+    "--renderer-process-limit=1", "--num-raster-threads=1", "--js-flags=--max-old-space-size=512",
+    "about:blank"], { stdio: "ignore", env });
   const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
   let target;
   for (let i = 0; i < 50 && !target; i++) {

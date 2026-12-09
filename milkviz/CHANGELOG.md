@@ -43,3 +43,15 @@ starts with it and that a change to the crate raises it.
   reference, `utils/milkviz-ref.sh`).
 - Example `sound_levels`: bass, mid, treble and their `_att` of each frame on raw sound,
   for a check against a reference.
+- The hue's random start (`m_fRandStart`) covers MilkDrop's range: `rand() % 64841` …
+  `% 31571` times 0.01 — hundreds of radians, the corners start anywhere on the circle.
+- Motion vectors count y from the bottom, as MilkDrop's `DrawMotionVectors` and
+  `ReversePropagatePoint` do: the rows of a fractional count and `mv_dy` were mirrored.
+- The sound and the frame count belong to the visualizer, not to a preset (`Engine::next`,
+  `mv_load` after a preset): the init code of the next preset sees the levels of the sound
+  playing, `frame` keeps counting; before any sound the levels are 0, as MilkDrop's zeroed
+  sound (init code such as `mtime = 150 + bass_att*1000`).
+- `%` takes both sides without their sign, as ns-eel does (`fabs`, `fistp`, unsigned
+  division): `-7 % 3` is 1.
+- Example `frame_values`: the per-frame values of a preset after each frame's equations,
+  any variable by name, for a check against a reference's values.

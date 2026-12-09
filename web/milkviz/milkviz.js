@@ -541,12 +541,14 @@ void main() {
       return Promise.race([Promise.all(wait), new Promise((r) => setTimeout(r, 5000))]);
     }
 
-    // the draws of the engine with the given flag (BEFORE_WARP or not)
+    // the draws of the engine with the given flag (BEFORE_WARP or not); before the warp they
+    // go into the previous frame itself, which then can't be bound to read from: WebGL
+    // refuses such a draw (a feedback loop) even if the shader never reads it
     function draws(list, before, prev) {
       gl.useProgram(draw.p);
       gl.bindVertexArray(drawVao);
       gl.activeTexture(gl.TEXTURE0);
-      gl.bindTexture(gl.TEXTURE_2D, prev.tex);
+      gl.bindTexture(gl.TEXTURE_2D, before ? blank2.tex : prev.tex);
       gl.uniform1i(draw.u.prev, 0);
       gl.enable(gl.BLEND);
       for (let i = 0; i < list.length; i += 5) {

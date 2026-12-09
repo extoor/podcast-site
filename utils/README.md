@@ -174,14 +174,23 @@ Both give the same archive from the same sources, byte for byte. Needs ImageMagi
 (`magick`) and `unzip`.
 
 - `milkviz-ref.sh build` — the reference for the visualizer: libprojectM 4 as a tool, cloned
-  and built in `build/milkviz-ref/` with local patches (frame time from the frame number,
-  the sound levels of each frame in the log; where it departs from MilkDrop's own code —
-  the y of the warp waves, the hue without a composite shader, the start on its idle
-  preset — as MilkDrop does it), and the harness `milkviz-ref.c` (draws a preset without a
-  window, EGL; projectM's code is not taken into the project).
+  and built in `build/milkviz-ref/` with local patches: frame time from the frame number
+  (`PM_FRAME_STEP`), the sound levels (`PM_AUDIO_LOG`) and any per-frame values
+  (`PM_VALUES_LOG=zoom,q1,…`, as milkviz's example `frame_values` prints them) of each frame
+  in the log, the hue's random start fixed (`PM_RAND_START`); and where projectM departs from
+  MilkDrop's own code, as MilkDrop does it — the y of the warp waves, a negative zoom's
+  power, the hue without a composite shader, echo, gamma and the four filters from the
+  frame's equations, the main wave's mode, additive, thick and dots flags from them too,
+  decay as a byte, motion vectors (plain lines, one texel at least, the warp read at the
+  vector's own point), a textured shape's alpha, `%` without sign, the start on its idle
+  preset. And the harness `milkviz-ref.c` (draws a preset without a window, EGL; projectM's
+  code is not taken into the project).
 - `milkviz-ref.sh compare <presets> <list> <sound> <frame> <out> [textures]` — that frame of
   each preset of the list in both, on the same sound and time as `milkviz-test.mjs`: PSNR
   and SSIM, the pictures side by side (ours on the left). projectM is not MilkDrop itself
   (its bass, mid and treble are measured differently): a difference is judged by
   MilkDrop's source; on silence the sound levels of both are 1 and only the drawing is
-  compared. Needs cmake, the EGL and GL headers, glm, ffmpeg.
+  compared. Gently: presets in batches (`MILKVIZ_BATCH`, 20) with a fresh Chromium each, two
+  threads for the software GL and ImageMagick, each step at the lowest priority with a time
+  limit, and stopped when free memory falls below `MILKVIZ_MIN_FREE_MB` (1500): a long run
+  once hung the machine. Needs cmake, the EGL and GL headers, glm, ffmpeg.

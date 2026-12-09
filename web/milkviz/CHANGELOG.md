@@ -21,3 +21,6 @@ the file raises it and that this file starts with it.
   bottom row first as the frames; `randNN` picks one at random (from those whose name
   starts with the prefix), the same for a slot in both shaders; `texsize_<name>` from the
   picture.
+- Motion vectors are drawn: they go into the previous frame, which was also bound as the
+  draws' texture — a feedback loop WebGL refuses, so not one was drawn (found by the check
+  against a reference, `utils/milkviz-ref.sh`).

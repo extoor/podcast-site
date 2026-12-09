@@ -62,8 +62,10 @@ impl Default for Sound {
             imm: [0.0; 3],
             avg: [0.0; 3],
             long_avg: [0.0; 3],
-            imm_rel: [1.0; 3],
-            avg_rel: [1.0; 3],
+            // nothing heard yet: MilkDrop's sound starts zeroed (memset), and the init code
+            // of the first preset sees 0
+            imm_rel: [0.0; 3],
+            avg_rel: [0.0; 3],
             fft: Fft::new(SAMPLES, FREQS),
         }
     }

@@ -107,21 +107,36 @@ starts with the prefix; a picture that isn't there reads black, as in MilkDrop.
 ## Check against a reference
 
 `utils/milkviz-ref.sh` draws the same frame of a preset with libprojectM 4 (a tool built
-from its sources, its code not taken) on the same sound and time, and gives PSNR and SSIM.
-projectM is not MilkDrop: where the two differ, MilkDrop's source decides. Found that way so
-far (09.12.2026):
+from its sources, its code not taken) on the same sound and time, and gives PSNR and SSIM;
+the example `frame_values` and the reference's `PM_VALUES_LOG` print the per-frame values
+of both. projectM is not MilkDrop: where the two differ, MilkDrop's source decides. Found
+that way so far (09.12.2026):
 
 - in projectM, not here: bass, mid and treble (MilkDrop takes them from the left channel's
   8-bit samples without smoothing, projectM from a smoothed float spectrum); the frame stands
-  the other way up; the y of the warp waves; the hue applied without the composite shader
-  whatever `fShader` is; some presets it cannot load and shows its idle logo instead;
-- here: textured shapes read the previous frame upside down (fixed); the test page drew
-  frames past the one asked for (fixed).
+  the other way up; the y of the warp waves; a negative zoom's power; the hue applied
+  without the composite shader whatever `fShader` is; echo, gamma and the four filters, the
+  main wave's mode and its additive, thick and dots flags taken from the preset file, not
+  from the frame's equations; decay as a float, not a byte; motion vectors smoothed, at
+  least 1.25 pixels long, the warp read at the mirrored point; a textured shape's alpha
+  times the previous frame's; `%` keeping the sign; some presets it cannot load and shows
+  its idle logo instead;
+- here: textured shapes read the previous frame upside down; motion vectors were never
+  drawn (a feedback loop WebGL refuses) and counted y from the top; the hue's random start
+  too narrow; the sound and the frame count started over with each preset (the init code
+  saw levels of 1, not the sound playing or, before any, 0); `%` kept the sign; the test
+  page drew frames past the one asked for — all fixed.
 
 On silence (the sound levels of both exactly 1) 27 presets of one feature each — zoom,
 rotation, warp, centre, stretch, decay, echo, gamma, the filters, motion vectors, shapes,
 borders — agree at 21–31 dB PSNR, SSIM 0.92–0.98, the rest is projectM's borders and
-filtering; of 11 MilkDrop presets without randomness most agree at 17–34 dB.
+filtering; motion vectors of one feature each (shift, rotation, centre, a fractional grid)
+at 22–38 dB. Of the 28 MilkDrop 1 presets that differed most, 18 now agree at 18–34 dB
+(Sugar Spun Sister 8.4 → 32.2, PeopleWhoEatAcid 5.6 → 29.2, Unified Drag 2 13.9 → 29.5);
+Demonology (Vampire Soul Mix) 9.3 → 23.3. Over 140 of the 204 MilkDrop 1 presets without
+randomness: 12 the same, 56 at 30 dB or more, 61 at 20–30, 7 at 15–20, 4 below 15 (before:
+38, 53, 17 and 20). Tripmaker, Marphet's Shrine, multisphere, Xtal, Demonology, Temporal
+singularities and oldschool tree are still to be looked into.
 
 ## Next
 

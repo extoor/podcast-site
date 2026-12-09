@@ -880,12 +880,14 @@ fn bin(op: Bin, x: f64, y: f64) -> f64 {
                 x / y
             }
         }
+        // ns-eel: fabs both, fistp (truncating: the code runs in _RC_CHOP), unsigned div —
+        // never negative
         Bin::Mod => {
-            let d = whole(y);
+            let d = whole(y).unsigned_abs();
             if d == 0 {
                 0.0
             } else {
-                whole(x).wrapping_rem(d) as f64
+                (whole(x).unsigned_abs() % d) as f64
             }
         }
         Bin::Pow => x.powf(y),
@@ -1085,6 +1087,9 @@ mod tests {
         assert_eq!(val("-2^2"), -4.0);
         assert_eq!(val("7%3"), 1.0);
         assert_eq!(val("7.9%3.2"), 1.0);
+        // ns-eel takes both sides without their sign
+        assert_eq!(val("-7%3"), 1.0);
+        assert_eq!(val("7%-3"), 1.0);
         assert_eq!(val("1/0"), 0.0);
         assert_eq!(val("5%0"), 0.0);
         assert_eq!(val("6|1"), 7.0);

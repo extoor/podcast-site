@@ -398,8 +398,20 @@ fn smooth(points: &[[f32; 2]]) -> Vec<[f32; 2]> {
 }
 
 impl Engine {
-    /// Gets a preset ready; `seed` makes its random numbers (`rand`, the hue).
+    /// Gets a preset ready; `seed` makes its random numbers (`rand`, the hue). Starts as
+    /// MilkDrop's first preset does: no sound yet (its levels 0 in the init code), frame 0.
     pub fn new(preset: &Preset, opts: Options, seed: u64) -> Engine {
+        Engine::start(preset, opts, seed, Sound::default(), 0)
+    }
+
+    /// Gets the next preset ready after `prev`: the sound and the frame count go on, as in
+    /// MilkDrop, where they belong to the plugin, not to a preset — the init code sees the
+    /// levels of the sound playing, `frame` keeps counting.
+    pub fn next(preset: &Preset, opts: Options, seed: u64, prev: Engine) -> Engine {
+        Engine::start(preset, opts, seed, prev.sound, prev.frame_no)
+    }
+
+    fn start(preset: &Preset, opts: Options, seed: u64, sound: Sound, frame_no: u64) -> Engine {
         let (w, h) = (opts.width.max(1) as f32, opts.height.max(1) as f32);
         let aspect_x = if h > w { w / h } else { 1.0 };
         let aspect_y = if w > h { h / w } else { 1.0 };
@@ -508,13 +520,22 @@ impl Engine {
             .map(|(i, c)| Self::shape(c, 2 + CUSTOM * 2 + i))
             .collect();
 
+        // MilkDrop's m_fRandStart: (rand() % 64841) * 0.01 and so on — phases of hundreds of
+        // radians, so the hue's corners start anywhere on the circle
         let mut rng = seed | 1;
-        let mut rand_start = [0.0f32; 4];
-        for r in &mut rand_start {
+        let mut next = || {
             rng ^= rng << 13;
             rng ^= rng >> 7;
             rng ^= rng << 17;
-            *r = (rng >> 40) as f32 / (1u64 << 24) as f32;
+            rng
+        };
+        // a small seed's first values are small: let it run a few steps first
+        for _ in 0..8 {
+            next();
+        }
+        let mut rand_start = [0.0f32; 4];
+        for (r, m) in rand_start.iter_mut().zip([64841u64, 53751, 42661, 31571]) {
+            *r = ((next() >> 33) % m) as f32 * 0.01;
         }
 
         let mut mesh_points = Vec::new();
@@ -552,18 +573,19 @@ impl Engine {
             waves,
             shapes,
             env: Env::new(seed),
-            sound: Sound::default(),
+            sound,
             wave: [[0.0; SAMPLES]; 2],
             uv: Vec::with_capacity(mesh_points.len()),
             mesh_points,
-            frame_no: 0,
+            frame_no,
             progress: 0.0,
             rand_start,
             shaders: Shaders::of(preset),
             md2: md2::State::new(seed),
             out: Frame::default(),
         };
-        // the init programs run once, with the values of the first frame
+        // the init programs run once, with the values of the first frame: the sound of the
+        // frame before (MilkDrop runs them at the load, before the frame's sound comes)
         e.env.budget = FRAME_BUDGET;
         e.load_per_frame(0.0, 30.0);
         e.pf.run(&init, &mut e.env);
@@ -1007,14 +1029,14 @@ impl Engine {
     }
 
     /// The point of the previous frame a point of this one comes from (the mesh, bilinear):
-    /// both from the top left, 0..1.
+    /// both from the bottom left, 0..1, as in MilkDrop's ReversePropagatePoint — the mesh's
+    /// rows go bottom to top, so `fy` picks the row as it is, and the source's v (from the
+    /// top) is turned back.
     fn source_of(&self, fx: f32, fy: f32) -> Option<(f32, f32)> {
         let (gx, gy) = (self.opts.mesh_x, self.opts.mesh_y);
-        // the mesh's rows go bottom to top
-        let my = 1.0 - fy;
-        let (x0, y0) = ((fx * gx as f32) as usize, (my * gy as f32) as usize);
-        let (dx, dy) = (fx * gx as f32 - x0 as f32, my * gy as f32 - y0 as f32);
-        if fx < 0.0 || my < 0.0 || x0 + 1 > gx || y0 + 1 > gy {
+        let (x0, y0) = ((fx * gx as f32) as usize, (fy * gy as f32) as usize);
+        let (dx, dy) = (fx * gx as f32 - x0 as f32, fy * gy as f32 - y0 as f32);
+        if fx < 0.0 || fy < 0.0 || x0 + 1 > gx || y0 + 1 > gy {
             return None;
         }
         let at = |x: usize, y: usize| self.uv[y * (gx + 1) + x];
@@ -1030,7 +1052,7 @@ impl Engine {
             u += a * w;
             v += b * w;
         }
-        Some((u, v))
+        Some((u, 1.0 - v))
     }
 
     fn motion_vectors(&mut self) {
@@ -1088,9 +1110,11 @@ impl Engine {
                         (ddx, ddy) = (min_len, min_len);
                     }
                 }
+                // MilkDrop counts these y from the bottom (DrawMotionVectors: fy * 2 - 1),
+                // the other way from shapes and waves
                 for (px, py) in [(fx, fy), (fx + ddx, fy + ddy)] {
                     let [r, g, b, a] = color;
-                    verts.push([px * 2.0 - 1.0, 1.0 - py * 2.0, r, g, b, a, 0.0, 0.0]);
+                    verts.push([px * 2.0 - 1.0, py * 2.0 - 1.0, r, g, b, a, 0.0, 0.0]);
                 }
             }
         }
