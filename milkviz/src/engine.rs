@@ -40,6 +40,7 @@
 //! SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 
 use crate::eel::{self, Env, Program, Scope};
+use crate::md2::{self, Shaders, Uniforms};
 use crate::preset::{CUSTOM, Custom, Preset};
 use crate::sound::{SAMPLES, Sound};
 use std::f32::consts::PI;
@@ -288,6 +289,8 @@ pub struct Frame {
     pub verts: Vec<f32>,
     pub draws: Vec<Draw>,
     pub comp: Comp,
+    /// What the shaders read (MilkDrop 2 presets, see [`Engine::shaders`]).
+    pub uniforms: Option<Uniforms>,
 }
 
 /// Size of the picture and of the mesh.
@@ -348,6 +351,8 @@ pub struct Engine {
     /// How far into its time the preset is, 0..1 (the page knows when it changes presets).
     pub progress: f64,
     rand_start: [f32; 4],
+    shaders: Shaders,
+    md2: md2::State,
     out: Frame,
 }
 
@@ -554,6 +559,8 @@ impl Engine {
             frame_no: 0,
             progress: 0.0,
             rand_start,
+            shaders: Shaders::of(preset),
+            md2: md2::State::new(seed),
             out: Frame::default(),
         };
         // the init programs run once, with the values of the first frame
@@ -815,6 +822,34 @@ impl Engine {
         self.main_wave(time as f32);
         self.borders();
         self.composite(time as f32);
+        self.out.uniforms = if self.shaders.warp.is_some() || self.shaders.comp.is_some() {
+            let s = &self.sound;
+            let b = |k: Pf| self.pf(k) as f32;
+            let input = md2::FrameIn {
+                time: time as f32,
+                fps: fps as f32,
+                frame: self.frame_no as f32,
+                progress: self.progress as f32,
+                imm_rel: s.imm_rel,
+                avg_rel: s.avg_rel,
+                blur: [
+                    b(Pf::blur1_min),
+                    b(Pf::blur1_max),
+                    b(Pf::blur2_min),
+                    b(Pf::blur2_max),
+                    b(Pf::blur3_min),
+                    b(Pf::blur3_max),
+                    b(Pf::blur1_edge_darken),
+                ],
+                q: self.pf.qs(),
+                width: self.opts.width as f32,
+                height: self.opts.height as f32,
+                rand_start: self.rand_start,
+            };
+            Some(self.md2.uniforms(&input))
+        } else {
+            None
+        };
         self.frame_no += 1;
         &self.out
     }
@@ -1583,6 +1618,12 @@ impl Engine {
             invert: self.pf(Pf::invert) != 0.0,
             shade,
         };
+    }
+
+    /// The preset's pixel shaders (MilkDrop 2): a pass without one is drawn as MilkDrop 1
+    /// draws it.
+    pub fn shaders(&self) -> &Shaders {
+        &self.shaders
     }
 
     /// The last frame [`Engine::render`] made.

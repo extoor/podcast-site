@@ -42,16 +42,31 @@ it does with media and SoundFonts.
   (textured, instances), custom waves (dots, thick, spectrum), the main wave's 8 modes,
   borders, darken center; for the composite: video echo, gamma, hue, brighten, darken,
   solarize, invert. Colors wrap around as bytes (1.2 is 50/255), as in MilkDrop.
+- `hlsl`: MilkDrop 2's pixel shaders translated into GLSL ES 3.00 for WebGL2 — the
+  preset's text wrapped as MilkDrop wraps it (`include.fx`, the warp or composite
+  shader's defines), then our own preprocessor, parser and typed writer: HLSL's implicit
+  conversions, matrices (`mul`, `floatRxC`), intrinsics, the sampler names (wrap or clamp,
+  smooth or point; noise, blur, texture files). Lookups count v from the top, as
+  Direct3D; the pictures are kept as GL keeps them.
+- `md2`: what the shaders read each frame (time, sound, blur ranges, roaming values,
+  q1…q32, random vectors, 24 rotation matrices), the default and fallback shaders, the
+  blur passes, the composite grid and the six noise textures — from MilkDrop 2's source.
 - `wasm` and [`web/milkviz`](../web/milkviz/): the frame as a mesh, vertices and draw
-  calls; two 512×512 frames drawn into in turn.
+  calls, the shaders as GLSL and their values; two 512×512 frames drawn into in turn,
+  with MilkDrop 2 the warp shader, up to six blur passes and the composite shader.
 
 Checked on 10,347 presets (the projectM "Cream of the Crop" pack and MilkDrop's own):
 10,340 read with every equation; the 7 others have broken code. Each runs 60 frames
 without a panic (`run_presets`, in batches); a frame takes 2 ms on average (native, Intel N100), up to 27 ms for the heaviest 1%; memory up to 17 MB.
 
+Shaders: all 16,380 of both packs translate but one (it has a syntax error), and every
+translation compiles (`glslangValidator`); all 249 MilkDrop 2 presets of MilkDrop's own
+set play in WebGL2 (headless Chromium, SwiftShader) without a shader GL refuses.
+
 ```sh
 cargo test -p milkviz
 cargo run --release -p milkviz --example check_presets -- <folder>...
+cargo run --release -p milkviz --example translate_presets -- <folder>... --out <dir>
 nice -n 19 cargo run --release -p milkviz --example run_presets -- <folder>... --skip 0 --limit 200
 node utils/milkviz-test.mjs <presets folder> <sound file>     # the test page
 ```
@@ -62,7 +77,7 @@ The server keeps every preset; the player starts with a starter set,
 [`presets/starter.txt`](presets/starter.txt) (one preset a line, `<pack>/<path in it>`),
 made by the `pick_presets` example: MilkDrop's own presets rated 4 or 5 (170) and from
 each subcategory of "Cream of the Crop" 4 different ones, variants of one preset counted
-once (699); presets whose equations don't all read are left out. 869 presets, about 10 MB
+once (699); presets whose equations don't all read are left out, and those that show a brand. 869 presets, about 10 MB
 (a preset is ~10 KB, 2–4 KB gzipped). How the rest are shown (the visitors' ratings,
 categories) is for later.
 
@@ -70,9 +85,28 @@ categories) is for later.
 cargo run --release -p milkviz --example pick_presets -- <original> <cream> > presets/starter.txt
 ```
 
+## Textures and preset archives
+
+About a fifth of the presets read pictures (`sampler_worms`, `sampler_clouds`, random
+`sampler_rand00`). MilkDrop's own pictures are not under a free license, nor is the set
+projectM gathers, so the site has its own set under the same names: drawn by program
+(`examples/make_textures.rs`: gradients, optical illusions, flames, noise, cells, worms;
+MIT) and photographs and maps under CC0, public domain or CC BY
+([`textures/sources.tsv`](textures/sources.tsv): source, author, license and sha256 of
+each). `utils/milkviz-textures.sh` builds the archive `milkdrop-textures.tar.gz` (67
+pictures, 2.7 MB, with `CREDITS.md`); `utils/milkviz-presets.sh` the two preset archives
+(MilkDrop's own set and "Cream of the Crop", from projectM's repositories). Presets that
+show a brand (Winamp: a `sampler_winamp…` picture) are left out — of the archives and of
+the starter set (`Preset::branded`, example `branded_presets`). The archives are kept as
+assets of a release of this repository, as the SoundFonts.
+
+[`web/milkviz`](../web/milkviz/) loads a preset's pictures when it starts (`textures`
+option: the folder with `index.json`); a random one is picked from those whose name
+starts with the prefix; a picture that isn't there reads black, as in MilkDrop.
+
 ## Next
 
 Comparison with a reference: the values of each frame (zoom, q1…q32, the mesh) and the
-pictures, on the same sound and time, as the audio formats are compared; the shaders of
-MilkDrop 2 (HLSL translated to GLSL) and the blur textures; blending of two presets; the
-player's panel and presets from the server.
+pictures, on the same sound and time, as the audio formats are compared; the archives on
+the server (the chart's Job, as for SoundFonts) and the credits linked from the player;
+blending of two presets; the player's panel and presets from the server.

@@ -17,6 +17,10 @@ curl -1sLf https://dl.cloudsmith.io/public/caddy/stable/debian.deb.txt \
 sudo chmod o+r /usr/share/keyrings/caddy-stable-archive-keyring.gpg /etc/apt/sources.list.d/caddy-stable.list
 sudo apt-get update -q
 sudo DEBIAN_FRONTEND=noninteractive apt-get install -y -q caddy chromium
+# The MilkDrop visualizer: glslang checks the shaders translated to GLSL
+# (milkviz example translate_presets), ImageMagick and unzip build the texture archive
+# (utils/milkviz-textures.sh).
+sudo DEBIAN_FRONTEND=noninteractive apt-get install -y -q glslang-tools imagemagick unzip
 # The access log's Combined format needs the transform-encoder plugin, the rate limits
 # caddy-ratelimit (the web image builds Caddy with both, see docker/Dockerfile). An apt
 # upgrade of caddy drops them again: run this line once more after one.

@@ -15,6 +15,8 @@ Kubernetes ([deploy.uk.md](deploy.uk.md)); хост — лише для розр
   сайт працює на nginx; плагіни журналу й обмеження запитів додано `caddy add-package` для
   старого `caddy/Caddyfile`);
 - Chromium, Node.js, GPG (коміти підписуються через проброшений агент), GitHub CLI;
+- для візуалізатора MilkDrop: glslang (перевіряє шейдери, перекладені в GLSL), ImageMagick
+  і unzip (архів картинок, `utils/milkviz-textures.sh`);
 - власний Docker (docker-in-docker) для збирання образів через `docker buildx`.
 
 Усе це ставить `.devcontainer/post-create.sh`. Порти 7070 (Gopher) і 8080 (HTTP)

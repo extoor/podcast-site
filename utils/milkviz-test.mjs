@@ -6,6 +6,8 @@
 // Not for production.
 //
 //   node utils/milkviz-test.mjs <presets folder> <sound file> [--port 8097] [--host 127.0.0.1]
+//       [--textures <folder>]   pictures for the shaders (with index.json, as
+//                               utils/milkviz-textures.sh makes them)
 //     then open http://127.0.0.1:8097/ — the list of presets; a preset plays at
 //       /#<preset path in the folder>, ← → the previous and next one, Esc the list
 //       (#…&frames=300: stop after 300 frames; without it, plays on, a frame per refresh)
@@ -29,6 +31,7 @@ const port = Number(opt("--port", 8097));
 const host = opt("--host", "127.0.0.1");
 const shots = opt("--shots", null);
 const list = opt("--list", null);
+const textures = opt("--textures", null);
 const frames = Number(opt("--frames", 300));
 const [presets, sound] = args.map((a) => path.resolve(a));
 if (!presets || !sound || !fs.existsSync(presets) || !fs.existsSync(sound)) {
@@ -46,7 +49,8 @@ const page = `<!DOCTYPE html>
 <html><head><meta charset="utf-8"><title>milkviz</title>
 <style>body{margin:0;background:#000;color:#aaa;font:12px monospace}canvas{display:block;width:512px;height:512px}
 a{color:#8cf;display:block;text-decoration:none;padding:1px 8px}a:hover,a:focus{background:#234}
-input{margin:8px;width:480px;background:#111;color:#ddd;border:1px solid #444;font:inherit;padding:4px}</style>
+input{margin:8px;width:480px;background:#111;color:#ddd;border:1px solid #444;font:inherit;padding:4px}
+#s{white-space:nowrap;overflow:hidden;text-overflow:ellipsis;width:512px}</style>
 </head><body><canvas id="c" width="512" height="512"></canvas><div id="s"></div>
 <script src="/milkviz.js"></script>
 <script>
@@ -83,11 +87,11 @@ input{margin:8px;width:480px;background:#111;color:#ddd;border:1px solid #444;fo
       if (e.key === "ArrowLeft") go(names[(at - 1 + names.length) % names.length]);
       if (e.key === "Escape") go("");
     });
-    const viz = await MilkViz.create(document.getElementById("c"), { wasm: "/milkviz.wasm", seed: 1 });
+    const viz = await MilkViz.create(document.getElementById("c"), { wasm: "/milkviz.wasm", seed: 1, textures: ${textures ? '"/textures/"' : "null"} });
     const got = await fetch("/preset/" + encodeURIComponent(preset));
     if (!got.ok) throw new Error("пресет не найден: " + preset);
     const text = await got.arrayBuffer();
-    viz.load(text);
+    await viz.load(text);
     const ctx = new OfflineAudioContext(2, 1, 44100);
     const audio = await ctx.decodeAudioData(await (await fetch("/sound")).arrayBuffer());
     const L = audio.getChannelData(0), R = audio.getChannelData(audio.numberOfChannels > 1 ? 1 : 0);
@@ -134,6 +138,12 @@ const server = http.createServer((req, res) => {
   if (url === "/milkviz.wasm") return send("application/wasm", fs.readFileSync(wasm));
   if (url === "/list") return send("application/json", JSON.stringify(all()));
   if (url === "/sound") return send("application/octet-stream", fs.readFileSync(sound));
+  if (textures && url.startsWith("/textures/")) {
+    const dir = path.resolve(textures);
+    const file = path.resolve(dir, url.slice(10));
+    const type = /\.png$/i.test(file) ? "image/png" : /\.json$/i.test(file) ? "application/json" : "image/jpeg";
+    if (file.startsWith(dir + path.sep) && fs.existsSync(file)) return send(type, fs.readFileSync(file));
+  }
   if (url.startsWith("/preset/")) {
     const file = path.resolve(presets, url.slice(8));
     if (file.startsWith(presets + path.sep) && fs.existsSync(file)) return send("text/plain", fs.readFileSync(file));
@@ -168,13 +178,21 @@ if (shots) {
   const ws = new WebSocket(target.webSocketDebuggerUrl);
   let id = 0;
   const waiting = new Map();
-  ws.onmessage = (e) => { const m = JSON.parse(e.data); if (waiting.has(m.id)) { waiting.get(m.id)(m); waiting.delete(m.id); } };
+  ws.onmessage = (e) => {
+    const m = JSON.parse(e.data);
+    if (waiting.has(m.id)) { waiting.get(m.id)(m); waiting.delete(m.id); }
+    // the page's warnings and errors (a shader GL refused, …)
+    if (m.method === "Runtime.consoleAPICalled" && /warn|error/.test(m.params.type)) {
+      console.log("    " + m.params.args.map((a) => a.value ?? a.description).join(" ").slice(0, 400));
+    }
+  };
   await new Promise((r) => { ws.onopen = r; });
   const call = (method, params = {}) => new Promise((resolve, reject) => {
     const i = ++id;
     waiting.set(i, (m) => (m.error ? reject(new Error(m.error.message)) : resolve(m.result)));
     ws.send(JSON.stringify({ id: i, method, params }));
   });
+  await call("Runtime.enable");
   // the viewport exactly as big as the page: no scroll bars over the picture
   await call("Emulation.setDeviceMetricsOverride", { width: 512, height: 540, deviceScaleFactor: 1, mobile: false });
   const title = async () => (await call("Runtime.evaluate", { expression: "document.title", returnByValue: true })).result.value;

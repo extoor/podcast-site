@@ -9,17 +9,35 @@
 //! 3. read the frame: `mv_mesh()` (`mv_mesh_len()` floats), `mv_verts()` (`mv_verts_len()`
 //!    floats), `mv_draws()` (`mv_draws_len()` draws of 5 words: mode, flags, first, count,
 //!    point size as f32 bits), `mv_comp()` ([`COMP`] floats, see [`comp`]).
+//!
+//! MilkDrop 2 presets also have pixel shaders:
+//!
+//! - after `mv_load`: `mv_shader(0)` (warp) and `mv_shader(1)` (composite) put a JSON
+//!   description at `mv_out()` and return its length (0: that pass has no shader):
+//!   `{"glsl": …, "samplers": [{"name", "dim", "tex", "wrap", "bilinear"}], "texsizes":
+//!   […], "error": … or null}`; `tex` is `main`, `blur1`…`blur3`, a noise texture's name,
+//!   `rand03:prefix` or `file:name`; `mv_blur_passes()` — how many blur passes to draw;
+//! - each frame after `mv_render`: `mv_uniforms()`, [`UNIFORMS`] floats (see
+//!   [`uniforms`]);
+//! - once: `mv_noise(i)` puts noise texture `i` (of `md2::NOISE`) at `mv_out()` and
+//!   returns its bytes; `mv_comp_grid(w, h)` the composite grid's vertices at `mv_out()`
+//!   (6 floats each) and returns their floats, `mv_comp_index()` its triangles (u16,
+//!   `mv_comp_index_len()`).
 
 // Exports need #[unsafe(no_mangle)]; nothing else here is unsafe.
 #![allow(unsafe_code)]
 
 use crate::engine::{Engine, Frame, Options};
+use crate::hlsl::{Glsl, Texture};
+use crate::md2::{self, Uniforms};
 use crate::preset::Preset;
 use crate::sound::SAMPLES;
 use std::sync::Mutex;
 
 /// Floats of `mv_comp`.
 pub const COMP: usize = 22;
+/// Floats of `mv_uniforms`.
+pub const UNIFORMS: usize = 56 + 32 + 4 + 4 + 24 * 12 + 7 + 12;
 
 struct State {
     engine: Option<Engine>,
@@ -27,6 +45,9 @@ struct State {
     audio: Vec<f32>,
     draws: Vec<u32>,
     comp: [f32; COMP],
+    uniforms: Vec<f32>,
+    out: Vec<u8>,
+    index: Vec<u16>,
 }
 
 static STATE: Mutex<State> = Mutex::new(State {
@@ -35,7 +56,79 @@ static STATE: Mutex<State> = Mutex::new(State {
     audio: Vec::new(),
     draws: Vec::new(),
     comp: [0.0; COMP],
+    uniforms: Vec::new(),
+    out: Vec::new(),
+    index: Vec::new(),
 });
+
+/// The shaders' values in the order of `mv_uniforms`: `_c0`…`_c13` (4 each), q1…q32,
+/// rand_frame, rand_preset, `rot_s1`…`rot_rand4` (12 each: an HLSL float4x3 row by row,
+/// the columns of the GLSL mat4x3), the blur passes' scale and bias of levels 1–3 and the
+/// edge darkening, the composite corners' hue (4 × rgb, see `md2::Uniforms::shade`).
+fn uniforms(u: &Uniforms, out: &mut Vec<f32>) {
+    out.clear();
+    for c in &u.c {
+        out.extend_from_slice(c);
+    }
+    out.extend_from_slice(&u.q);
+    out.extend_from_slice(&u.rand_frame);
+    out.extend_from_slice(&u.rand_preset);
+    for r in &u.rot {
+        out.extend_from_slice(r);
+    }
+    out.extend_from_slice(&u.blur);
+    for s in &u.shade {
+        out.extend_from_slice(s);
+    }
+}
+
+fn json_str(s: &str) -> String {
+    let mut o = String::with_capacity(s.len() + 2);
+    o.push('"');
+    for c in s.chars() {
+        match c {
+            '"' => o.push_str("\\\""),
+            '\\' => o.push_str("\\\\"),
+            '\n' => o.push_str("\\n"),
+            c if (c as u32) < 0x20 || c == '<' => o.push_str(&format!("\\u{:04x}", c as u32)),
+            c => o.push(c),
+        }
+    }
+    o.push('"');
+    o
+}
+
+fn describe(g: &Glsl, error: &Option<String>) -> String {
+    let samplers: Vec<String> = g
+        .samplers
+        .iter()
+        .map(|s| {
+            let tex = match &s.texture {
+                Texture::Main => "main".to_string(),
+                Texture::Blur(n) => format!("blur{n}"),
+                Texture::Noise(n) => n.clone(),
+                Texture::Rand(k, p) => format!("rand{k:02}:{p}"),
+                Texture::File(f) => format!("file:{f}"),
+            };
+            format!(
+                "{{\"name\":{},\"dim\":{},\"tex\":{},\"wrap\":{},\"bilinear\":{}}}",
+                json_str(&s.name),
+                s.dim,
+                json_str(&tex),
+                s.wrap,
+                s.bilinear
+            )
+        })
+        .collect();
+    let sizes: Vec<String> = g.texsizes.iter().map(|t| json_str(t)).collect();
+    format!(
+        "{{\"glsl\":{},\"samplers\":[{}],\"texsizes\":[{}],\"error\":{}}}",
+        json_str(&g.text),
+        samplers.join(","),
+        sizes.join(","),
+        error.as_deref().map_or("null".to_string(), json_str)
+    )
+}
 
 fn with<R>(f: impl FnOnce(&mut State) -> R) -> R {
     f(&mut STATE.lock().unwrap_or_else(|e| e.into_inner()))
@@ -112,6 +205,7 @@ pub extern "C" fn mv_render(time: f64, fps: f64, progress: f64) -> u32 {
             audio,
             draws,
             comp: c,
+            uniforms: un,
             ..
         } = st;
         let Some(e) = engine else { return 0 };
@@ -129,6 +223,9 @@ pub extern "C" fn mv_render(time: f64, fps: f64, progress: f64) -> u32 {
             ]);
         }
         *c = comp(f);
+        if let Some(u) = &f.uniforms {
+            uniforms(u, un);
+        }
         f.draws.len() as u32
     })
 }
@@ -173,6 +270,82 @@ pub extern "C" fn mv_draws_len() -> u32 {
 #[unsafe(no_mangle)]
 pub extern "C" fn mv_comp() -> *const f32 {
     with(|st| st.comp.as_ptr())
+}
+
+/// The description of the warp (0) or composite (1) shader at `mv_out()`; its length, 0
+/// when the pass has no shader.
+#[unsafe(no_mangle)]
+pub extern "C" fn mv_shader(stage: u32) -> u32 {
+    with(|st| {
+        let Some(e) = &st.engine else { return 0 };
+        let s = e.shaders();
+        let d = match stage {
+            0 => s.warp.as_ref().map(|g| describe(g, &s.warp_error)),
+            _ => s.comp.as_ref().map(|g| describe(g, &s.comp_error)),
+        };
+        st.out = d.unwrap_or_default().into_bytes();
+        st.out.len() as u32
+    })
+}
+
+/// How many blur passes the preset's shaders need (0–6).
+#[unsafe(no_mangle)]
+pub extern "C" fn mv_blur_passes() -> u32 {
+    with(|st| st.engine.as_ref().map_or(0, |e| e.shaders().blur_passes()))
+}
+
+/// The bytes put at `mv_out()` by the last call that filled it.
+#[unsafe(no_mangle)]
+pub extern "C" fn mv_out() -> *const u8 {
+    with(|st| st.out.as_ptr())
+}
+
+/// The shaders' values of the last frame (see [`uniforms`]).
+#[unsafe(no_mangle)]
+pub extern "C" fn mv_uniforms() -> *const f32 {
+    with(|st| {
+        st.uniforms.resize(UNIFORMS, 0.0);
+        st.uniforms.as_ptr()
+    })
+}
+
+/// Noise texture `i` of `md2::NOISE` (RGBA bytes) at `mv_out()`; its length.
+#[unsafe(no_mangle)]
+pub extern "C" fn mv_noise(i: u32, seed: u32) -> u32 {
+    with(|st| {
+        let Some(&(_, size, zoom, vol)) = md2::NOISE.get(i as usize) else {
+            st.out.clear();
+            return 0;
+        };
+        let seed = seed as u64 * 16 + i as u64;
+        st.out = if vol {
+            md2::noise_3d(size, zoom, seed)
+        } else {
+            md2::noise_2d(size, zoom, seed)
+        };
+        st.out.len() as u32
+    })
+}
+
+/// The composite grid of a `w`×`h` picture at `mv_out()` (f32, 6 per vertex); its floats.
+#[unsafe(no_mangle)]
+pub extern "C" fn mv_comp_grid(w: u32, h: u32) -> u32 {
+    with(|st| {
+        let (v, idx) = md2::comp_grid(w, h);
+        st.out = v.iter().flat_map(|f| f.to_le_bytes()).collect();
+        st.index = idx;
+        v.len() as u32
+    })
+}
+
+#[unsafe(no_mangle)]
+pub extern "C" fn mv_comp_index() -> *const u16 {
+    with(|st| st.index.as_ptr())
+}
+
+#[unsafe(no_mangle)]
+pub extern "C" fn mv_comp_index_len() -> u32 {
+    with(|st| st.index.len() as u32)
 }
 
 /// The version of milkviz, as a number: major × 10000 + minor × 100 + patch.

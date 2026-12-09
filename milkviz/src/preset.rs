@@ -48,7 +48,26 @@ pub struct Preset {
     pub comp: String,
 }
 
+/// Brand names a preset must not show: its file is left out of what the site gives
+/// (see [`Preset::branded`]).
+pub const BRANDS: [&str; 2] = ["winamp", "nullsoft"];
+
 impl Preset {
+    /// Whether the preset shows a brand: a texture named after one in its shaders
+    /// (`sampler_winamp_woofer`). Comments that mention one are not shown and don't count.
+    pub fn branded(&self) -> bool {
+        [&self.warp, &self.comp].iter().any(|src| {
+            let low = src.to_ascii_lowercase();
+            low.match_indices("sampler_").any(|(i, _)| {
+                let name: String = low[i + 8..]
+                    .chars()
+                    .take_while(|c| c.is_ascii_alphanumeric() || *c == '_')
+                    .collect();
+                BRANDS.iter().any(|b| name.contains(b))
+            })
+        })
+    }
+
     /// A value, or `default` when the file doesn't have it.
     pub fn value(&self, key: &str, default: f64) -> f64 {
         self.values.get(key).copied().unwrap_or(default)
@@ -245,6 +264,16 @@ mod tests {
         per_frame_1=zoom = zoom + 0.1*sin(time); // breathe\r\nper_pixel_1=dx = 0.01*rad;\r\n\
         per_frame_init_1=q1 = 0;\r\nwave_0_per_point1=x = sample; y = 0.5;\r\n\
         wave_0_per_frame1=r = 1;\r\nshape_1_per_frame1=ang = time;\r\n";
+
+    #[test]
+    fn a_brand_shown_but_not_one_mentioned() {
+        let mut p = Preset::parse(MD1.as_bytes());
+        assert!(!p.branded());
+        p.comp = "// a skin from the winamp forums\nshader_body { ret = 0; }".into();
+        assert!(!p.branded());
+        p.warp = "sampler sampler_fw_Winamp_woofer;\nshader_body { ret = 0; }".into();
+        assert!(p.branded());
+    }
 
     #[test]
     fn reads_values_and_joins_programs_in_order() {

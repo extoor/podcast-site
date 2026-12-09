@@ -149,3 +149,23 @@ utils/player-svg.py --help
 закомітьте `player.svg` разом зі зміною: CI (`textplayer picture is up to date`) запускає
 `--check` і інакше падає. Щоб змінити те, що показує вікно (поля, значення), правте
 `player.txt` і перемалюйте.
+
+## milkviz-test.mjs, milkviz-textures.sh, milkviz-presets.sh: візуалізатор MilkDrop
+
+- `milkviz-test.mjs` — тестова сторінка візуалізатора: пресети з папки грають на звуковому
+  файлі, кадр n — на 576 відліках до n/60 с (щоразу ті самі картинки); з `--shots` — знімок
+  кожного пресета (headless Chromium), з `--textures <папка>` — картинки для шейдерів. Див.
+  [`milkviz`](../milkviz/README.uk.md).
+- `milkviz-textures.sh <папка>` — набір картинок одним архівом для релізу,
+  `milkdrop-textures.tar.gz`: картинки, намальовані програмою
+  (`milkviz/examples/make_textures.rs`), і фотографії та мапи з
+  `milkviz/textures/sources.tsv` (CC0, суспільне надбання, CC BY; завантажуються,
+  перевіряються за sha256, обрізаються, змінюється розмір), із `CREDITS.md` і
+  `textures/index.json`. `--pin` записує sha256 нового джерела до списку.
+- `milkviz-presets.sh <original> <cream> <папка>` — набори пресетів архівами,
+  `milkdrop-presets-original.tar.gz` і `milkdrop-presets-cream.tar.gz`, із клонів
+  репозиторіїв projectM; пресети з брендом (Winamp) не беруться, `SOURCE.md` називає коміт
+  і що не взято.
+
+Обидва з тих самих джерел дають той самий архів, байт у байт. Потрібні ImageMagick
+(`magick`) і `unzip`.

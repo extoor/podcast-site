@@ -152,3 +152,23 @@ utils/player-svg.py --help
 commit `player.svg` with the change: CI (`textplayer picture is up to date`) runs
 `--check` and fails otherwise. To change what the window shows (fields, values), edit
 `player.txt` and redraw.
+
+## milkviz-test.mjs, milkviz-textures.sh, milkviz-presets.sh: the MilkDrop visualizer
+
+- `milkviz-test.mjs` — a test page of the visualizer: presets of a folder played on a
+  sound file, frame n on the 576 samples before n/60 s (the same pictures each run); with
+  `--shots` a picture of each preset (headless Chromium), with `--textures <folder>` the
+  pictures for the shaders. See [`milkviz`](../milkviz/README.md).
+- `milkviz-textures.sh <out>` — the texture set as one archive for a release,
+  `milkdrop-textures.tar.gz`: the pictures made by program
+  (`milkviz/examples/make_textures.rs`) and the photographs and maps of
+  `milkviz/textures/sources.tsv` (CC0, public domain, CC BY; downloaded, checked by
+  sha256, cropped, resized), with `CREDITS.md` and `textures/index.json`. `--pin` writes
+  the sha256 of a new source into the list.
+- `milkviz-presets.sh <original> <cream> <out>` — the preset sets as archives,
+  `milkdrop-presets-original.tar.gz` and `milkdrop-presets-cream.tar.gz`, from clones of
+  projectM's repositories; presets that show a brand (Winamp) are left out, `SOURCE.md`
+  names the commit and what was left out.
+
+Both give the same archive from the same sources, byte for byte. Needs ImageMagick
+(`magick`) and `unzip`.

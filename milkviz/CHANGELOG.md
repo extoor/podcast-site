@@ -20,3 +20,21 @@ starts with it and that a change to the crate raises it.
   the main wave's 8 modes, borders, darken center, video echo, gamma, hue, brighten,
   darken, solarize, invert; following MilkDrop 2's own source (BSD-3-Clause, Nullsoft).
 - `wasm`: `mv_*` functions for the page; the frame as a mesh, vertices and draw calls.
+- `hlsl`: MilkDrop 2's warp and composite pixel shaders (HLSL, shader models 2 and 3)
+  translated into GLSL ES 3.00 — wrapped as MilkDrop wraps them (`include.fx`, the
+  stage's defines), preprocessed, parsed, typed and written out with HLSL's conversions,
+  matrices, `mul`, intrinsics and sampler names (wrap/clamp, smooth/point, noise, blur,
+  texture files); lookups take Direct3D's v (from the top). 16 379 of 16 380 shaders of
+  both preset sets translate and compile (the one left has a syntax error).
+- `md2`: what MilkDrop 2's shaders read each frame (`ApplyShaderParams`: time, sound,
+  blur ranges, roaming values, q1…q32, random vectors, the 24 rotation matrices), the
+  default and fallback shaders, the blur passes and sizes, the composite grid, the noise
+  textures.
+- `wasm`: `mv_shader`, `mv_blur_passes`, `mv_uniforms`, `mv_noise`, `mv_comp_grid`,
+  `mv_comp_index`, `mv_out`.
+- `preset::Preset::branded`, `BRANDS`: a preset that shows a brand (a `sampler_winamp…`
+  picture) — left out of the starter set (`pick_presets`) and of the preset archives
+  (example `branded_presets`).
+- Example `make_textures`: the pictures of the texture set made by program, under the
+  names presets ask for; `textures/sources.tsv`: the photographs and maps of the set
+  (CC0, public domain, CC BY) with source, author, license and sha256.

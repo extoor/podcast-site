@@ -2,7 +2,8 @@
 //! `<pack>/<path in it>`: MilkDrop's own presets rated 4 or 5, and from every subcategory
 //! of "Cream of the Crop" a few different ones (variants of one preset — `… 2`, `… nz+`,
 //! `… mix` — count once), spread over the subcategory. Presets whose equations don't
-//! all read are left out. The same packs give the same list.
+//! all read are left out, and those showing a brand (`Preset::branded`, or one in the
+//! file's name). The same packs give the same list.
 //!
 //!   cargo run --release -p milkviz --example pick_presets -- <original> <cream> [per subcategory]
 
@@ -29,7 +30,14 @@ fn walk(dir: &Path, out: &mut Vec<PathBuf>) {
 }
 
 fn read(path: &Path) -> Option<Preset> {
+    let name = path.file_name()?.to_string_lossy().to_ascii_lowercase();
+    if milkviz::preset::BRANDS.iter().any(|b| name.contains(b)) {
+        return None;
+    }
     let p = Preset::parse(&std::fs::read(path).ok()?);
+    if p.branded() {
+        return None;
+    }
     let mut programs = vec![&p.per_frame_init, &p.per_frame, &p.per_pixel];
     for w in &p.waves {
         programs.extend([&w.init, &w.per_frame, &w.per_point]);

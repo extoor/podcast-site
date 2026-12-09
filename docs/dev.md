@@ -15,6 +15,8 @@ Kubernetes ([deploy.md](deploy.md)); the host only develops.
   nginx; the log and rate-limit plugins are added with `caddy add-package` for the old
   `caddy/Caddyfile`);
 - Chromium, Node.js, GPG (commits are signed through the forwarded agent), the GitHub CLI;
+- for the MilkDrop visualizer: glslang (checks the shaders translated to GLSL), ImageMagick
+  and unzip (the texture archive, `utils/milkviz-textures.sh`);
 - Docker of its own (docker-in-docker), for building the images with `docker buildx`.
 
 `.devcontainer/post-create.sh` installs all that. Ports 7070 (Gopher) and 8080 (HTTP)
