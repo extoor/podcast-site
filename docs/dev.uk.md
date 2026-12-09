@@ -16,7 +16,8 @@ Kubernetes ([deploy.uk.md](deploy.uk.md)); хост — лише для розр
   старого `caddy/Caddyfile`);
 - Chromium, Node.js, GPG (коміти підписуються через проброшений агент), GitHub CLI;
 - для візуалізатора MilkDrop: glslang (перевіряє шейдери, перекладені в GLSL), ImageMagick
-  і unzip (архів картинок, `utils/milkviz-textures.sh`);
+  і unzip (архів картинок, `utils/milkviz-textures.sh`), cmake, заголовки EGL і GL, glm і
+  ffmpeg (звірка з еталоном, `utils/milkviz-ref.sh`);
 - власний Docker (docker-in-docker) для збирання образів через `docker buildx`.
 
 Усе це ставить `.devcontainer/post-create.sh`. Порти 7070 (Gopher) і 8080 (HTTP)

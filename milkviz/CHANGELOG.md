@@ -38,3 +38,8 @@ starts with it and that a change to the crate raises it.
 - Example `make_textures`: the pictures of the texture set made by program, under the
   names presets ask for; `textures/sources.tsv`: the photographs and maps of the set
   (CC0, public domain, CC BY) with source, author, license and sha256.
+- Textured shapes read the previous frame the right way up: MilkDrop's `tv` counts from
+  the frame's top row, ours is stored bottom row first (found by the check against a
+  reference, `utils/milkviz-ref.sh`).
+- Example `sound_levels`: bass, mid, treble and their `_att` of each frame on raw sound,
+  for a check against a reference.

@@ -153,7 +153,7 @@ commit `player.svg` with the change: CI (`textplayer picture is up to date`) run
 `--check` and fails otherwise. To change what the window shows (fields, values), edit
 `player.txt` and redraw.
 
-## milkviz-test.mjs, milkviz-textures.sh, milkviz-presets.sh: the MilkDrop visualizer
+## milkviz-test.mjs, milkviz-textures.sh, milkviz-presets.sh, milkviz-ref.sh: the MilkDrop visualizer
 
 - `milkviz-test.mjs` — a test page of the visualizer: presets of a folder played on a
   sound file, frame n on the 576 samples before n/60 s (the same pictures each run); with
@@ -172,3 +172,16 @@ commit `player.svg` with the change: CI (`textplayer picture is up to date`) run
 
 Both give the same archive from the same sources, byte for byte. Needs ImageMagick
 (`magick`) and `unzip`.
+
+- `milkviz-ref.sh build` — the reference for the visualizer: libprojectM 4 as a tool, cloned
+  and built in `build/milkviz-ref/` with local patches (frame time from the frame number,
+  the sound levels of each frame in the log; where it departs from MilkDrop's own code —
+  the y of the warp waves, the hue without a composite shader, the start on its idle
+  preset — as MilkDrop does it), and the harness `milkviz-ref.c` (draws a preset without a
+  window, EGL; projectM's code is not taken into the project).
+- `milkviz-ref.sh compare <presets> <list> <sound> <frame> <out> [textures]` — that frame of
+  each preset of the list in both, on the same sound and time as `milkviz-test.mjs`: PSNR
+  and SSIM, the pictures side by side (ours on the left). projectM is not MilkDrop itself
+  (its bass, mid and treble are measured differently): a difference is judged by
+  MilkDrop's source; on silence the sound levels of both are 1 and only the drawing is
+  compared. Needs cmake, the EGL and GL headers, glm, ffmpeg.

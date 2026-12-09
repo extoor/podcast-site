@@ -104,9 +104,28 @@ assets of a release of this repository, as the SoundFonts.
 option: the folder with `index.json`); a random one is picked from those whose name
 starts with the prefix; a picture that isn't there reads black, as in MilkDrop.
 
+## Check against a reference
+
+`utils/milkviz-ref.sh` draws the same frame of a preset with libprojectM 4 (a tool built
+from its sources, its code not taken) on the same sound and time, and gives PSNR and SSIM.
+projectM is not MilkDrop: where the two differ, MilkDrop's source decides. Found that way so
+far (09.12.2026):
+
+- in projectM, not here: bass, mid and treble (MilkDrop takes them from the left channel's
+  8-bit samples without smoothing, projectM from a smoothed float spectrum); the frame stands
+  the other way up; the y of the warp waves; the hue applied without the composite shader
+  whatever `fShader` is; some presets it cannot load and shows its idle logo instead;
+- here: textured shapes read the previous frame upside down (fixed); the test page drew
+  frames past the one asked for (fixed).
+
+On silence (the sound levels of both exactly 1) 27 presets of one feature each — zoom,
+rotation, warp, centre, stretch, decay, echo, gamma, the filters, motion vectors, shapes,
+borders — agree at 21–31 dB PSNR, SSIM 0.92–0.98, the rest is projectM's borders and
+filtering; of 11 MilkDrop presets without randomness most agree at 17–34 dB.
+
 ## Next
 
-Comparison with a reference: the values of each frame (zoom, q1…q32, the mesh) and the
-pictures, on the same sound and time, as the audio formats are compared; the archives on
+Comparison with a reference: the presets that still differ (several effects at once),
+per-frame values (zoom, q1…q32, the mesh), MilkDrop 2 shaders; the archives on
 the server (the chart's Job, as for SoundFonts) and the credits linked from the player;
 blending of two presets; the player's panel and presets from the server.

@@ -1152,8 +1152,19 @@ impl Engine {
                     let px = x + rad * a.cos() * ay;
                     let py = y + rad * a.sin();
                     let tu = 0.5 + 0.5 * ta.cos() / tex_zoom * ay;
+                    // MilkDrop's tv counts from the top row of the frame; ours is stored
+                    // bottom row first
                     let tv = 0.5 + 0.5 * ta.sin() / tex_zoom;
-                    fan.push([px, -py, outer[0], outer[1], outer[2], outer[3], tu, tv]);
+                    fan.push([
+                        px,
+                        -py,
+                        outer[0],
+                        outer[1],
+                        outer[2],
+                        outer[3],
+                        tu,
+                        1.0 - tv,
+                    ]);
                 }
                 let flags =
                     if additive { ADDITIVE } else { 0 } | if textured { TEXTURED } else { 0 };

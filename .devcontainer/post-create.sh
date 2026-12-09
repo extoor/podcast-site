@@ -21,6 +21,9 @@ sudo DEBIAN_FRONTEND=noninteractive apt-get install -y -q caddy chromium
 # (milkviz example translate_presets), ImageMagick and unzip build the texture archive
 # (utils/milkviz-textures.sh).
 sudo DEBIAN_FRONTEND=noninteractive apt-get install -y -q glslang-tools imagemagick unzip
+# Its check against a reference (utils/milkviz-ref.sh): libprojectM built from source as a
+# tool, drawn without a window (EGL), the sound decoded by ffmpeg.
+sudo DEBIAN_FRONTEND=noninteractive apt-get install -y -q cmake libegl-dev libgl-dev libglm-dev ffmpeg
 # The access log's Combined format needs the transform-encoder plugin, the rate limits
 # caddy-ratelimit (the web image builds Caddy with both, see docker/Dockerfile). An apt
 # upgrade of caddy drops them again: run this line once more after one.

@@ -97,17 +97,21 @@ input{margin:8px;width:480px;background:#111;color:#ddd;border:1px solid #444;fo
     const L = audio.getChannelData(0), R = audio.getChannelData(audio.numberOfChannels > 1 ? 1 : 0);
     const rate = audio.sampleRate;
     let n = 0;
-    const step = () => {
+    const frame = () => {
       const t = n / 60;
       const end = Math.max(576, Math.min(L.length, Math.round(t * rate)));
       viz.render(t, L.subarray(end - 576, end), R.subarray(end - 576, end));
       n++;
       status.textContent = preset + " — кадр " + n + "   (← → другой пресет, Esc — список)";
-      if (stop && n >= stop) { document.title = "done"; return; }
-      if (stop) { for (let k = 0; k < 10 && n < stop; k++) step(); setTimeout(step, 0); return; }
-      requestAnimationFrame(step);
     };
-    stop ? setTimeout(step, 0) : requestAnimationFrame(step);
+    // exactly stop frames, ten at a time (the page stays responsive), then "done"
+    const batch = () => {
+      for (let k = 0; k < 10 && n < stop; k++) frame();
+      if (n >= stop) document.title = "done";
+      else setTimeout(batch, 0);
+    };
+    const live = () => { frame(); requestAnimationFrame(live); };
+    stop ? setTimeout(batch, 0) : requestAnimationFrame(live);
   } catch (e) {
     status.textContent = "ошибка: " + e.message;
     document.title = "error: " + e.message;
