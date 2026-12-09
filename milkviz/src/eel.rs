@@ -12,10 +12,12 @@
 //!   loop while assign megabuf gmegabuf`; `if`, `band`, `bor` evaluate only what they need;
 //! - `megabuf(i)` and `gmegabuf(i)` are cells of two big arrays (the preset's own and one
 //!   shared by all), read and assigned like variables;
+//! - `reg00`…`reg99` are variables shared by all programs (like `gmegabuf`);
 //! - constants `$pi`, `$e`, `$phi`; comments `//` to the end of the line and `/* … */`.
 //!
-//! A program runs in bounded time: loops share a budget of steps per run ([`Env::budget`]),
-//! the nesting of a program is limited, so a broken preset can slow a frame but not hang it.
+//! A program runs in bounded time: loops share a budget of steps ([`Env::budget`]) that the
+//! caller sets — the engine once a frame, for all its programs together — and the nesting
+//! of a program is limited, so a broken preset can slow a frame but not hang it.
 
 use std::collections::HashMap;
 use std::fmt;
@@ -28,6 +30,8 @@ const MAX_DEPTH: usize = 400;
 const MAX_LEN: usize = 256 * 1024;
 /// Cells of each of the two arrays.
 pub const MEGABUF: usize = 1 << 20;
+/// The shared registers `reg00`…`reg99`.
+const REGS: usize = 100;
 /// Loop steps of one run, all loops together.
 pub const BUDGET: u32 = 1 << 20;
 
@@ -85,13 +89,17 @@ impl Scope {
     }
 }
 
-/// What programs share besides their variables: the two arrays, the random numbers and
-/// the loop budget.
+/// What programs share besides their variables: the arrays, the registers, the random
+/// numbers and the loop budget. Each group of programs sharing variables (a context: per
+/// frame, per vertex, each wave, each shape) has its own `megabuf`; [`Env::select`] picks it
+/// before a run. `gmegabuf` and `reg00`…`reg99` are one for all.
 pub struct Env {
-    mega: Vec<f64>,
+    megas: Vec<Vec<f64>>,
+    own: usize,
     gmega: Vec<f64>,
+    regs: [f64; REGS],
     rng: u64,
-    /// Loop steps left in this run; set again before each run ([`BUDGET`]).
+    /// Loop steps left; the caller sets it again (the engine: before each frame).
     pub budget: u32,
 }
 
@@ -104,8 +112,10 @@ impl Default for Env {
 impl Env {
     pub fn new(seed: u64) -> Self {
         Env {
-            mega: Vec::new(),
+            megas: vec![Vec::new()],
+            own: 0,
             gmega: Vec::new(),
+            regs: [0.0; REGS],
             rng: seed | 1,
             budget: BUDGET,
         }
@@ -130,8 +140,16 @@ impl Env {
         if global {
             &mut self.gmega
         } else {
-            &mut self.mega
+            &mut self.megas[self.own]
         }
+    }
+
+    /// The `megabuf` of context `n` for the runs that follow (made if new).
+    pub fn select(&mut self, n: usize) {
+        if self.megas.len() <= n {
+            self.megas.resize_with(n + 1, Vec::new);
+        }
+        self.own = n;
     }
 
     fn cell(i: f64) -> Option<usize> {
@@ -156,9 +174,10 @@ impl Env {
         }
     }
 
-    /// Forget the preset's own array (a new preset); the shared one stays.
+    /// Forget the contexts' own arrays (a new preset); the shared ones stay.
     pub fn clear_own(&mut self) {
-        self.mega = Vec::new();
+        self.megas = vec![Vec::new()];
+        self.own = 0;
     }
 }
 
@@ -222,6 +241,8 @@ enum F2 {
 enum Node {
     Num(f64),
     Var(usize),
+    /// `reg00`…`reg99`: shared by every program of every preset
+    Reg(usize),
     Mega(bool, Box<Node>),
     /// target, operator of a compound assignment, value
     Assign(Box<Target>, Option<Bin>, Box<Node>),
@@ -241,6 +262,7 @@ enum Node {
 #[derive(Debug, Clone)]
 enum Target {
     Var(usize),
+    Reg(usize),
     Mega(bool, Node),
 }
 
@@ -511,6 +533,7 @@ impl Parser<'_> {
         self.next();
         let target = match left {
             Node::Var(v) => Target::Var(v),
+            Node::Reg(r) => Target::Reg(r),
             Node::Mega(g, i) => Target::Mega(g, *i),
             _ => return err(at, "присвоить можно только переменной или megabuf()"),
         };
@@ -651,7 +674,10 @@ impl Parser<'_> {
                     let args = self.args()?;
                     call(&name, args, at)
                 } else {
-                    Ok(Node::Var(self.scope.slot(&name)))
+                    Ok(match reg(&name) {
+                        Some(r) => Node::Reg(r),
+                        None => Node::Var(self.scope.slot(&name)),
+                    })
                 }
             }
             Tok::End => err(at, "программа оборвалась"),
@@ -779,6 +805,7 @@ fn call(name: &str, mut a: Vec<Node>, at: usize) -> Result<Node, Error> {
             let v = a.remove(1);
             let target = match a.remove(0) {
                 Node::Var(s) => Target::Var(s),
+                Node::Reg(r) => Target::Reg(r),
                 Node::Mega(g, i) => Target::Mega(g, *i),
                 _ => return err(at, "assign(): первый аргумент — переменная"),
             };
@@ -792,19 +819,27 @@ fn call(name: &str, mut a: Vec<Node>, at: usize) -> Result<Node, Error> {
     })
 }
 
+/// `regNN` (two digits): the number of a shared register.
+/// Names come lower case from the lexer.
+fn reg(name: &str) -> Option<usize> {
+    let b = name.strip_prefix("reg")?.as_bytes();
+    (b.len() == 2 && b.iter().all(u8::is_ascii_digit))
+        .then(|| usize::from(b[0] - b'0') * 10 + usize::from(b[1] - b'0'))
+}
+
 fn b_target(t: Target) -> Box<Target> {
     Box::new(t)
 }
 
 fn depth(n: &Node) -> usize {
     1 + match n {
-        Node::Num(_) | Node::Var(_) => 0,
+        Node::Num(_) | Node::Var(_) | Node::Reg(_) => 0,
         Node::Mega(_, x) | Node::Neg(x) | Node::Not(x) | Node::F1(_, x) | Node::While(x) => {
             depth(x)
         }
         Node::Assign(t, _, v) => {
             let t = match t.as_ref() {
-                Target::Var(_) => 0,
+                Target::Var(_) | Target::Reg(_) => 0,
                 Target::Mega(_, i) => depth(i),
             };
             t.max(depth(v))
@@ -924,6 +959,7 @@ fn eval(n: &Node, v: &mut [f64], env: &mut Env) -> f64 {
     match n {
         Node::Num(x) => *x,
         Node::Var(s) => v.get(*s).copied().unwrap_or(0.0),
+        Node::Reg(r) => env.regs[*r],
         Node::Mega(g, i) => {
             let i = eval(i, v, env);
             env.load(*g, i)
@@ -938,6 +974,14 @@ fn eval(n: &Node, v: &mut [f64], env: &mut Env) -> f64 {
                         None => x,
                     };
                     *cell = r;
+                    r
+                }
+                Target::Reg(n) => {
+                    let r = match op {
+                        Some(op) => bin(*op, env.regs[*n], x),
+                        None => x,
+                    };
+                    env.regs[*n] = r;
                     r
                 }
                 Target::Mega(g, i) => {
@@ -1125,6 +1169,23 @@ mod tests {
                 .unwrap()
                 .is_empty()
         );
+    }
+
+    #[test]
+    fn registers_are_shared() {
+        let mut env = Env::default();
+        let mut s1 = Scope::new();
+        let p1 = compile("REG07 = 5; reg07 += 1; reg5 = 2", &mut s1).unwrap();
+        let mut v1 = vec![0.0; s1.len()];
+        p1.run(&mut v1, &mut env);
+        // reg5 is not a register (one digit): an own variable
+        assert_eq!(s1.get("reg5").map(|i| v1[i]), Some(2.0));
+        let mut s2 = Scope::new();
+        let p2 = compile("x = reg07", &mut s2).unwrap();
+        let mut v2 = vec![0.0; s2.len()];
+        p2.run(&mut v2, &mut env);
+        assert_eq!(v2[s2.get("x").unwrap()], 6.0);
+        assert_eq!(s2.get("reg07"), None);
     }
 
     #[test]

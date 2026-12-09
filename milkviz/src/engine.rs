@@ -1,0 +1,1722 @@
+//! The engine: runs a preset frame by frame and says what to draw (the page draws it with
+//! WebGL2, see `web/milkviz`). A frame of MilkDrop is:
+//!
+//! 1. the per-frame equations: from the sound and the time to the frame's values (zoom,
+//!    rotation, decay, the wave's color, …);
+//! 2. the warp: the previous frame drawn again through a mesh whose every vertex says where
+//!    its pixel comes from (the per-vertex equations), darkened by `decay`; motion vectors
+//!    are drawn into the previous frame first;
+//! 3. on top: the custom shapes, the custom waves, the main wave, the borders;
+//! 4. the composite: the frame shown with gamma, video echo, hue and the color effects; it
+//!    stays (without them) as the next frame's previous one.
+//!
+//! Coordinates in [`Frame`] are those of WebGL: x and y from −1 to 1, y up; texture
+//! coordinates from 0 to 1, t up. Presets' own: x and y of the per-vertex equations from
+//! 0 to 1 with y down; waves and shapes with y up.
+//!
+//! How each part works follows MilkDrop 2 (`milkdropfs.cpp`, `state.cpp`); its license:
+//!
+//! Copyright 2005-2013 Nullsoft, Inc. All rights reserved.
+//!
+//! Redistribution and use in source and binary forms, with or without modification, are
+//! permitted provided that the following conditions are met:
+//!
+//! * Redistributions of source code must retain the above copyright notice, this list of
+//!   conditions and the following disclaimer.
+//! * Redistributions in binary form must reproduce the above copyright notice, this list of
+//!   conditions and the following disclaimer in the documentation and/or other materials
+//!   provided with the distribution.
+//! * Neither the name of Nullsoft nor the names of its contributors may be used to endorse or
+//!   promote products derived from this software without specific prior written permission.
+//!
+//! THIS SOFTWARE IS PROVIDED BY THE COPYRIGHT HOLDERS AND CONTRIBUTORS "AS IS" AND ANY EXPRESS
+//! OR IMPLIED WARRANTIES, INCLUDING, BUT NOT LIMITED TO, THE IMPLIED WARRANTIES OF
+//! MERCHANTABILITY AND FITNESS FOR A PARTICULAR PURPOSE ARE DISCLAIMED. IN NO EVENT SHALL THE
+//! COPYRIGHT OWNER OR CONTRIBUTORS BE LIABLE FOR ANY DIRECT, INDIRECT, INCIDENTAL, SPECIAL,
+//! EXEMPLARY, OR CONSEQUENTIAL DAMAGES (INCLUDING, BUT NOT LIMITED TO, PROCUREMENT OF
+//! SUBSTITUTE GOODS OR SERVICES; LOSS OF USE, DATA, OR PROFITS; OR BUSINESS INTERRUPTION)
+//! HOWEVER CAUSED AND ON ANY THEORY OF LIABILITY, WHETHER IN CONTRACT, STRICT LIABILITY, OR
+//! TORT (INCLUDING NEGLIGENCE OR OTHERWISE) ARISING IN ANY WAY OUT OF THE USE OF THIS
+//! SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
+
+use crate::eel::{self, Env, Program, Scope};
+use crate::preset::{CUSTOM, Custom, Preset};
+use crate::sound::{SAMPLES, Sound};
+use std::f32::consts::PI;
+
+/// The q1…q32 variables: passed from the per-frame equations to all the others.
+const Q: usize = 32;
+/// The t1…t8 variables of each custom wave and shape.
+const T: usize = 8;
+/// Waveform samples the waves use (of the 576).
+const WAVE_SAMPLES: usize = 480;
+/// Loop steps of a whole frame, all programs together (the per-vertex ones run thousands of
+/// times a frame: a budget per run would let one preset take seconds a frame).
+const FRAME_BUDGET: u32 = 1 << 21;
+/// The main wave's modes.
+const WAVE_MODES: i64 = 8;
+
+/// A preset's variables, by name; each list is registered first in its scope, so a name's
+/// slot is its place in the list.
+macro_rules! vars {
+    ($t:ident { $($v:ident = $s:literal),* $(,)? }) => {
+        #[allow(non_camel_case_types, clippy::upper_case_acronyms)]
+        #[derive(Clone, Copy)]
+        enum $t { $($v),* }
+        impl $t {
+            const NAMES: &'static [&'static str] = &[$($s),*];
+            fn at(self) -> usize { self as usize }
+        }
+    };
+}
+
+vars!(Pf {
+    zoom = "zoom", zoomexp = "zoomexp", rot = "rot", warp = "warp", cx = "cx", cy = "cy",
+    dx = "dx", dy = "dy", sx = "sx", sy = "sy", time = "time", fps = "fps", bass = "bass",
+    mid = "mid", treb = "treb", bass_att = "bass_att", mid_att = "mid_att",
+    treb_att = "treb_att", frame = "frame", decay = "decay", wave_a = "wave_a",
+    wave_r = "wave_r", wave_g = "wave_g", wave_b = "wave_b", wave_x = "wave_x",
+    wave_y = "wave_y", wave_mystery = "wave_mystery", wave_mode = "wave_mode",
+    progress = "progress", ob_size = "ob_size", ob_r = "ob_r", ob_g = "ob_g", ob_b = "ob_b",
+    ob_a = "ob_a", ib_size = "ib_size", ib_r = "ib_r", ib_g = "ib_g", ib_b = "ib_b",
+    ib_a = "ib_a", mv_x = "mv_x", mv_y = "mv_y", mv_dx = "mv_dx", mv_dy = "mv_dy",
+    mv_l = "mv_l", mv_r = "mv_r", mv_g = "mv_g", mv_b = "mv_b", mv_a = "mv_a",
+    monitor = "monitor", echo_zoom = "echo_zoom", echo_alpha = "echo_alpha",
+    echo_orient = "echo_orient", wave_usedots = "wave_usedots", wave_thick = "wave_thick",
+    wave_additive = "wave_additive", wave_brighten = "wave_brighten",
+    darken_center = "darken_center", gamma = "gamma", wrap = "wrap", invert = "invert",
+    brighten = "brighten", darken = "darken", solarize = "solarize", meshx = "meshx",
+    meshy = "meshy", pixelsx = "pixelsx", pixelsy = "pixelsy", aspectx = "aspectx",
+    aspecty = "aspecty", blur1_min = "blur1_min", blur2_min = "blur2_min",
+    blur3_min = "blur3_min", blur1_max = "blur1_max", blur2_max = "blur2_max",
+    blur3_max = "blur3_max", blur1_edge_darken = "blur1_edge_darken",
+});
+
+vars!(Pv {
+    zoom = "zoom", zoomexp = "zoomexp", rot = "rot", warp = "warp", cx = "cx", cy = "cy",
+    dx = "dx", dy = "dy", sx = "sx", sy = "sy", time = "time", fps = "fps", bass = "bass",
+    mid = "mid", treb = "treb", bass_att = "bass_att", mid_att = "mid_att",
+    treb_att = "treb_att", frame = "frame", x = "x", y = "y", rad = "rad", ang = "ang",
+    progress = "progress", meshx = "meshx", meshy = "meshy", pixelsx = "pixelsx",
+    pixelsy = "pixelsy", aspectx = "aspectx", aspecty = "aspecty",
+});
+
+vars!(Wf {
+    time = "time", fps = "fps", frame = "frame", progress = "progress", bass = "bass",
+    mid = "mid", treb = "treb", bass_att = "bass_att", mid_att = "mid_att",
+    treb_att = "treb_att", r = "r", g = "g", b = "b", a = "a", samples = "samples",
+});
+
+vars!(Wp {
+    time = "time", fps = "fps", frame = "frame", progress = "progress", bass = "bass",
+    mid = "mid", treb = "treb", bass_att = "bass_att", mid_att = "mid_att",
+    treb_att = "treb_att", sample = "sample", value1 = "value1", value2 = "value2", x = "x",
+    y = "y", r = "r", g = "g", b = "b", a = "a",
+});
+
+vars!(Sf {
+    time = "time", fps = "fps", frame = "frame", progress = "progress", bass = "bass",
+    mid = "mid", treb = "treb", bass_att = "bass_att", mid_att = "mid_att",
+    treb_att = "treb_att", x = "x", y = "y", rad = "rad", ang = "ang", tex_ang = "tex_ang",
+    tex_zoom = "tex_zoom", sides = "sides", textured = "textured", instance = "instance",
+    num_inst = "num_inst", additive = "additive", thick = "thick", r = "r", g = "g", b = "b",
+    a = "a", r2 = "r2", g2 = "g2", b2 = "b2", a2 = "a2", border_r = "border_r",
+    border_g = "border_g", border_b = "border_b", border_a = "border_a",
+});
+
+/// Variables shared by a group of programs, with their own `megabuf` (`id`).
+struct Ctx {
+    scope: Scope,
+    vals: Vec<f64>,
+    id: usize,
+    /// Where q1 (and t1 after the 32 q) are.
+    q: usize,
+}
+
+impl Ctx {
+    fn new(id: usize, names: &[&str], ts: bool) -> Ctx {
+        let mut scope = Scope::new();
+        for (i, n) in names.iter().enumerate() {
+            let s = scope.slot(n);
+            debug_assert_eq!(s, i);
+        }
+        let q = names.len();
+        for i in 1..=Q {
+            scope.slot(&format!("q{i}"));
+        }
+        if ts {
+            for i in 1..=T {
+                scope.slot(&format!("t{i}"));
+            }
+        }
+        Ctx {
+            scope,
+            vals: Vec::new(),
+            id,
+            q,
+        }
+    }
+
+    /// Compiles a program here; one that can't be read is skipped (the rest plays).
+    fn compile(&mut self, src: &str) -> Program {
+        eel::compile(src, &mut self.scope).unwrap_or_else(|_| Program::empty())
+    }
+
+    /// Makes room for the variables of the programs compiled; call after the last one.
+    fn ready(&mut self) {
+        self.vals.resize(self.scope.len(), 0.0);
+    }
+
+    fn run(&mut self, p: &Program, env: &mut Env) {
+        if !p.is_empty() {
+            env.select(self.id);
+            p.run(&mut self.vals, env);
+        }
+    }
+
+    fn qs(&self) -> &[f64] {
+        &self.vals[self.q..self.q + Q]
+    }
+
+    fn set_qs(&mut self, q: &[f64]) {
+        self.vals[self.q..self.q + Q].copy_from_slice(q);
+    }
+
+    fn ts(&self) -> &[f64] {
+        &self.vals[self.q + Q..self.q + Q + T]
+    }
+
+    fn set_ts(&mut self, t: &[f64]) {
+        self.vals[self.q + Q..self.q + Q + T].copy_from_slice(t);
+    }
+}
+
+/// A custom wave: its values from the file and its programs.
+struct Wave {
+    enabled: bool,
+    samples: f64,
+    sep: i64,
+    spectrum: bool,
+    dots: bool,
+    thick: bool,
+    additive: bool,
+    scaling: f32,
+    smoothing: f32,
+    rgba: [f64; 4],
+    pf: Ctx,
+    pp: Ctx,
+    per_frame: Program,
+    per_point: Program,
+    t_init: [f64; T],
+}
+
+/// A custom shape.
+struct Shape {
+    enabled: bool,
+    /// The values its per-frame equations start from, in the order of [`Sf`] from `x`.
+    start: Vec<(Sf, f64)>,
+    pf: Ctx,
+    per_frame: Program,
+    t_init: [f64; T],
+}
+
+/// The values of a preset that its equations can't change.
+struct Fixed {
+    warp_anim_speed: f32,
+    warp_scale: f32,
+    wave_scale: f32,
+    wave_smoothing: f32,
+    mod_wave_alpha: bool,
+    mod_wave_alpha_start: f32,
+    mod_wave_alpha_end: f32,
+    hue_shader: f32,
+}
+
+/// What a draw call draws, in WebGL's terms.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[repr(u32)]
+pub enum Mode {
+    Points = 0,
+    Lines = 1,
+    LineStrip = 3,
+    Triangles = 4,
+    TriangleFan = 6,
+}
+
+/// Added to the frame instead of blended over it.
+pub const ADDITIVE: u32 = 1;
+/// Colored by the previous frame (as a texture) times the vertex color.
+pub const TEXTURED: u32 = 2;
+/// Drawn into the previous frame, before the warp.
+pub const BEFORE_WARP: u32 = 4;
+
+/// A draw call: `count` vertices of [`Frame::verts`] from `first`.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct Draw {
+    pub mode: Mode,
+    pub flags: u32,
+    pub first: u32,
+    pub count: u32,
+    pub point_size: f32,
+}
+
+/// How the frame is shown.
+#[derive(Debug, Clone, Copy, Default, PartialEq)]
+pub struct Comp {
+    pub decay: f32,
+    pub wrap: bool,
+    pub gamma: f32,
+    pub echo_zoom: f32,
+    pub echo_alpha: f32,
+    pub echo_orient: u32,
+    pub brighten: bool,
+    pub darken: bool,
+    pub solarize: bool,
+    pub invert: bool,
+    /// The hue of the corners: top left, top right, bottom left, bottom right.
+    pub shade: [[f32; 3]; 4],
+}
+
+/// What to draw for a frame.
+#[derive(Debug, Default)]
+pub struct Frame {
+    /// The warp mesh, a vertex of it per 4 numbers: x, y and where to take its color from
+    /// the previous frame, s, t. Rows of `mesh_x + 1` vertices, `mesh_y + 1` rows, bottom
+    /// row first.
+    pub mesh: Vec<f32>,
+    /// The vertices of the draw calls, 8 numbers each: x, y, r, g, b, a, s, t.
+    pub verts: Vec<f32>,
+    pub draws: Vec<Draw>,
+    pub comp: Comp,
+}
+
+/// Size of the picture and of the mesh.
+#[derive(Debug, Clone, Copy)]
+pub struct Options {
+    /// The frame's pixels (of the texture the frames are drawn in).
+    pub width: u32,
+    pub height: u32,
+    /// Cells of the warp mesh across and down.
+    pub mesh_x: usize,
+    pub mesh_y: usize,
+}
+
+impl Default for Options {
+    fn default() -> Self {
+        Options {
+            width: 512,
+            height: 512,
+            mesh_x: 48,
+            mesh_y: 48,
+        }
+    }
+}
+
+/// A vertex of the mesh where the per-vertex equations see it.
+struct MeshPoint {
+    /// −1..1, y up
+    x: f32,
+    y: f32,
+    rad: f32,
+    ang: f32,
+}
+
+/// Plays a preset.
+pub struct Engine {
+    opts: Options,
+    aspect_x: f32,
+    aspect_y: f32,
+    fixed: Fixed,
+    /// The per-frame values the equations start from each frame.
+    base: Vec<(Pf, f64)>,
+    pf: Ctx,
+    pv: Ctx,
+    per_frame: Program,
+    per_pixel: Program,
+    q_init: [f64; Q],
+    monitor_init: f64,
+    waves: Vec<Wave>,
+    shapes: Vec<Shape>,
+    env: Env,
+    sound: Sound,
+    /// The main wave's samples, scaled and smoothed.
+    wave: [[f32; SAMPLES]; 2],
+    mesh_points: Vec<MeshPoint>,
+    /// The mesh's sample points, as the motion vectors need them: u, v from the top.
+    uv: Vec<(f32, f32)>,
+    frame_no: u64,
+    /// How far into its time the preset is, 0..1 (the page knows when it changes presets).
+    pub progress: f64,
+    rand_start: [f32; 4],
+    out: Frame,
+}
+
+/// A color channel as MilkDrop puts it in a vertex: 8 bits, whole numbers wrapping around
+/// (1.2 is 50/255: some presets count on it).
+fn byte(v: f64) -> f32 {
+    ((v * 255.0) as i64 & 0xff) as f32 / 255.0
+}
+
+/// A color channel 0..1 as MilkDrop puts it in a vertex: 8 bits.
+fn byte01(v: f32) -> f32 {
+    (v.clamp(0.0, 1.0) * 255.0).trunc() / 255.0
+}
+
+/// MilkDrop's smoothing of a wave: a point between each two (better than linear).
+fn smooth(points: &[[f32; 2]]) -> Vec<[f32; 2]> {
+    let n = points.len();
+    if n < 2 {
+        return points.to_vec();
+    }
+    let (c1, c2, c3, c4) = (-0.15f32, 1.15f32, 1.15f32, -0.15f32);
+    let inv = 1.0 / (c1 + c2 + c3 + c4);
+    let mut out = Vec::with_capacity(n * 2);
+    let mut below = 0;
+    let mut above2 = 1;
+    for i in 0..n - 1 {
+        let above = above2;
+        above2 = (i + 2).min(n - 1);
+        out.push(points[i]);
+        let mut p = [0.0; 2];
+        for k in 0..2 {
+            p[k] = (c1 * points[below][k]
+                + c2 * points[i][k]
+                + c3 * points[above][k]
+                + c4 * points[above2][k])
+                * inv;
+        }
+        out.push(p);
+        below = i;
+    }
+    out.push(points[n - 1]);
+    out
+}
+
+impl Engine {
+    /// Gets a preset ready; `seed` makes its random numbers (`rand`, the hue).
+    pub fn new(preset: &Preset, opts: Options, seed: u64) -> Engine {
+        let (w, h) = (opts.width.max(1) as f32, opts.height.max(1) as f32);
+        let aspect_x = if h > w { w / h } else { 1.0 };
+        let aspect_y = if w > h { h / w } else { 1.0 };
+        let v = |k: &str, d: f64| preset.value(k, d);
+        let flag = |k: &str, d: bool| v(k, d as u8 as f64).trunc() != 0.0;
+        let fixed = Fixed {
+            warp_anim_speed: v("fwarpanimspeed", 1.0) as f32,
+            warp_scale: v("fwarpscale", 1.0) as f32,
+            wave_scale: v("fwavescale", 1.0) as f32,
+            wave_smoothing: v("fwavesmoothing", 0.75) as f32,
+            mod_wave_alpha: flag("bmodwavealphabyvolume", false),
+            mod_wave_alpha_start: v("fmodwavealphastart", 0.75) as f32,
+            mod_wave_alpha_end: v("fmodwavealphaend", 0.95) as f32,
+            hue_shader: v("fshader", 0.0) as f32,
+        };
+        let int = |k: &str, d: f64| v(k, d).trunc();
+        let b = |k: &str, d: bool| flag(k, d) as u8 as f64;
+        // mv_a: bMotionVectorsOn in old files, mv_a in new ones
+        let mv_on = if int("bmotionvectorson", 0.0) != 0.0 {
+            1.0
+        } else {
+            0.0
+        };
+        let base = vec![
+            (Pf::zoom, v("zoom", 1.0)),
+            (Pf::zoomexp, v("fzoomexponent", 1.0)),
+            (Pf::rot, v("rot", 0.0)),
+            (Pf::warp, v("warp", 1.0)),
+            (Pf::cx, v("cx", 0.5)),
+            (Pf::cy, v("cy", 0.5)),
+            (Pf::dx, v("dx", 0.0)),
+            (Pf::dy, v("dy", 0.0)),
+            (Pf::sx, v("sx", 1.0)),
+            (Pf::sy, v("sy", 1.0)),
+            (Pf::decay, v("fdecay", 0.98)),
+            (Pf::wave_a, v("fwavealpha", 0.8)),
+            // MilkDrop reads these with rot's value (0) as the default, not their own
+            (Pf::wave_r, v("wave_r", 0.0)),
+            (Pf::wave_g, v("wave_g", 0.0)),
+            (Pf::wave_b, v("wave_b", 0.0)),
+            (Pf::wave_x, v("wave_x", 0.0)),
+            (Pf::wave_y, v("wave_y", 0.0)),
+            (Pf::wave_mystery, v("fwaveparam", 0.0)),
+            (Pf::wave_mode, int("nwavemode", 0.0)),
+            (Pf::ob_size, v("ob_size", 0.01)),
+            (Pf::ob_r, v("ob_r", 0.0)),
+            (Pf::ob_g, v("ob_g", 0.0)),
+            (Pf::ob_b, v("ob_b", 0.0)),
+            (Pf::ob_a, v("ob_a", 0.0)),
+            (Pf::ib_size, v("ib_size", 0.01)),
+            (Pf::ib_r, v("ib_r", 0.25)),
+            (Pf::ib_g, v("ib_g", 0.25)),
+            (Pf::ib_b, v("ib_b", 0.25)),
+            (Pf::ib_a, v("ib_a", 0.0)),
+            (Pf::mv_x, v("nmotionvectorsx", 12.0)),
+            (Pf::mv_y, v("nmotionvectorsy", 9.0)),
+            (Pf::mv_dx, v("mv_dx", 0.0)),
+            (Pf::mv_dy, v("mv_dy", 0.0)),
+            (Pf::mv_l, v("mv_l", 0.9)),
+            (Pf::mv_r, v("mv_r", 1.0)),
+            (Pf::mv_g, v("mv_g", 1.0)),
+            (Pf::mv_b, v("mv_b", 1.0)),
+            (Pf::mv_a, v("mv_a", mv_on)),
+            (Pf::echo_zoom, v("fvideoechozoom", 2.0)),
+            (Pf::echo_alpha, v("fvideoechoalpha", 0.0)),
+            (Pf::echo_orient, int("nvideoechoorientation", 0.0)),
+            (Pf::wave_usedots, b("bwavedots", false)),
+            (Pf::wave_thick, b("bwavethick", false)),
+            (Pf::wave_additive, b("badditivewaves", false)),
+            (Pf::wave_brighten, b("bmaximizewavecolor", true)),
+            (Pf::darken_center, b("bdarkencenter", false)),
+            (Pf::gamma, v("fgammaadj", 2.0)),
+            (Pf::wrap, b("btexwrap", true)),
+            (Pf::invert, b("binvert", false)),
+            (Pf::brighten, b("bbrighten", false)),
+            (Pf::darken, b("bdarken", false)),
+            (Pf::solarize, b("bsolarize", false)),
+            (Pf::blur1_min, v("b1n", 0.0)),
+            (Pf::blur2_min, v("b2n", 0.0)),
+            (Pf::blur3_min, v("b3n", 0.0)),
+            (Pf::blur1_max, v("b1x", 1.0)),
+            (Pf::blur2_max, v("b2x", 1.0)),
+            (Pf::blur3_max, v("b3x", 1.0)),
+            (Pf::blur1_edge_darken, v("b1ed", 0.25)),
+        ];
+
+        // contexts: 0 per frame (and its init), 1 per vertex, then two per wave, one per shape
+        let mut pf = Ctx::new(0, Pf::NAMES, false);
+        let mut pv = Ctx::new(1, Pv::NAMES, false);
+        let init = pf.compile(&preset.per_frame_init);
+        let per_frame = pf.compile(&preset.per_frame);
+        let per_pixel = pv.compile(&preset.per_pixel);
+        pf.ready();
+        pv.ready();
+
+        let waves = preset
+            .waves
+            .iter()
+            .enumerate()
+            .map(|(i, c)| Self::wave(c, 2 + i * 2))
+            .collect();
+        let shapes = preset
+            .shapes
+            .iter()
+            .enumerate()
+            .map(|(i, c)| Self::shape(c, 2 + CUSTOM * 2 + i))
+            .collect();
+
+        let mut rng = seed | 1;
+        let mut rand_start = [0.0f32; 4];
+        for r in &mut rand_start {
+            rng ^= rng << 13;
+            rng ^= rng >> 7;
+            rng ^= rng << 17;
+            *r = (rng >> 40) as f32 / (1u64 << 24) as f32;
+        }
+
+        let mut mesh_points = Vec::new();
+        for y in 0..=opts.mesh_y {
+            for x in 0..=opts.mesh_x {
+                let fx = x as f32 / opts.mesh_x as f32 * 2.0 - 1.0;
+                let fy = y as f32 / opts.mesh_y as f32 * 2.0 - 1.0;
+                let rad = ((fx * aspect_x).powi(2) + (fy * aspect_y).powi(2)).sqrt();
+                let ang = if y == opts.mesh_y / 2 && x == opts.mesh_x / 2 {
+                    0.0
+                } else {
+                    (fy * aspect_y).atan2(fx * aspect_x)
+                };
+                mesh_points.push(MeshPoint {
+                    x: fx,
+                    y: fy,
+                    rad,
+                    ang,
+                });
+            }
+        }
+
+        let mut e = Engine {
+            opts,
+            aspect_x,
+            aspect_y,
+            fixed,
+            base,
+            pf,
+            pv,
+            per_frame,
+            per_pixel,
+            q_init: [0.0; Q],
+            monitor_init: 0.0,
+            waves,
+            shapes,
+            env: Env::new(seed),
+            sound: Sound::default(),
+            wave: [[0.0; SAMPLES]; 2],
+            uv: Vec::with_capacity(mesh_points.len()),
+            mesh_points,
+            frame_no: 0,
+            progress: 0.0,
+            rand_start,
+            out: Frame::default(),
+        };
+        // the init programs run once, with the values of the first frame
+        e.env.budget = FRAME_BUDGET;
+        e.load_per_frame(0.0, 30.0);
+        e.pf.run(&init, &mut e.env);
+        e.q_init.copy_from_slice(e.pf.qs());
+        e.monitor_init = e.pf.vals[Pf::monitor.at()];
+        for i in 0..CUSTOM {
+            let c = &preset.waves[i];
+            let w = &mut e.waves[i];
+            let init = w.pf.compile(&c.init);
+            w.pf.ready();
+            e.load_wave(i);
+            let w = &mut e.waves[i];
+            w.pf.run(&init, &mut e.env);
+            w.t_init.copy_from_slice(w.pf.ts());
+        }
+        for i in 0..CUSTOM {
+            let c = &preset.shapes[i];
+            let s = &mut e.shapes[i];
+            let init = s.pf.compile(&c.init);
+            s.pf.ready();
+            e.load_shape(i, 0);
+            let s = &mut e.shapes[i];
+            s.pf.run(&init, &mut e.env);
+            s.t_init.copy_from_slice(s.pf.ts());
+        }
+        e
+    }
+
+    fn wave(c: &Custom, id: usize) -> Wave {
+        let v = |k: &str, d: f64| c.values.get(k).copied().unwrap_or(d);
+        let flag = |k: &str| v(k, 0.0).trunc() != 0.0;
+        let mut pf = Ctx::new(id, Wf::NAMES, true);
+        let mut pp = Ctx::new(id + 1, Wp::NAMES, true);
+        let per_frame = pf.compile(&c.per_frame);
+        let per_point = pp.compile(&c.per_point);
+        pf.ready();
+        pp.ready();
+        Wave {
+            enabled: c.enabled(),
+            samples: v("samples", 512.0).trunc(),
+            sep: v("sep", 0.0).trunc() as i64,
+            spectrum: flag("bspectrum"),
+            dots: flag("busedots"),
+            thick: flag("bdrawthick"),
+            additive: flag("badditive"),
+            scaling: v("scaling", 1.0) as f32,
+            smoothing: v("smoothing", 0.5) as f32,
+            rgba: [v("r", 1.0), v("g", 1.0), v("b", 1.0), v("a", 1.0)],
+            pf,
+            pp,
+            per_frame,
+            per_point,
+            t_init: [0.0; T],
+        }
+    }
+
+    fn shape(c: &Custom, id: usize) -> Shape {
+        let v = |k: &str, d: f64| c.values.get(k).copied().unwrap_or(d);
+        let int = |k: &str, d: f64| v(k, d).trunc();
+        let start = vec![
+            (Sf::x, v("x", 0.5)),
+            (Sf::y, v("y", 0.5)),
+            (Sf::rad, v("rad", 0.1)),
+            (Sf::ang, v("ang", 0.0)),
+            (Sf::tex_zoom, v("tex_zoom", 1.0)),
+            (Sf::tex_ang, v("tex_ang", 0.0)),
+            (Sf::sides, int("sides", 4.0)),
+            (Sf::additive, int("additive", 0.0)),
+            (Sf::textured, int("textured", 0.0)),
+            (Sf::num_inst, int("num_inst", 1.0)),
+            (Sf::thick, int("thickoutline", 0.0)),
+            (Sf::r, v("r", 1.0)),
+            (Sf::g, v("g", 0.0)),
+            (Sf::b, v("b", 0.0)),
+            (Sf::a, v("a", 1.0)),
+            (Sf::r2, v("r2", 0.0)),
+            (Sf::g2, v("g2", 1.0)),
+            (Sf::b2, v("b2", 0.0)),
+            (Sf::a2, v("a2", 0.0)),
+            (Sf::border_r, v("border_r", 1.0)),
+            (Sf::border_g, v("border_g", 1.0)),
+            (Sf::border_b, v("border_b", 1.0)),
+            (Sf::border_a, v("border_a", 0.1)),
+        ];
+        let mut pf = Ctx::new(id, Sf::NAMES, true);
+        let per_frame = pf.compile(&c.per_frame);
+        pf.ready();
+        Shape {
+            enabled: c.enabled(),
+            start,
+            pf,
+            per_frame,
+            t_init: [0.0; T],
+        }
+    }
+
+    /// The sound values every program sees, in the order time, fps, frame, progress, bass,
+    /// mid, treb, bass_att, mid_att, treb_att.
+    fn common(&self, time: f64, fps: f64) -> [f64; 10] {
+        let s = &self.sound;
+        [
+            time,
+            fps,
+            self.frame_no as f64,
+            self.progress,
+            s.imm_rel[0] as f64,
+            s.imm_rel[1] as f64,
+            s.imm_rel[2] as f64,
+            s.avg_rel[0] as f64,
+            s.avg_rel[1] as f64,
+            s.avg_rel[2] as f64,
+        ]
+    }
+
+    fn load_per_frame(&mut self, time: f64, fps: f64) {
+        let c = self.common(time, fps);
+        let v = &mut self.pf.vals;
+        for &(k, x) in &self.base {
+            v[k.at()] = x;
+        }
+        for (k, x) in [
+            Pf::time,
+            Pf::fps,
+            Pf::frame,
+            Pf::progress,
+            Pf::bass,
+            Pf::mid,
+            Pf::treb,
+            Pf::bass_att,
+            Pf::mid_att,
+            Pf::treb_att,
+        ]
+        .into_iter()
+        .zip(c)
+        {
+            v[k.at()] = x;
+        }
+        v[Pf::meshx.at()] = self.opts.mesh_x as f64;
+        v[Pf::meshy.at()] = self.opts.mesh_y as f64;
+        v[Pf::pixelsx.at()] = self.opts.width as f64;
+        v[Pf::pixelsy.at()] = self.opts.height as f64;
+        v[Pf::aspectx.at()] = 1.0 / self.aspect_x as f64;
+        v[Pf::aspecty.at()] = 1.0 / self.aspect_y as f64;
+        v[Pf::monitor.at()] = self.monitor_init;
+        let q = self.q_init;
+        self.pf.set_qs(&q);
+    }
+
+    fn time_now(&self) -> (f64, f64) {
+        let v = &self.pf.vals;
+        (v[Pf::time.at()], v[Pf::fps.at()])
+    }
+
+    fn load_wave(&mut self, i: usize) {
+        let (time, fps) = self.time_now();
+        let c = self.common(time, fps);
+        let q: [f64; Q] = self.pf.qs().try_into().unwrap_or([0.0; Q]);
+        let w = &mut self.waves[i];
+        for (k, x) in [
+            Wf::time,
+            Wf::fps,
+            Wf::frame,
+            Wf::progress,
+            Wf::bass,
+            Wf::mid,
+            Wf::treb,
+            Wf::bass_att,
+            Wf::mid_att,
+            Wf::treb_att,
+        ]
+        .into_iter()
+        .zip(c)
+        {
+            w.pf.vals[k.at()] = x;
+        }
+        w.pf.set_qs(&q);
+        let t = w.t_init;
+        w.pf.set_ts(&t);
+        for (k, x) in [Wf::r, Wf::g, Wf::b, Wf::a].into_iter().zip(w.rgba) {
+            w.pf.vals[k.at()] = x;
+        }
+        w.pf.vals[Wf::samples.at()] = w.samples;
+    }
+
+    fn load_shape(&mut self, i: usize, instance: usize) {
+        let (time, fps) = self.time_now();
+        let c = self.common(time, fps);
+        let q: [f64; Q] = self.pf.qs().try_into().unwrap_or([0.0; Q]);
+        let s = &mut self.shapes[i];
+        for (k, x) in [
+            Sf::time,
+            Sf::fps,
+            Sf::frame,
+            Sf::progress,
+            Sf::bass,
+            Sf::mid,
+            Sf::treb,
+            Sf::bass_att,
+            Sf::mid_att,
+            Sf::treb_att,
+        ]
+        .into_iter()
+        .zip(c)
+        {
+            s.pf.vals[k.at()] = x;
+        }
+        s.pf.set_qs(&q);
+        let t = s.t_init;
+        s.pf.set_ts(&t);
+        for &(k, x) in &s.start {
+            s.pf.vals[k.at()] = x;
+        }
+        s.pf.vals[Sf::instance.at()] = instance as f64;
+    }
+
+    /// The per-frame values after this frame's equations (for checks and the page).
+    pub fn value(&self, name: &str) -> Option<f64> {
+        self.pf.scope.get(name).map(|i| self.pf.vals[i])
+    }
+
+    /// Runs a frame: `time` in seconds from the start, `fps` the frame rate, `left` and
+    /// `right` the last samples of the sound (−1..1, up to 576).
+    pub fn render(&mut self, time: f64, fps: f64, left: &[f32], right: &[f32]) -> &Frame {
+        let fps = fps.max(1.0);
+        self.sound.update(left, right, self.frame_no, fps as f32);
+
+        // the main wave's samples: scaled and smoothed
+        let scale = self.fixed.wave_scale / 128.0;
+        let mix2 = self.fixed.wave_smoothing;
+        let mix1 = scale * (1.0 - mix2);
+        for ch in 0..2 {
+            let src = &self.sound.wave[ch];
+            let dst = &mut self.wave[ch];
+            dst[0] = src[0] * scale;
+            for i in 1..SAMPLES {
+                dst[i] = src[i] * mix1 + dst[i - 1] * mix2;
+            }
+        }
+
+        self.env.budget = FRAME_BUDGET;
+        self.load_per_frame(time, fps);
+        let per_frame = std::mem::replace(&mut self.per_frame, Program::empty());
+        self.pf.run(&per_frame, &mut self.env);
+        self.per_frame = per_frame;
+        self.monitor_init = self.pf.vals[Pf::monitor.at()];
+        let v = &mut self.pf.vals;
+        v[Pf::gamma.at()] = v[Pf::gamma.at()].clamp(0.0, 8.0);
+        v[Pf::echo_zoom.at()] = v[Pf::echo_zoom.at()].clamp(0.001, 1000.0);
+
+        self.out.verts.clear();
+        self.out.draws.clear();
+        self.warp_mesh(time);
+        self.motion_vectors();
+        self.custom_shapes();
+        self.custom_waves();
+        self.main_wave(time as f32);
+        self.borders();
+        self.composite(time as f32);
+        self.frame_no += 1;
+        &self.out
+    }
+
+    fn pf(&self, k: Pf) -> f64 {
+        self.pf.vals[k.at()]
+    }
+
+    fn warp_mesh(&mut self, time: f64) {
+        let t = time as f32 * self.fixed.warp_anim_speed;
+        let scale_inv = 1.0 / self.fixed.warp_scale;
+        let f = [
+            11.68 + 4.0 * (t * 1.413 + 10.0).cos(),
+            8.77 + 3.0 * (t * 1.113 + 7.0).cos(),
+            10.54 + 3.0 * (t * 1.233 + 3.0).cos(),
+            11.49 + 4.0 * (t * 0.933 + 5.0).cos(),
+        ];
+        // the per-vertex equations' read-only values, once a frame
+        let motion = [
+            Pv::zoom,
+            Pv::zoomexp,
+            Pv::rot,
+            Pv::warp,
+            Pv::cx,
+            Pv::cy,
+            Pv::dx,
+            Pv::dy,
+            Pv::sx,
+            Pv::sy,
+        ];
+        let from = [
+            Pf::zoom,
+            Pf::zoomexp,
+            Pf::rot,
+            Pf::warp,
+            Pf::cx,
+            Pf::cy,
+            Pf::dx,
+            Pf::dy,
+            Pf::sx,
+            Pf::sy,
+        ];
+        let frame_motion: Vec<f64> = from.iter().map(|&k| self.pf(k)).collect();
+        let has_pp = !self.per_pixel.is_empty();
+        if has_pp {
+            let pairs = [
+                (Pv::time, Pf::time),
+                (Pv::fps, Pf::fps),
+                (Pv::frame, Pf::frame),
+                (Pv::progress, Pf::progress),
+                (Pv::bass, Pf::bass),
+                (Pv::mid, Pf::mid),
+                (Pv::treb, Pf::treb),
+                (Pv::bass_att, Pf::bass_att),
+                (Pv::mid_att, Pf::mid_att),
+                (Pv::treb_att, Pf::treb_att),
+                (Pv::meshx, Pf::meshx),
+                (Pv::meshy, Pf::meshy),
+                (Pv::pixelsx, Pf::pixelsx),
+                (Pv::pixelsy, Pf::pixelsy),
+                (Pv::aspectx, Pf::aspectx),
+                (Pv::aspecty, Pf::aspecty),
+            ];
+            for (a, b) in pairs {
+                self.pv.vals[a.at()] = self.pf.vals[b.at()];
+            }
+            let q: [f64; Q] = self.pf.qs().try_into().unwrap_or([0.0; Q]);
+            self.pv.set_qs(&q);
+        }
+        let per_pixel = std::mem::replace(&mut self.per_pixel, Program::empty());
+        self.out.mesh.clear();
+        self.uv.clear();
+        let (ax, ay) = (self.aspect_x, self.aspect_y);
+        for p in &self.mesh_points {
+            let m: [f32; 10] = if has_pp {
+                let v = &mut self.pv.vals;
+                v[Pv::x.at()] = (p.x * 0.5 * ax + 0.5) as f64;
+                v[Pv::y.at()] = (p.y * -0.5 * ay + 0.5) as f64;
+                v[Pv::rad.at()] = p.rad as f64;
+                v[Pv::ang.at()] = p.ang as f64;
+                for (k, &x) in motion.iter().zip(&frame_motion) {
+                    v[k.at()] = x;
+                }
+                self.pv.run(&per_pixel, &mut self.env);
+                let v = &self.pv.vals;
+                std::array::from_fn(|i| v[motion[i].at()] as f32)
+            } else {
+                std::array::from_fn(|i| frame_motion[i] as f32)
+            };
+            let [zoom, zoomexp, rot, warp, cx, cy, dx, dy, sx, sy] = m;
+            let zoom2 = zoom.powf(zoomexp.powf(p.rad * 2.0 - 1.0));
+            let zinv = 1.0 / zoom2;
+            // u, v: where on the previous frame, from its top left
+            let mut u = p.x * ax * 0.5 * zinv + 0.5;
+            let mut v = -p.y * ay * 0.5 * zinv + 0.5;
+            u = (u - cx) / sx + cx;
+            v = (v - cy) / sy + cy;
+            let w = warp * 0.0035;
+            u += w * (t * 0.333 + scale_inv * (p.x * f[0] - p.y * f[3])).sin();
+            v += w * (t * 0.375 - scale_inv * (p.x * f[2] + p.y * f[1])).cos();
+            u += w * (t * 0.753 - scale_inv * (p.x * f[1] - p.y * f[2])).cos();
+            v += w * (t * 0.825 + scale_inv * (p.x * f[0] + p.y * f[3])).sin();
+            let (u2, v2) = (u - cx, v - cy);
+            let (s, c) = rot.sin_cos();
+            u = u2 * c - v2 * s + cx;
+            v = u2 * s + v2 * c + cy;
+            u -= dx;
+            v -= dy;
+            u = (u - 0.5) / ax + 0.5;
+            v = (v - 0.5) / ay + 0.5;
+            self.uv.push((u, v));
+            // the per-vertex equations' y is 0 at the top: the row of p.y = −1 is the bottom
+            self.out.mesh.extend_from_slice(&[p.x, p.y, u, 1.0 - v]);
+        }
+        self.per_pixel = per_pixel;
+    }
+
+    fn push(&mut self, mode: Mode, flags: u32, point_size: f32, verts: &[[f32; 8]]) {
+        if verts.is_empty() {
+            return;
+        }
+        let first = (self.out.verts.len() / 8) as u32;
+        for v in verts {
+            self.out.verts.extend_from_slice(v);
+        }
+        self.out.draws.push(Draw {
+            mode,
+            flags,
+            first,
+            count: verts.len() as u32,
+            point_size,
+        });
+    }
+
+    /// Lines or points, four times one texel apart when thick.
+    fn push_lines(&mut self, mode: Mode, flags: u32, size: f32, verts: &[[f32; 8]], fat: bool) {
+        let (xi, yi) = (2.0 / self.opts.width as f32, 2.0 / self.opts.height as f32);
+        let offsets: &[(f32, f32)] = if fat {
+            &[(0.0, 0.0), (xi, 0.0), (xi, yi), (0.0, yi)]
+        } else {
+            &[(0.0, 0.0)]
+        };
+        for &(ox, oy) in offsets {
+            let moved: Vec<[f32; 8]> = verts
+                .iter()
+                .map(|v| {
+                    let mut v = *v;
+                    v[0] += ox;
+                    v[1] += oy;
+                    v
+                })
+                .collect();
+            self.push(mode, flags, size, &moved);
+        }
+    }
+
+    /// The point of the previous frame a point of this one comes from (the mesh, bilinear):
+    /// both from the top left, 0..1.
+    fn source_of(&self, fx: f32, fy: f32) -> Option<(f32, f32)> {
+        let (gx, gy) = (self.opts.mesh_x, self.opts.mesh_y);
+        // the mesh's rows go bottom to top
+        let my = 1.0 - fy;
+        let (x0, y0) = ((fx * gx as f32) as usize, (my * gy as f32) as usize);
+        let (dx, dy) = (fx * gx as f32 - x0 as f32, my * gy as f32 - y0 as f32);
+        if fx < 0.0 || my < 0.0 || x0 + 1 > gx || y0 + 1 > gy {
+            return None;
+        }
+        let at = |x: usize, y: usize| self.uv[y * (gx + 1) + x];
+        let mut u = 0.0;
+        let mut v = 0.0;
+        for (x, y, w) in [
+            (x0, y0, (1.0 - dx) * (1.0 - dy)),
+            (x0 + 1, y0, dx * (1.0 - dy)),
+            (x0, y0 + 1, (1.0 - dx) * dy),
+            (x0 + 1, y0 + 1, dx * dy),
+        ] {
+            let (a, b) = at(x, y);
+            u += a * w;
+            v += b * w;
+        }
+        Some((u, v))
+    }
+
+    fn motion_vectors(&mut self) {
+        let a = self.pf(Pf::mv_a) as f32;
+        if a < 0.001 {
+            return;
+        }
+        let mvx = self.pf(Pf::mv_x) as f32;
+        let mvy = self.pf(Pf::mv_y) as f32;
+        let (mut nx, mut ny) = (mvx.trunc() as i64, mvy.trunc() as i64);
+        let (mut dx, mut dy) = (mvx - nx as f32, mvy - ny as f32);
+        if nx > 64 {
+            nx = 64;
+            dx = 0.0;
+        }
+        if ny > 48 {
+            ny = 48;
+            dy = 0.0;
+        }
+        if nx <= 0 || ny <= 0 {
+            return;
+        }
+        let (dx, dy) = (dx.clamp(0.0, 1.0), dy.clamp(0.0, 1.0));
+        let dx2 = self.pf(Pf::mv_dx) as f32;
+        let dy2 = self.pf(Pf::mv_dy) as f32;
+        let len_mult = self.pf(Pf::mv_l) as f32;
+        let min_len = 1.0 / self.opts.width as f32;
+        let color = [
+            byte01(self.pf(Pf::mv_r) as f32),
+            byte01(self.pf(Pf::mv_g) as f32),
+            byte01(self.pf(Pf::mv_b) as f32),
+            byte01(a),
+        ];
+        let mut verts = Vec::new();
+        for y in 0..ny {
+            let fy = (y as f32 + 0.25) / (ny as f32 + dy + 0.25 - 1.0) - dy2;
+            if !(fy > 0.0001 && fy < 0.9999) {
+                continue;
+            }
+            for x in 0..nx {
+                let fx = (x as f32 + 0.25) / (nx as f32 + dx + 0.25 - 1.0) + dx2;
+                if !(fx > 0.0001 && fx < 0.9999) {
+                    continue;
+                }
+                let Some((fx2, fy2)) = self.source_of(fx, fy) else {
+                    continue;
+                };
+                let (mut ddx, mut ddy) = ((fx2 - fx) * len_mult, (fy2 - fy) * len_mult);
+                let len = (ddx * ddx + ddy * ddy).sqrt();
+                if len <= min_len {
+                    if len > 1e-8 {
+                        ddx *= min_len / len;
+                        ddy *= min_len / len;
+                    } else {
+                        (ddx, ddy) = (min_len, min_len);
+                    }
+                }
+                for (px, py) in [(fx, fy), (fx + ddx, fy + ddy)] {
+                    let [r, g, b, a] = color;
+                    verts.push([px * 2.0 - 1.0, 1.0 - py * 2.0, r, g, b, a, 0.0, 0.0]);
+                }
+            }
+        }
+        self.push(Mode::Lines, BEFORE_WARP, 1.0, &verts);
+    }
+
+    fn custom_shapes(&mut self) {
+        let ay = self.aspect_y;
+        for i in 0..self.shapes.len() {
+            if !self.shapes[i].enabled {
+                continue;
+            }
+            let instances = self.shapes[i]
+                .start
+                .iter()
+                .find(|(k, _)| matches!(k, Sf::num_inst))
+                .map_or(1.0, |&(_, x)| x)
+                .clamp(0.0, 1024.0) as usize;
+            for instance in 0..instances {
+                self.load_shape(i, instance);
+                let s = &mut self.shapes[i];
+                let per_frame = std::mem::replace(&mut s.per_frame, Program::empty());
+                s.pf.run(&per_frame, &mut self.env);
+                s.per_frame = per_frame;
+                let g = |k: Sf| s.pf.vals[k.at()];
+                let sides = (g(Sf::sides) as i64).clamp(3, 100) as usize;
+                let additive = g(Sf::additive) as i64 != 0;
+                let textured = g(Sf::textured) as i64 != 0;
+                let thick = g(Sf::thick) as i64 != 0;
+                let (x, y) = (g(Sf::x) as f32 * 2.0 - 1.0, g(Sf::y) as f32 * -2.0 + 1.0);
+                let (rad, ang) = (g(Sf::rad) as f32, g(Sf::ang) as f32);
+                let (tex_ang, tex_zoom) = (g(Sf::tex_ang) as f32, g(Sf::tex_zoom) as f32);
+                let inner = [
+                    byte(g(Sf::r)),
+                    byte(g(Sf::g)),
+                    byte(g(Sf::b)),
+                    byte(g(Sf::a)),
+                ];
+                let outer = [
+                    byte(g(Sf::r2)),
+                    byte(g(Sf::g2)),
+                    byte(g(Sf::b2)),
+                    byte(g(Sf::a2)),
+                ];
+                let border = [
+                    byte(g(Sf::border_r)),
+                    byte(g(Sf::border_g)),
+                    byte(g(Sf::border_b)),
+                    byte(g(Sf::border_a)),
+                ];
+                let border_a = g(Sf::border_a);
+                // MilkDrop's y is down here; the picture is shown the other way up, so the
+                // shapes' y goes up on the screen
+                let mut fan = vec![[x, -y, inner[0], inner[1], inner[2], inner[3], 0.5, 0.5]];
+                for j in 0..=sides {
+                    let t = (j % sides) as f32 / sides as f32;
+                    let a = t * PI * 2.0 + ang + PI * 0.25;
+                    let ta = t * PI * 2.0 + tex_ang + PI * 0.25;
+                    let px = x + rad * a.cos() * ay;
+                    let py = y + rad * a.sin();
+                    let tu = 0.5 + 0.5 * ta.cos() / tex_zoom * ay;
+                    let tv = 0.5 + 0.5 * ta.sin() / tex_zoom;
+                    fan.push([px, -py, outer[0], outer[1], outer[2], outer[3], tu, tv]);
+                }
+                let flags =
+                    if additive { ADDITIVE } else { 0 } | if textured { TEXTURED } else { 0 };
+                self.push(Mode::TriangleFan, flags, 1.0, &fan);
+                if border_a > 0.0 {
+                    let line: Vec<[f32; 8]> = fan[1..]
+                        .iter()
+                        .map(|v| {
+                            [
+                                v[0], v[1], border[0], border[1], border[2], border[3], 0.0, 0.0,
+                            ]
+                        })
+                        .collect();
+                    self.push_lines(Mode::LineStrip, 0, 1.0, &line, thick);
+                }
+            }
+        }
+    }
+
+    fn custom_waves(&mut self) {
+        let wave_scale = self.fixed.wave_scale;
+        let (iax, iay) = (1.0 / self.aspect_x, 1.0 / self.aspect_y);
+        let big = self.opts.width >= 1024;
+        for i in 0..self.waves.len() {
+            if !self.waves[i].enabled {
+                continue;
+            }
+            self.load_wave(i);
+            let (time, fps) = self.time_now();
+            let c = self.common(time, fps);
+            let w = &mut self.waves[i];
+            let per_frame = std::mem::replace(&mut w.per_frame, Program::empty());
+            w.pf.run(&per_frame, &mut self.env);
+            w.per_frame = per_frame;
+            for (k, x) in [
+                Wp::time,
+                Wp::fps,
+                Wp::frame,
+                Wp::progress,
+                Wp::bass,
+                Wp::mid,
+                Wp::treb,
+                Wp::bass_att,
+                Wp::mid_att,
+                Wp::treb_att,
+            ]
+            .into_iter()
+            .zip(c)
+            {
+                w.pp.vals[k.at()] = x;
+            }
+            let q: [f64; Q] = w.pf.qs().try_into().unwrap_or([0.0; Q]);
+            let t: [f64; T] = w.pf.ts().try_into().unwrap_or([0.0; T]);
+            w.pp.set_qs(&q);
+            w.pp.set_ts(&t);
+            let n = (w.pf.vals[Wf::samples.at()] as i64).min(512);
+            if !(n >= 2 || (w.dots && n >= 1)) {
+                continue;
+            }
+            let n = n as usize;
+            let max = if w.spectrum { 512 } else { WAVE_SAMPLES } as i64;
+            let mult = if w.spectrum { 0.15 } else { 0.004 } * w.scaling * wave_scale;
+            let data = if w.spectrum {
+                [&self.sound.spectrum[0][..], &self.sound.spectrum[1][..]]
+            } else {
+                [&self.sound.wave[0][..], &self.sound.wave[1][..]]
+            };
+            let (j0, j1) = if w.spectrum {
+                (0, 0)
+            } else {
+                let mid = (max - n as i64) / 2;
+                (mid - w.sep / 2, mid + w.sep / 2)
+            };
+            let step = if w.spectrum {
+                (max - w.sep) as f32 / n as f32
+            } else {
+                1.0
+            };
+            let at = |ch: usize, j: i64| -> f32 {
+                usize::try_from(j)
+                    .ok()
+                    .and_then(|j| data[ch].get(j))
+                    .copied()
+                    .unwrap_or(0.0)
+            };
+            let mix1 = (w.smoothing * 0.98).powf(0.5);
+            let mix2 = 1.0 - mix1;
+            let mut tmp = [vec![0.0f32; n], vec![0.0f32; n]];
+            for (ch, base) in [(0, j0), (1, j1)] {
+                tmp[ch][0] = at(ch, base);
+                for j in 1..n {
+                    tmp[ch][j] =
+                        at(ch, (j as f32 * step) as i64 + base) * mix2 + tmp[ch][j - 1] * mix1;
+                }
+                for j in (0..n.saturating_sub(1)).rev() {
+                    tmp[ch][j] = tmp[ch][j] * mix2 + tmp[ch][j + 1] * mix1;
+                }
+                for x in &mut tmp[ch] {
+                    *x *= mult;
+                }
+            }
+            let rgba: [f64; 4] =
+                std::array::from_fn(|k| w.pf.vals[[Wf::r, Wf::g, Wf::b, Wf::a][k].at()]);
+            let j_mult = 1.0 / (n as f32 - 1.0);
+            let mut points = Vec::with_capacity(n);
+            let mut colors = Vec::with_capacity(n);
+            let per_point = std::mem::replace(&mut w.per_point, Program::empty());
+            for j in 0..n {
+                let (v1, v2) = (tmp[0][j], tmp[1][j]);
+                let p = &mut w.pp.vals;
+                p[Wp::sample.at()] = (j as f32 * j_mult) as f64;
+                p[Wp::value1.at()] = v1 as f64;
+                p[Wp::value2.at()] = v2 as f64;
+                p[Wp::x.at()] = (0.5 + v1) as f64;
+                p[Wp::y.at()] = (0.5 + v2) as f64;
+                for (k, x) in [Wp::r, Wp::g, Wp::b, Wp::a].into_iter().zip(rgba) {
+                    p[k.at()] = x;
+                }
+                w.pp.run(&per_point, &mut self.env);
+                let p = &w.pp.vals;
+                // y up on the screen (see the shapes)
+                points.push([
+                    (p[Wp::x.at()] as f32 * 2.0 - 1.0) * iax,
+                    -((p[Wp::y.at()] as f32 * -2.0 + 1.0) * iay),
+                ]);
+                colors.push([
+                    byte(p[Wp::r.at()]),
+                    byte(p[Wp::g.at()]),
+                    byte(p[Wp::b.at()]),
+                    byte(p[Wp::a.at()]),
+                ]);
+            }
+            w.per_point = per_point;
+            let (dots, thick, additive) = (w.dots, w.thick, w.additive);
+            let flags = if additive { ADDITIVE } else { 0 };
+            let verts: Vec<[f32; 8]> = if dots {
+                points
+                    .iter()
+                    .zip(&colors)
+                    .map(|(p, c)| [p[0], p[1], c[0], c[1], c[2], c[3], 0.0, 0.0])
+                    .collect()
+            } else {
+                // smoothing doubles the points; each new one takes the color before it
+                let sm = smooth(&points);
+                sm.iter()
+                    .enumerate()
+                    .map(|(k, p)| {
+                        let c = colors[(k / 2).min(n - 1)];
+                        [p[0], p[1], c[0], c[1], c[2], c[3], 0.0, 0.0]
+                    })
+                    .collect()
+            };
+            if dots {
+                let size = if big { 2.0 } else { 1.0 } + if thick { 1.0 } else { 0.0 };
+                self.push(Mode::Points, flags, size, &verts);
+            } else {
+                self.push_lines(Mode::LineStrip, flags, 1.0, &verts, thick);
+            }
+        }
+    }
+
+    // MilkDrop's own rounded constants (6.28, 3.1416, 1.57): the waves move as they did there
+    #[allow(clippy::approx_constant)]
+    fn main_wave(&mut self, time: f32) {
+        let mut cr = (self.pf(Pf::wave_r) as f32).clamp(0.0, 1.0);
+        let mut cg = (self.pf(Pf::wave_g) as f32).clamp(0.0, 1.0);
+        let mut cb = (self.pf(Pf::wave_b) as f32).clamp(0.0, 1.0);
+        if self.pf(Pf::wave_brighten) != 0.0 {
+            let max = cr.max(cg).max(cb);
+            if max > 0.01 {
+                cr /= max;
+                cg /= max;
+                cb /= max;
+            }
+        }
+        let pos_x = self.pf(Pf::wave_x) as f32 * 2.0 - 1.0;
+        let pos_y = self.pf(Pf::wave_y) as f32 * 2.0 - 1.0;
+        let param = self.pf(Pf::wave_mystery) as f32;
+        let mode = (self.pf(Pf::wave_mode) as i64) % WAVE_MODES;
+        let (fl, fr) = (&self.wave[0], &self.wave[1]);
+        let l = |i: usize| fl.get(i).copied().unwrap_or(0.0);
+        let r = |i: usize| fr.get(i).copied().unwrap_or(0.0);
+        let (ax, ay) = (self.aspect_x, self.aspect_y);
+        let tex = self.opts.width;
+        let mut param2 = param;
+        if matches!(mode, 0 | 1 | 4) && !(-1.0..=1.0).contains(&param2) {
+            param2 = param2 * 0.5 + 0.5;
+            param2 -= param2.floor();
+            param2 = param2.abs() * 2.0 - 1.0;
+        }
+        let s = &self.sound;
+        let volume = (s.imm_rel[0] + s.imm_rel[1] + s.imm_rel[2]) * 0.333;
+        let f = &self.fixed;
+        let by_volume = |a: f32| {
+            if f.mod_wave_alpha {
+                a * (volume - f.mod_wave_alpha_start)
+                    / (f.mod_wave_alpha_end - f.mod_wave_alpha_start)
+            } else {
+                a
+            }
+        };
+        let by_size = |a: f32, k: [f32; 4]| match tex {
+            256 => a * k[0],
+            512 => a * k[1],
+            1024 => a * k[2],
+            2048 => a * k[3],
+            _ => a,
+        };
+        let mut alpha = self.pf(Pf::wave_a) as f32;
+        let mut pts: Vec<[f32; 2]> = Vec::new();
+        let mut brk: Option<usize> = None;
+        match mode {
+            0 => {
+                let n = WAVE_SAMPLES / 2;
+                let off = (WAVE_SAMPLES - n) / 2;
+                alpha = by_volume(alpha);
+                let inv = 1.0 / (n as f32 - 1.0);
+                for i in 0..n {
+                    let mut rad = 0.5 + 0.4 * r(i + off) + param2;
+                    let ang = i as f32 * inv * 6.28 + time * 0.2;
+                    if i < n / 10 {
+                        let mix = i as f32 / (n as f32 * 0.1);
+                        let mix = 0.5 - 0.5 * (mix * 3.1416).cos();
+                        let rad2 = 0.5 + 0.4 * r(i + n + off) + param2;
+                        rad = rad2 * (1.0 - mix) + rad * mix;
+                    }
+                    pts.push([rad * ang.cos() * ay + pos_x, rad * ang.sin() * ax + pos_y]);
+                }
+                pts.push(pts[0]);
+            }
+            1 => {
+                alpha = by_volume(alpha * 1.25);
+                for i in 0..WAVE_SAMPLES / 2 {
+                    let rad = 0.53 + 0.43 * r(i) + param2;
+                    let ang = l(i + 32) * 1.57 + time * 2.3;
+                    pts.push([rad * ang.cos() * ay + pos_x, rad * ang.sin() * ax + pos_y]);
+                }
+            }
+            2 | 3 => {
+                if mode == 2 {
+                    alpha = by_size(alpha, [0.07, 0.09, 0.11, 0.13]);
+                } else {
+                    alpha = match tex {
+                        256 => 0.075,
+                        512 => 0.15,
+                        1024 => 0.22,
+                        2048 => 0.33,
+                        _ => alpha,
+                    };
+                    alpha *= 1.3 * s.imm[2] * s.imm[2];
+                }
+                alpha = by_volume(alpha);
+                for i in 0..WAVE_SAMPLES {
+                    pts.push([r(i) * ay + pos_x, l(i + 32) * ax + pos_y]);
+                }
+            }
+            4 => {
+                let n = WAVE_SAMPLES.min(tex as usize / 3);
+                let off = (WAVE_SAMPLES - n) / 2;
+                alpha = by_volume(alpha);
+                let w1 = 0.45 + 0.5 * (param2 * 0.5 + 0.5);
+                let w2 = 1.0 - w1;
+                let inv = 1.0 / n as f32;
+                for i in 0..n {
+                    let mut p = [
+                        -1.0 + 2.0 * (i as f32 * inv) + pos_x + r(i + 25 + off) * 0.44,
+                        l(i + off) * 0.47 + pos_y,
+                    ];
+                    if i > 1 {
+                        for k in 0..2 {
+                            p[k] = p[k] * w2 + w1 * (pts[i - 1][k] * 2.0 - pts[i - 2][k]);
+                        }
+                    }
+                    pts.push(p);
+                }
+            }
+            5 => {
+                alpha = by_volume(by_size(alpha, [0.07, 0.09, 0.11, 0.13]));
+                let (sr, cr_) = (time * 0.3).sin_cos();
+                for i in 0..WAVE_SAMPLES {
+                    let x0 = r(i) * l(i + 32) + l(i) * r(i + 32);
+                    let y0 = r(i) * r(i) - l(i + 32) * l(i + 32);
+                    pts.push([
+                        (x0 * cr_ - y0 * sr) * ay + pos_x,
+                        (x0 * sr + y0 * cr_) * ax + pos_y,
+                    ]);
+                }
+            }
+            6 | 7 => {
+                let n = (WAVE_SAMPLES / 2).min(tex as usize / 3);
+                let off = (WAVE_SAMPLES - n) / 2;
+                alpha = by_volume(alpha);
+                let ang = 1.57 * param2;
+                let (dx, dy) = (ang.cos(), ang.sin());
+                let a2 = ang + 1.57;
+                let mut ex = [pos_x * a2.cos() - dx * 3.0, pos_x * a2.cos() + dx * 3.0];
+                let mut ey = [pos_x * a2.sin() - dy * 3.0, pos_x * a2.sin() + dy * 3.0];
+                for i in 0..2 {
+                    for j in 0..4 {
+                        let o = 1 - i;
+                        let t = match j {
+                            0 if ex[i] > 1.1 => Some((1.1 - ex[o]) / (ex[i] - ex[o])),
+                            1 if ex[i] < -1.1 => Some((-1.1 - ex[o]) / (ex[i] - ex[o])),
+                            2 if ey[i] > 1.1 => Some((1.1 - ey[o]) / (ey[i] - ey[o])),
+                            3 if ey[i] < -1.1 => Some((-1.1 - ey[o]) / (ey[i] - ey[o])),
+                            _ => None,
+                        };
+                        if let Some(t) = t {
+                            let (ddx, ddy) = (ex[i] - ex[o], ey[i] - ey[o]);
+                            ex[i] = ex[o] + ddx * t;
+                            ey[i] = ey[o] + ddy * t;
+                        }
+                    }
+                }
+                let dx = (ex[1] - ex[0]) / n as f32;
+                let dy = (ey[1] - ey[0]) / n as f32;
+                let a3 = dy.atan2(dx) + 1.57;
+                let (px, py) = (a3.cos(), a3.sin());
+                if mode == 6 {
+                    for i in 0..n {
+                        let d = 0.25 * l(i + off);
+                        pts.push([
+                            ex[0] + dx * i as f32 + px * d,
+                            ey[0] + dy * i as f32 + py * d,
+                        ]);
+                    }
+                } else {
+                    let sep = (pos_y * 0.5 + 0.5).powi(2);
+                    for i in 0..n {
+                        let d = 0.25 * l(i + off) + sep;
+                        pts.push([
+                            ex[0] + dx * i as f32 + px * d,
+                            ey[0] + dy * i as f32 + py * d,
+                        ]);
+                    }
+                    for i in 0..n {
+                        let d = 0.25 * r(i + off) - sep;
+                        pts.push([
+                            ex[0] + dx * i as f32 + px * d,
+                            ey[0] + dy * i as f32 + py * d,
+                        ]);
+                    }
+                    brk = Some(n);
+                }
+            }
+            // a negative mode: MilkDrop draws its zeroed points, all in the middle
+            _ => pts = vec![[0.0, 0.0]; WAVE_SAMPLES],
+        }
+        let alpha = alpha.clamp(0.0, 1.0);
+        if alpha < 0.004 || pts.is_empty() {
+            return;
+        }
+        let color = [byte01(cr), byte01(cg), byte01(cb), byte01(alpha)];
+        let parts: Vec<Vec<[f32; 2]>> = match brk {
+            Some(b) => vec![smooth(&pts[..b]), smooth(&pts[b..])],
+            None => vec![smooth(&pts)],
+        };
+        let dots = self.pf(Pf::wave_usedots) != 0.0;
+        let fat = (self.pf(Pf::wave_thick) != 0.0 || dots) && tex >= 512;
+        let flags = if self.pf(Pf::wave_additive) != 0.0 {
+            ADDITIVE
+        } else {
+            0
+        };
+        for part in parts {
+            // y as computed is up on the screen (MilkDrop: "top == 1")
+            let verts: Vec<[f32; 8]> = part
+                .iter()
+                .map(|p| [p[0], p[1], color[0], color[1], color[2], color[3], 0.0, 0.0])
+                .collect();
+            let mode = if dots { Mode::Points } else { Mode::LineStrip };
+            self.push_lines(mode, flags, 1.0, &verts, fat);
+        }
+    }
+
+    fn borders(&mut self) {
+        if self.pf(Pf::darken_center) != 0.0 {
+            let h = 0.05;
+            let ay = self.aspect_y;
+            let c = [0.0, 0.0, 0.0, byte01(3.0 / 32.0), 0.0, 0.0];
+            let e = [0.0, 0.0, 0.0, 0.0, 0.0, 0.0];
+            let vert = |x: f32, y: f32, c: [f32; 6]| [x, y, c[0], c[1], c[2], c[3], 0.0, 0.0];
+            let fan = [
+                vert(0.0, 0.0, c),
+                vert(-h * ay, 0.0, e),
+                vert(0.0, -h, e),
+                vert(h * ay, 0.0, e),
+                vert(0.0, h, e),
+                vert(-h * ay, 0.0, e),
+            ];
+            self.push(Mode::TriangleFan, 0, 1.0, &fan);
+        }
+        let ob = self.pf(Pf::ob_size) as f32;
+        let ib = self.pf(Pf::ib_size) as f32;
+        for it in 0..2 {
+            let k = if it == 0 {
+                [Pf::ob_r, Pf::ob_g, Pf::ob_b, Pf::ob_a]
+            } else {
+                [Pf::ib_r, Pf::ib_g, Pf::ib_b, Pf::ib_a]
+            };
+            let [r, g, b, a] = k.map(|k| self.pf(k) as f32);
+            if a <= 0.001 {
+                continue;
+            }
+            let c = [byte01(r), byte01(g), byte01(b), byte01(a)];
+            let (inner, outer) = if it == 0 {
+                (1.0 - ob, 1.0)
+            } else {
+                (1.0 - ob - ib, 1.0 - ob)
+            };
+            let mut quad = [
+                [inner, inner],
+                [outer, outer],
+                [outer, -outer],
+                [inner, -inner],
+            ];
+            let mut tris = Vec::new();
+            for _ in 0..4 {
+                for idx in [0, 1, 2, 0, 2, 3] {
+                    let [x, y] = quad[idx];
+                    tris.push([x, y, c[0], c[1], c[2], c[3], 0.0, 0.0]);
+                }
+                for p in &mut quad {
+                    // 90° counterclockwise
+                    *p = [-p[1], p[0]];
+                }
+            }
+            self.push(Mode::Triangles, 0, 1.0, &tris);
+        }
+    }
+
+    fn composite(&mut self, time: f32) {
+        let mut shade = [[1.0f32; 3]; 4];
+        let amount = self.fixed.hue_shader;
+        if amount > 0.001 {
+            let rs = self.rand_start;
+            for (i, s) in shade.iter_mut().enumerate() {
+                let i_ = i as f32;
+                *s = [
+                    0.6 + 0.3 * (time * 30.0 * 0.0143 + 3.0 + i_ * 21.0 + rs[3]).sin(),
+                    0.6 + 0.3 * (time * 30.0 * 0.0107 + 1.0 + i_ * 13.0 + rs[1]).sin(),
+                    0.6 + 0.3 * (time * 30.0 * 0.0129 + 6.0 + i_ * 9.0 + rs[2]).sin(),
+                ];
+                let max = s[0].max(s[1]).max(s[2]);
+                for c in s.iter_mut() {
+                    *c = 0.5 + 0.5 * (*c / max);
+                    *c = *c * amount + (1.0 - amount);
+                }
+            }
+        }
+        let decay = self.pf(Pf::decay) as f32;
+        self.out.comp = Comp {
+            decay: byte01(decay),
+            wrap: self.pf(Pf::wrap) > 0.5,
+            gamma: self.pf(Pf::gamma) as f32,
+            echo_zoom: self.pf(Pf::echo_zoom) as f32,
+            echo_alpha: self.pf(Pf::echo_alpha) as f32,
+            echo_orient: (self.pf(Pf::echo_orient) as i64).rem_euclid(4) as u32,
+            brighten: self.pf(Pf::brighten) != 0.0,
+            darken: self.pf(Pf::darken) != 0.0,
+            solarize: self.pf(Pf::solarize) != 0.0,
+            invert: self.pf(Pf::invert) != 0.0,
+            shade,
+        };
+    }
+
+    /// The last frame [`Engine::render`] made.
+    pub fn frame(&self) -> &Frame {
+        &self.out
+    }
+
+    /// The options it was made with.
+    pub fn options(&self) -> Options {
+        self.opts
+    }
+
+    /// The sound of the last frame.
+    pub fn sound(&self) -> &Sound {
+        &self.sound
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn engine(text: &str) -> Engine {
+        Engine::new(&Preset::parse(text.as_bytes()), Options::default(), 1)
+    }
+
+    fn silence() -> Vec<f32> {
+        vec![0.0; SAMPLES]
+    }
+
+    #[test]
+    fn a_still_preset_maps_the_frame_onto_itself() {
+        let mut e = engine("[preset00]\nzoom=1\nwarp=0\nrot=0\n");
+        let s = silence();
+        let f = e.render(0.0, 60.0, &s, &s);
+        let mesh = &f.mesh;
+        assert_eq!(mesh.len(), 49 * 49 * 4);
+        for v in mesh.chunks(4) {
+            // s = (x + 1) / 2, t = (y + 1) / 2: the same place
+            assert!((v[2] - (v[0] + 1.0) / 2.0).abs() < 1e-6, "{v:?}");
+            assert!((v[3] - (v[1] + 1.0) / 2.0).abs() < 1e-6, "{v:?}");
+        }
+    }
+
+    #[test]
+    fn zoom_takes_from_nearer_the_center() {
+        let mut e = engine("[preset00]\nzoom=2\nwarp=0\n");
+        let s = silence();
+        let f = e.render(0.0, 60.0, &s, &s);
+        // the corner vertex (−1, −1 on the screen) takes from (0.25, 0.25)
+        let v = &f.mesh[0..4];
+        assert_eq!((v[0], v[1]), (-1.0, -1.0));
+        assert!(
+            (v[2] - 0.25).abs() < 1e-6 && (v[3] - 0.25).abs() < 1e-6,
+            "{v:?}"
+        );
+    }
+
+    #[test]
+    fn equations_and_q_reach_every_context() {
+        let text = "[preset00]\n\
+            per_frame_init_1=q2 = 5;\n\
+            per_frame_1=q1 = time * 2; zoom = 1 + q1; decay = 0.5;\n\
+            per_frame_2=counter = counter + 1;\n\
+            per_pixel_1=dx = q1 * 0.01;\n\
+            shapecode_0_enabled=1\n\
+            shape_0_per_frame1=x = q1; rad = q2 / 10;\n";
+        let mut e = engine(text);
+        let s = silence();
+        e.render(0.5, 60.0, &s, &s);
+        e.render(0.5, 60.0, &s, &s);
+        assert_eq!(e.value("q1"), Some(1.0));
+        assert_eq!(e.value("q2"), Some(5.0));
+        assert_eq!(e.value("zoom"), Some(2.0));
+        // user variables keep their values between frames
+        assert_eq!(e.value("counter"), Some(2.0));
+        let f = &e.out;
+        assert!((f.comp.decay - 127.0 / 255.0).abs() < 1e-6);
+        // the shape at x = 1: its center at the right edge, radius 0.5
+        let d = f
+            .draws
+            .iter()
+            .find(|d| d.mode == Mode::TriangleFan)
+            .unwrap();
+        let c = &f.verts[d.first as usize * 8..][..8];
+        assert_eq!(c[0], 1.0);
+        let edge = &f.verts[(d.first as usize + 1) * 8..][..8];
+        let r = ((edge[0] - c[0]).powi(2) + (edge[1] - c[1]).powi(2)).sqrt();
+        assert!((r - 0.5).abs() < 1e-5, "{r}");
+    }
+
+    #[test]
+    fn the_main_wave_draws_and_honors_its_alpha() {
+        let mut e =
+            engine("[preset00]\nnWaveMode=6\nfWaveAlpha=1\nwave_r=1\nwave_x=0.5\nwave_y=0.5\n");
+        let tone: Vec<f32> = (0..SAMPLES).map(|i| (i as f32 * 0.1).sin() * 0.5).collect();
+        let f = e.render(0.0, 60.0, &tone, &tone);
+        let lines: Vec<_> = f
+            .draws
+            .iter()
+            .filter(|d| d.mode == Mode::LineStrip)
+            .collect();
+        assert_eq!(lines.len(), 1);
+        // min(240, 512 / 3) = 170 points, smoothed into 339
+        assert_eq!(lines[0].count, 339);
+        let mut quiet = engine("[preset00]\nnWaveMode=6\nfWaveAlpha=0\n");
+        let f = quiet.render(0.0, 60.0, &tone, &tone);
+        assert!(f.draws.iter().all(|d| d.mode != Mode::LineStrip));
+    }
+
+    #[test]
+    fn broken_presets_still_play() {
+        let mut e = engine("[preset00]\nper_frame_1=zoom = ;\nper_pixel_1=rot = (((\n");
+        let s = silence();
+        let f = e.render(0.0, 60.0, &s, &s);
+        assert_eq!(f.mesh.len(), 49 * 49 * 4);
+        let mut empty = Engine::new(&Preset::parse(b"not a preset"), Options::default(), 1);
+        empty.render(0.0, 60.0, &s, &s);
+    }
+
+    #[test]
+    fn heavy_loops_share_one_budget_a_frame() {
+        // a loop of a billion steps in every vertex: the frame still ends at once
+        let mut e = engine("[preset00]\nper_pixel_1=loop(1e9, n += 1);\nper_frame_1=while(1);\n");
+        let s = silence();
+        let start = std::time::Instant::now();
+        e.render(0.0, 60.0, &s, &s);
+        assert!(start.elapsed().as_secs_f64() < 2.0, "{:?}", start.elapsed());
+    }
+
+    #[test]
+    fn colors_wrap_like_bytes() {
+        assert_eq!(byte(1.2), 50.0 / 255.0);
+        assert_eq!(byte(1.0), 1.0);
+        assert_eq!(byte(-0.1), 231.0 / 255.0);
+    }
+}

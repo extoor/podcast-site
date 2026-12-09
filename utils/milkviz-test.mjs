@@ -1,0 +1,148 @@
+#!/usr/bin/env node
+// A test page of the MilkDrop visualizer (milkviz) for development: a preset played on a
+// sound file. The sound is not played but read: frame n takes the 576 samples before
+// n / 60 s, so the pictures are the same each run (and comparable with a reference
+// renderer fed the same way). Builds the engine (cargo, wasm32), serves web/milkviz as is.
+// Not for production.
+//
+//   node utils/milkviz-test.mjs <presets folder> <sound file> [--port 8097]
+//     then open http://127.0.0.1:8097/#<preset path in the folder>
+//       (#…&frames=300: stop after 300 frames; without it, plays on, a frame per refresh)
+//   node utils/milkviz-test.mjs <presets folder> <sound file> --shots <out-dir>
+//       [--list <file of preset paths>] [--frames 300]
+//     a picture of the last frame of each preset (headless Chromium, $CHROMIUM).
+
+import http from "node:http";
+import fs from "node:fs";
+import path from "node:path";
+import { spawn, spawnSync } from "node:child_process";
+import { fileURLToPath } from "node:url";
+
+const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
+const args = process.argv.slice(2);
+const opt = (name, def) => {
+  const at = args.indexOf(name);
+  return at >= 0 ? args.splice(at, 2)[1] : def;
+};
+const port = Number(opt("--port", 8097));
+const shots = opt("--shots", null);
+const list = opt("--list", null);
+const frames = Number(opt("--frames", 300));
+const [presets, sound] = args.map((a) => path.resolve(a));
+if (!presets || !sound || !fs.existsSync(presets) || !fs.existsSync(sound)) {
+  console.error("использование: milkviz-test.mjs <папка пресетов> <звуковой файл> [--port N] [--shots папка]");
+  process.exit(2);
+}
+
+console.log("Сборка движка (milkviz, wasm32)...");
+const built = spawnSync("cargo", ["build", "--release", "-p", "milkviz", "--target", "wasm32-unknown-unknown"],
+  { cwd: root, stdio: "inherit" });
+if (built.status !== 0) process.exit(built.status || 1);
+const wasm = path.join(root, "target/wasm32-unknown-unknown/release/milkviz.wasm");
+
+const page = `<!DOCTYPE html>
+<html><head><meta charset="utf-8"><title>milkviz</title>
+<style>body{margin:0;background:#000;color:#aaa;font:12px monospace}canvas{display:block;width:512px;height:512px}</style>
+</head><body><canvas id="c" width="512" height="512"></canvas><div id="s"></div>
+<script src="/milkviz.js"></script>
+<script>
+(async () => {
+  const status = document.getElementById("s");
+  try {
+    // split first: a preset's name may hold "&" (encoded in the hash)
+    const hash = location.hash.slice(1).split("&").map(decodeURIComponent);
+    const preset = hash[0];
+    const stop = Number((hash.find((h) => h.startsWith("frames=")) || "").slice(7)) || 0;
+    const viz = await MilkViz.create(document.getElementById("c"), { wasm: "/milkviz.wasm", seed: 1 });
+    const got = await fetch("/preset/" + encodeURIComponent(preset));
+    if (!got.ok) throw new Error("пресет не найден: " + preset);
+    const text = await got.arrayBuffer();
+    viz.load(text);
+    const ctx = new OfflineAudioContext(2, 1, 44100);
+    const audio = await ctx.decodeAudioData(await (await fetch("/sound")).arrayBuffer());
+    const L = audio.getChannelData(0), R = audio.getChannelData(audio.numberOfChannels > 1 ? 1 : 0);
+    const rate = audio.sampleRate;
+    let n = 0;
+    const step = () => {
+      const t = n / 60;
+      const end = Math.max(576, Math.min(L.length, Math.round(t * rate)));
+      viz.render(t, L.subarray(end - 576, end), R.subarray(end - 576, end));
+      n++;
+      status.textContent = preset + " — кадр " + n;
+      if (stop && n >= stop) { document.title = "done"; return; }
+      if (stop) { for (let k = 0; k < 10 && n < stop; k++) step(); setTimeout(step, 0); return; }
+      requestAnimationFrame(step);
+    };
+    stop ? setTimeout(step, 0) : requestAnimationFrame(step);
+  } catch (e) {
+    status.textContent = "ошибка: " + e.message;
+    document.title = "error: " + e.message;
+  }
+})();
+</script></body></html>`;
+
+const server = http.createServer((req, res) => {
+  const url = decodeURIComponent(new URL(req.url, "http://x").pathname);
+  const send = (type, body) => { res.writeHead(200, { "Content-Type": type }); res.end(body); };
+  if (url === "/") return send("text/html; charset=utf-8", page);
+  if (url === "/milkviz.js") return send("text/javascript", fs.readFileSync(path.join(root, "web/milkviz/milkviz.js")));
+  if (url === "/milkviz.wasm") return send("application/wasm", fs.readFileSync(wasm));
+  if (url === "/sound") return send("application/octet-stream", fs.readFileSync(sound));
+  if (url.startsWith("/preset/")) {
+    const file = path.resolve(presets, url.slice(8));
+    if (file.startsWith(presets + path.sep) && fs.existsSync(file)) return send("text/plain", fs.readFileSync(file));
+  }
+  res.writeHead(404);
+  res.end();
+});
+server.listen(port, "127.0.0.1", () => console.log(`http://127.0.0.1:${port}/#<пресет>`));
+
+if (shots) {
+  const out = path.resolve(shots);
+  fs.mkdirSync(out, { recursive: true });
+  const names = list
+    ? fs.readFileSync(list, "utf8").split("\n").map((l) => l.trim()).filter(Boolean)
+    : fs.readdirSync(presets).filter((f) => f.endsWith(".milk"));
+  const dbg = 9300 + Math.floor(Math.random() * 500);
+  // WebGL2 through SwiftShader (no GPU); without DISPLAY, or ANGLE tries an X server and
+  // gives up on WebGL (VS Code sets DISPLAY=:0)
+  const env = { ...process.env };
+  delete env.DISPLAY;
+  delete env.WAYLAND_DISPLAY;
+  const chrome = spawn(process.env.CHROMIUM || "chromium", ["--headless=new", "--no-sandbox", "--use-angle=swiftshader",
+    "--enable-unsafe-swiftshader", `--remote-debugging-port=${dbg}`, "--remote-allow-origins=*",
+    "--window-size=520,560", `--user-data-dir=${path.join(out, ".profile")}`, "about:blank"], { stdio: "ignore", env });
+  const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+  let target;
+  for (let i = 0; i < 50 && !target; i++) {
+    await sleep(200);
+    try { target = (await (await fetch(`http://127.0.0.1:${dbg}/json`)).json()).find((t) => t.type === "page"); } catch { /* not up yet */ }
+  }
+  if (!target) { console.error("Chromium не запустился"); process.exit(1); }
+  const ws = new WebSocket(target.webSocketDebuggerUrl);
+  let id = 0;
+  const waiting = new Map();
+  ws.onmessage = (e) => { const m = JSON.parse(e.data); if (waiting.has(m.id)) { waiting.get(m.id)(m); waiting.delete(m.id); } };
+  await new Promise((r) => { ws.onopen = r; });
+  const call = (method, params = {}) => new Promise((resolve, reject) => {
+    const i = ++id;
+    waiting.set(i, (m) => (m.error ? reject(new Error(m.error.message)) : resolve(m.result)));
+    ws.send(JSON.stringify({ id: i, method, params }));
+  });
+  // the viewport exactly as big as the page: no scroll bars over the picture
+  await call("Emulation.setDeviceMetricsOverride", { width: 512, height: 540, deviceScaleFactor: 1, mobile: false });
+  const title = async () => (await call("Runtime.evaluate", { expression: "document.title", returnByValue: true })).result.value;
+  for (const name of names) {
+    await call("Page.navigate", { url: "about:blank" });
+    await call("Page.navigate", { url: `http://127.0.0.1:${port}/#${encodeURIComponent(name)}&frames=${frames}` });
+    let t = "";
+    for (let i = 0; i < 600 && !/^(done|error)/.test(t); i++) { await sleep(100); t = await title(); }
+    const { data } = await call("Page.captureScreenshot", { format: "png", clip: { x: 0, y: 0, width: 512, height: 512, scale: 1 } });
+    const file = path.join(out, name.replace(/[\\/]/g, "__").replace(/\.milk$/i, "") + ".png");
+    fs.writeFileSync(file, Buffer.from(data, "base64"));
+    console.log(`${t === "done" ? "  " : "! "}${file}${t === "done" ? "" : "  " + t}`);
+  }
+  chrome.kill();
+  server.close();
+  process.exit(0);
+}

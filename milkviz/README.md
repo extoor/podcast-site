@@ -3,9 +3,12 @@
 **English** | [Українська](README.uk.md) | [Русский](README.ru.md)
 
 A visualizer that plays MilkDrop presets (`.milk`), in Rust built to WebAssembly, for a
-square panel of the [text player](../web/textplayer/) (where its help opens). Written from
-the descriptions of the preset format and its expression language and checked against
-reference renders; no code of other players is taken (projectM is LGPL, this project MIT).
+square panel of the [text player](../web/textplayer/) (where its help opens); the page
+draws with WebGL2 ([`web/milkviz`](../web/milkviz/)). The engine and the sound analysis
+follow MilkDrop 2's own source, which Nullsoft opened under BSD-3-Clause (its notice is in
+`src/engine.rs` and `src/sound.rs`); the expression language is written from its
+description. No code of projectM is taken (LGPL; this project is MIT): its renders are
+only a reference to check against.
 
 ## Presets
 
@@ -25,16 +28,32 @@ it does with media and SoundFonts.
 - `preset`: a `.milk` read into values, equations (lines joined in number order) and
   shaders; UTF-8 or Windows-1252, any case of keys.
 - `eel`: the expression language — numbers only, variables ignoring case, operators and
-  functions of the presets, `megabuf`/`gmegabuf`, `loop`/`while` within a budget of steps
-  per run, whitespace ignored even inside names (presets count on that). A program that
-  can't be read is skipped; the rest of the preset plays.
+  functions of the presets, `megabuf` (one per context: per frame, per vertex, each wave,
+  each shape) and `gmegabuf`, the shared registers `reg00`…`reg99`, whitespace ignored even
+  inside names (presets count on that). Loops share one budget of steps a frame, all
+  programs together: the per-vertex program runs 2,401 times a frame, a budget per run
+  would let a preset take seconds a frame. A program that can't be read is skipped; the
+  rest of the preset plays.
+- `sound`: the waveform (576 samples a channel, the scale of 8-bit audio), the spectrum and
+  bass, mid, treble relative to the last seconds (`bass`, `bass_att`, …), as MilkDrop 2
+  measures them.
+- `engine`: a MilkDrop 1 preset frame by frame — the per-frame and per-vertex equations, the
+  warp mesh (zoom, rotation, stretch, warp, shift), decay, motion vectors, custom shapes
+  (textured, instances), custom waves (dots, thick, spectrum), the main wave's 8 modes,
+  borders, darken center; for the composite: video echo, gamma, hue, brighten, darken,
+  solarize, invert. Colors wrap around as bytes (1.2 is 50/255), as in MilkDrop.
+- `wasm` and [`web/milkviz`](../web/milkviz/): the frame as a mesh, vertices and draw
+  calls; two 512×512 frames drawn into in turn.
 
 Checked on 10,347 presets (the projectM "Cream of the Crop" pack and MilkDrop's own):
-10,340 read with every equation; the 7 others have broken code.
+10,340 read with every equation; the 7 others have broken code. Each runs 60 frames
+without a panic (`run_presets`, in batches); a frame takes 2 ms on average (native, Intel N100), up to 27 ms for the heaviest 1%; memory up to 17 MB.
 
 ```sh
 cargo test -p milkviz
 cargo run --release -p milkviz --example check_presets -- <folder>...
+nice -n 19 cargo run --release -p milkviz --example run_presets -- <folder>... --skip 0 --limit 200
+node utils/milkviz-test.mjs <presets folder> <sound file>     # the test page
 ```
 
 ## Starter set
@@ -53,6 +72,7 @@ cargo run --release -p milkviz --example pick_presets -- <original> <cream> > pr
 
 ## Next
 
-The engine (the warp mesh, decay, waves, shapes, borders, motion vectors, blending of two
-presets), drawing through WebGL2, the shaders of MilkDrop 2 (HLSL translated to GLSL), the
+Comparison with a reference: the values of each frame (zoom, q1…q32, the mesh) and the
+pictures, on the same sound and time, as the audio formats are compared; the shaders of
+MilkDrop 2 (HLSL translated to GLSL) and the blur textures; blending of two presets; the
 player's panel and presets from the server.

@@ -1,11 +1,20 @@
 //! milkviz: plays MilkDrop presets (`.milk`) for the text player's visualizer panel.
-//! Written from the descriptions of the preset format and its expression language, checked
-//! against reference renders; no code of other players is taken.
+//! The engine and the sound analysis follow MilkDrop 2's own source (Nullsoft,
+//! BSD-3-Clause; its notice is in `engine.rs` and `sound.rs`); the expression language is
+//! written from its description. No code of projectM (LGPL) is taken: its renders are only
+//! a reference to check against.
 //!
 //! - [`eel`]: the expression language of the presets' equations;
-//! - [`preset`]: a `.milk` file read into its values, equations and shaders.
+//! - [`preset`]: a `.milk` file read into its values, equations and shaders;
+//! - [`sound`]: the waveform, spectrum and loudness of bass, mid and treble;
+//! - [`engine`]: a preset run frame by frame into what to draw;
+//! - `wasm` (only on wasm32): the interface for the page. Nothing else is unsafe.
 
-#![forbid(unsafe_code)]
+#![deny(unsafe_code)]
 
 pub mod eel;
+pub mod engine;
 pub mod preset;
+pub mod sound;
+#[cfg(target_arch = "wasm32")]
+mod wasm;
