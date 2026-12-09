@@ -49,6 +49,7 @@ never per request; the servers only read files.
 | [`caddy/Caddyfile`](caddy/Caddyfile) | The same on Caddy, as it was on 07.12.2026: no longer maintained or built, kept for a possible return. |
 | [`web/textplayer`](web/textplayer/) | The DOS-style audio player; a standalone module with no dependencies, usable in other projects. |
 | [`audiocore`](audiocore/) | The player's audio engine (Rust → WebAssembly): streaming MP3 with gapless playback, tracker modules (MOD, XM, S3M, IT, on xmrsplayer) and AY music (PT3, TurboSound too); sitegen puts it on the site as `player/audiocore.<hash>.wasm`. |
+| [`milkviz`](milkviz/) | A visualizer that plays MilkDrop presets (Rust → WebAssembly) for the player's panel; in progress: presets and their expression language so far. |
 | [`web/keynav`](web/keynav/) | Keyboard navigation for the pages: ↑↓ to select, Enter to open or play, Backspace to go back. |
 
 Terms: a **podcast** is a show (e.g. Zebra), a **folder** is a directory in the media

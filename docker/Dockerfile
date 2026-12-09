@@ -81,6 +81,7 @@ COPY sitegen sitegen
 COPY siteapp siteapp
 COPY gopherd gopherd
 COPY audiocore audiocore
+COPY milkviz milkviz
 # inlined into the pages at compile time (include_str!)
 COPY web web
 # The crate download caches (crates.io and the git copies of the audio libraries) are

@@ -1,0 +1,12 @@
+[package]
+name = "milkviz"
+version = "0.1.0"
+description = "A visualizer that plays MilkDrop presets (.milk), built to WebAssembly for the text player"
+edition.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[lib]
+crate-type = ["cdylib", "rlib"]
+
+[dependencies]
