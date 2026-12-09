@@ -5,8 +5,9 @@
 // renderer fed the same way). Builds the engine (cargo, wasm32), serves web/milkviz as is.
 // Not for production.
 //
-//   node utils/milkviz-test.mjs <presets folder> <sound file> [--port 8097]
-//     then open http://127.0.0.1:8097/#<preset path in the folder>
+//   node utils/milkviz-test.mjs <presets folder> <sound file> [--port 8097] [--host 127.0.0.1]
+//     then open http://127.0.0.1:8097/ — the list of presets; a preset plays at
+//       /#<preset path in the folder>, ← → the previous and next one, Esc the list
 //       (#…&frames=300: stop after 300 frames; without it, plays on, a frame per refresh)
 //   node utils/milkviz-test.mjs <presets folder> <sound file> --shots <out-dir>
 //       [--list <file of preset paths>] [--frames 300]
@@ -25,6 +26,7 @@ const opt = (name, def) => {
   return at >= 0 ? args.splice(at, 2)[1] : def;
 };
 const port = Number(opt("--port", 8097));
+const host = opt("--host", "127.0.0.1");
 const shots = opt("--shots", null);
 const list = opt("--list", null);
 const frames = Number(opt("--frames", 300));
@@ -42,17 +44,45 @@ const wasm = path.join(root, "target/wasm32-unknown-unknown/release/milkviz.wasm
 
 const page = `<!DOCTYPE html>
 <html><head><meta charset="utf-8"><title>milkviz</title>
-<style>body{margin:0;background:#000;color:#aaa;font:12px monospace}canvas{display:block;width:512px;height:512px}</style>
+<style>body{margin:0;background:#000;color:#aaa;font:12px monospace}canvas{display:block;width:512px;height:512px}
+a{color:#8cf;display:block;text-decoration:none;padding:1px 8px}a:hover,a:focus{background:#234}
+input{margin:8px;width:480px;background:#111;color:#ddd;border:1px solid #444;font:inherit;padding:4px}</style>
 </head><body><canvas id="c" width="512" height="512"></canvas><div id="s"></div>
 <script src="/milkviz.js"></script>
 <script>
 (async () => {
   const status = document.getElementById("s");
+  addEventListener("hashchange", () => location.reload());
+  const names = await (await fetch("/list")).json();
+  if (!location.hash.slice(1)) {
+    // no preset: the list of them, with a filter
+    document.getElementById("c").remove();
+    const filter = document.createElement("input");
+    filter.placeholder = names.length + " пресетов — фильтр";
+    const box = document.createElement("div");
+    const draw = () => {
+      const words = filter.value.toLowerCase().split(/\s+/).filter(Boolean);
+      box.replaceChildren(...names.filter((n) => words.every((w) => n.toLowerCase().includes(w))).slice(0, 500)
+        .map((n) => Object.assign(document.createElement("a"), { href: "#" + encodeURIComponent(n), textContent: n })));
+    };
+    filter.oninput = draw;
+    document.body.prepend(filter, box);
+    draw();
+    filter.focus();
+    return;
+  }
   try {
     // split first: a preset's name may hold "&" (encoded in the hash)
     const hash = location.hash.slice(1).split("&").map(decodeURIComponent);
     const preset = hash[0];
     const stop = Number((hash.find((h) => h.startsWith("frames=")) || "").slice(7)) || 0;
+    addEventListener("keydown", (e) => {
+      const at = names.indexOf(preset);
+      const go = (n) => { location.hash = n ? encodeURIComponent(n) : ""; };
+      if (e.key === "ArrowRight") go(names[(at + 1) % names.length]);
+      if (e.key === "ArrowLeft") go(names[(at - 1 + names.length) % names.length]);
+      if (e.key === "Escape") go("");
+    });
     const viz = await MilkViz.create(document.getElementById("c"), { wasm: "/milkviz.wasm", seed: 1 });
     const got = await fetch("/preset/" + encodeURIComponent(preset));
     if (!got.ok) throw new Error("пресет не найден: " + preset);
@@ -68,7 +98,7 @@ const page = `<!DOCTYPE html>
       const end = Math.max(576, Math.min(L.length, Math.round(t * rate)));
       viz.render(t, L.subarray(end - 576, end), R.subarray(end - 576, end));
       n++;
-      status.textContent = preset + " — кадр " + n;
+      status.textContent = preset + " — кадр " + n + "   (← → другой пресет, Esc — список)";
       if (stop && n >= stop) { document.title = "done"; return; }
       if (stop) { for (let k = 0; k < 10 && n < stop; k++) step(); setTimeout(step, 0); return; }
       requestAnimationFrame(step);
@@ -81,12 +111,28 @@ const page = `<!DOCTYPE html>
 })();
 </script></body></html>`;
 
+// every preset in the folder, as paths in it
+const all = () => {
+  const out = [];
+  const walk = (dir) => {
+    for (const e of fs.readdirSync(dir, { withFileTypes: true })) {
+      if (e.name.startsWith(".")) continue;
+      const p = path.join(dir, e.name);
+      if (e.isDirectory()) walk(p);
+      else if (/\.milk$/i.test(e.name)) out.push(path.relative(presets, p));
+    }
+  };
+  walk(presets);
+  return out.sort();
+};
+
 const server = http.createServer((req, res) => {
   const url = decodeURIComponent(new URL(req.url, "http://x").pathname);
   const send = (type, body) => { res.writeHead(200, { "Content-Type": type }); res.end(body); };
   if (url === "/") return send("text/html; charset=utf-8", page);
   if (url === "/milkviz.js") return send("text/javascript", fs.readFileSync(path.join(root, "web/milkviz/milkviz.js")));
   if (url === "/milkviz.wasm") return send("application/wasm", fs.readFileSync(wasm));
+  if (url === "/list") return send("application/json", JSON.stringify(all()));
   if (url === "/sound") return send("application/octet-stream", fs.readFileSync(sound));
   if (url.startsWith("/preset/")) {
     const file = path.resolve(presets, url.slice(8));
@@ -95,7 +141,7 @@ const server = http.createServer((req, res) => {
   res.writeHead(404);
   res.end();
 });
-server.listen(port, "127.0.0.1", () => console.log(`http://127.0.0.1:${port}/#<пресет>`));
+server.listen(port, host, () => console.log(`http://${host}:${port}/ — список пресетов`));
 
 if (shots) {
   const out = path.resolve(shots);
