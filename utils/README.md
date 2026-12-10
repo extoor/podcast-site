@@ -201,9 +201,15 @@ of the chart's `milkdrop.archives` for that tag; so the sums these scripts print
   power, the hue without a composite shader, echo, gamma and the four filters from the
   frame's equations, the main wave's mode, additive, thick and dots flags from them too,
   decay and the colours of borders and motion vectors as bytes that wrap past 1, motion vectors (plain lines, one texel at least, the warp read at the
-  vector's own point), a textured shape's alpha, `%` without sign, the start on its idle
+  vector's own point), a textured shape's alpha, `%` without sign, a composite shader reading the frame
+  before the warp, a warp shader's samplers reading past the edge by their names (not by
+  `bTexWrap`), the start on its idle
   preset. And the harness `milkviz-ref.c` (draws a preset without a window, EGL; projectM's
-  code is not taken into the project).
+  code is not taken into the project). The reference takes what is random in a preset from
+  milkviz (`compare` hands it over): the noise textures (`PM_NOISE_DIR`), `rand_frame`,
+  `rand_preset` and the rotations of each frame (`PM_SHADER_RANDOMS`, from the example
+  `shader_randoms`) and the pictures of the random samplers (`PM_RAND_TEXTURES`, written by
+  `milkviz-test.mjs` next to our frame).
 - `milkviz-ref.sh compare <presets> <list> <sound> <frame> <out> [textures]` — that frame of
   each preset of the list in both, on the same sound and time as `milkviz-test.mjs`: PSNR
   and SSIM, the pictures side by side (ours on the left). projectM is not MilkDrop itself

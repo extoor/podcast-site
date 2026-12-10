@@ -10,7 +10,9 @@
 #       the frame number (PM_FRAME_STEP), the sound levels of each frame in the log
 #       (PM_AUDIO_LOG); the y of the warp waves, the hue mix by fShader, a textured
 #       shape's alpha, the main wave's mode 3 and its alpha by volume, colours of the decay,
-#       borders and motion vectors wrapping past 1 as in MilkDrop's code;
+#       borders and motion vectors wrapping past 1, a composite shader reading the frame before
+#       the warp, a warp shader's samplers past the edge by their names, as in MilkDrop's code;
+#       milkviz's random values and pictures (PM_NOISE_DIR, PM_SHADER_RANDOMS, PM_RAND_TEXTURES);
 #       a start on black (not on the frame of projectM's idle preset with its logo) —
 #       builds it and the harness
 #   utils/milkviz-ref.sh compare <presets folder> <list> <sound> <frames> <out folder> [textures]
@@ -192,12 +194,63 @@ s = s.replace(old, old + """    if (const char* file = std::getenv("PM_SHADER_RA
     }
 """)
 open(p, "w").write("#include <cstdlib>\n#include <fstream>\n#include <iterator>\n#include <sstream>\n#include <string>\n#include <vector>\n" + s)
+# and the pictures of the random samplers (sampler_randNN) as milkviz took them: from the file
+# PM_RAND_TEXTURES, a line "randNN <name>" each (utils/milkviz-test.mjs writes it next to our
+# shot); a slot it doesn't name — projectM's own random pick
+p = "src/libprojectM/Renderer/TextureManager.cpp"
+s = open(p).read()
+old = "    if (prefix.empty())\n    {\n        // Just pick a random index."
+assert s.count(old) == 1
+s = s.replace(old, """    if (const char* file = std::getenv("PM_RAND_TEXTURES"))
+    {
+        std::ifstream in(file);
+        for (std::string slot, name; in >> slot >> name;)
+        {
+            if (slot == lowerCaseName.substr(0, 6))
+            {
+                auto desc = GetTexture(name);
+                return {desc.Texture(), desc.Sampler(), randomName, randomName};
+            }
+        }
+    }
+""" + old)
+open(p, "w").write("#include <cstdlib>\n#include <fstream>\n#include <string>\n" + s)
 # what only the tool needs ends here; the rest makes projectM draw as MilkDrop's code does,
 # and the "as is" build (MILKVIZ_PROFILE=projectm) leaves it out: projectM's own drawing, to check
 # milkviz's projectM profile against
 import os, sys
 if os.environ.get("MILKVIZ_PROFILE") == "projectm":
     sys.exit(0)
+# a composite shader's sampler_main: in MilkDrop the frame before the warp (ApplyShaderParams
+# binds TEX_VS to m_lpVS[0], swapped with m_lpVS[1] only at the end of RenderFrame) — with this
+# frame's motion vectors in it, as the blur levels read it; projectM gives it the warped frame
+p = "src/libprojectM/MilkdropPreset/MilkdropPreset.cpp"
+s = open(p).read()
+old = "    m_flipTexture.Draw(m_framebuffer.GetColorAttachmentTexture(m_currentFrameBuffer, 0), nullptr, true, false);\n"
+assert s.count(old) == 1
+s = s.replace(old, "    m_flipTexture.Draw(m_framebuffer.GetColorAttachmentTexture(m_finalComposite.HasCompositeShader() ? m_previousFrameBuffer : m_currentFrameBuffer, 0), nullptr, true, false);\n")
+open(p, "w").write(s)
+# with a warp shader, how a sampler of the frame reads past its edge is the sampler's name's
+# (fc_main: clamped; ApplyShaderParams); projectM then binds its own sampler on unit 0 with
+# the preset's wrap (bTexWrap) over whichever sampler of the shader is there
+p = "src/libprojectM/MilkdropPreset/PerPixelMesh.cpp"
+s = open(p).read()
+old = """    presetState.mainTexture.lock()->Bind(0);
+
+    // Set wrap mode and bind the sampler to get interpolation right.
+    if (*perFrameContext.wrap > 0.0001f)
+    {
+        m_perPixelSampler.WrapMode(GL_REPEAT);
+    }
+    else
+    {
+        m_perPixelSampler.WrapMode(GL_CLAMP_TO_EDGE);
+    }
+    m_perPixelSampler.Bind(0);
+"""
+assert s.count(old) == 1
+s = s.replace(old, "    if (!m_warpShader)\n    {\n" + old + "    }\n")
+open(p, "w").write(s)
 # the composite grid's uv: MilkDrop adds half a texel for Direct3D 9, whose pixel centres
 # fall half a pixel off the texels'; in GL they fall on them, and projectM's half texel moves
 # every point-sampled texture of a composite shader by a pixel
@@ -451,7 +504,7 @@ compare() {
   mkdir -p "$out/noise" "$out/randoms"
   "$root/target/release/examples/shader_randoms" --noise "$out/noise" || { echo "шум не записан"; exit 1; }
   # the list in batches: a fresh Chromium for each, nothing piles up over a long run
-  rm -f "$out/batches/"*
+  rm -f "$out/batches/"* "$out/ours/"*.rand
   : > "$out/ours.log"
   grep -v '^[[:space:]]*$' "$list" | split -l "$batch" - "$out/batches/"
   printf "%-8s %-8s %s\n" PSNR SSIM preset
@@ -496,13 +549,20 @@ compare() {
 
 # one preset's reference frame (a step of compare, run by xargs)
 one() {
-  local presets=$1 p=$2 raw=$3 frames=$4 out=$5 textures=$6 b
+  local presets=$1 p=$2 raw=$3 frames=$4 out=$5 textures=$6 b i
   b=${p%.milk}
   b=${b//\//__}
   # the preset's random shader values as ours (rand_frame, rand_preset, the rotations)
   "$root/target/release/examples/shader_randoms" "$presets/$p" "$raw" "$frames" "$out/randoms/$b.txt" ||
     { echo "! $p: случайные значения не записаны"; return 0; }
-  PM_NOISE_DIR="$out/noise" PM_SHADER_RANDOMS="$out/randoms/$b.txt" \
+  # the pictures our page took for its random samplers: written when ours loads the preset,
+  # side by side with this (10 min at most; then projectM picks its own)
+  local picked=
+  if grep -qaiE 'sampler_rand[0-9]{2}' "$presets/$p"; then
+    for (( i = 0; i < 600; i++ )); do [[ -e "$out/ours/$b.rand" ]] && break; sleep 1; done
+    [[ -e "$out/ours/$b.rand" ]] && picked="$out/ours/$b.rand"
+  fi
+  PM_NOISE_DIR="$out/noise" PM_SHADER_RANDOMS="$out/randoms/$b.txt" PM_RAND_TEXTURES="$picked" \
     timeout 120 "$dir/milkviz-ref$asis" "$presets/$p" "$raw" "$frames" "$out/ref/$b-" ${textures:+"$textures"} \
     2>/dev/null || echo "! $p: эталон не нарисован"
 }

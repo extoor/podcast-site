@@ -20,6 +20,8 @@ starts with it and that a change to the crate raises it.
 - Shader versions as MilkDrop reads them: none before preset version 200, `PSVERSION` at
   200, `PSVERSION_WARP` and `PSVERSION_COMP` after it; a version 2 file that doesn't say
   gets 2 (and the shaders MilkDrop writes for it), not 0.
+- No motion vectors on the very first frame: MilkDrop clears the frame they are drawn into
+  on the first frame since a resize, projectM skips them.
 
 ## 0.2.0
 

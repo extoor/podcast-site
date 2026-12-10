@@ -26,7 +26,7 @@
   "use strict";
 
   // the module's version (semver); every change raises it, see CHANGELOG.md
-  const VERSION = "0.2.0";
+  const VERSION = "0.2.1";
 
   // the frame drawn into is this many pixels a side (the canvas shows it scaled), and the
   // cells of the warp mesh across and down, unless the options say otherwise
@@ -409,7 +409,9 @@ void main() {
     }
 
     // which file each sampler of the preset reads: sampler_<name> its own; randNN a random
-    // one (whose name starts with the prefix, if any), the same for a slot in both shaders
+    // one (whose name starts with the prefix, if any), the same for a slot in both shaders;
+    // the random ones of the last preset loaded — `picked()`, { "00": file, … }
+    let picked = {};
     function pickFiles(set) {
       let r = (o.seed ^ Math.imul(++loads, 0x9e3779b1)) >>> 0;
       const rand = () => ((r = (Math.imul(r ^ (r >>> 15), 0x2c1b3c6d) + 0x6d2b79f5) >>> 0) / 2 ** 32);
@@ -429,6 +431,7 @@ void main() {
           }
         }
       }
+      picked = Object.fromEntries([...slots].filter(([, v]) => v));
     }
 
     let loaded = false;
@@ -823,8 +826,9 @@ void main() {
       }
       const compPass = (sh, uu) => {
         if (sh) {
-          // MilkDrop 2's composite reads the frame before this one's warp (m_lpVS[0])
-          apply(sh, uu, prev);
+          // MilkDrop 2's composite reads the frame before this one's warp (m_lpVS[0]), with
+          // this frame's motion vectors in it; projectM's reads the frame just drawn
+          apply(sh, uu, o.profile === "projectm" ? next : prev);
           gl.bindVertexArray(gridVao);
           gl.drawElements(gl.TRIANGLES, gridIdx.length, gl.UNSIGNED_SHORT, 0);
           release(sh);
@@ -875,7 +879,7 @@ void main() {
     // the last frame's sound levels: [bass, mid, treb, bass_att, mid_att, treb_att]
     const levels = () => Array.from(f32(x.mv_levels(), 6));
 
-    return { load, render, destroy, setup, levels, gl, version: () => x.mv_version() };
+    return { load, render, destroy, setup, levels, gl, picked: () => ({ ...picked }), version: () => x.mv_version() };
   }
 
   // --- the plugin: presets in turn, settings and their menu over the picture --------------

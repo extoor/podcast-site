@@ -1118,7 +1118,10 @@ impl Engine {
 
     fn motion_vectors(&mut self) {
         let a = self.pf(Pf::mv_a) as f32;
-        if a < 0.001 {
+        // the very first frame has none: MilkDrop draws them into the frame before and then,
+        // on the first frame since a resize, clears that frame (m_nFramesSinceResize == 0);
+        // projectM skips them then (m_isFirstFrame)
+        if a < 0.001 || self.frame_no == 0 {
             return;
         }
         let mvx = self.pf(Pf::mv_x) as f32;
