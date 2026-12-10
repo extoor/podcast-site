@@ -39,7 +39,7 @@
 //! TORT (INCLUDING NEGLIGENCE OR OTHERWISE) ARISING IN ANY WAY OUT OF THE USE OF THIS
 //! SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 
-use crate::eel::{self, Env, Program, Scope};
+use crate::eel::{self, Dialect, Env, Program, Scope};
 use crate::md2::{self, Shaders, Uniforms};
 use crate::preset::{CUSTOM, Custom, Preset};
 use crate::sound::{SAMPLES, Sound};
@@ -132,10 +132,12 @@ struct Ctx {
     id: usize,
     /// Where q1 (and t1 after the 32 q) are.
     q: usize,
+    /// How its programs read their operators (the profile's).
+    dialect: Dialect,
 }
 
 impl Ctx {
-    fn new(id: usize, names: &[&str], ts: bool) -> Ctx {
+    fn new(id: usize, names: &[&str], ts: bool, dialect: Dialect) -> Ctx {
         let mut scope = Scope::new();
         for (i, n) in names.iter().enumerate() {
             let s = scope.slot(n);
@@ -155,12 +157,13 @@ impl Ctx {
             vals: Vec::new(),
             id,
             q,
+            dialect,
         }
     }
 
     /// Compiles a program here; one that can't be read is skipped (the rest plays).
     fn compile(&mut self, src: &str) -> Program {
-        eel::compile(src, &mut self.scope).unwrap_or_else(|_| Program::empty())
+        eel::compile_with(src, &mut self.scope, self.dialect).unwrap_or_else(|_| Program::empty())
     }
 
     /// Makes room for the variables of the programs compiled; call after the last one.
@@ -521,8 +524,12 @@ impl Engine {
         ];
 
         // contexts: 0 per frame (and its init), 1 per vertex, then two per wave, one per shape
-        let mut pf = Ctx::new(0, Pf::NAMES, false);
-        let mut pv = Ctx::new(1, Pv::NAMES, false);
+        let dialect = match opts.profile {
+            Profile::MilkDrop => Dialect::MilkDrop,
+            Profile::ProjectM => Dialect::ProjectM,
+        };
+        let mut pf = Ctx::new(0, Pf::NAMES, false, dialect);
+        let mut pv = Ctx::new(1, Pv::NAMES, false, dialect);
         let init = pf.compile(&preset.per_frame_init);
         let per_frame = pf.compile(&preset.per_frame);
         let per_pixel = pv.compile(&preset.per_pixel);
@@ -533,13 +540,13 @@ impl Engine {
             .waves
             .iter()
             .enumerate()
-            .map(|(i, c)| Self::wave(c, 2 + i * 2))
+            .map(|(i, c)| Self::wave(c, 2 + i * 2, dialect))
             .collect();
         let shapes = preset
             .shapes
             .iter()
             .enumerate()
-            .map(|(i, c)| Self::shape(c, 2 + CUSTOM * 2 + i))
+            .map(|(i, c)| Self::shape(c, 2 + CUSTOM * 2 + i, dialect))
             .collect();
 
         // MilkDrop's m_fRandStart: (rand() % 64841) * 0.01 and so on — phases of hundreds of
@@ -637,11 +644,11 @@ impl Engine {
         e
     }
 
-    fn wave(c: &Custom, id: usize) -> Wave {
+    fn wave(c: &Custom, id: usize, dialect: Dialect) -> Wave {
         let v = |k: &str, d: f64| c.values.get(k).copied().unwrap_or(d);
         let flag = |k: &str| v(k, 0.0).trunc() != 0.0;
-        let mut pf = Ctx::new(id, Wf::NAMES, true);
-        let mut pp = Ctx::new(id + 1, Wp::NAMES, true);
+        let mut pf = Ctx::new(id, Wf::NAMES, true, dialect);
+        let mut pp = Ctx::new(id + 1, Wp::NAMES, true, dialect);
         let per_frame = pf.compile(&c.per_frame);
         let per_point = pp.compile(&c.per_point);
         pf.ready();
@@ -665,7 +672,7 @@ impl Engine {
         }
     }
 
-    fn shape(c: &Custom, id: usize) -> Shape {
+    fn shape(c: &Custom, id: usize, dialect: Dialect) -> Shape {
         let v = |k: &str, d: f64| c.values.get(k).copied().unwrap_or(d);
         let int = |k: &str, d: f64| v(k, d).trunc();
         let start = vec![
@@ -693,7 +700,7 @@ impl Engine {
             (Sf::border_b, v("border_b", 1.0)),
             (Sf::border_a, v("border_a", 0.1)),
         ];
-        let mut pf = Ctx::new(id, Sf::NAMES, true);
+        let mut pf = Ctx::new(id, Sf::NAMES, true, dialect);
         let per_frame = pf.compile(&c.per_frame);
         pf.ready();
         Shape {
@@ -1274,7 +1281,14 @@ impl Engine {
                             ]
                         })
                         .collect();
-                    self.push_lines(Mode::LineStrip, 0, 1.0, &line, thick);
+                    // blended as the fill: MilkDrop (and projectM) leave the blend as it is
+                    self.push_lines(
+                        Mode::LineStrip,
+                        if additive { ADDITIVE } else { 0 },
+                        1.0,
+                        &line,
+                        thick,
+                    );
                 }
             }
         }

@@ -22,6 +22,15 @@ starts with it and that a change to the crate raises it.
   gets 2 (and the shaders MilkDrop writes for it), not 0.
 - No motion vectors on the very first frame: MilkDrop clears the frame they are drawn into
   on the first frame since a resize, projectM skips them.
+- A custom shape's border is blended as its fill: added for an additive shape (MilkDrop and
+  projectM leave the blend as it is); it was always blended by alpha.
+- `eel`: operators grouped as MilkDrop's ns-eel groups them — it rewrites comparisons,
+  `%` and `^` into calls as text before parsing: comparisons from the right, under `&` and
+  `|` (`treb>1.1&mid<=1&bass<=1` is `_above(treb, _beleq(1.1&mid, _beleq(1&bass, 1)))`,
+  it was `((treb > 1.1&mid) <= 1&bass) <= 1`), `%` and `^` one level from the left, each
+  taking only the operand next to it (`-7%3` is -1, `2^3^2` is 64), `&` over `|`. The
+  projectM profile reads them as projectM's own parser does (`eel::Dialect`,
+  `compile_with`): as C, `-2^2` is 4. Nesting too deep for the stack is an error.
 
 ## 0.2.0
 
