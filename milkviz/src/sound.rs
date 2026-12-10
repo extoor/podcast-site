@@ -36,6 +36,7 @@ pub const SAMPLES: usize = 576;
 pub const FREQS: usize = 512;
 
 /// A frame's sound.
+#[derive(Clone)]
 pub struct Sound {
     /// Left and right, ±128.
     pub wave: [[f32; SAMPLES]; 2],
@@ -138,6 +139,7 @@ impl Sound {
 
 /// MilkDrop's FFT: `samples_in` samples with a sine envelope, zero-padded to twice the
 /// output, magnitudes equalized on a log scale.
+#[derive(Clone)]
 struct Fft {
     n: usize,
     envelope: Vec<f32>,

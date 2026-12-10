@@ -3,10 +3,13 @@
 //! buffers in the module's memory, the frame comes back the same way. Addresses are asked
 //! for before each use (memory moves when it grows).
 //!
-//! 1. `mv_text(len)` → where to put the preset's bytes; `mv_load(len, w, h, mx, my, seed)`;
+//! 1. `mv_text(len)` → where to put the preset's bytes; `mv_load(len, w, h, mx, my, seed,
+//!    profile, blend)`: `blend` seconds of a soft change from the preset before ([`crate::blend`];
+//!    0: a hard cut);
 //! 2. each frame: the last 576 samples of each channel at `mv_audio()` (left, then right),
 //!    `mv_render(time, fps, progress)`;
-//! 3. read the frame: `mv_mesh()` (`mv_mesh_len()` floats), `mv_verts()` (`mv_verts_len()`
+//! 3. read the frame: `mv_mesh()` (`mv_mesh_len()` floats, 5 a vertex: x, y, s, t and the
+//!    alpha of the new preset's passes, 1 but in a change), `mv_verts()` (`mv_verts_len()`
 //!    floats), `mv_draws()` (`mv_draws_len()` draws of 5 words: mode, flags, first, count,
 //!    point size as f32 bits), `mv_comp()` ([`COMP`] floats, see [`comp`]).
 //!
@@ -23,11 +26,16 @@
 //!   returns its bytes; `mv_comp_grid(w, h)` the composite grid's vertices at `mv_out()`
 //!   (6 floats each) and returns their floats, `mv_comp_index()` its triangles (u16,
 //!   `mv_comp_index_len()`).
+//!
+//! In a soft change `mv_blending()` is 1 after `mv_render`: the old preset's shaders (the
+//! page keeps them from before) take `mv_old_uniforms()`; the mesh's fifth number is the
+//! new preset's alpha.
 
 // Exports need #[unsafe(no_mangle)]; nothing else here is unsafe.
 #![allow(unsafe_code)]
 
-use crate::engine::{Engine, Frame, Options, Profile};
+use crate::blend::{self, Pattern};
+use crate::engine::{Comp, Engine, Frame, Options, Profile};
 use crate::hlsl::{Glsl, Texture};
 use crate::md2::{self, Uniforms};
 use crate::preset::Preset;
@@ -39,8 +47,23 @@ pub const COMP: usize = 22;
 /// Floats of `mv_uniforms`.
 pub const UNIFORMS: usize = 56 + 32 + 4 + 4 + 24 * 12 + 7 + 12;
 
+/// A soft change under way: the preset before, playing on until it is over.
+struct Blend {
+    old: Engine,
+    pattern: Pattern,
+    seconds: f64,
+    /// When it began (the first frame's time).
+    start: Option<f64>,
+}
+
 struct State {
     engine: Option<Engine>,
+    blend: Option<Blend>,
+    /// The frame's warp mesh and draw vertices (both presets' in a change).
+    mesh: Vec<f32>,
+    verts: Vec<f32>,
+    old_uniforms: Vec<f32>,
+    blending: bool,
     text: Vec<u8>,
     audio: Vec<f32>,
     draws: Vec<u32>,
@@ -53,6 +76,11 @@ struct State {
 
 static STATE: Mutex<State> = Mutex::new(State {
     engine: None,
+    blend: None,
+    mesh: Vec::new(),
+    verts: Vec::new(),
+    old_uniforms: Vec::new(),
+    blending: false,
     text: Vec::new(),
     audio: Vec::new(),
     draws: Vec::new(),
@@ -139,8 +167,7 @@ fn with<R>(f: impl FnOnce(&mut State) -> R) -> R {
 /// The composite's values in the order of `mv_comp`: decay, wrap, gamma, echo zoom, echo
 /// alpha, echo orientation, brighten, darken, solarize, invert, then the hue of the four
 /// corners (top left, top right, bottom left, bottom right), r g b each.
-fn comp(f: &Frame) -> [f32; COMP] {
-    let c = &f.comp;
+fn comp(c: &Comp) -> [f32; COMP] {
     let b = |x: bool| x as u8 as f32;
     let mut out = [0.0; COMP];
     out[..10].copy_from_slice(&[
@@ -173,9 +200,21 @@ pub extern "C" fn mv_text(len: u32) -> *mut u8 {
 
 /// Starts the preset put at `mv_text` (`len` bytes): a picture of `w`×`h` pixels, a warp
 /// mesh of `mx`×`my` cells, drawn as MilkDrop draws it (`profile` 0) or as projectM does
-/// (1, [`Profile`]). Never fails: a broken preset plays what it can.
+/// (1, [`Profile`]); with `blend` > 0 the preset before plays on for that many seconds,
+/// mixed into it ([`crate::blend`]; one already changing is dropped). Never fails: a
+/// broken preset plays what it can.
 #[unsafe(no_mangle)]
-pub extern "C" fn mv_load(len: u32, w: u32, h: u32, mx: u32, my: u32, seed: u32, profile: u32) {
+#[allow(clippy::too_many_arguments)]
+pub extern "C" fn mv_load(
+    len: u32,
+    w: u32,
+    h: u32,
+    mx: u32,
+    my: u32,
+    seed: u32,
+    profile: u32,
+    blend: f64,
+) {
     with(|st| {
         let len = (len as usize).min(st.text.len());
         let preset = Preset::parse(&st.text[..len]);
@@ -192,7 +231,21 @@ pub extern "C" fn mv_load(len: u32, w: u32, h: u32, mx: u32, my: u32, seed: u32,
         };
         // the sound and the frame count go on from the preset before (MilkDrop's are the
         // plugin's)
+        st.blend = None;
         st.engine = Some(match st.engine.take() {
+            Some(prev) if blend > 0.0 && blend.is_finite() => {
+                let next = Engine::after(&preset, opts, seed as u64, &prev);
+                let (fw, fh) = (opts.width as f32, opts.height as f32);
+                let ax = if fh > fw { fw / fh } else { 1.0 };
+                let ay = if fw > fh { fh / fw } else { 1.0 };
+                st.blend = Some(Blend {
+                    pattern: Pattern::new(opts.mesh_x, opts.mesh_y, ax, ay, seed as u64 ^ 0xB1E7D),
+                    old: prev,
+                    seconds: blend.min(60.0),
+                    start: None,
+                });
+                next
+            }
             Some(prev) => Engine::next(&preset, opts, seed as u64, prev),
             None => Engine::new(&preset, opts, seed as u64),
         });
@@ -215,6 +268,11 @@ pub extern "C" fn mv_render(time: f64, fps: f64, progress: f64) -> u32 {
     with(|st| {
         let State {
             engine,
+            blend: change,
+            mesh,
+            verts,
+            old_uniforms,
+            blending,
             audio,
             draws,
             comp: c,
@@ -225,22 +283,67 @@ pub extern "C" fn mv_render(time: f64, fps: f64, progress: f64) -> u32 {
         let Some(e) = engine else { return 0 };
         audio.resize(SAMPLES * 2, 0.0);
         e.progress = progress.clamp(0.0, 1.0);
-        let f = e.render(time, fps, &audio[..SAMPLES], &audio[SAMPLES..]);
-        draws.clear();
-        for d in &f.draws {
-            draws.extend_from_slice(&[
-                d.mode as u32,
-                d.flags,
-                d.first,
-                d.count,
-                d.point_size.to_bits(),
-            ]);
+        let (l, r) = audio.split_at(SAMPLES);
+        // how far the change is; over: the old preset goes
+        let p = change.as_mut().map(|b| {
+            let start = *b.start.get_or_insert(time);
+            ((time - start) / b.seconds).clamp(0.0, 1.0) as f32
+        });
+        if p.is_some_and(|p| p >= 1.0) {
+            *change = None;
         }
-        *c = comp(f);
+        *blending = change.is_some();
+        let snap = change
+            .as_ref()
+            .map(|b| blend::snap_point(b.old.shaders().comp.is_some(), e.shaders().comp.is_some()));
+        let progress = e.progress;
+        let f = e.render(time, fps, l, r);
+        let list = |f: &Frame, first: u32, out: &mut Vec<u32>| {
+            for d in &f.draws {
+                out.extend_from_slice(&[
+                    d.mode as u32,
+                    d.flags,
+                    d.first + first,
+                    d.count,
+                    d.point_size.to_bits(),
+                ]);
+            }
+        };
+        draws.clear();
+        verts.clear();
+        mesh.clear();
+        match (change.as_mut(), p, snap) {
+            (Some(b), Some(p), Some(snap)) => {
+                b.old.progress = progress;
+                let o = b.old.render(time, fps, l, r);
+                let mix = blend::cosine(p);
+                // the new preset's draws fading in, the old one's out, after them
+                blend::fade(&f.verts, p, verts);
+                list(f, 0, draws);
+                let first = (verts.len() / 8) as u32;
+                blend::fade(&o.verts, 1.0 - p, verts);
+                list(o, first, draws);
+                blend::mesh(&f.mesh, &o.mesh, &b.pattern, p, mesh);
+                *c = comp(&blend::comp(&f.comp, &o.comp, mix, snap));
+                if let Some(u) = &o.uniforms {
+                    uniforms(u, old_uniforms);
+                }
+            }
+            _ => {
+                verts.extend_from_slice(&f.verts);
+                list(f, 0, draws);
+                for v in f.mesh.as_chunks::<4>().0 {
+                    mesh.extend_from_slice(v);
+                    mesh.push(1.0);
+                }
+                *c = comp(&f.comp);
+            }
+        }
+        let f = e.frame();
         if let Some(u) = &f.uniforms {
             uniforms(u, un);
         }
-        let n = f.draws.len() as u32;
+        let n = (draws.len() / 5) as u32;
         let s = e.sound();
         levels[..3].copy_from_slice(&s.imm_rel);
         levels[3..].copy_from_slice(&s.avg_rel);
@@ -255,31 +358,39 @@ pub extern "C" fn mv_levels() -> *const f32 {
     with(|st| st.levels.as_ptr())
 }
 
-fn frame<R>(default: R, f: impl FnOnce(&Frame) -> R) -> R {
-    with(|st| match &st.engine {
-        Some(e) => f(e.frame()),
-        None => default,
-    })
-}
-
 #[unsafe(no_mangle)]
 pub extern "C" fn mv_mesh() -> *const f32 {
-    frame(std::ptr::null(), |f| f.mesh.as_ptr())
+    with(|st| st.mesh.as_ptr())
 }
 
 #[unsafe(no_mangle)]
 pub extern "C" fn mv_mesh_len() -> u32 {
-    frame(0, |f| f.mesh.len() as u32)
+    with(|st| st.mesh.len() as u32)
 }
 
 #[unsafe(no_mangle)]
 pub extern "C" fn mv_verts() -> *const f32 {
-    frame(std::ptr::null(), |f| f.verts.as_ptr())
+    with(|st| st.verts.as_ptr())
 }
 
 #[unsafe(no_mangle)]
 pub extern "C" fn mv_verts_len() -> u32 {
-    frame(0, |f| f.verts.len() as u32)
+    with(|st| st.verts.len() as u32)
+}
+
+/// 1 while a soft change goes on (after `mv_render`).
+#[unsafe(no_mangle)]
+pub extern "C" fn mv_blending() -> u32 {
+    with(|st| st.blending as u32)
+}
+
+/// The old preset's shader values in a change (as `mv_uniforms`).
+#[unsafe(no_mangle)]
+pub extern "C" fn mv_old_uniforms() -> *const f32 {
+    with(|st| {
+        st.old_uniforms.resize(UNIFORMS, 0.0);
+        st.old_uniforms.as_ptr()
+    })
 }
 
 #[unsafe(no_mangle)]

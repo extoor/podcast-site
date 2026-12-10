@@ -14,6 +14,7 @@
 
 #![deny(unsafe_code)]
 
+pub mod blend;
 pub mod eel;
 pub mod engine;
 pub mod hlsl;

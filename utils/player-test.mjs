@@ -7,10 +7,14 @@
 // system's, hollow dots on a Mac). Not for production.
 //
 //   node utils/player-test.mjs [folder] [--port 8088] [--milkdrop <presets folder>]
+//       [--textures <folder>] [--list <file>] [--first <preset>]
 //
 // --milkdrop: the MilkDrop plugin too (milkviz, built here): presets of that folder (its
 // starter list milkviz/presets/starter.txt names them original/… and cream/…: a folder
-// with those two, as links to the unpacked sets), M in the player shows it.
+// with those two, as links to the unpacked sets), M in the player shows it. --textures:
+// the pictures its shaders read (with index.json, as utils/milkviz-textures.sh makes
+// them; by default build/milkviz-textures/set/textures if it is there): without them
+// presets that draw with pictures stay black.
 
 import http from "node:http";
 import fs from "node:fs";
@@ -24,6 +28,15 @@ const portAt = args.indexOf("--port");
 const port = portAt >= 0 ? Number(args.splice(portAt, 2)[1]) : 8088;
 const mdAt = args.indexOf("--milkdrop");
 const milkdrop = mdAt >= 0 ? path.resolve(args.splice(mdAt, 2)[1]) : null;
+const texAt = args.indexOf("--textures");
+const texDir = texAt >= 0 ? path.resolve(args.splice(texAt, 2)[1]) : path.join(root, "build/milkviz-textures/set/textures");
+const textures = milkdrop && fs.existsSync(path.join(texDir, "index.json")) ? texDir : null;
+// --list <file>: the plugin's presets (as milkviz/presets/starter.txt, which it is by default)
+const listAt = args.indexOf("--list");
+const presetList = listAt >= 0 ? path.resolve(args.splice(listAt, 2)[1]) : path.join(root, "milkviz/presets/starter.txt");
+// --first <preset path in the folder>[\t<version>]: the plugin starts with it
+const firstAt = args.indexOf("--first");
+const first = firstAt >= 0 ? args.splice(firstAt, 2)[1] : null;
 const dir = path.resolve(args[0] || path.join(root, "build/test-media"));
 if (!fs.existsSync(dir)) {
   console.error(`Нет папки ${dir}: укажите папку с файлами первым аргументом.`);
@@ -42,7 +55,8 @@ if (milkdrop) {
   if (mv.status !== 0) process.exit(mv.status || 1);
 }
 const plugins = milkdrop ? { milkdrop: { script: "/milkviz.js", wasm: "/milkviz.wasm", presets: "/milkdrop/presets/",
-  list: "/milkdrop/starter.txt" } } : null;
+  list: "/milkdrop/starter.txt", textures: textures ? "/milkdrop/textures/" : null,
+  first: first || null } } : null;
 
 // what the player plays (textplayer.js: MP3, FLAC, WAV and the engine's modules)
 const PLAYABLE = /\.(mp3|flac|wav|mod|xm|s3m|it|pt3|ts|pt2|pt1|stc|stp|st3|sqt|asc|tfc|saa|vgm|vgz|mid|midi|kar)$/i;
@@ -130,10 +144,14 @@ http.createServer((req, res) => {
   } else if (milkdrop && p === "/milkviz.wasm") {
     send(req, res, path.join(root, "target/wasm32-unknown-unknown/release/milkviz.wasm"), TYPES.wasm);
   } else if (milkdrop && p === "/milkdrop/starter.txt") {
-    send(req, res, path.join(root, "milkviz/presets/starter.txt"), "text/plain; charset=utf-8");
+    send(req, res, presetList, "text/plain; charset=utf-8");
   } else if (milkdrop && p.startsWith("/milkdrop/presets/") && /\.milk$/i.test(p)
       && path.resolve(milkdrop, p.slice(18)).startsWith(milkdrop + path.sep) && fs.existsSync(path.resolve(milkdrop, p.slice(18)))) {
     send(req, res, path.resolve(milkdrop, p.slice(18)), "text/plain; charset=utf-8");
+  } else if (textures && p.startsWith("/milkdrop/textures/") && /^[\w.-]+\.(png|jpe?g|json)$/i.test(p.slice(19))
+      && fs.existsSync(path.join(textures, p.slice(19)))) {
+    const ext = p.split(".").pop().toLowerCase();
+    send(req, res, path.join(textures, p.slice(19)), ext === "png" ? "image/png" : ext === "json" ? "application/json" : "image/jpeg");
   } else if (p === "/audiocore.wasm") {
     send(req, res, wasm, TYPES.wasm);
   } else if (p.startsWith("/files/") && !p.slice(7).includes("/") && fs.existsSync(path.join(dir, p.slice(7)))) {

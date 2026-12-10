@@ -57,7 +57,7 @@
     cover: true,                         // with the engine: the file's own picture (ID3, FLAC) beside the analyzer
     coverCookie: "tp_cover",             // cookie that keeps the choice in the options
     outputCookie: "tp_output",           // the audio output picked in the options (a device id; none: the system's)
-    plugins: null,                       // visualizer plugins by id: { milkdrop: { script, wasm, presets, list, textures } }
+    plugins: null,                       // visualizer plugins by id: { milkdrop: { script, wasm, presets, list, textures, first } }
                                          // (URLs: milkviz.js, its engine, the presets' folder, their list, pictures);
                                          // the plugin keeps its own settings, the player only picks and shows it
     plugin: "milkdrop",                  // the plugin picked unless the visitor picked another (or "" none)
@@ -2443,7 +2443,7 @@ ${lookCss}
         // above it as below
         // the cover at its left, the analyzer narrowed beside it (coverFit); the analyzer
         // hidden (A): the cover alone
-        ...(spec.on && (spec.shown || coverNow()) && !plugVisible() ? [`<span class="tp-specbox${coverNow() ? " tp-hascover" : ""}">${coverNow() ? '<canvas class="tp-cover"></canvas>' : ""}${gapLine(gaps()[0])}\n<span class="tp-specin" style="line-height:${spec.lineHeight()}em">${(spec.shown ? spec.draw() : Array.from({ length: spec.lines() }, () => " ".repeat(W - 2))).map((l) =>
+        ...(spec.on && (spec.shown || coverNow()) && !plugOn() ? [`<span class="tp-specbox${coverNow() ? " tp-hascover" : ""}">${coverNow() ? '<canvas class="tp-cover"></canvas>' : ""}${gapLine(gaps()[0])}\n<span class="tp-specin" style="line-height:${spec.lineHeight()}em">${(spec.shown ? spec.draw() : Array.from({ length: spec.lines() }, () => " ".repeat(W - 2))).map((l) =>
           `<span class="tp-fr">║</span> <span class="tp-spec">${l}</span> <span class="tp-fr">║</span>`).join("\n")}</span>\n${gapLine(gaps()[1])}</span>`] : []),
         // a plugin (M): its panel, in the playback section as the analyzer is (no title line:
         // its name shows for a while in the line below it, at the right)
@@ -2451,14 +2451,14 @@ ${lookCss}
         // above the help or the options their title; for a second after T, the theme's name;
         // with a plugin shown and neither open, no key line (and no line above it): the
         // plugin's picture down to the frame
-        ...(plugVisible() && !helpShown && !optsShown ? [] : [
+        ...(plugVisible() ? [] : [
         sepWith(helpShown === "viz" ? `${vizHelp.title}: ${spec.viz.name}` : helpShown === "about" ? about.title : helpShown ? help.title : optsShown ? optsText.title : "",
-          spec.on && spec.shown && spec.named ? spec.flash : plugVisible() ? plug.flash : "", helpShown || optsShown ? "Escape" : "")]),
+          spec.on && spec.shown && spec.named ? spec.flash : "", helpShown || optsShown ? "Escape" : "")]),
         // Esc is in the help: the line has no room left for it next to O
         ...(helpShown ? helpRows() : optsShown ? optsRows() : plugVisible() ? [] : [row(...keys(["Spc", "next", "Space"], ["P", "prev", "KeyP"],
           ["←→↑↓", "seek", ["ArrowLeft", "ArrowRight", "ArrowUp", "ArrowDown"]], ["S", "pause", "KeyS"],
           ["+-", "vol", ["Equal", "Minus"]], ["O", "opts", "KeyO"], ["H", "help", "KeyH"]))]),
-        plugVisible() && !helpShown && !optsShown && plug.flash ? plugBottom() : `<span class="tp-fr">╚${"═".repeat(W)}╝</span>`,
+        plugVisible() && plug.flash ? plugBottom() : `<span class="tp-fr">╚${"═".repeat(W)}╝</span>`,
       ].join("\n");
       const plugFocus = !!plug.canvas && plug.canvas.ownerDocument.activeElement === plug.canvas;
       win.innerHTML = html;
@@ -3163,7 +3163,10 @@ ${lookCss}
       canvas: null, api: null, loading: null, error: "", raf: 0,
       flash: "", named: 0,                  // its name shown for a while on showing it, the timer
     };
-    const plugVisible = () => !!plug.id && plug.shown && spec.on && !cast;
+    // shown (M): the analyzer and the cover stay away; drawn: not while the help or the
+    // options are open, they take its place (the window would grow off the screen)
+    const plugOn = () => !!plug.id && plug.shown && spec.on && !cast;
+    const plugVisible = () => plugOn() && !helpShown && !optsShown;
     const plugName = (id = plug.id) => (PLUGINS.find((x) => x.id === id) || {}).name || optsText.none;
     // A plugin's name for two seconds after showing or picking it; another starts it again.
     function plugFlash() {
@@ -3199,7 +3202,7 @@ ${lookCss}
       // with the bottom frame right below (no key line), down into that line, to its ═'s
       // upper stroke
       const ch = box.offsetWidth / (W + 2), gap = 2, lh = box.offsetHeight / PLUG_ROWS;
-      const down = !helpShown && !optsShown ? lh * PLUG_DOWN : 0;
+      const down = lh * PLUG_DOWN;
       const px = (v) => Math.max(16, Math.floor(v * dpr)) / dpr;
       const top = Math.round(lh * PLUG_TOP * dpr) / dpr;
       const w = px(box.offsetWidth - 2 * (ch * 0.75 + gap)), h = px(box.offsetHeight + down - top - gap);
@@ -3299,7 +3302,7 @@ ${lookCss}
     };
     function specTick() {
       spec.raf = 0;
-      if (overlay.hidden || !spec.an || !spec.shown || plugVisible()) { spec.last = 0; return; }
+      if (overlay.hidden || !spec.an || !spec.shown || plugOn()) { spec.last = 0; return; }
       // the page's clock, not the frame's time: a detached window (D) counts its own time
       // from when it opened, and the levels would rise instead of falling
       const now = global.performance.now();
@@ -3444,6 +3447,7 @@ ${lookCss}
       helpShown = on;
       if (on) optsShown = false;
       render();
+      plugStart();                          // closed: the plugin's panel back
     }
     // The options: each with its current value; ←→ (or Space, Enter) change the one
     // picked with ↑↓. Every change is kept in a cookie, like the A and T keys.
@@ -3547,6 +3551,7 @@ ${lookCss}
       optsShown = on;
       if (on) helpShown = false;
       render();
+      plugStart();
     }
     // a key while the options are open: true if it was theirs
     function optsKey(code, shift) {

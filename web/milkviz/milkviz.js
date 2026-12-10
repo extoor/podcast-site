@@ -36,16 +36,16 @@
   const ADDITIVE = 1, TEXTURED = 2, BEFORE_WARP = 4;
 
   const WARP_VS = `#version 300 es
-in vec2 pos; in vec2 uv;
-out vec2 vUv;
-void main() { vUv = uv; gl_Position = vec4(pos, 0.0, 1.0); }`;
+in vec2 pos; in vec2 uv; in float alpha;
+out vec2 vUv; out float vA;
+void main() { vUv = uv; vA = alpha; gl_Position = vec4(pos, 0.0, 1.0); }`;
 
   // the previous frame where the mesh says, darkened by decay
   const WARP_FS = `#version 300 es
 precision mediump float;
 uniform sampler2D prev; uniform float decay;
-in vec2 vUv; out vec4 color;
-void main() { color = vec4(texture(prev, vUv).rgb * decay, 1.0); }`;
+in vec2 vUv; in float vA; out vec4 color;
+void main() { color = vec4(texture(prev, vUv).rgb * decay, vA); }`;
 
   const DRAW_VS = `#version 300 es
 in vec2 pos; in vec4 rgba; in vec2 uv;
@@ -98,7 +98,7 @@ void main() {
   // fragment shaders (from the engine) take v_diffuse, v_uv, v_rad_ang with uv counted
   // from the top, as in Direct3D; pictures are kept bottom row first, as GL keeps them.
   const SH_WARP_VS = `#version 300 es
-in vec2 pos; in vec2 uv;
+in vec2 pos; in vec2 uv; in float alpha;
 uniform vec2 u_aspect; uniform float u_seam;
 out vec4 v_diffuse; out vec4 v_uv; out vec2 v_rad_ang;
 void main() {
@@ -106,7 +106,8 @@ void main() {
   float ang = pos == vec2(0.0) ? 0.0 : atan(p.y, p.x);
   // the left half of the middle row: -pi for the bottom half, pi for the top
   if (pos.y == 0.0 && pos.x < 0.0) ang = u_seam;
-  v_diffuse = vec4(1.0);
+  // its alpha: the new preset's share in a soft change (MilkDrop: _vDiffuse.w)
+  v_diffuse = vec4(1.0, 1.0, 1.0, alpha);
   v_uv = vec4(uv.x, 1.0 - uv.y, pos.x * 0.5 + 0.5, 0.5 - pos.y * 0.5);
   v_rad_ang = vec2(length(p), ang);
   gl_Position = vec4(pos, 0.0, 1.0);
@@ -114,13 +115,13 @@ void main() {
 
   // the hue of the corners, mixed for each vertex of the composite grid
   const SH_COMP_VS = `#version 300 es
-in vec2 pos; in vec2 uv; in vec2 ra;
+in vec2 pos; in vec2 uv; in vec2 ra; in float alpha;
 uniform vec3 u_shade[4];
 out vec4 v_diffuse; out vec2 v_uv; out vec2 v_rad_ang;
 void main() {
   float x = pos.x * 0.5 + 0.5, y = pos.y * 0.5 + 0.5;
   v_diffuse = vec4(u_shade[0] * x * y + u_shade[1] * (1.0 - x) * y
-    + u_shade[2] * x * (1.0 - y) + u_shade[3] * (1.0 - x) * (1.0 - y), 1.0);
+    + u_shade[2] * x * (1.0 - y) + u_shade[3] * (1.0 - x) * (1.0 - y), alpha);
   v_uv = uv; v_rad_ang = ra;
   gl_Position = vec4(pos, 0.0, 1.0);
 }`;
@@ -206,7 +207,7 @@ void main() {
       gl.deleteShader(s);
     }
     // the same places in every program: one vertex array serves several
-    for (const [i, name] of ["pos", "uv", "ra"].entries()) gl.bindAttribLocation(p, i, name);
+    for (const [i, name] of ["pos", "uv", "ra", "alpha"].entries()) gl.bindAttribLocation(p, i, name);
     gl.linkProgram(p);
     if (!gl.getProgramParameter(p, gl.LINK_STATUS)) throw new Error(gl.getProgramInfoLog(p));
     const u = {};
@@ -313,18 +314,24 @@ void main() {
       gl.enableVertexAttribArray(i);
       gl.vertexAttribPointer(i, n, gl.FLOAT, false, 24, off);
     }
+    // each vertex's alpha, its own buffer: 1, but in a soft change
+    const gridAlphaBuf = gl.createBuffer();
+    gl.bindBuffer(gl.ARRAY_BUFFER, gridAlphaBuf);
+    gl.enableVertexAttribArray(3);
+    gl.vertexAttribPointer(3, 1, gl.FLOAT, false, 4, 0);
     gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, gridIdxBuf);
     gl.bindVertexArray(null);
+    let gridVerts = new Float32Array(0), gridAlpha = new Float32Array(0), gridBlended = false;
 
     // the mesh: vertices change each frame, the triangles only with its size
     const meshBuf = gl.createBuffer(), meshIdx = gl.createBuffer();
     const meshVao = gl.createVertexArray();
     gl.bindVertexArray(meshVao);
     gl.bindBuffer(gl.ARRAY_BUFFER, meshBuf);
-    gl.enableVertexAttribArray(warp.a("pos"));
-    gl.vertexAttribPointer(warp.a("pos"), 2, gl.FLOAT, false, 16, 0);
-    gl.enableVertexAttribArray(warp.a("uv"));
-    gl.vertexAttribPointer(warp.a("uv"), 2, gl.FLOAT, false, 16, 8);
+    for (const [i, n, off] of [[0, 2, 0], [1, 2, 8], [3, 1, 16]]) {
+      gl.enableVertexAttribArray(i);
+      gl.vertexAttribPointer(i, n, gl.FLOAT, false, 20, off);
+    }
     gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, meshIdx);
 
     const drawBuf = gl.createBuffer();
@@ -406,11 +413,17 @@ void main() {
 
     let loaded = false;
     // the preset's own shaders (MilkDrop 2): { warp, comp } programs with what they read
-    let shaders = { warp: null, comp: null, passes: 0 };
+    // and in a soft change the preset before's, until it is over
+    const NONE = { warp: null, comp: null, passes: 0 };
+    let shaders = NONE, oldShaders = NONE;
 
+    function drop(set) {
+      for (const k of ["warp", "comp"]) if (set[k]) gl.deleteProgram(set[k].prog.p);
+    }
     function dropShaders() {
-      for (const k of ["warp", "comp"]) if (shaders[k]) gl.deleteProgram(shaders[k].prog.p);
-      shaders = { warp: null, comp: null, passes: 0 };
+      drop(shaders);
+      drop(oldShaders);
+      shaders = oldShaders = NONE;
     }
 
     // a pass's shader from the engine, compiled; null without one or when GL refuses it
@@ -532,7 +545,11 @@ void main() {
         frames = [target(gl, fw, fh), target(gl, fw, fh)];
         blurs = blurSizes(fw, fh).map(([bw, bh]) => target(gl, bw, bh));
         const n = x.mv_comp_grid(fw, fh);
-        const gridVerts = new Float32Array(x.memory.buffer, x.mv_out(), n).slice();
+        gridVerts = new Float32Array(x.memory.buffer, x.mv_out(), n).slice();
+        gridAlpha = new Float32Array(n / 6).fill(1);
+        gridBlended = false;
+        gl.bindBuffer(gl.ARRAY_BUFFER, gridAlphaBuf);
+        gl.bufferData(gl.ARRAY_BUFFER, gridAlpha, gl.DYNAMIC_DRAW);
         gridIdx = new Uint16Array(x.memory.buffer, x.mv_comp_index(), x.mv_comp_index_len()).slice();
         gl.bindVertexArray(null);
         gl.bindBuffer(gl.ARRAY_BUFFER, gridBuf);
@@ -560,22 +577,31 @@ void main() {
     }
     setup();
 
-    function load(text) {
+    // A preset: its text; `blend` seconds of a soft change from the one before (0: cut),
+    // `keep`: go on from the picture there is (MilkDrop does), not from black.
+    function load(text, { blend = 0, keep = false } = {}) {
       const bytes = typeof text === "string" ? new TextEncoder().encode(text) : new Uint8Array(text);
       // the address first: asking for room may grow the memory (and detach older views)
       const at = x.mv_text(bytes.length);
       new Uint8Array(x.memory.buffer, at, bytes.length).set(bytes);
-      x.mv_load(bytes.length, fw, fh, meshX, meshY, o.seed, o.profile === "projectm" ? 1 : 0);
-      dropShaders();
+      const soft = loaded && blend > 0;
+      x.mv_load(bytes.length, fw, fh, meshX, meshY, o.seed, o.profile === "projectm" ? 1 : 0, soft ? blend : 0);
+      if (soft) {
+        // the shaders of the preset playing now stay for the change (one changing before: gone)
+        drop(oldShaders);
+        oldShaders = shaders;
+      } else dropShaders();
       shaders = { warp: shader(0), comp: shader(1), passes: x.mv_blur_passes() };
-      for (const t of frames) {
-        gl.bindFramebuffer(gl.FRAMEBUFFER, t.fb);
-        gl.clear(gl.COLOR_BUFFER_BIT);
+      if (!keep && !soft) {
+        for (const t of frames) {
+          gl.bindFramebuffer(gl.FRAMEBUFFER, t.fb);
+          gl.clear(gl.COLOR_BUFFER_BIT);
+        }
       }
       loaded = true;
       if (!base) return Promise.resolve();
       pickFiles();
-      const wait = [shaders.warp, shaders.comp]
+      const wait = [shaders.warp, shaders.comp, oldShaders.warp, oldShaders.comp]
         .flatMap((sh) => (sh ? sh.samplers : []))
         .filter((sm) => sm.file)
         .map((sm) => image(sm.file).ready);
@@ -605,6 +631,23 @@ void main() {
       gl.disable(gl.BLEND);
     }
 
+    // the composite grid's alphas in a change: the warp mesh's at the same place
+    // (MilkDrop takes them from there too), bilinear between its vertices
+    function gridAlphas(mesh) {
+      const across = meshX + 1;
+      for (let i = 0; i < gridAlpha.length; i++) {
+        const gx = Math.min(Math.max((gridVerts[i * 6] * 0.5 + 0.5) * meshX, 0), meshX);
+        const gy = Math.min(Math.max((gridVerts[i * 6 + 1] * 0.5 + 0.5) * meshY, 0), meshY);
+        const x0 = Math.min(Math.floor(gx), meshX - 1), y0 = Math.min(Math.floor(gy), meshY - 1);
+        const dx = gx - x0, dy = gy - y0;
+        const a = (xx, yy) => mesh[((y0 + yy) * across + x0 + xx) * 5 + 4];
+        gridAlpha[i] = a(0, 0) * (1 - dx) * (1 - dy) + a(1, 0) * dx * (1 - dy) + a(0, 1) * (1 - dx) * dy + a(1, 1) * dx * dy;
+      }
+      gl.bindBuffer(gl.ARRAY_BUFFER, gridAlphaBuf);
+      gl.bufferSubData(gl.ARRAY_BUFFER, 0, gridAlpha);
+      gridBlended = true;
+    }
+
     let lastTime = null, fps = 60;
 
     function render(time, left, right, progress) {
@@ -616,8 +659,16 @@ void main() {
       if (left) audio.set(left.subarray(Math.max(0, left.length - SAMPLES)), 0);
       if (right) audio.set(right.subarray(Math.max(0, right.length - SAMPLES)), SAMPLES);
       x.mv_render(time, fps, progress || 0);
+      // a soft change goes on: the old preset's shaders drawn too; over: theirs go
+      const blending = !!x.mv_blending();
+      if (!blending && (oldShaders.warp || oldShaders.comp)) {
+        drop(oldShaders);
+        oldShaders = NONE;
+      }
+      const old = blending ? oldShaders : NONE;
       // copied before the views below: asking for room may move the memory
-      const u = shaders.warp || shaders.comp ? f32(x.mv_uniforms(), U_LEN).slice() : null;
+      const u = shaders.warp || shaders.comp || shaders.passes ? f32(x.mv_uniforms(), U_LEN).slice() : null;
+      const ou = old.warp || old.comp || old.passes ? f32(x.mv_old_uniforms(), U_LEN).slice() : null;
       const mesh = f32(x.mv_mesh(), x.mv_mesh_len());
       const verts = f32(x.mv_verts(), x.mv_verts_len());
       const list = u32(x.mv_draws(), x.mv_draws_len() * 5).slice();
@@ -631,35 +682,53 @@ void main() {
       gl.bindFramebuffer(gl.FRAMEBUFFER, prev.fb);
       draws(list, true, prev);
 
-      // the warp
+      // the warp; in a change with a shader on either side, as MilkDrop draws it: the old
+      // preset's pass, then the new one's over it by the alpha of each vertex (both through
+      // the mixed mesh); without shaders the mixed mesh alone does it
       gl.bindFramebuffer(gl.FRAMEBUFFER, next.fb);
       gl.bindVertexArray(meshVao);
       gl.bindBuffer(gl.ARRAY_BUFFER, meshBuf);
       gl.bufferData(gl.ARRAY_BUFFER, mesh, gl.STREAM_DRAW);
       const half = meshX * meshY * 3;
-      if (shaders.warp) {
-        apply(shaders.warp, u, prev);
-        // in two halves, for the angle's seam along the left of the middle row
-        gl.uniform1f(shaders.warp.prog.u.u_seam, -Math.PI);
-        gl.drawElements(gl.TRIANGLES, half, gl.UNSIGNED_SHORT, 0);
-        gl.uniform1f(shaders.warp.prog.u.u_seam, Math.PI);
-        gl.drawElements(gl.TRIANGLES, half, gl.UNSIGNED_SHORT, half * 2);
-        release(shaders.warp);
-      } else {
-        gl.useProgram(warp.p);
-        gl.activeTexture(gl.TEXTURE0);
-        gl.bindTexture(gl.TEXTURE_2D, prev.tex);
-        const wrap = c[1] ? gl.REPEAT : gl.CLAMP_TO_EDGE;
-        gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, wrap);
-        gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, wrap);
-        gl.uniform1i(warp.u.prev, 0);
-        gl.uniform1f(warp.u.decay, c[0]);
-        gl.drawElements(gl.TRIANGLES, meshX * meshY * 6, gl.UNSIGNED_SHORT, 0);
-      }
+      const warpPass = (sh, uu) => {
+        if (sh) {
+          apply(sh, uu, prev);
+          // in two halves, for the angle's seam along the left of the middle row
+          gl.uniform1f(sh.prog.u.u_seam, -Math.PI);
+          gl.drawElements(gl.TRIANGLES, half, gl.UNSIGNED_SHORT, 0);
+          gl.uniform1f(sh.prog.u.u_seam, Math.PI);
+          gl.drawElements(gl.TRIANGLES, half, gl.UNSIGNED_SHORT, half * 2);
+          release(sh);
+        } else {
+          gl.useProgram(warp.p);
+          gl.activeTexture(gl.TEXTURE0);
+          gl.bindTexture(gl.TEXTURE_2D, prev.tex);
+          const wrap = c[1] ? gl.REPEAT : gl.CLAMP_TO_EDGE;
+          gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, wrap);
+          gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, wrap);
+          gl.uniform1i(warp.u.prev, 0);
+          gl.uniform1f(warp.u.decay, c[0]);
+          gl.drawElements(gl.TRIANGLES, meshX * meshY * 6, gl.UNSIGNED_SHORT, 0);
+        }
+      };
+      // over what is there by the source's alpha (or its inverse), the target's alpha kept
+      const over = (flip) => {
+        gl.enable(gl.BLEND);
+        if (flip) gl.blendFuncSeparate(gl.ONE_MINUS_SRC_ALPHA, gl.SRC_ALPHA, gl.ZERO, gl.ONE);
+        else gl.blendFuncSeparate(gl.SRC_ALPHA, gl.ONE_MINUS_SRC_ALPHA, gl.ZERO, gl.ONE);
+      };
+      if (blending && (old.warp || shaders.warp)) {
+        warpPass(old.warp, ou);
+        over(false);
+        warpPass(shaders.warp, u);
+        gl.disable(gl.BLEND);
+      } else warpPass(shaders.warp, u);
 
-      // the blur levels, from the frame before the warp, as MilkDrop 2 takes them
-      if (shaders.passes && u) {
-        blurPasses(shaders.passes, u, prev);
+      // the blur levels, from the frame before the warp, as MilkDrop 2 takes them (for
+      // the shaders of both presets in a change)
+      const passes = Math.max(shaders.passes, old.passes);
+      if (passes && (u || ou)) {
+        blurPasses(passes, u || ou, prev);
         gl.bindFramebuffer(gl.FRAMEBUFFER, next.fb);
         gl.viewport(0, 0, fw, fh);
       }
@@ -667,31 +736,50 @@ void main() {
       // shapes, waves, borders
       draws(list, false, prev);
 
-      // shown on the canvas
+      // shown on the canvas; in a change as MilkDrop: both composite shaders — the old
+      // one's, the new one's over it by the vertices' alpha; only the new preset has one —
+      // the plain composite, then it over that; only the old one — the plain composite,
+      // then the old shader over it by the inverse alpha
       gl.bindFramebuffer(gl.FRAMEBUFFER, null);
       gl.viewport(0, 0, canvas.width, canvas.height);
-      if (shaders.comp) {
-        // MilkDrop 2's composite reads the frame before this one's warp (m_lpVS[0])
-        apply(shaders.comp, u, prev);
-        gl.bindVertexArray(gridVao);
-        gl.drawElements(gl.TRIANGLES, gridIdx.length, gl.UNSIGNED_SHORT, 0);
-        release(shaders.comp);
-      } else {
-        gl.useProgram(comp.p);
-        gl.bindVertexArray(quadVao);
-        gl.activeTexture(gl.TEXTURE0);
-        gl.bindTexture(gl.TEXTURE_2D, next.tex);
-        gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE);
-        gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
-        gl.uniform1i(comp.u.frame, 0);
-        gl.uniform1f(comp.u.gamma, c[2]);
-        gl.uniform1f(comp.u.echoZoom, c[3]);
-        gl.uniform1f(comp.u.echoAlpha, c[4]);
-        gl.uniform1i(comp.u.echoOrient, c[5]);
-        gl.uniform4i(comp.u.effects, c[6], c[7], c[8], c[9]);
-        gl.uniform3fv(comp.u.shade, c.subarray(10, 22));
-        gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4);
+      if (blending) gridAlphas(mesh);
+      else if (gridBlended) {
+        gridAlpha.fill(1);
+        gl.bindBuffer(gl.ARRAY_BUFFER, gridAlphaBuf);
+        gl.bufferSubData(gl.ARRAY_BUFFER, 0, gridAlpha);
+        gridBlended = false;
       }
+      const compPass = (sh, uu) => {
+        if (sh) {
+          // MilkDrop 2's composite reads the frame before this one's warp (m_lpVS[0])
+          apply(sh, uu, prev);
+          gl.bindVertexArray(gridVao);
+          gl.drawElements(gl.TRIANGLES, gridIdx.length, gl.UNSIGNED_SHORT, 0);
+          release(sh);
+        } else {
+          gl.useProgram(comp.p);
+          gl.bindVertexArray(quadVao);
+          gl.activeTexture(gl.TEXTURE0);
+          gl.bindTexture(gl.TEXTURE_2D, next.tex);
+          gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE);
+          gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
+          gl.uniform1i(comp.u.frame, 0);
+          gl.uniform1f(comp.u.gamma, c[2]);
+          gl.uniform1f(comp.u.echoZoom, c[3]);
+          gl.uniform1f(comp.u.echoAlpha, c[4]);
+          gl.uniform1i(comp.u.echoOrient, c[5]);
+          gl.uniform4i(comp.u.effects, c[6], c[7], c[8], c[9]);
+          gl.uniform3fv(comp.u.shade, c.subarray(10, 22));
+          gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4);
+        }
+      };
+      if (blending && (old.comp || shaders.comp)) {
+        compPass(old.comp && shaders.comp ? old.comp : null, ou);
+        over(!shaders.comp);
+        if (shaders.comp) compPass(shaders.comp, u);
+        else compPass(old.comp, ou);
+        gl.disable(gl.BLEND);
+      } else compPass(shaders.comp, u);
       gl.bindVertexArray(null);
       frames = [next, prev];
     }
@@ -705,7 +793,7 @@ void main() {
       for (const t of [...Object.values(noise), ...images.values(), blank2, blank3]) if (t.tex) gl.deleteTexture(t.tex);
       images.clear();
       for (const sm of Object.values(samplers)) gl.deleteSampler(sm);
-      for (const b of [meshBuf, meshIdx, drawBuf, quadBuf, gridBuf, gridIdxBuf]) gl.deleteBuffer(b);
+      for (const b of [meshBuf, meshIdx, drawBuf, quadBuf, gridBuf, gridIdxBuf, gridAlphaBuf]) gl.deleteBuffer(b);
       for (const v of [meshVao, drawVao, quadVao, gridVao]) gl.deleteVertexArray(v);
       for (const p of [warp, draw, comp, blur1, blur2]) gl.deleteProgram(p.p);
       loaded = false;
@@ -725,14 +813,18 @@ void main() {
   // 4 (ProjectM.hpp: 30 s give or take 1 at random, hard cuts off at 2.0 and not before 20
   // s, a 32×24 mesh, 35 frames a second).
   const PROFILES = {
-    milkdrop: { time: 16, rand: 10, order: "random", cuts: false, cutLevel: 2.5, mesh: "48x36", size: 0, fps: 30, name: "off" },
-    projectm: { time: 30, rand: 1, order: "random", cuts: false, cutLevel: 2, mesh: "32x24", size: 0, fps: 35, name: "off" },
+    milkdrop: { time: 16, rand: 10, blend: 2.7, order: "random", cuts: false, cutLevel: 2.5, mesh: "48x36", size: 0, fps: 30, name: "off" },
+    projectm: { time: 30, rand: 1, blend: 3, order: "random", cuts: false, cutLevel: 2, mesh: "32x24", size: 0, fps: 35, name: "off" },
   };
+  // settings of the plugin itself, not a profile's (a profile changed: kept)
+  const VIEW = { kind: "all", showFps: false };
   // the values each setting takes, in the menu's order
   const CHOICES = {
     profile: ["milkdrop", "projectm"],
     time: [5, 8, 10, 12, 16, 20, 25, 30, 45, 60, 90, 120],
     rand: [0, 1, 2, 3, 5, 10, 15, 20],
+    // a soft change's seconds (0: a cut)
+    blend: [0, 1, 1.7, 2.7, 3, 5, 8],
     order: ["random", "sequential"],
     cuts: [false, true],
     cutLevel: [1.5, 2, 2.5, 3, 3.5, 4, 5],
@@ -742,6 +834,8 @@ void main() {
     size: [0, 1080, 720, 480, 360, 240],
     fps: [24, 30, 35, 60, 0],
     name: ["off", "change", "always"],
+    kind: ["all", "1", "2"],
+    showFps: [false, true],
   };
   // a projectM hard cut waits this long after a preset starts (m_hardCutDuration)
   const PM_CUT_WAIT = 20;
@@ -751,31 +845,37 @@ void main() {
   const TEXT = {
     en: {
       title: "MilkDrop settings", profile: "Profile", time: "Preset time", rand: "Random extra",
+      blend: "Soft change", dot: ".",
       order: "Order", random: "random", sequential: "in turn", cuts: "Cut on loud beats",
       cutLevel: "Loudness to cut", mesh: "Mesh", size: "Resolution", auto: "the window's",
-      fps: "Frames a second", unlimited: "as the screen", name: "Preset name", off: "off",
+      fps: "Frames a second", unlimited: "as the screen", showFps: "Show FPS", name: "Preset name", off: "off",
       change: "on a change", always: "always", on: "on", next: "Next preset", prev: "Previous preset",
       lock: "Lock preset", locked: "preset locked", unlocked: "preset unlocked",
+      reset: "Reset to defaults", wasReset: "settings reset", kind: "Presets", all: "all",
       keys: "↑↓ choose  ←→ Enter change  Esc close", hint: "M or a click — menu",
       none: "no presets", s: "s",
     },
     ru: {
       title: "Настройки MilkDrop", profile: "Профиль", time: "Время пресета", rand: "Случайная добавка",
+      blend: "Плавный переход", dot: ",",
       order: "Порядок", random: "случайный", sequential: "по очереди", cuts: "Смена на громких битах",
       cutLevel: "Громкость для смены", mesh: "Сетка", size: "Разрешение", auto: "как окно",
-      fps: "Кадров в секунду", unlimited: "как экран", name: "Название пресета", off: "нет",
+      fps: "Кадров в секунду", unlimited: "как экран", showFps: "Показывать FPS", name: "Название пресета", off: "нет",
       change: "при смене", always: "всегда", on: "да", next: "Следующий пресет", prev: "Предыдущий пресет",
       lock: "Закрепить пресет", locked: "пресет закреплён", unlocked: "пресет откреплён",
+      reset: "Сбросить по умолчанию", wasReset: "настройки сброшены", kind: "Пресеты", all: "все",
       keys: "↑↓ выбор  ←→ Enter изменить  Esc закрыть", hint: "M или щелчок — меню",
       none: "нет пресетов", s: "с",
     },
     uk: {
       title: "Налаштування MilkDrop", profile: "Профіль", time: "Час пресета", rand: "Випадкова додача",
+      blend: "Плавний перехід", dot: ",",
       order: "Порядок", random: "випадковий", sequential: "по черзі", cuts: "Зміна на гучних бітах",
       cutLevel: "Гучність для зміни", mesh: "Сітка", size: "Роздільність", auto: "як вікно",
-      fps: "Кадрів на секунду", unlimited: "як екран", name: "Назва пресета", off: "ні",
+      fps: "Кадрів на секунду", unlimited: "як екран", showFps: "Показувати FPS", name: "Назва пресета", off: "ні",
       change: "при зміні", always: "завжди", on: "так", next: "Наступний пресет", prev: "Попередній пресет",
       lock: "Закріпити пресет", locked: "пресет закріплено", unlocked: "пресет відкріплено",
+      reset: "Скинути до типових", wasReset: "налаштування скинуто", kind: "Пресети", all: "усі",
       keys: "↑↓ вибір  ←→ Enter змінити  Esc закрити", hint: "M або клацання — меню",
       none: "немає пресетів", s: "с",
     },
@@ -799,6 +899,8 @@ void main() { color = texture(text, vUv); }`;
   //     wasm, textures,                 // as create()
   //     presets: "/milkdrop/presets/",  // where the presets are
   //     list: "starter.txt",            // their paths there, a line each (or an array)
+  //     first: "own/a.milk\t2",         // optional: the preset to start with (a line as in
+  //                                     // the list; added to it if it is not there)
   //     lang: "ru",                     // en, ru, uk
   //     font: "monospace",              // the menu's font (CSS)
   //     storage: "milkviz" });          // the localStorage key of the settings
@@ -814,8 +916,8 @@ void main() { color = texture(text, vUv); }`;
       let saved = {};
       try { saved = JSON.parse(win.localStorage.getItem(o.storage) || "{}") || {}; } catch { /* none */ }
       const profile = CHOICES.profile.includes(saved.profile) ? saved.profile : "milkdrop";
-      const out = { profile, ...PROFILES[profile] };
-      for (const k of Object.keys(PROFILES.milkdrop)) if (CHOICES[k].includes(saved[k])) out[k] = saved[k];
+      const out = { profile, ...VIEW, ...PROFILES[profile] };
+      for (const k of [...Object.keys(PROFILES.milkdrop), ...Object.keys(VIEW)]) if (CHOICES[k].includes(saved[k])) out[k] = saved[k];
       return out;
     })();
     const save = () => { try { win.localStorage.setItem(o.storage, JSON.stringify(S)); } catch { /* private mode */ } };
@@ -826,20 +928,31 @@ void main() { color = texture(text, vUv); }`;
     const gl = viz.gl;
 
     const base = o.presets ? String(o.presets).replace(/\/?$/, "/") : "";
-    let list = Array.isArray(o.list) ? o.list.slice() : [];
+    // every preset of the list: its path and version (a tab and 1 or 2 after the path:
+    // MilkDrop 2 shaders or not; none — unknown, shown whatever the filter)
+    let lines = Array.isArray(o.list) ? o.list.slice() : [];
     if (!Array.isArray(o.list)) {
       try {
         const r = await fetch(new URL(o.list, new URL(base || "./", win.location.href)));
-        if (r.ok) list = (await r.text()).split("\n").map((l) => l.trim()).filter((l) => l && !l.startsWith("#"));
+        if (r.ok) lines = (await r.text()).split("\n");
       } catch (e) {
         console.warn(`milkviz: список пресетов: ${e.message}`);
       }
     }
+    const line = (l) => { const [p, v] = String(l).trim().split("\t"); return { p: p.trim(), v: Number(v) || 0 }; };
+    const every = lines.map((l) => String(l).trim()).filter((l) => l && !l.startsWith("#")).map(line);
+    // the preset to start with: once, when the plugin opens (if the filter lets it through)
+    const first = o.first ? line(o.first) : null;
+    if (first && first.p && !every.some((x) => x.p === first.p)) every.unshift(first);
+    // the presets the filter lets through (the setting "kind": all, 1 or 2)
+    const filtered = () => every.filter((x) => S.kind === "all" || !x.v || String(x.v) === S.kind).map((x) => x.p);
+    let list = filtered();
     const url = (p) => base + p.split("/").map(encodeURIComponent).join("/");
     const title = (p) => (p ? p.split("/").pop().replace(/\.milk$/i, "") : "");
 
     // --- presets in turn -------------------------------------------------------------
     let at = -1, text = null, history = [], loading = false, failed = 0, locked = false;
+    let drawn = 0, ticks = 0, drawnAt = 0, fpsText = "";
     let t0 = null, now = 0, startAt = 0, nextAt = 0, frames = 0;
     let mdThresh = S.cutLevel * 2, pmVolPrev = 0;
     let rnd = (o.seed ?? (Math.random() * 2 ** 32)) >>> 0 || 1;
@@ -855,7 +968,8 @@ void main() { color = texture(text, vUv); }`;
     }
     // the preset at i (of the list, round), the old one playing until it is there; one
     // that does not come — the next one, five times at most (no endless round of misses)
-    async function go(i, remember = true) {
+    // `blend`: seconds of a soft change (0: a cut; the first preset: from black)
+    async function go(i, remember = true, blend = 0) {
       if (!list.length || loading) return;
       loading = true;
       try {
@@ -869,7 +983,7 @@ void main() { color = texture(text, vUv); }`;
             at = k;
             text = body;
             failed = 0;
-            await viz.load(text);
+            await viz.load(text, { blend, keep: true });
             schedule();
             if (S.name === "change") flash(title(p), 3);
             return;
@@ -887,8 +1001,15 @@ void main() { color = texture(text, vUv); }`;
     const pick = (from = at) => (S.order === "sequential" || list.length < 2 ? (from + 1) % list.length
       : (from + 1 + Math.floor(random() * (list.length - 1))) % list.length);
     // asked for (a key, the menu, the time): five more tries after misses
-    const next = () => { failed = 0; return go(pick()); };
-    const prev = () => { failed = 0; return history.length ? go(history.pop(), false) : S.order === "sequential" ? go(at - 1, false) : null; };
+    // the change's seconds: by the time — the setting; asked for (N, B, the menu) —
+    // MilkDrop's shorter user blend, 1.7 s (m_fBlendTimeUser), at most the setting
+    const userBlend = () => (S.profile === "projectm" ? S.blend : Math.min(S.blend, 1.7));
+    const next = (blend = userBlend()) => { failed = 0; return go(pick(), true, blend); };
+    const prev = () => {
+      failed = 0;
+      return history.length ? go(history.pop(), false, userBlend())
+        : S.order === "sequential" ? go(at - 1, false, userBlend()) : null;
+    };
 
     // a hard cut on a loud beat, as each program decides it
     function cut(lv) {
@@ -948,6 +1069,7 @@ void main() { color = texture(text, vUv); }`;
       { key: "profile", show: (v) => (v === "projectm" ? "projectM" : "MilkDrop") },
       { key: "time", show: secs },
       { key: "rand", show: (v) => (S.profile === "projectm" ? `± ${secs(v)}` : `+ 0…${secs(v)}`) },
+      { key: "blend", show: (v) => (v ? secs(String(v).replace(".", T.dot)) : T.off) },
       { key: "order", show: (v) => T[v] },
       { key: "cuts", show: (v) => (v ? T.on : T.off) },
       { key: "cutLevel", show: (v) => String(v) },
@@ -955,14 +1077,19 @@ void main() { color = texture(text, vUv); }`;
       { key: "size", show: (v) => `${v ? `${v}p` : T.auto} (${frameDims().join("×")})` },
       { key: "fps", show: (v) => (v ? String(v) : T.unlimited) },
       { key: "name", show: (v) => T[v] },
+      { key: "kind", show: (v) => (v === "all" ? T.all : `MilkDrop ${v}`) },
+      { key: "showFps", show: (v) => (v ? T.on : T.off) },
       { act: "next", label: T.next, show: () => "N" },
       { act: "prev", label: T.prev, show: () => "B" },
       { act: "lock", label: T.lock, show: () => `${locked ? T.on : T.off}  L` },
+      { act: "reset", label: T.reset, show: () => "" },
     ];
     function change(item, back) {
       if (item.act === "next") return next();
       if (item.act === "prev") return prev();
       if (item.act === "lock") return lock();
+      if (item.act === "reset") return reset();
+      if (item.key === "kind") return refilter(CHOICES.kind[(CHOICES.kind.indexOf(S.kind) + (back ? 2 : 1)) % 3]);
       const c = CHOICES[item.key], i = c.indexOf(S[item.key]);
       const v = c[(i + (back ? c.length - 1 : 1)) % c.length];
       if (item.key === "profile") {
@@ -978,6 +1105,30 @@ void main() { color = texture(text, vUv); }`;
       save();
       dirty = true;
     }
+    // everything back as it comes: the MilkDrop profile with its values, the plugin's own
+    // settings off
+    function reset() {
+      const kind = S.kind;
+      Object.assign(S, { profile: "milkdrop" }, VIEW, PROFILES.milkdrop);
+      if (S.kind !== kind) { const k = S.kind; S.kind = kind; refilter(k); }
+      rebuild();
+      schedule();
+      mdThresh = S.cutLevel * 2;
+      save();
+      flash(T.wasReset);
+    }
+    // another filter: the list again, the history gone (its places were of the old list);
+    // the preset playing stays if it passes, otherwise the next one that does
+    function refilter(kind) {
+      const playing = at >= 0 ? list[at] : null;
+      S.kind = kind;
+      save();
+      list = filtered();
+      history = [];
+      at = playing ? list.indexOf(playing) : -1;
+      dirty = true;
+      if (at < 0 && list.length) next();
+    }
     function lock() {
       locked = !locked;
       flash(locked ? T.locked : T.unlocked);
@@ -991,6 +1142,16 @@ void main() { color = texture(text, vUv); }`;
       const px = Math.max(10, Math.round(Math.min(w, h) / 30)), lh = Math.round(px * 1.35), m = Math.round(px * 0.8);
       pen.font = `${px}px ${o.font}`;
       pen.textBaseline = "top";
+      // letters with a dark outline: readable on any picture without a strip under them
+      const outlined = (s, x, y, color, align = "left") => {
+        pen.textAlign = align;
+        pen.lineJoin = "round";
+        pen.lineWidth = Math.max(2, px / 5);
+        pen.strokeStyle = "rgba(0,0,0,0.9)";
+        pen.strokeText(s, x, y);
+        pen.fillStyle = color;
+        pen.fillText(s, x, y);
+      };
       const shadowed = (s, x, y, color, align = "left") => {
         pen.textAlign = align;
         pen.fillStyle = "rgba(0,0,0,0.85)";
@@ -1021,18 +1182,41 @@ void main() { color = texture(text, vUv); }`;
         shadowed(T.keys, 2 * m, y, "#9aa0aa");
       }
       const name = list.length ? title(list[at]) : T.none;
-      // the preset's name at the top right (MilkDrop shows it there), a note under it; on
-      // a dark strip, readable on any picture (the menu has its own)
+      // the preset's name at the top right (MilkDrop shows it there), a note under it; no
+      // strip under them, the letters outlined (the menu has its own strip); a long one in as
+      // many lines as it takes (by words, a word too long for a line by letters). Gives
+      // where the next one goes.
+      const lines = (t, room) => {
+        const out = [];
+        let cur = "";
+        for (const word of t.split(/\s+/).filter(Boolean)) {
+          const tryLine = cur ? `${cur} ${word}` : word;
+          if (pen.measureText(tryLine).width <= room) { cur = tryLine; continue; }
+          if (cur) out.push(cur);
+          cur = "";
+          for (const ch of word) {
+            if (cur && pen.measureText(cur + ch).width > room) { out.push(cur); cur = ""; }
+            cur += ch;
+          }
+        }
+        if (cur) out.push(cur);
+        return out;
+      };
       const corner = (t, y, color) => {
-        const tw = Math.min(w - 2 * m, pen.measureText(t).width);
-        pen.fillStyle = "rgba(0,0,0,0.6)";
-        pen.fillRect(w - m - tw - m / 2, y - m / 4, tw + m, lh);
-        shadowed(t, w - m, y, color, "right");
+        for (const l of lines(t, w - 3 * m)) {
+          outlined(l, w - m, y, color, "right");
+          y += lh;
+        }
+        return y;
       };
       const noting = note && noteUntil > now && !menu;
-      if (S.name === "always" || (noting && note === name)) corner(name, m, "#ffffff");
-      if (noting && note !== name) corner(note, m + (S.name === "always" ? lh : 0), "#ffd23f");
-      shown = menu || S.name === "always" || noting;
+      let y = m;
+      if (S.name === "always" || (noting && note === name)) y = corner(name, y, "#ffffff");
+      if (noting && note !== name) corner(note, y, "#ffd23f");
+      // frames a second at the bottom left, away from the name and the notes: the digits
+      // only, outlined, no strip (the menu covers it)
+      if (S.showFps && fpsText && !menu) outlined(fpsText, m, h - m - lh, "#ffffff");
+      shown = menu || S.name === "always" || noting || (S.showFps && !!fpsText);
       if (shown) {
         gl.bindTexture(gl.TEXTURE_2D, overlayTex);
         gl.pixelStorei(gl.UNPACK_FLIP_Y_WEBGL, true);
@@ -1099,16 +1283,28 @@ void main() { color = texture(text, vUv); }`;
       else flash(T.hint);
       dirty = true;
     }
-    const onFocus = () => { if (!menu) flash(T.hint); };
+    // the hint on getting the focus, for a few seconds; not when the focus comes straight
+    // back: a page that moves the canvas (its window drawn again) takes it away and gives
+    // it back in a moment (a moved element may lose the focus without a blur event: the
+    // frames note when it had it, too)
+    let blurredAt = -Infinity, focusedAt = -Infinity;
+    const onBlur = () => { blurredAt = win.performance.now(); };
+    const onFocus = () => {
+      const t = win.performance.now();
+      if (menu || t - blurredAt < 1000 || t - focusedAt < 1000) return;
+      flash(T.hint, 3);
+    };
     canvas.addEventListener("keydown", onKey);
     canvas.addEventListener("pointerdown", onPointer);
     canvas.addEventListener("focus", onFocus);
+    canvas.addEventListener("blur", onBlur);
 
     // --- each frame --------------------------------------------------------------------
     let lastDraw = -1;
     function frame(seconds, left, right) {
       if (t0 === null) t0 = seconds;
       now = seconds - t0;
+      if (canvas.ownerDocument.activeElement === canvas) focusedAt = win.performance.now();
       // the canvas in the screen's pixels; not on the screen: nothing to draw
       if (!canvas.clientWidth || !canvas.clientHeight) return;
       const dpr = win.devicePixelRatio || 1;
@@ -1120,12 +1316,28 @@ void main() { color = texture(text, vUv); }`;
       }
       if (built !== frameDims().join("x")) rebuild();
       // the first preset (not again and again when none comes)
-      if (at < 0 && !loading && list.length && failed < 5) go(pick());
+      if (at < 0 && !loading && list.length && failed < 5) go(first && !failed && list.includes(first.p) ? list.indexOf(first.p) : pick());
+      // the FPS corner: frames drawn / the browser's own frames (each call is one of its
+      // animation frames: it falls when the page can't keep up), over the last second
+      ticks++;
+      if (now - drawnAt >= 1) {
+        const span = now - drawnAt, v = `${Math.round(drawn / span)} / ${Math.round(ticks / span)} fps`;
+        if (S.showFps && v !== fpsText) dirty = true;
+        fpsText = v;
+        drawn = 0;
+        ticks = 0;
+        drawnAt = now;
+      }
       if (S.fps && lastDraw >= 0 && now - lastDraw < 1 / S.fps - 0.002) return;
       lastDraw = now;
       frames++;
+      drawn++;
       viz.render(now, left, right, nextAt > startAt ? Math.min(1, (now - startAt) / (nextAt - startAt)) : 0);
-      if (text && !locked && !loading && (now >= nextAt || cut(viz.levels()))) next();
+      // a hard cut on a beat: no blend; the time: the setting's
+      if (text && !locked && !loading) {
+        if (cut(viz.levels())) next(0);
+        else if (now >= nextAt) next(S.blend);
+      }
       drawOverlay();
     }
 
@@ -1133,6 +1345,7 @@ void main() { color = texture(text, vUv); }`;
       canvas.removeEventListener("keydown", onKey);
       canvas.removeEventListener("pointerdown", onPointer);
       canvas.removeEventListener("focus", onFocus);
+      canvas.removeEventListener("blur", onBlur);
       gl.deleteTexture(overlayTex);
       gl.deleteBuffer(quad);
       gl.deleteVertexArray(quadVao);

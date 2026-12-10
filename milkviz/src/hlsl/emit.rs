@@ -128,6 +128,35 @@ impl Val {
     }
 }
 
+/// A float product as Direct3D 9 does it: 0 times anything, infinity and NaN too, is 0 (a
+/// radius of 0 makes 1 / r infinite, and the preset multiplies it by a q that is 0). Not
+/// needed when a factor is a literal other than 0: the product differs from GL's only when
+/// the other one is NaN, and then both are NaN.
+fn zero_mul(t: &Ty, a: &Val, b: &Val) -> bool {
+    t.kind() == Some(Sc::Float)
+        && !matches!(t, Ty::M(..))
+        && literal(a) != Some(true)
+        && literal(b) != Some(true)
+}
+
+/// Whether a value is a literal other than 0 (None: not a literal).
+fn literal(v: &Val) -> Option<bool> {
+    let l = v.lit.as_deref()?;
+    let l = l
+        .trim_end_matches(['f', 'F', 'h', 'H'])
+        .parse::<f64>()
+        .ok()?;
+    Some(l != 0.0)
+}
+
+/// A float division as Direct3D 9 does it, the hardware MilkDrop was written for: a / b is
+/// a * rcp(b), and there 0 times anything (infinity too) is 0, so 0 / 0 is 0, not NaN. Presets
+/// rely on it (q values never set, divided by each other: in GL the whole frame is NaN, black).
+/// Not needed when b is a literal other than 0.
+fn zero_div(t: &Ty, b: &Val) -> bool {
+    t.kind() == Some(Sc::Float) && !matches!(t, Ty::M(..)) && literal(b) != Some(true)
+}
+
 fn float_text(s: &str) -> String {
     if s.contains(['.', 'e', 'E']) {
         s.to_string()
@@ -601,6 +630,16 @@ impl Em {
                     let (x, y) = (self.conv(&a, &t)?, self.conv(&b, &t)?);
                     return Ok(Val::new(format!("_fmod({x}, {y})"), t));
                 }
+                if op == "*" && zero_mul(&t, &a, &b) {
+                    self.helpers.insert("mul");
+                    let (x, y) = (self.conv(&a, &t)?, self.conv(&b, &t)?);
+                    return Ok(Val::new(format!("_mul({x}, {y})"), t));
+                }
+                if op == "/" && zero_div(&t, &b) {
+                    self.helpers.insert("div");
+                    let (x, y) = (self.conv(&a, &t)?, self.conv(&b, &t)?);
+                    return Ok(Val::new(format!("_div({x}, {y})"), t));
+                }
                 if op == "*" && matches!((&a.ty, &b.ty), (Ty::M(..), Ty::M(..))) {
                     let (x, y) = (self.conv(&a, &t)?, self.conv(&b, &t)?);
                     return Ok(Val::new(format!("matrixCompMult({x}, {y})"), t));
@@ -631,6 +670,14 @@ impl Em {
             "%=" if t.kind() == Some(Sc::Float) => {
                 self.helpers.insert("fmod");
                 format!("({0} = _fmod({0}, {1}))", l.s, self.conv(&r, &t)?)
+            }
+            "*=" if zero_mul(&t, &l, &r) => {
+                self.helpers.insert("mul");
+                format!("({0} = _mul({0}, {1}))", l.s, self.conv(&r, &t)?)
+            }
+            "/=" if zero_div(&t, &r) => {
+                self.helpers.insert("div");
+                format!("({0} = _div({0}, {1}))", l.s, self.conv(&r, &t)?)
             }
             "*=" if matches!((&t, &r.ty), (Ty::M(..), Ty::M(..))) => {
                 format!("({0} = matrixCompMult({0}, {1}))", l.s, self.conv(&r, &t)?)
@@ -1517,6 +1564,14 @@ impl Em {
                            vec2 _fmod(vec2 a, vec2 b) { return a - b * trunc(a / b); }\n\
                            vec3 _fmod(vec3 a, vec3 b) { return a - b * trunc(a / b); }\n\
                            vec4 _fmod(vec4 a, vec4 b) { return a - b * trunc(a / b); }\n",
+                "mul" => "float _mul(float a, float b) { return a == 0.0 || b == 0.0 ? 0.0 : a * b; }\n\
+                          vec2 _mul(vec2 a, vec2 b) { return mix(a * b, vec2(0.0), bvec2(vec2(equal(a, vec2(0.0))) + vec2(equal(b, vec2(0.0))))); }\n\
+                          vec3 _mul(vec3 a, vec3 b) { return mix(a * b, vec3(0.0), bvec3(vec3(equal(a, vec3(0.0))) + vec3(equal(b, vec3(0.0))))); }\n\
+                          vec4 _mul(vec4 a, vec4 b) { return mix(a * b, vec4(0.0), bvec4(vec4(equal(a, vec4(0.0))) + vec4(equal(b, vec4(0.0))))); }\n",
+                "div" => "float _div(float a, float b) { return a == 0.0 ? 0.0 : a / b; }\n\
+                          vec2 _div(vec2 a, vec2 b) { return mix(a / b, vec2(0.0), equal(a, vec2(0.0))); }\n\
+                          vec3 _div(vec3 a, vec3 b) { return mix(a / b, vec3(0.0), equal(a, vec3(0.0))); }\n\
+                          vec4 _div(vec4 a, vec4 b) { return mix(a / b, vec4(0.0), equal(a, vec4(0.0))); }\n",
                 "sincos" => "void _sincos(float x, out float s, out float c) { s = sin(x); c = cos(x); }\n\
                              void _sincos(vec2 x, out vec2 s, out vec2 c) { s = sin(x); c = cos(x); }\n\
                              void _sincos(vec3 x, out vec3 s, out vec3 c) { s = sin(x); c = cos(x); }\n\

@@ -1,0 +1,357 @@
+MILKDROP_PRESET_VERSION=201
+PSVERSION=0
+[preset00]
+fRating=5.000
+fGammaAdj=1.000
+fDecay=0.000
+fVideoEchoZoom=1.000
+fVideoEchoAlpha=0.000
+nVideoEchoOrientation=0
+nWaveMode=0
+bAdditiveWaves=0
+bWaveDots=0
+bWaveThick=0
+bModWaveAlphaByVolume=0
+bMaximizeWaveColor=0
+bTexWrap=0
+bDarkenCenter=0
+bRedBlueStereo=0
+bBrighten=0
+bDarken=0
+bSolarize=0
+bInvert=0
+fWaveAlpha=0.000
+fWaveScale=1.000
+fWaveSmoothing=0.000
+fWaveParam=0.000
+fModWaveAlphaStart=0.750
+fModWaveAlphaEnd=0.950
+fWarpAnimSpeed=1.000
+fWarpScale=1.000
+fZoomExponent=1.000
+fShader=0.000
+zoom=1.000
+rot=0.000
+cx=0.500
+cy=0.500
+dx=0.000
+dy=0.000
+warp=0.000
+sx=1.000
+sy=1.000
+wave_r=0.000
+wave_g=0.000
+wave_b=0.000
+wave_x=0.500
+wave_y=0.500
+ob_size=0.000
+ob_r=0.000
+ob_g=0.000
+ob_b=0.000
+ob_a=0.000
+ib_size=0.000
+ib_r=0.000
+ib_g=0.000
+ib_b=0.000
+ib_a=0.000
+nMotionVectorsX=12.000
+nMotionVectorsY=9.000
+mv_dx=0.000
+mv_dy=0.000
+mv_l=0.000
+mv_r=1.000
+mv_g=1.000
+mv_b=1.000
+mv_a=0.000
+wavecode_0_enabled=1
+wavecode_0_samples=512
+wavecode_0_sep=0
+wavecode_0_bSpectrum=1
+wavecode_0_bUseDots=1
+wavecode_0_bDrawThick=0
+wavecode_0_bAdditive=0
+wavecode_0_scaling=1.00000
+wavecode_0_smoothing=0.00000
+wavecode_0_r=1.000
+wavecode_0_g=1.000
+wavecode_0_b=1.000
+wavecode_0_a=0.000
+wave_0_per_point1=gmegabuf(1000 + floor(sample*511 + .5)) = value1;
+wave_0_per_point2=a = 0;
+wavecode_1_enabled=0
+wavecode_2_enabled=0
+wavecode_3_enabled=0
+per_frame_init_1=// extoor + Claude, 2026 (MIT): a 3D spectrum of cubes; made by milkviz/presets/quasar/cubes.py
+per_frame_init_2=n = 0;  loop(3000, gmegabuf(n) = 0; n += 1);
+per_frame_init_3=gain = .001;  shifted = 0;  kick = 0;
+per_frame_1=decay = 0;  q6 = aspecty;  q5 = aspectx;
+per_frame_2=// the motion: a sway (MilkDrop 1: in the frame's plane; 2: the camera turns round the
+per_frame_3=// field, q11, and tilts, q12), drifting, breathing, a kick on the bass
+per_frame_4=kick = max(kick*.9, min(.08, .05*max(0, bass - 1.15)));
+per_frame_5=q9 = .17*sin(.11*time) + .05*sin(.29*time + 1);
+per_frame_6=q10 = 1 + .045*sin(.19*time) + kick;
+per_frame_7=q7 = .03*sin(.13*time + 2);  q8 = .02*sin(.21*time) - .02 + .3*kick;
+per_frame_8=q11 = .7854 + .55*sin(.083*time) + .15*sin(.21*time + 2);
+per_frame_9=q12 = .58 + .1*sin(.13*time + 1);
+per_frame_10=// 12 bands of the spectrum, log spaced (7.4 octaves from bin 1), the loudest bin of each,
+per_frame_11=// levelled (the spectrum rises with frequency: x1.134 a 16th of the range, as measured on
+per_frame_12=// music); the height: 25 dB to the peak
+per_frame_13=peak = 0;  i = 0;
+per_frame_14=loop(12, lo = floor(i*1.6000 + pow(2, i*7.4/12) + .5);  hi = floor((i + 1)*1.6000 + pow(2, (i + 1)*7.4/12) + .5);  m = 0;  j = lo;  loop(hi - lo, m = max(m, gmegabuf(1000 + j));  j += 1);  m /= pow(1.1825, i);  gmegabuf(2200 + i) = m;  peak = max(peak, m);  i += 1);
+per_frame_15=gain = max(max(peak, .0001), gain*.998);
+per_frame_16=// up fast, down slowly: the cubes bounce
+per_frame_17=i = 0;
+per_frame_18=loop(12, v = 5*max(0, 1 + log(max(gmegabuf(2200 + i), .000001)/gain)/2.8);  cur = gmegabuf(2100 + i);  cur = if(above(v, cur), cur + (v - cur)*.45, max(0, cur - 7/max(fps, 10)));  gmegabuf(2100 + i) = cur;  i += 1);
+per_frame_19=// the rows slide forward all the time (q13: 0..1 of a row), a little lower; every 0.15 s they
+per_frame_20=// move a cell on and the field slides back a row: the same picture; the back row is live
+per_frame_21=shift = above(time - shifted, .15);  shifted = if(shift, time, shifted);
+per_frame_22=q13 = min(1, (time - shifted)/.15);
+per_frame_23=sink = pow(.93, 1/(max(fps, 10)*.15));
+per_frame_24=i = 131;
+per_frame_25=loop(120, gmegabuf(2000 + i) = if(shift, gmegabuf(2000 + i - 12), gmegabuf(2000 + i))*sink;  i -= 1);
+per_frame_26=i = 0;
+per_frame_27=loop(12, gmegabuf(2000 + i) = gmegabuf(2100 + i);  i += 1);
+shapecode_0_enabled=1
+shapecode_0_sides=3
+shapecode_0_additive=0
+shapecode_0_thickOutline=0
+shapecode_0_textured=0
+shapecode_0_num_inst=1020
+shapecode_0_x=0.500
+shapecode_0_y=0.500
+shapecode_0_rad=0.100
+shapecode_0_ang=0.000
+shapecode_0_tex_ang=0.000
+shapecode_0_tex_zoom=1.000
+shapecode_0_r=1.000
+shapecode_0_g=1.000
+shapecode_0_b=1.000
+shapecode_0_a=1.000
+shapecode_0_r2=1.000
+shapecode_0_g2=1.000
+shapecode_0_b2=1.000
+shapecode_0_a2=1.000
+shapecode_0_border_r=0.000
+shapecode_0_border_g=0.000
+shapecode_0_border_b=0.000
+shapecode_0_border_a=0.000
+shape_0_per_frame1=k = 1020*0 + instance;
+shape_0_per_frame2=cube = floor(k/6);  tri = k - cube*6;
+shape_0_per_frame3=ck = cube % 5;  col = floor(cube/5);
+shape_0_per_frame4=ca = col % 12;  cb = floor(col/12);
+shape_0_per_frame5=h = max(1, gmegabuf(2000 + cb*12 + ca));
+shape_0_per_frame6=show = (cb < 11) * (ck < h + .999);
+shape_0_per_frame7=lv = min(ck, h - 1);
+shape_0_per_frame8=// the cube's place, in units of the frame's shorter side, then turned by q9, scaled by q10
+shape_0_per_frame9=s = min(.055, .043*q6)*q10;
+shape_0_per_frame10=cbs = cb + q13;
+shape_0_per_frame11=gx = (ca - cbs - 0.5)*.866*s;
+shape_0_per_frame12=// the new back row rises from under the field, the front one falls off its edge
+shape_0_per_frame13=rise = min(1, q13*3);
+shape_0_per_frame14=drop = if(equal(cb, 0), -(1 - rise)*h, 0) + if(equal(cb, 10), -q13*q13*3, 0);
+shape_0_per_frame15=gy = -(ca + cbs - 10.5)*.5*s + (lv + drop - 1.6)*s;
+shape_0_per_frame16=px = gx*cos(q9) - gy*sin(q9) + q7;
+shape_0_per_frame17=py = gx*sin(q9) + gy*cos(q9) + q8;
+shape_0_per_frame18=t2 = tri*1.0472 + 1.5708 - q9;
+shape_0_per_frame19=z2 = s*.5774;
+shape_0_per_frame20=// a face is two triangles; both shrink toward the face's centre: dark seams between faces
+shape_0_per_frame21=fc = (floor(tri/2)*2 + .5)*1.0472 + 1.5708 - q9;
+shape_0_per_frame22=ox = .5*s*sin(fc);  oy = .5*s*cos(fc);
+shape_0_per_frame23=x = .5 + (px + ox + .9*(z2*sin(t2) - ox))/q6;
+shape_0_per_frame24=y = .5 + (py + oy + .9*(z2*cos(t2) - oy))/q5;
+shape_0_per_frame25=rad = 1.85*z2;  ang = .7854 + t2;
+shape_0_per_frame26=face = floor(tri/2);
+shape_0_per_frame27=shade = (face == 2)*1 + (face == 1)*.7 + (face == 0)*.46;
+shape_0_per_frame28=age = 1 - .3*cbs/10;
+shape_0_per_frame29=// the falling front row goes out at the end of its fall
+shape_0_per_frame30=show *= if(equal(cb, 10), 1 - max(0, q13 - .7)/.3, 1);
+shape_0_per_frame31=lift = .75 + .25*min(1, h/5);
+shape_0_per_frame32=hue = 6.2832*ca/12 + .4*sin(.05*time);
+shape_0_per_frame33=r = (.55 + .45*sin(hue))*shade*age*lift;
+shape_0_per_frame34=g = (.55 + .45*sin(hue + 2.094))*shade*age*lift;
+shape_0_per_frame35=b = (.55 + .45*sin(hue + 4.189))*shade*age*lift;
+shape_0_per_frame36=r2 = r;  g2 = g;  b2 = b;
+shape_0_per_frame37=a = show;  a2 = show;  border_a = 0;
+shapecode_1_enabled=1
+shapecode_1_sides=3
+shapecode_1_additive=0
+shapecode_1_thickOutline=0
+shapecode_1_textured=0
+shapecode_1_num_inst=1020
+shapecode_1_x=0.500
+shapecode_1_y=0.500
+shapecode_1_rad=0.100
+shapecode_1_ang=0.000
+shapecode_1_tex_ang=0.000
+shapecode_1_tex_zoom=1.000
+shapecode_1_r=1.000
+shapecode_1_g=1.000
+shapecode_1_b=1.000
+shapecode_1_a=1.000
+shapecode_1_r2=1.000
+shapecode_1_g2=1.000
+shapecode_1_b2=1.000
+shapecode_1_a2=1.000
+shapecode_1_border_r=0.000
+shapecode_1_border_g=0.000
+shapecode_1_border_b=0.000
+shapecode_1_border_a=0.000
+shape_1_per_frame1=k = 1020*1 + instance;
+shape_1_per_frame2=cube = floor(k/6);  tri = k - cube*6;
+shape_1_per_frame3=ck = cube % 5;  col = floor(cube/5);
+shape_1_per_frame4=ca = col % 12;  cb = floor(col/12);
+shape_1_per_frame5=h = max(1, gmegabuf(2000 + cb*12 + ca));
+shape_1_per_frame6=show = (cb < 11) * (ck < h + .999);
+shape_1_per_frame7=lv = min(ck, h - 1);
+shape_1_per_frame8=// the cube's place, in units of the frame's shorter side, then turned by q9, scaled by q10
+shape_1_per_frame9=s = min(.055, .043*q6)*q10;
+shape_1_per_frame10=cbs = cb + q13;
+shape_1_per_frame11=gx = (ca - cbs - 0.5)*.866*s;
+shape_1_per_frame12=// the new back row rises from under the field, the front one falls off its edge
+shape_1_per_frame13=rise = min(1, q13*3);
+shape_1_per_frame14=drop = if(equal(cb, 0), -(1 - rise)*h, 0) + if(equal(cb, 10), -q13*q13*3, 0);
+shape_1_per_frame15=gy = -(ca + cbs - 10.5)*.5*s + (lv + drop - 1.6)*s;
+shape_1_per_frame16=px = gx*cos(q9) - gy*sin(q9) + q7;
+shape_1_per_frame17=py = gx*sin(q9) + gy*cos(q9) + q8;
+shape_1_per_frame18=t2 = tri*1.0472 + 1.5708 - q9;
+shape_1_per_frame19=z2 = s*.5774;
+shape_1_per_frame20=// a face is two triangles; both shrink toward the face's centre: dark seams between faces
+shape_1_per_frame21=fc = (floor(tri/2)*2 + .5)*1.0472 + 1.5708 - q9;
+shape_1_per_frame22=ox = .5*s*sin(fc);  oy = .5*s*cos(fc);
+shape_1_per_frame23=x = .5 + (px + ox + .9*(z2*sin(t2) - ox))/q6;
+shape_1_per_frame24=y = .5 + (py + oy + .9*(z2*cos(t2) - oy))/q5;
+shape_1_per_frame25=rad = 1.85*z2;  ang = .7854 + t2;
+shape_1_per_frame26=face = floor(tri/2);
+shape_1_per_frame27=shade = (face == 2)*1 + (face == 1)*.7 + (face == 0)*.46;
+shape_1_per_frame28=age = 1 - .3*cbs/10;
+shape_1_per_frame29=// the falling front row goes out at the end of its fall
+shape_1_per_frame30=show *= if(equal(cb, 10), 1 - max(0, q13 - .7)/.3, 1);
+shape_1_per_frame31=lift = .75 + .25*min(1, h/5);
+shape_1_per_frame32=hue = 6.2832*ca/12 + .4*sin(.05*time);
+shape_1_per_frame33=r = (.55 + .45*sin(hue))*shade*age*lift;
+shape_1_per_frame34=g = (.55 + .45*sin(hue + 2.094))*shade*age*lift;
+shape_1_per_frame35=b = (.55 + .45*sin(hue + 4.189))*shade*age*lift;
+shape_1_per_frame36=r2 = r;  g2 = g;  b2 = b;
+shape_1_per_frame37=a = show;  a2 = show;  border_a = 0;
+shapecode_2_enabled=1
+shapecode_2_sides=3
+shapecode_2_additive=0
+shapecode_2_thickOutline=0
+shapecode_2_textured=0
+shapecode_2_num_inst=1020
+shapecode_2_x=0.500
+shapecode_2_y=0.500
+shapecode_2_rad=0.100
+shapecode_2_ang=0.000
+shapecode_2_tex_ang=0.000
+shapecode_2_tex_zoom=1.000
+shapecode_2_r=1.000
+shapecode_2_g=1.000
+shapecode_2_b=1.000
+shapecode_2_a=1.000
+shapecode_2_r2=1.000
+shapecode_2_g2=1.000
+shapecode_2_b2=1.000
+shapecode_2_a2=1.000
+shapecode_2_border_r=0.000
+shapecode_2_border_g=0.000
+shapecode_2_border_b=0.000
+shapecode_2_border_a=0.000
+shape_2_per_frame1=k = 1020*2 + instance;
+shape_2_per_frame2=cube = floor(k/6);  tri = k - cube*6;
+shape_2_per_frame3=ck = cube % 5;  col = floor(cube/5);
+shape_2_per_frame4=ca = col % 12;  cb = floor(col/12);
+shape_2_per_frame5=h = max(1, gmegabuf(2000 + cb*12 + ca));
+shape_2_per_frame6=show = (cb < 11) * (ck < h + .999);
+shape_2_per_frame7=lv = min(ck, h - 1);
+shape_2_per_frame8=// the cube's place, in units of the frame's shorter side, then turned by q9, scaled by q10
+shape_2_per_frame9=s = min(.055, .043*q6)*q10;
+shape_2_per_frame10=cbs = cb + q13;
+shape_2_per_frame11=gx = (ca - cbs - 0.5)*.866*s;
+shape_2_per_frame12=// the new back row rises from under the field, the front one falls off its edge
+shape_2_per_frame13=rise = min(1, q13*3);
+shape_2_per_frame14=drop = if(equal(cb, 0), -(1 - rise)*h, 0) + if(equal(cb, 10), -q13*q13*3, 0);
+shape_2_per_frame15=gy = -(ca + cbs - 10.5)*.5*s + (lv + drop - 1.6)*s;
+shape_2_per_frame16=px = gx*cos(q9) - gy*sin(q9) + q7;
+shape_2_per_frame17=py = gx*sin(q9) + gy*cos(q9) + q8;
+shape_2_per_frame18=t2 = tri*1.0472 + 1.5708 - q9;
+shape_2_per_frame19=z2 = s*.5774;
+shape_2_per_frame20=// a face is two triangles; both shrink toward the face's centre: dark seams between faces
+shape_2_per_frame21=fc = (floor(tri/2)*2 + .5)*1.0472 + 1.5708 - q9;
+shape_2_per_frame22=ox = .5*s*sin(fc);  oy = .5*s*cos(fc);
+shape_2_per_frame23=x = .5 + (px + ox + .9*(z2*sin(t2) - ox))/q6;
+shape_2_per_frame24=y = .5 + (py + oy + .9*(z2*cos(t2) - oy))/q5;
+shape_2_per_frame25=rad = 1.85*z2;  ang = .7854 + t2;
+shape_2_per_frame26=face = floor(tri/2);
+shape_2_per_frame27=shade = (face == 2)*1 + (face == 1)*.7 + (face == 0)*.46;
+shape_2_per_frame28=age = 1 - .3*cbs/10;
+shape_2_per_frame29=// the falling front row goes out at the end of its fall
+shape_2_per_frame30=show *= if(equal(cb, 10), 1 - max(0, q13 - .7)/.3, 1);
+shape_2_per_frame31=lift = .75 + .25*min(1, h/5);
+shape_2_per_frame32=hue = 6.2832*ca/12 + .4*sin(.05*time);
+shape_2_per_frame33=r = (.55 + .45*sin(hue))*shade*age*lift;
+shape_2_per_frame34=g = (.55 + .45*sin(hue + 2.094))*shade*age*lift;
+shape_2_per_frame35=b = (.55 + .45*sin(hue + 4.189))*shade*age*lift;
+shape_2_per_frame36=r2 = r;  g2 = g;  b2 = b;
+shape_2_per_frame37=a = show;  a2 = show;  border_a = 0;
+shapecode_3_enabled=1
+shapecode_3_sides=3
+shapecode_3_additive=0
+shapecode_3_thickOutline=0
+shapecode_3_textured=0
+shapecode_3_num_inst=1020
+shapecode_3_x=0.500
+shapecode_3_y=0.500
+shapecode_3_rad=0.100
+shapecode_3_ang=0.000
+shapecode_3_tex_ang=0.000
+shapecode_3_tex_zoom=1.000
+shapecode_3_r=1.000
+shapecode_3_g=1.000
+shapecode_3_b=1.000
+shapecode_3_a=1.000
+shapecode_3_r2=1.000
+shapecode_3_g2=1.000
+shapecode_3_b2=1.000
+shapecode_3_a2=1.000
+shapecode_3_border_r=0.000
+shapecode_3_border_g=0.000
+shapecode_3_border_b=0.000
+shapecode_3_border_a=0.000
+shape_3_per_frame1=k = 1020*3 + instance;
+shape_3_per_frame2=cube = floor(k/6);  tri = k - cube*6;
+shape_3_per_frame3=ck = cube % 5;  col = floor(cube/5);
+shape_3_per_frame4=ca = col % 12;  cb = floor(col/12);
+shape_3_per_frame5=h = max(1, gmegabuf(2000 + cb*12 + ca));
+shape_3_per_frame6=show = (cb < 11) * (ck < h + .999);
+shape_3_per_frame7=lv = min(ck, h - 1);
+shape_3_per_frame8=// the cube's place, in units of the frame's shorter side, then turned by q9, scaled by q10
+shape_3_per_frame9=s = min(.055, .043*q6)*q10;
+shape_3_per_frame10=cbs = cb + q13;
+shape_3_per_frame11=gx = (ca - cbs - 0.5)*.866*s;
+shape_3_per_frame12=// the new back row rises from under the field, the front one falls off its edge
+shape_3_per_frame13=rise = min(1, q13*3);
+shape_3_per_frame14=drop = if(equal(cb, 0), -(1 - rise)*h, 0) + if(equal(cb, 10), -q13*q13*3, 0);
+shape_3_per_frame15=gy = -(ca + cbs - 10.5)*.5*s + (lv + drop - 1.6)*s;
+shape_3_per_frame16=px = gx*cos(q9) - gy*sin(q9) + q7;
+shape_3_per_frame17=py = gx*sin(q9) + gy*cos(q9) + q8;
+shape_3_per_frame18=t2 = tri*1.0472 + 1.5708 - q9;
+shape_3_per_frame19=z2 = s*.5774;
+shape_3_per_frame20=// a face is two triangles; both shrink toward the face's centre: dark seams between faces
+shape_3_per_frame21=fc = (floor(tri/2)*2 + .5)*1.0472 + 1.5708 - q9;
+shape_3_per_frame22=ox = .5*s*sin(fc);  oy = .5*s*cos(fc);
+shape_3_per_frame23=x = .5 + (px + ox + .9*(z2*sin(t2) - ox))/q6;
+shape_3_per_frame24=y = .5 + (py + oy + .9*(z2*cos(t2) - oy))/q5;
+shape_3_per_frame25=rad = 1.85*z2;  ang = .7854 + t2;
+shape_3_per_frame26=face = floor(tri/2);
+shape_3_per_frame27=shade = (face == 2)*1 + (face == 1)*.7 + (face == 0)*.46;
+shape_3_per_frame28=age = 1 - .3*cbs/10;
+shape_3_per_frame29=// the falling front row goes out at the end of its fall
+shape_3_per_frame30=show *= if(equal(cb, 10), 1 - max(0, q13 - .7)/.3, 1);
+shape_3_per_frame31=lift = .75 + .25*min(1, h/5);
+shape_3_per_frame32=hue = 6.2832*ca/12 + .4*sin(.05*time);
+shape_3_per_frame33=r = (.55 + .45*sin(hue))*shade*age*lift;
+shape_3_per_frame34=g = (.55 + .45*sin(hue + 2.094))*shade*age*lift;
+shape_3_per_frame35=b = (.55 + .45*sin(hue + 4.189))*shade*age*lift;
+shape_3_per_frame36=r2 = r;  g2 = g;  b2 = b;
+shape_3_per_frame37=a = show;  a2 = show;  border_a = 0;

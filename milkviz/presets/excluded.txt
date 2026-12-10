@@ -1,0 +1,28 @@
+# Presets left out of the starter set (examples/pick_presets.rs reads this file). A line
+# each, as in starter.txt without the version, or `<start>*` for every preset whose name
+# starts so; checked with utils/milkviz-test.mjs --starter (sound and the texture set).
+
+# The picture stays black (or nearly) a few seconds in.
+cream/Fractal/Nested Spiral/fiShbRaiN - cthulhus asshole.milk
+cream/Geometric/Stripes/PieturP - stripes-goingFastMix.milk
+cream/Reaction/Automata/if it's good enough for me to save, it's dead enough for you to re-m flx roams my sudden non-use of dashes.milk
+cream/Reaction/Contagion/Flexi - emergencey 2 --- Isosceles edit5a minimal.milk
+cream/Reaction/Feedback/Flexi - shadow dynamics 01.milk
+cream/Dancer/Comet Mirror/226.milk
+cream/Dancer/Jello Mirror/$$$ Royal - Mashup (397).milk
+cream/Geometric/Squares Glass/Redi Jedi - Damn that shape_Phat_spaz_edit gdy neck problem solution (tense for hours).milk
+cream/Supernova/Orbits/Syst3mFailur - satanic ring_Phat+EoS_DIEty_FREEquency_Remix.milk
+cream/Waveform/Wire Spirograph/$$$ Royal - Mashup (326).milk
+cream/Dancer/Lasers/186.milk
+cream/Geometric/Squares Glass/goody - woven beads.milk
+
+# In the check the page stopped answering (software GL); on a weak GPU a visitor's tab could hang.
+cream/Fractal/Core Mirror/$$$ Royal - Mashup (135).milk
+cream/Geometric/Stripes Circle/suksma - log spec with phase diff - circle jerked obscure.milk
+cream/Reaction/Viscera/suksma - demonizer - strialout.milk
+cream/Reaction/Viscera/suksma - more pathetic attempts justifying my ignominious end - frisky dingo hermaphrodites.milk
+cream/Sparkle/Explosions/cpe domains flacc - portable massation segway roam nz+.milk
+cream/Waveform/Wire Flat Double/Bmelgren&Rovastar-Jester'sAwakening(R.milk
+cream/Waveform/Wire Flat/Rovastar and idiot24-7 - Abstract Psychaos (dot wave).milk
+cream/Fractal/Core Mirror/AdamFX 2 Geiss - Mash-Up - Angelic Spike Living Stained Glass Chapters.milk
+cream/Fractal/Core Mirror/AdamFX 2 Geiss - Mash-Up - Angelic Spike Protonz .milk

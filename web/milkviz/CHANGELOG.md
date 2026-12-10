@@ -28,7 +28,7 @@ the file raises it and that this file starts with it.
   (`width`, `height` — any shape, the shaders get its aspect —, `meshX`, `meshY`,
   `profile`); `levels()`; with the projectM profile a textured shape's alpha takes the
   frame's, as projectM does.
-- `MilkViz.attach(canvas, { wasm, textures, presets, list, lang, font, storage })`: the
+- `MilkViz.attach(canvas, { wasm, textures, presets, list, first, lang, font, storage })`: the
   plugin on its own — presets of a list in turn (by time, random or in order, a hard cut on
   a loud beat as MilkDrop or projectM decides it, back, lock), its settings with the
   profiles' defaults (MilkDrop 2: 16 + 0…10 s, 48×36, 30 fps; projectM 4: 30 ± 1 s,
@@ -36,3 +36,17 @@ the file raises it and that this file starts with it.
   resolution of the same shape, and its menu drawn into the picture (WebGL) in English,
   Russian and Ukrainian; its keys (M menu, N, B, L) and clicks while the canvas has the
   focus. The page gives it only the sound: `frame(seconds, left, right)`.
+  «Show FPS»: frames drawn / the browser's frames a second at the bottom left, digits
+  only; the menu hint on getting the focus fades after 3 s and doesn't come
+  when the focus comes straight back (the player gives it back on every redraw). «Presets»: all, MilkDrop 1
+  or MilkDrop 2 only (the list's lines may carry the version after a tab). «Reset to
+  defaults» in the menu.
+- `attach`'s `first`: the preset to start with (a list's line; added to the list if it
+  isn't there), then as the settings say: a page can open with its own preset.
+- Soft change: `load(text, { blend, keep })` keeps the old preset's shaders for the change
+  and draws the warp and composite as MilkDrop does (the old pass, the new one over it by
+  the vertices' alpha); the plugin blends by the time (MilkDrop 2.7 s, projectM 3 s,
+  «Soft change» in the menu) and on N / B (1.7 s), cuts on a beat, and goes on from the
+  picture there is instead of black.
+- The preset's name (and the notes under it) in as many lines as it takes, without a
+  dark strip (the letters outlined); the FPS at the bottom left, clear of them.

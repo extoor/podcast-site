@@ -66,3 +66,23 @@ starts with it and that a change to the crate raises it.
   closer to it than the MilkDrop one by 6–12 dB on 8 of 10 presets.
 - `mv_levels`: the last frame's bass, mid, treb and their `_att` (the page's hard cuts).
 - Examples `sound_levels` and `frame_values` take `--projectm`.
+- Example `pick_presets` writes each preset's version after a tab (1, or 2 with MilkDrop 2
+  shaders) and leaves out those of `presets/excluded.txt` (a line a preset, or `<start>*` for
+  a whole family) and the subcategory «! Transition», and puts our own presets
+  (`presets/quasar/`) first. The starter set, checked by a run of all its presets: 866 — our
+  2, 170 original, 694 from Cream of the Crop; 12 left out as black, 9 as hanging the page,
+  and the 4 of «! Transition»; others from the same subcategories in their place, checked
+  too.
+- `hlsl`: floats multiply and divide as on Direct3D 9 (`_mul`, `_div`): 0 times anything,
+  infinity too, is 0, so 0 / 0 is 0. In GL these were NaN, and whole frames black: the
+  "Blendin to myself … glassball dance" and "if it's good enough … re-m flx" families and 6
+  other presets draw now, and are back in the starter set. A literal factor or divisor
+  other than 0 stays a plain product or quotient.
+- `presets/quasar/`: our own presets, by extoor and Claude (MIT), written by `cubes.py`:
+  "spectrum cubes", a 3D spectrum analyzer of cubes, in MilkDrop 1 and, as "spectrum cubes
+  glow", MilkDrop 2 (a ray traced field, a camera turning round it, smoke, glow).
+- `blend`: a soft change of preset as MilkDrop 2 makes it — both presets play, their
+  meshes mixed vertex by vertex along a random pattern (wipe, plasma, circle) that also
+  gives the new preset's passes their alpha, the composite's values mixed by a cosine and
+  switched at the snap point; `mv_load(…, blend)`, `mv_blending`, `mv_old_uniforms`, the
+  mesh five numbers a vertex (the alpha).

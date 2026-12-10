@@ -428,6 +428,11 @@ impl Engine {
         Engine::start(preset, opts, seed, prev.sound, prev.frame_no)
     }
 
+    /// As [`Engine::next`], `prev` playing on beside it (a soft change, [`crate::blend`]).
+    pub fn after(preset: &Preset, opts: Options, seed: u64, prev: &Engine) -> Engine {
+        Engine::start(preset, opts, seed, prev.sound.clone(), prev.frame_no)
+    }
+
     fn start(preset: &Preset, opts: Options, seed: u64, sound: Sound, frame_no: u64) -> Engine {
         let (w, h) = (opts.width.max(1) as f32, opts.height.max(1) as f32);
         let aspect_x = if h > w { w / h } else { 1.0 };

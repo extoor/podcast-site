@@ -198,59 +198,75 @@ if (shots) {
   const out = path.resolve(shots);
   fs.mkdirSync(out, { recursive: true });
   const names = list
-    ? fs.readFileSync(list, "utf8").split("\n").map((l) => l.trim()).filter(Boolean)
+    ? fs.readFileSync(list, "utf8").split("\n").map((l) => l.split("\t")[0].trim()).filter((l) => l && !l.startsWith("#"))
     : fs.readdirSync(presets).filter((f) => f.endsWith(".milk"));
-  const dbg = 9300 + Math.floor(Math.random() * 500);
   // WebGL2 through SwiftShader (no GPU); without DISPLAY, or ANGLE tries an X server and
   // gives up on WebGL (VS Code sets DISPLAY=:0)
   const env = { ...process.env };
   delete env.DISPLAY;
   delete env.WAYLAND_DISPLAY;
-  const chrome = spawn(process.env.CHROMIUM || "chromium", ["--headless=new", "--no-sandbox", "--use-angle=swiftshader",
-    "--enable-unsafe-swiftshader", `--remote-debugging-port=${dbg}`, "--remote-allow-origins=*",
-    "--window-size=520,560", `--user-data-dir=${path.join(out, ".profile")}`,
-    // gently: one renderer, one raster thread, a small JS heap (a long run once hung the machine)
-    "--renderer-process-limit=1", "--num-raster-threads=1", "--js-flags=--max-old-space-size=512",
-    "about:blank"], { stdio: "ignore", env });
   const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
-  let target;
-  for (let i = 0; i < 50 && !target; i++) {
-    await sleep(200);
-    try { target = (await (await fetch(`http://127.0.0.1:${dbg}/json`)).json()).find((t) => t.type === "page"); } catch { /* not up yet */ }
-  }
-  if (!target) { console.error("Chromium не запустился"); process.exit(1); }
-  const ws = new WebSocket(target.webSocketDebuggerUrl);
-  let id = 0;
-  const waiting = new Map();
-  ws.onmessage = (e) => {
-    const m = JSON.parse(e.data);
-    if (waiting.has(m.id)) { waiting.get(m.id)(m); waiting.delete(m.id); }
-    // the page's warnings and errors (a shader GL refused, …)
-    if (m.method === "Runtime.consoleAPICalled" && /warn|error/.test(m.params.type)) {
-      console.log("    " + m.params.args.map((a) => a.value ?? a.description).join(" ").slice(0, 400));
+  // a fresh browser: at the start, and after a preset that hung it
+  async function browser() {
+    const dbg = 9300 + Math.floor(Math.random() * 500);
+    const chrome = spawn(process.env.CHROMIUM || "chromium", ["--headless=new", "--no-sandbox", "--use-angle=swiftshader",
+      "--enable-unsafe-swiftshader", `--remote-debugging-port=${dbg}`, "--remote-allow-origins=*",
+      "--window-size=520,560", `--user-data-dir=${path.join(out, ".profile")}`,
+      // gently: one renderer, one raster thread, a small JS heap (a long run once hung the machine)
+      "--renderer-process-limit=1", "--num-raster-threads=1", "--js-flags=--max-old-space-size=512",
+      "about:blank"], { stdio: "ignore", env });
+    let target;
+    for (let i = 0; i < 50 && !target; i++) {
+      await sleep(200);
+      try { target = (await (await fetch(`http://127.0.0.1:${dbg}/json`)).json()).find((t) => t.type === "page"); } catch { /* not up yet */ }
     }
-  };
-  await new Promise((r) => { ws.onopen = r; });
-  const call = (method, params = {}) => new Promise((resolve, reject) => {
-    const i = ++id;
-    waiting.set(i, (m) => (m.error ? reject(new Error(m.error.message)) : resolve(m.result)));
-    ws.send(JSON.stringify({ id: i, method, params }));
-  });
-  await call("Runtime.enable");
-  // the viewport exactly as big as the page: no scroll bars over the picture
-  await call("Emulation.setDeviceMetricsOverride", { width: 512, height: 540, deviceScaleFactor: 1, mobile: false });
-  const title = async () => (await call("Runtime.evaluate", { expression: "document.title", returnByValue: true })).result.value;
-  for (const name of names) {
-    await call("Page.navigate", { url: "about:blank" });
-    await call("Page.navigate", { url: `http://127.0.0.1:${port}/#${encodeURIComponent(name)}&frames=${frames}` });
-    let t = "";
-    for (let i = 0; i < 600 && !/^(done|error)/.test(t); i++) { await sleep(100); t = await title(); }
-    const { data } = await call("Page.captureScreenshot", { format: "png", clip: { x: 0, y: 0, width: 512, height: 512, scale: 1 } });
-    const file = path.join(out, name.replace(/[\\/]/g, "__").replace(/\.milk$/i, "") + ".png");
-    fs.writeFileSync(file, Buffer.from(data, "base64"));
-    console.log(`${t === "done" ? "  " : "! "}${file}${t === "done" ? "" : "  " + t}`);
+    if (!target) { console.error("Chromium не запустился"); process.exit(1); }
+    const ws = new WebSocket(target.webSocketDebuggerUrl);
+    let id = 0;
+    const waiting = new Map();
+    ws.onmessage = (e) => {
+      const m = JSON.parse(e.data);
+      if (waiting.has(m.id)) { waiting.get(m.id)(m); waiting.delete(m.id); }
+      // the page's warnings and errors (a shader GL refused, …)
+      if (m.method === "Runtime.consoleAPICalled" && /warn|error/.test(m.params.type)) {
+        console.log("    " + m.params.args.map((a) => a.value ?? a.description).join(" ").slice(0, 400));
+      }
+    };
+    await new Promise((r) => { ws.onopen = r; });
+    // every call with a time limit: a page stuck in a preset answers nothing
+    const call = (method, params = {}, ms = 20000) => new Promise((resolve, reject) => {
+      const i = ++id;
+      const timer = setTimeout(() => { waiting.delete(i); reject(new Error("hang")); }, ms);
+      waiting.set(i, (m) => { clearTimeout(timer); m.error ? reject(new Error(m.error.message)) : resolve(m.result); });
+      ws.send(JSON.stringify({ id: i, method, params }));
+    });
+    await call("Runtime.enable");
+    // the viewport exactly as big as the page: no scroll bars over the picture
+    await call("Emulation.setDeviceMetricsOverride", { width: 512, height: 540, deviceScaleFactor: 1, mobile: false });
+    return { chrome, ws, call };
   }
-  chrome.kill();
+  let b = await browser();
+  const title = async () => (await b.call("Runtime.evaluate", { expression: "document.title", returnByValue: true })).result.value;
+  for (const name of names) {
+    const file = path.join(out, name.replace(/[\\/]/g, "__").replace(/\.milk$/i, "") + ".png");
+    try {
+      await b.call("Page.navigate", { url: "about:blank" });
+      await b.call("Page.navigate", { url: `http://127.0.0.1:${port}/#${encodeURIComponent(name)}&frames=${frames}` });
+      let t = "";
+      for (let i = 0; i < 600 && !/^(done|error)/.test(t); i++) { await sleep(100); t = await title(); }
+      const { data } = await b.call("Page.captureScreenshot", { format: "png", clip: { x: 0, y: 0, width: 512, height: 512, scale: 1 } });
+      fs.writeFileSync(file, Buffer.from(data, "base64"));
+      console.log(`${t === "done" ? "  " : "! "}${file}${t === "done" ? "" : "  " + t}`);
+    } catch (e) {
+      // the page hung (or the browser went): no picture, a new browser for the next
+      console.log(`! ${file}  ${e.message}`);
+      b.ws.close();
+      b.chrome.kill("SIGKILL");
+      await sleep(1000);
+      b = await browser();
+    }
+  }
+  b.chrome.kill();
   server.close();
   process.exit(0);
 }

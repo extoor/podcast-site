@@ -20,7 +20,13 @@ node utils/player-test.mjs path/to/folder --milkdrop build/milkviz-test/served
 
 `--milkdrop <папка>`: ещё и плагин MilkDrop (milkviz собирается под wasm32), `M` в плеере
 показывает его; стартовый список (`milkviz/presets/starter.txt`) называет пресеты
-`original/…` и `cream/…`, так что в папке — эти две (ссылки на распакованные наборы).
+`original/…`, `cream/…` и наши `quasar/…`, так что в папке — эти три (ссылки на
+распакованные наборы и на `milkviz/presets/quasar`).
+`--textures <папка>`: картинки, которые читают шейдеры (с `index.json`, как их делает
+`utils/milkviz-textures.sh`; по умолчанию `build/milkviz-textures/set/textures`, если есть):
+без них пресеты, рисующие картинками, остаются чёрными. `--list <файл>`: другой список
+вместо стартового (сравнить несколько пресетов); `--first <пресет>`: плагин начинает с него
+(строка списка).
 
 Открыть `http://localhost:8088/`; в VS Code (Remote-SSH, dev-контейнер) порт сам
 пробрасывается на мак (вкладка Ports). Движку нужен защищённый контекст: `localhost` —

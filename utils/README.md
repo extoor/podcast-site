@@ -20,7 +20,13 @@ node utils/player-test.mjs path/to/folder --milkdrop build/milkviz-test/served
 
 `--milkdrop <folder>`: the MilkDrop plugin too (milkviz built for wasm32), `M` in the player
 shows it; its starter list (`milkviz/presets/starter.txt`) names the presets
-`original/…` and `cream/…`, so the folder holds those two (links to the unpacked sets).
+`original/…`, `cream/…` and our own `quasar/…`, so the folder holds those three (links to
+the unpacked sets and to `milkviz/presets/quasar`).
+`--textures <folder>`: the pictures the shaders read (with `index.json`, as
+`utils/milkviz-textures.sh` makes them; by default `build/milkviz-textures/set/textures`, if
+there): without them presets that draw with pictures stay black. `--list <file>`: another
+list instead of the starter one (to compare a few presets); `--first <preset>`: the
+plugin starts with this one (a line of the list).
 
 Open `http://localhost:8088/`; in VS Code (Remote-SSH, the dev container) the port is
 forwarded to the Mac by itself (the Ports tab). The engine needs a secure context:

@@ -1,9 +1,13 @@
 //! Picks the starter set of presets from the two packs and prints it, one preset a line as
-//! `<pack>/<path in it>`: MilkDrop's own presets rated 4 or 5, and from every subcategory
+//! `<pack>/<path in it>`, a tab and its version (1, or 2: it has MilkDrop 2 shaders, so a
+//! player can show only one kind): first our own (`presets/quasar/`, as `quasar/…`), then
+//! MilkDrop's own presets rated 4 or 5, and from every subcategory
 //! of "Cream of the Crop" a few different ones (variants of one preset — `… 2`, `… nz+`,
 //! `… mix` — count once), spread over the subcategory. Presets whose equations don't
 //! all read are left out, and those showing a brand (`Preset::branded`, or one in the
-//! file's name). The same packs give the same list.
+//! file's name), the subcategory "! Transition" (fades to black, made to go between two
+//! presets), and those of `milkviz/presets/excluded.txt` (they draw nothing worth
+//! showing; a line each, `<start>*` for all that start so, `#` a comment). The same packs give the same list.
 //!
 //!   cargo run --release -p milkviz --example pick_presets -- <original> <cream> [per subcategory]
 
@@ -97,20 +101,54 @@ fn main() {
         std::process::exit(2);
     };
     let per: usize = args.get(2).and_then(|s| s.parse().ok()).unwrap_or(4);
-    let mut out = Vec::new();
+    // a line each: a preset, or `<start>*` for every preset whose name starts so
+    let excluded: Vec<String> =
+        std::fs::read_to_string(concat!(env!("CARGO_MANIFEST_DIR"), "/presets/excluded.txt"))
+            .unwrap_or_default()
+            .lines()
+            .map(str::trim)
+            .filter(|l| !l.is_empty() && !l.starts_with('#'))
+            .map(String::from)
+            .collect();
+    let excluded = |name: &str| {
+        excluded.iter().any(|e| match e.strip_suffix('*') {
+            Some(start) => name.starts_with(start),
+            None => e == name,
+        })
+    };
+    // `<pack>/<path>` and the preset's version
+    let mut out: Vec<(String, u32)> = Vec::new();
+    let version = |p: &Preset| if p.has_shaders() { 2 } else { 1 };
+
+    // our own presets first (`quasar/`, made by presets/quasar/cubes.py), as they are
+    let own = Path::new(concat!(env!("CARGO_MANIFEST_DIR"), "/presets/quasar"));
+    let mut files = Vec::new();
+    walk(own, &mut files);
+    files.sort();
+    for f in &files {
+        if let Some(p) = read(f) {
+            let name = format!("quasar/{}", f.strip_prefix(own).unwrap_or(f).display());
+            out.push((name, version(&p)));
+        }
+    }
+    let ours = out.len();
 
     let mut files = Vec::new();
     walk(Path::new(original), &mut files);
     files.sort();
     for f in &files {
-        if read(f).is_some_and(|p| p.value("frating", 0.0) >= 4.0) {
-            out.push(format!(
-                "original/{}",
-                f.strip_prefix(original).unwrap_or(f).display()
-            ));
+        let name = format!(
+            "original/{}",
+            f.strip_prefix(original).unwrap_or(f).display()
+        );
+        if excluded(&name) {
+            continue;
+        }
+        if let Some(p) = read(f).filter(|p| p.value("frating", 0.0) >= 4.0) {
+            out.push((name, version(&p)));
         }
     }
-    let from_original = out.len();
+    let from_original = out.len() - ours;
 
     let mut files = Vec::new();
     walk(Path::new(cream), &mut files);
@@ -122,7 +160,14 @@ fn main() {
             .or_default()
             .push(f);
     }
-    for (_, mut list) in groups {
+    for (dir, mut list) in groups {
+        // "! Transition": presets made to take the picture to black between two others
+        if dir
+            .components()
+            .any(|c| c.as_os_str().to_string_lossy().starts_with("! Transition"))
+        {
+            continue;
+        }
         list.sort();
         // one of each stem, in order, then spread evenly over them
         let mut seen = BTreeSet::new();
@@ -135,22 +180,21 @@ fn main() {
             }
             // evenly: the k-th of `per` points over the list, then the rest in order
             let i = if k < per { (k * n) / per.min(n) } else { k };
-            if let Some(f) = distinct.get(i).filter(|f| read(f).is_some()) {
-                out.push(format!(
-                    "cream/{}",
-                    f.strip_prefix(cream).unwrap_or(f).display()
-                ));
+            let Some(f) = distinct.get(i) else { continue };
+            let name = format!("cream/{}", f.strip_prefix(cream).unwrap_or(f).display());
+            if let Some(p) = read(f).filter(|_| !excluded(&name)) {
+                out.push((name, version(&p)));
                 taken += 1;
             }
         }
     }
     out.dedup();
-    for line in &out {
-        println!("{line}");
+    for (name, v) in &out {
+        println!("{name}\t{v}");
     }
     eprintln!(
-        "выбрано {}: оригинальных {from_original}, из Cream of the Crop {}",
+        "выбрано {}: своих {ours}, оригинальных {from_original}, из Cream of the Crop {}",
         out.len(),
-        out.len() - from_original
+        out.len() - ours - from_original
     );
 }

@@ -241,6 +241,31 @@ mod tests {
     }
 
     #[test]
+    fn zero_divided_is_zero() {
+        // as Direct3D 9: 0 / 0 is 0, a whole frame of NaN otherwise; a literal divisor stays as is
+        let src = "shader_body {\n float2 c = float2(q15,q16);\n float2 m = c / dot(c,c);\n\
+            float l = q1 / q2;\n l /= q3;\n ret = float3(m, l) / 2;\n}";
+        let g = translate(src, Stage::Comp).unwrap_or_else(|e| panic!("{e}"));
+        let t = &g.text;
+        assert!(t.contains("vec2 _div(vec2 a, vec2 b)"), "{t}");
+        assert_eq!(t.matches("_div(").count(), 4 + 3, "{t}");
+        assert!(!t.contains("_div(vec3("), "{t}");
+    }
+
+    #[test]
+    fn zero_times_anything_is_zero() {
+        // as Direct3D 9: 0 * inf is 0; a literal factor other than 0 stays a plain product
+        let src = "shader_body {\n float r = 8*q13;\n float3 x = .4/r * GetBlur1(uv)*q22;\n\
+            x *= q1;\n x *= 2;\n ret = x;\n}";
+        let g = translate(src, Stage::Comp).unwrap_or_else(|e| panic!("{e}"));
+        let t = &g.text;
+        assert!(t.contains("float _mul(float a, float b)"), "{t}");
+        // 4 definitions; (.4/r)*blur, that *q22, x *= q1, and GetBlur1's own scale
+        assert_eq!(t.matches("_mul(").count(), 4 + 4, "{t}");
+        assert!(t.contains("(h_x *= 2.0)"), "{t}");
+    }
+
+    #[test]
     fn sampler_names() {
         assert_eq!(
             sampler_texture("sampler_rand03_smalltiled"),

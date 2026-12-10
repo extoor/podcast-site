@@ -8,12 +8,12 @@ CI checks that every change to the file bumps it and that this file has an entry
 ## 0.21.0
 
 - Visualizer plugins: option `plugins` (`{ milkdrop: { script, wasm, presets, list,
-  textures } }`) — MilkDrop (milkviz) in a panel in the analyzer's place, as wide as the
+  textures, first } }`) — MilkDrop (milkviz) in a panel in the analyzer's place, as wide as the
   window, its picture at the panel's own screen pixels (nothing stretched). The player
   only picks the plugin (options: «Plugin», «Plugin panel»; cookie `tp_plugin`), shows or
   hides it (M; cookie `tp_plugin_shown`) and gives it the sound of each frame; the
-  analyzer, the cover and the key line are not drawn while it is shown (H and O still
-  open), nor a title line: the panel sits in the playback section, its picture reaches
+  analyzer, the cover and the key line are not drawn while it is shown (H and O open in
+  the panel's place, the window keeps its height), nor a title line: the panel sits in the playback section, its picture reaches
   down to the frame, and its name shows at the right of the bottom frame for two seconds
   after M or picking it. The plugin keeps its own
   settings and menu; a click on it gives it the keys (its M, N, B, L), and it keeps the

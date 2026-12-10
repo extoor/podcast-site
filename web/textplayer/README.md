@@ -116,7 +116,7 @@ the options (`O`) turns it off (then no metadata is kept).
 | `cover`        | `true`                  | with the engine: the picture the file carries beside the analyzer (see below) |
 | `coverCookie`  | `"tp_cover"`            | cookie that keeps the choice made in the options (`O`); it wins over `cover` |
 | `outputCookie` | `"tp_output"`           | cookie that keeps the audio output picked in the options (a device id; none: the system's) |
-| `plugins`      | `null`                  | visualizer plugins by id, `{ milkdrop: { script, wasm, presets, list, textures } }`: URLs of `milkviz.js`, its engine, the presets' folder, their list, the shaders' pictures (see below) |
+| `plugins`      | `null`                  | visualizer plugins by id, `{ milkdrop: { script, wasm, presets, list, textures, first } }`: URLs of `milkviz.js`, its engine, the presets' folder, their list, the shaders' pictures (see below); `first` — the preset to start with |
 | `plugin`       | `"milkdrop"`            | the plugin picked until the visitor picks another in the options (`""`: none) |
 | `pluginCookie` | `"tp_plugin"`           | cookie that keeps the plugin picked in the options (`-`: none) |
 | `pluginShownCookie` | `"tp_plugin_shown"` | cookie that keeps whether its panel is shown (`M`; hidden at first) |
@@ -300,7 +300,7 @@ change of mode), `O` — the options in its
 
 With `plugins`, `M` shows a plugin's panel in the analyzer's place: MilkDrop presets
 ([milkviz](../../milkviz/README.md)). The analyzer and the cover are not drawn while it is
-shown, nor the key line (`H` and `O` still open in its place). The panel has no title
+shown, nor the key line (`H` and `O` open in the panel's place). The panel has no title
 line: it sits in the playback section, as the analyzer does, and the plugin's name shows at
 the right of the bottom frame for two seconds after `M` or picking it. The panel reaches the
 window's frame; its canvas is sized in whole screen pixels and
