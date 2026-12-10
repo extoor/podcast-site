@@ -208,10 +208,11 @@ if (shots) {
   const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
   // a fresh browser: at the start, and after a preset that hung it
   async function browser() {
-    const dbg = 9300 + Math.floor(Math.random() * 500);
+    // its own debugging port and profile: several runs side by side (utils/milkviz-ref.sh)
+    const dbg = 10000 + (port % 1000) * 10 + Math.floor(Math.random() * 10);
     const chrome = spawn(process.env.CHROMIUM || "chromium", ["--headless=new", "--no-sandbox", "--use-angle=swiftshader",
       "--enable-unsafe-swiftshader", `--remote-debugging-port=${dbg}`, "--remote-allow-origins=*",
-      "--window-size=520,560", `--user-data-dir=${path.join(out, ".profile")}`,
+      "--window-size=520,560", `--user-data-dir=${path.join(out, `.profile-${port}`)}`,
       // gently: one renderer, one raster thread, a small JS heap (a long run once hung the machine)
       "--renderer-process-limit=1", "--num-raster-threads=1", "--js-flags=--max-old-space-size=512",
       "about:blank"], { stdio: "ignore", env });

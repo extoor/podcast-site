@@ -9,7 +9,8 @@
 #       clones projectM (tag $PM_TAG), patches it for the local build only — frame time from
 #       the frame number (PM_FRAME_STEP), the sound levels of each frame in the log
 #       (PM_AUDIO_LOG); the y of the warp waves, the hue mix by fShader, a textured
-#       shape's alpha, the main wave's mode 3 and its alpha by volume as in MilkDrop's code;
+#       shape's alpha, the main wave's mode 3 and its alpha by volume, colours of the decay,
+#       borders and motion vectors wrapping past 1 as in MilkDrop's code;
 #       a start on black (not on the frame of projectM's idle preset with its logo) —
 #       builds it and the harness
 #   utils/milkviz-ref.sh compare <presets folder> <list> <sound> <frames> <out folder> [textures]
@@ -31,14 +32,16 @@ step=0.016666666666666666
 # milkviz's random start of the hue for seed 1 (utils/milkviz-test.mjs; Engine::new):
 # xorshift64 from 1, eight steps, then (x >> 33) % 64841, 53751, 42661, 31571, times 0.01
 rand_start=541.41,62.47,210.40,231.07
-# gently (a long run once hung a 4-core machine with 11 GB), sized to the machine: heavy steps
-# take half of its cores at most — jobs side by side (a quarter of the cores, at least one),
-# two threads each for the software GL of the reference (llvmpipe) and ImageMagick; a step is
-# stopped when free memory falls below an eighth of it (1500 MB at least); presets a batch —
-# 20, 40 from 32 GB
+# gently (a long run once hung a 4-core machine with 11 GB), sized to the machine: reference
+# jobs side by side (a quarter of the cores, at least one), two threads each for the software
+# GL of the reference (llvmpipe) and ImageMagick; at the same time our frames of the batch in
+# headless Chromium — one from 16 cores up, two, each its share of the batch; all under nice
+# 19; a step is stopped when free memory falls below an eighth of it (1500 MB at least);
+# presets a batch — 20, 40 from 32 GB
 cores=$(nproc)
 mem=$(awk '/^MemTotal:/ { print int($2 / 1024) }' /proc/meminfo)
 jobs=${MILKVIZ_JOBS:-$(( cores >= 8 ? cores / 4 : 1 ))}
+views=${MILKVIZ_VIEWS:-$(( cores >= 16 ? 2 : 1 ))}
 batch=${MILKVIZ_BATCH:-$(( mem >= 32000 ? 40 : 20 ))}
 min_free=${MILKVIZ_MIN_FREE_MB:-$(( mem / 8 > 1500 ? mem / 8 : 1500 ))}
 export LP_NUM_THREADS=2 MAGICK_THREAD_LIMIT=2
@@ -323,13 +326,32 @@ s = s.replace(old, "texture(warp_coordinates, pos).xy")
 old = "        vec2 dist = oldUV - pos;"
 assert s.count(old) == 1
 open(p, "w").write(s.replace(old, "        oldUV.y = 1.0 - oldUV.y;\n        vec2 dist = oldUV - pos;"))
-# decay is a vertex colour in MilkDrop, a byte (D3DCOLOR_RGBA_01: (int)(decay * 255)); projectM
-# passes the float on, and dim pixels of the 8-bit frame stop fading earlier
+# decay is a vertex colour in MilkDrop, a byte (D3DCOLOR_RGBA_01: (int)(decay * 255) & 0xff,
+# wrapping past 1); projectM passes the float on, clamped, and dim pixels of the 8-bit frame
+# stop fading earlier
 p = "src/libprojectM/MilkdropPreset/PerPixelMesh.cpp"
 s = open(p).read()
 old = "    float decay = std::min(static_cast<float>(*perFrameContext.decay), 1.0f);\n"
 assert s.count(old) == 1
-s = s.replace(old, old + "    decay = static_cast<float>(static_cast<int>(decay * 255.0f)) / 255.0f;\n")
+s = s.replace(old, "    float decay = static_cast<float>(static_cast<int>(static_cast<float>(*perFrameContext.decay) * 255.0f) & 0xff) / 255.0f;\n")
+open(p, "w").write(s)
+# the colours of the motion vectors and the borders too: bytes that wrap (a rainbow of
+# ob_r = sin(…) below 0 comes out bright in MilkDrop); projectM's floats are clamped
+wrap = "static_cast<float>(static_cast<int>(static_cast<float>({}) * 255.0f) & 0xff) / 255.0f"
+p = "src/libprojectM/MilkdropPreset/MotionVectors.cpp"
+s = open(p).read()
+for c in "rgba":
+    old = "static_cast<float>(*presetPerFrameContext.mv_%s)" % c
+    if c == "a":
+        old += ")"
+    assert s.count(old) == 1, old
+    s = s.replace(old, wrap.format("*presetPerFrameContext.mv_" + c) + (")" if c == "a" else ""))
+open(p, "w").write(s)
+p = "src/libprojectM/MilkdropPreset/Border.cpp"
+s = open(p).read()
+old = "            glVertexAttrib4f(1, r, g, b, a);"
+assert s.count(old) == 1
+s = s.replace(old, "            glVertexAttrib4f(1, " + ", ".join(wrap.format(c) for c in "rgba") + ");")
 open(p, "w").write(s)
 # % in MilkDrop's ns-eel: fabs of both, fistp, unsigned div — never negative; projectm-eval
 # keeps the sign
@@ -433,14 +455,36 @@ compare() {
   : > "$out/ours.log"
   grep -v '^[[:space:]]*$' "$list" | split -l "$batch" - "$out/batches/"
   printf "%-8s %-8s %s\n" PSNR SSIM preset
-  local part p b
+  # the engine once, before Chromiums side by side would each build it
+  (cd "$root" && cargo build -q --release -p milkviz --target wasm32-unknown-unknown) ||
+    { echo "движок не собран"; exit 1; }
+  local part p b v ref_pid port
+  local -a pids ports=()
+  # free ports for the test pages (another run may be using some)
+  for (( port = 8191; ${#ports[@]} < views && port < 8391; port++ )); do
+    (: > "/dev/tcp/127.0.0.1/$port") 2>/dev/null || ports+=("$port")
+  done
   for part in "$out/batches/"*; do
-    # the reference frames, $jobs side by side (one guarded group, so the watchdog stops all)
-    PM_FRAME_STEP=$step PM_RAND_START=$rand_start guarded 1800 xargs -a "$part" -d '\n' -P "$jobs" -I{} \
-      "$0" one "$presets" {} "$raw" "$frames" "$out" "$textures"
-    (cd "$root" && guarded 900 node utils/milkviz-test.mjs "$presets" "$sound" --shots "$out/ours" \
-      --list "$part" --frames "$frames" --port 8191 --profile "$profile" ${textures:+--textures "$textures"} >> "$out/ours.log" 2>&1) ||
-      { echo "наши кадры не сняты: $out/ours.log"; exit 1; }
+    # the reference frames, $jobs side by side (one guarded group, so the watchdog stops
+    # all), and ours at the same time: $views Chromiums, every $views-th preset each
+    (PM_FRAME_STEP=$step PM_RAND_START=$rand_start guarded 1800 xargs -a "$part" -d '\n' -P "$jobs" -I{} \
+      "$0" one "$presets" {} "$raw" "$frames" "$out" "$textures") &
+    ref_pid=$!
+    pids=()
+    for (( v = 0; v < views; v++ )); do
+      awk -v n="$views" -v v="$v" 'NR % n == v' "$part" > "$part.$v"
+      [[ -s "$part.$v" ]] || continue
+      (cd "$root" && guarded 900 node utils/milkviz-test.mjs "$presets" "$sound" --shots "$out/ours" \
+        --list "$part.$v" --frames "$frames" --port "${ports[v]}" --profile "$profile" \
+        ${textures:+--textures "$textures"} > "$out/ours.$v.log" 2>&1) &
+      pids+=($!)
+    done
+    wait "$ref_pid" || { echo "эталон не нарисован"; exit 1; }
+    for (( v = 0; v < ${#pids[@]}; v++ )); do
+      wait "${pids[v]}" || { echo "наши кадры не сняты: $out/ours.$v.log"; exit 1; }
+    done
+    cat "$out/ours."*.log >> "$out/ours.log"
+    rm -f "$out/ours."*.log "$part".*
     # PSNR and SSIM side by side too, printed in the list's order
     guarded 900 xargs -a "$part" -d '\n' -P "$jobs" -I{} "$0" measure {} "$frames" "$out"
     while IFS= read -r p; do

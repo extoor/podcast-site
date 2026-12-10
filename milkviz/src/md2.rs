@@ -29,13 +29,11 @@ impl Shaders {
     /// runs a shader, its text or, if it has none, the one MilkDrop writes from the
     /// preset's values).
     pub fn of(p: &Preset) -> Shaders {
-        let general = p.value("psversion", 0.0);
-        let warp_v = p.value("psversion_warp", general);
-        let comp_v = p.value("psversion_comp", general);
+        let (warp_v, comp_v) = p.shader_versions();
         let v = |k: &str, d: f64| p.value(k, d);
         let flag = |k: &str| v(k, 0.0).trunc() != 0.0;
         let mut s = Shaders::default();
-        if warp_v > 0.0 {
+        if warp_v > 0 {
             let text = if p.warp.trim().is_empty() {
                 hlsl::default_warp(v("fdecay", 0.98), flag("btexwrap"))
             } else {
@@ -49,7 +47,7 @@ impl Shaders {
                 }
             });
         }
-        if comp_v > 0.0 {
+        if comp_v > 0 {
             let text = if p.comp.trim().is_empty() {
                 hlsl::default_comp(
                     v("fgammaadj", 2.0),
@@ -624,8 +622,10 @@ mod tests {
         let md1 = Preset::parse(b"[preset00]\nzoom=1.01\n");
         let s = Shaders::of(&md1);
         assert!(s.warp.is_none() && s.comp.is_none());
-        // a version without text: MilkDrop writes the shaders from the values
-        let md2 = Preset::parse(b"PSVERSION=2\n[preset00]\nfDecay=0.95\nfGammaAdj=1.5\n");
+        // a version 2 file without text (and without PSVERSION: 2): MilkDrop writes the
+        // shaders from the values
+        let md2 =
+            Preset::parse(b"MILKDROP_PRESET_VERSION=201\n[preset00]\nfDecay=0.95\nfGammaAdj=1.5\n");
         let s = Shaders::of(&md2);
         assert!(
             s.warp.as_ref().unwrap().text.contains("* .95")
@@ -633,7 +633,7 @@ mod tests {
         );
         assert!(s.comp.is_some() && s.warp_error.is_none());
         // a broken one: the fallback, and why
-        let bad = Preset::parse(b"PSVERSION=2\n[preset00]\nwarp_1=`shader_body { ret = nope; }\n");
+        let bad = Preset::parse(b"MILKDROP_PRESET_VERSION=200\nPSVERSION=2\n[preset00]\nwarp_1=`shader_body { ret = nope; }\n");
         let s = Shaders::of(&bad);
         assert!(s.warp_error.unwrap().contains("nope"));
         assert!(s.warp.unwrap().text.contains("0.004"));

@@ -78,12 +78,28 @@ impl Preset {
         self.value("milkdrop_preset_version", 100.0) as u32
     }
 
+    /// The shader models of the warp and the composite pass (0: none, MilkDrop 1), as
+    /// `CState::Import` reads them: none before version 200, `PSVERSION` for both at 200,
+    /// then `PSVERSION_WARP` and `PSVERSION_COMP`; a version 2 file that doesn't say — 2
+    /// (it runs the shaders MilkDrop writes for it, even without shader text).
+    pub fn shader_versions(&self) -> (u32, u32) {
+        match self.version() {
+            ..200 => (0, 0),
+            200 => {
+                let v = self.value("psversion", 2.0) as u32;
+                (v, v)
+            }
+            _ => (
+                self.value("psversion_warp", 2.0) as u32,
+                self.value("psversion_comp", 2.0) as u32,
+            ),
+        }
+    }
+
     /// The shader model the preset wants for its shaders (0: none, MilkDrop 1).
     pub fn shader_version(&self) -> u32 {
-        let general = self.value("psversion", 0.0);
-        let warp = self.value("psversion_warp", general);
-        let comp = self.value("psversion_comp", general);
-        warp.max(comp) as u32
+        let (warp, comp) = self.shader_versions();
+        warp.max(comp)
     }
 
     /// Whether it needs the shaders of MilkDrop 2 to look as meant.
@@ -295,6 +311,20 @@ mod tests {
         assert_eq!(p.shapes[1].per_frame, "ang = time;");
         assert_eq!(p.version(), 100);
         assert!(!p.has_shaders());
+    }
+
+    #[test]
+    fn shader_versions_as_milkdrop_reads_them() {
+        let of = |t: &str| Preset::parse(t.as_bytes()).shader_versions();
+        assert_eq!(of("PSVERSION=3\n"), (0, 0));
+        assert_eq!(of("MILKDROP_PRESET_VERSION=200\nPSVERSION=3\n"), (3, 3));
+        assert_eq!(of("MILKDROP_PRESET_VERSION=200\n"), (2, 2));
+        assert_eq!(of("MILKDROP_PRESET_VERSION=201\n"), (2, 2));
+        assert_eq!(of("MILKDROP_PRESET_VERSION=201\nPSVERSION=3\n"), (2, 2));
+        assert_eq!(
+            of("MILKDROP_PRESET_VERSION=201\nPSVERSION_COMP=0\n"),
+            (2, 0)
+        );
     }
 
     #[test]

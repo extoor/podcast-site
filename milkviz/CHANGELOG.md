@@ -14,6 +14,12 @@ starts with it and that a change to the crate raises it.
 - Example `shader_randoms`: what is random in a preset's shaders as the test page draws it
   (the noise textures; rand_frame, rand_preset and the rotations of each frame), for the
   reference to take in place of its own.
+- Border, motion-vector and decay colours wrap around past 0..1, as MilkDrop's
+  `D3DCOLOR_RGBA_01` does (a rainbow of `ob_r = ib_r - 0.5` below 0 comes out bright); they
+  were clamped. The projectM profile still clamps them, as projectM does.
+- Shader versions as MilkDrop reads them: none before preset version 200, `PSVERSION` at
+  200, `PSVERSION_WARP` and `PSVERSION_COMP` after it; a version 2 file that doesn't say
+  gets 2 (and the shaders MilkDrop writes for it), not 0.
 
 ## 0.2.0
 

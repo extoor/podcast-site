@@ -200,7 +200,7 @@ of the chart's `milkdrop.archives` for that tag; so the sums these scripts print
   MilkDrop's own code, as MilkDrop does it — the y of the warp waves, a negative zoom's
   power, the hue without a composite shader, echo, gamma and the four filters from the
   frame's equations, the main wave's mode, additive, thick and dots flags from them too,
-  decay as a byte, motion vectors (plain lines, one texel at least, the warp read at the
+  decay and the colours of borders and motion vectors as bytes that wrap past 1, motion vectors (plain lines, one texel at least, the warp read at the
   vector's own point), a textured shape's alpha, `%` without sign, the start on its idle
   preset. And the harness `milkviz-ref.c` (draws a preset without a window, EGL; projectM's
   code is not taken into the project).
@@ -212,9 +212,10 @@ of the chart's `milkdrop.archives` for that tag; so the sums these scripts print
   compared. Gently, sized to the machine: presets in batches (`MILKVIZ_BATCH`; 20, 40 from 32 GB of
   memory) with a fresh Chromium each; the reference frames and PSNR/SSIM side by side
   (`MILKVIZ_JOBS`, a quarter of the cores), two threads each for the software GL and
-  ImageMagick — half the cores at most; each step at the lowest priority with a time limit,
+  ImageMagick, and at the same time our frames of the batch (`MILKVIZ_VIEWS` Chromiums, two
+  from 16 cores, on free ports); each step at the lowest priority with a time limit,
   and stopped when free memory falls below `MILKVIZ_MIN_FREE_MB` (an eighth of the memory,
   1500 at least): a long run once hung a smaller machine. The result does not depend on
-  `MILKVIZ_JOBS`. With `MILKVIZ_PROFILE=projectm` (`build`, then `compare`) the reference is
+  `MILKVIZ_JOBS` or `MILKVIZ_VIEWS`. With `MILKVIZ_PROFILE=projectm` (`build`, then `compare`) the reference is
   projectM as it is — only what the tool needs patched, built apart (`milkviz-ref-asis`) —
   against our frames in the projectM profile. Needs cmake, the EGL and GL headers, glm, ffmpeg.

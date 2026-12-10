@@ -905,6 +905,17 @@ impl Engine {
         self.pf.vals[k.at()]
     }
 
+    /// A per-frame colour channel (borders, motion vectors) as the profile's program puts it
+    /// in a vertex: MilkDrop's D3DCOLOR_RGBA_01 — a byte that wraps, not clamped (a rainbow
+    /// of `ob_r = sin(…)` goes below 0 and comes out bright); projectM's float is clamped.
+    fn color(&self, v: f64) -> f32 {
+        if self.projectm() {
+            v.clamp(0.0, 1.0) as f32
+        } else {
+            byte(v)
+        }
+    }
+
     fn projectm(&self) -> bool {
         self.opts.profile == Profile::ProjectM
     }
@@ -1137,12 +1148,7 @@ impl Engine {
         } else {
             1.0 / self.opts.width as f32
         };
-        let color = [
-            byte01(self.pf(Pf::mv_r) as f32),
-            byte01(self.pf(Pf::mv_g) as f32),
-            byte01(self.pf(Pf::mv_b) as f32),
-            byte01(a),
-        ];
+        let color = [Pf::mv_r, Pf::mv_g, Pf::mv_b, Pf::mv_a].map(|k| self.color(self.pf(k)));
         let mut verts = Vec::new();
         for y in 0..ny {
             let fy = (y as f32 + 0.25) / (ny as f32 + dy + 0.25 - 1.0) - dy2;
@@ -1652,11 +1658,10 @@ impl Engine {
             } else {
                 [Pf::ib_r, Pf::ib_g, Pf::ib_b, Pf::ib_a]
             };
-            let [r, g, b, a] = k.map(|k| self.pf(k) as f32);
-            if a <= 0.001 {
+            if self.pf(k[3]) as f32 <= 0.001 {
                 continue;
             }
-            let c = [byte01(r), byte01(g), byte01(b), byte01(a)];
+            let c = k.map(|k| self.color(self.pf(k)));
             let (inner, outer) = if it == 0 {
                 (1.0 - ob, 1.0)
             } else {
@@ -1709,11 +1714,12 @@ impl Engine {
         let decay = self.pf(Pf::decay) as f32;
         let d = |k: Pf| self.drawn(k);
         self.out.comp = Comp {
-            // a vertex colour in MilkDrop, so a byte; projectM passes the float on
+            // a vertex colour in MilkDrop, so a byte that wraps (D3DCOLOR_RGBA_01); projectM
+            // passes the float on
             decay: if projectm {
                 decay.min(1.0)
             } else {
-                byte01(decay)
+                byte(decay as f64)
             },
             wrap: self.pf(Pf::wrap) > 0.5,
             gamma: d(Pf::gamma).clamp(0.0, 8.0) as f32,
