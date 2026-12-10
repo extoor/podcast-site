@@ -20,9 +20,7 @@
   `siteapp` (в образе generator): Deployment, который собирает сайт при запуске и каждые
   `app.rescanHours` и пишет его в том сайта (страницы отдаёт веб), с разделами из своей базы
   (админка); веб передаёт ему вход и страницы админки; база (пользователи, сессии, разделы,
-  лимиты, журналы) — на отдельном томе (`app.data`: `<release>-data`, по умолчанию
-  класс тома сайта, `site.storageClass`), который переживает релиз: `helm uninstall` и удалённое или убранное
-  (prune) приложение Argo CD его оставляют (`app.data.keep`; удаляйте вручную). Перед
+  лимиты, журналы) — в корне тома данных (ниже). Перед
   изменением схемы и раз в сутки приложение копирует базу рядом (`siteapp.db.v<N>.bak`,
   `siteapp.db.daily.bak`); база новее программы (образ откатили) останавливает её с
   ошибкой, а не используется. База с тома сайта, что была раньше, копируется при первом
@@ -92,9 +90,16 @@
 - `gopherd` получает свой адрес через Multus (`gopher.network`) и слушает порт 70
   без root (sysctl пода `net.ipv4.ip_unprivileged_port_start=0`); меню ссылаются на
   `gopher.host` (по умолчанию `domain` — то же имя, что у веба);
-- SoundFont'ы для MIDI (опция плеера «MIDI SoundFont») лежат на своём томе
-  (`soundfonts.*`, PVC ReadWriteOnce; `soundfonts.storageClass` того же вида, что и
-  `site.storageClass`: локальный на ноде держал бы веб-под на своей ноде): после каждой установки/обновления Job качает файлы
+- том данных: ещё один PVC ReadWriteOnce, `<release>-data` (`data.*`; класс —
+  `data.storageClass`, пусто — как у сайта; локальный на ноде держал бы поды на своей ноде),
+  для того, что скан не пересобирает: база приложения в корне, SoundFont'ы и MilkDrop — в
+  своих папках (`soundfonts/`, `milkdrop/`). Веб и Job'ы монтируют только свою папку
+  (subPath, веб — только на чтение): базу они не видят, а уборка Job'а не выходит за его
+  папку; папки заранее создаёт init-контейнер. Том переживает релиз: `helm uninstall` и
+  удалённое или убранное (prune) приложение Argo CD его оставляют (`data.keep`; удаляйте
+  вручную); на новом томе Job'ы качают свои файлы заново;
+- SoundFont'ы для MIDI (опция плеера «MIDI SoundFont») лежат в папке `soundfonts/` тома
+  данных (`soundfonts.*`): после каждой установки/обновления Job качает файлы
   из `soundfonts.list` (ассеты релиза
   [`soundfonts-1`](https://github.com/extoor/podcast-site/releases/tag/soundfonts-1) этого
   репозитория: GeneralUser GS и FluidR3_GM, около 180 МБ) и проверяет их sha256; файл, который
@@ -102,8 +107,8 @@
   удаляется. Веб-под отдаёт их под `/soundfonts/` (Range: плеер качает только нужные песне
   части), генератор вписывает список в страницы (первый — по умолчанию).
   `soundfonts.enabled: false` выключает это (тогда MIDI без SoundFont);
-- плагин MilkDrop в плеере (`M`) — его пресеты и текстуры — так же на своём томе
-  (`milkdrop.*`, `milkdrop.storageClass` — как выше): после каждого install/upgrade Job
+- плагин MilkDrop в плеере (`M`) — его пресеты и текстуры — так же в папке `milkdrop/`
+  тома данных (`milkdrop.*`): после каждого install/upgrade Job
   скачивает архивы `milkdrop.archives` (ассеты релиза `milkdrop-<n>` этого репозитория:
   оригинальные пресеты MilkDrop, Cream of the Crop и наш набор текстур, около 14 МБ),
   проверяет их sha256 и распаковывает каждый в папку с его именем; уже лежащий с верной
@@ -127,7 +132,8 @@
 - cert-manager и издатель сертификатов (`certificate.issuerRef`, по умолчанию ClusterIssuer
   `zerossl-production`);
 - rclone CSI-драйвер [veloxpack/csi-driver-rclone](https://github.com/veloxpack/csi-driver-rclone);
-- StorageClass для собранного сайта (`site.storageClass`, по умолчанию `openebs-hostpath`);
+- StorageClass для собранного сайта (`site.storageClass`, по умолчанию `openebs-hostpath`;
+  том данных берёт его, если не задан `data.storageClass`);
 - для Gopher — Multus с CNI-плагинами macvlan и static (NetworkAttachmentDefinition создаёт
   чарт), или `gopher.enabled: false`;
 - CNI, который выполняет NetworkPolicy (k3s — да, встроенным kube-router; один flannel —

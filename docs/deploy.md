@@ -20,10 +20,8 @@ The Helm chart `deploy/helm/podcast-site` deploys everything:
   `siteapp` (in the generator image): a Deployment that builds the site on start and every
   `app.rescanHours` into the site volume (web serves the pages from there), with the
   sections from its database (the admin pages); web hands it sign-in and the admin pages;
-  the database (users, sessions, sections, limits, the logs) is on a volume of its own
-  (`app.data`: `<release>-data`, the class of the site volume (`site.storageClass`) by default) that outlives the release:
-  `helm uninstall` and a deleted or pruned Argo CD application leave it (`app.data.keep`;
-  delete it by hand). Before a schema change and once a day the application copies the
+  the database (users, sessions, sections, limits, the logs) is at the root of the data
+  volume (below). Before a schema change and once a day the application copies the
   database beside it (`siteapp.db.v<N>.bak`, `siteapp.db.daily.bak`); a database newer
   than the program (an image rolled back) stops it with an error instead of being used.
   A database on the site volume from before is copied over on the first start;
@@ -93,9 +91,16 @@ The Helm chart `deploy/helm/podcast-site` deploys everything:
 - `gopherd` gets its own address through Multus (`gopher.network`) and listens on
   port 70 without root (the pod sysctl `net.ipv4.ip_unprivileged_port_start=0`); menus
   point to `gopher.host` (default: `domain`, the same name as the web);
-- the SoundFonts for MIDI (the player's "MIDI SoundFont" option) live on a volume of their
-  own (`soundfonts.*`, a ReadWriteOnce PVC; `soundfonts.storageClass` of the same kind as
-  `site.storageClass`: a node-local one would keep web on its node): after every install/upgrade a Job downloads the
+- the data volume: one more ReadWriteOnce PVC, `<release>-data` (`data.*`; class
+  `data.storageClass`, empty: the site's — a node-local one would keep the pods on its
+  node), for what a scan does not rebuild: the application's database at its root, the
+  SoundFonts and MilkDrop in folders of their own (`soundfonts/`, `milkdrop/`). web and the
+  Jobs mount only their folder (subPath, web read-only): they don't see the database, and a
+  Job's clean-up can't reach past its folder; an init container makes the folders first. It
+  outlives the release: `helm uninstall` and a deleted or pruned Argo CD application leave
+  it (`data.keep`; delete it by hand); on a new one the Jobs download their files again;
+- the SoundFonts for MIDI (the player's "MIDI SoundFont" option) live in the data volume's
+  `soundfonts/` (`soundfonts.*`): after every install/upgrade a Job downloads the
   files of `soundfonts.list` (assets of the release
   [`soundfonts-1`](https://github.com/extoor/podcast-site/releases/tag/soundfonts-1) of this
   repository: GeneralUser GS and FluidR3_GM, about 180 MB) and checks their sha256; a file
@@ -103,8 +108,8 @@ The Helm chart `deploy/helm/podcast-site` deploys everything:
   removed. The web pod serves them under `/soundfonts/` (Range: the player fetches only the
   parts a song needs), the generator puts the list in the pages (the first is the default).
   `soundfonts.enabled: false` turns it off (MIDI then has no SoundFont);
-- the player's MilkDrop plugin (`M` in the player) — its presets and textures — lives on a
-  volume of its own the same way (`milkdrop.*`, `milkdrop.storageClass` as above): after
+- the player's MilkDrop plugin (`M` in the player) — its presets and textures — lives in
+  the data volume's `milkdrop/` the same way (`milkdrop.*`): after
   every install/upgrade a Job downloads the archives of `milkdrop.archives` (assets of a
   release `milkdrop-<n>` of this repository: MilkDrop's original presets, Cream of the
   Crop and our texture set, about 14 MB), checks their sha256 and unpacks each into a folder
@@ -129,7 +134,8 @@ The Helm chart `deploy/helm/podcast-site` deploys everything:
 - cert-manager and an issuer (`certificate.issuerRef`, default ClusterIssuer
   `zerossl-production`);
 - the rclone CSI driver [veloxpack/csi-driver-rclone](https://github.com/veloxpack/csi-driver-rclone);
-- a StorageClass for the built site (`site.storageClass`, default `openebs-hostpath`);
+- a StorageClass for the built site (`site.storageClass`, default `openebs-hostpath`; the
+  data volume takes it unless `data.storageClass` is set);
 - for Gopher: Multus with the macvlan and static CNI plugins (the chart makes the
   NetworkAttachmentDefinition), or `gopher.enabled: false`;
 - a CNI that enforces NetworkPolicy (k3s does, with its built-in kube-router; flannel

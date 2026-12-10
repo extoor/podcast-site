@@ -199,14 +199,14 @@ tolerations:
   {{- toYaml . | nindent 2 }}
 {{- end }}
 {{- /*
-A ReadWriteOnce site volume is attached to one node at a time, so every pod of the
-release must run on the same node. A node-local class (openebs-hostpath) pins them by
+A ReadWriteOnce site volume (and the data volume, always ReadWriteOnce) is attached to
+one node at a time, so every pod of the release must run on the same node. A node-local class (openebs-hostpath) pins them by
 itself; a replicated one (Mayastor, Ceph RBD) doesn't, so the pods follow each other: the
 first one picks the node, the rest join it, and after a node failure the group moves
 together. Added to .Values.affinity.
 */}}
 {{- $aff := deepCopy (.Values.affinity | default dict) }}
-{{- if eq .Values.site.accessMode "ReadWriteOnce" }}
+{{- if or (eq .Values.site.accessMode "ReadWriteOnce") (include "ps.data" .) }}
 {{- $pa := get $aff "podAffinity" | default dict }}
 {{- $req := get $pa "requiredDuringSchedulingIgnoredDuringExecution" | default list }}
 {{- $sel := dict "app.kubernetes.io/name" .Chart.Name "app.kubernetes.io/instance" .Release.Name }}
@@ -289,7 +289,7 @@ item, ps.mounts: the third) the added album libraries too, at /libraries/<id>. *
 - name: GOPHER_PORT
   value: {{ .Values.gopher.port | quote }}
 {{- if .Values.soundfonts.enabled }}
-# the player's SoundFont list (served by web from its own volume)
+# the player's SoundFont list (served by web from the data volume's soundfonts/)
 - name: SOUNDFONTS
   value: |
     {{- range .Values.soundfonts.list }}
@@ -297,7 +297,7 @@ item, ps.mounts: the third) the added album libraries too, at /libraries/<id>. *
     {{- end }}
 {{- end }}
 {{- if .Values.milkdrop.enabled }}
-# the player's MilkDrop plugin (its presets and textures: web, from their own volume)
+# the player's MilkDrop plugin (its presets and textures: web, from the data volume's milkdrop/)
 - name: MILKDROP_WASM
   value: /usr/share/podcast-site/milkviz.wasm
 {{- end }}
@@ -455,4 +455,47 @@ The administrators (app.auth.admins), comma-separated: at least one, each an e-m
 {{- end -}}
 {{- end -}}
 {{- $admins | join "," | lower -}}
+{{- end }}
+
+{{/* "true" when the release has a data volume (<release>-data): the application's
+database, the SoundFonts or the MilkDrop files need it. Fails on the values it replaced, so
+they are not dropped unnoticed. */}}
+{{- define "ps.data" -}}
+{{- if hasKey .Values.app "data" }}
+{{- fail "values.app.data: теперь data (data.storageClass, data.size, data.keep) — один том для базы приложения, SoundFont'ов и MilkDrop" }}
+{{- end }}
+{{- range $part := list "soundfonts" "milkdrop" }}
+{{- range $k := list "storageClass" "size" "accessMode" }}
+{{- if hasKey (index $.Values $part) $k }}
+{{- fail (printf "values.%s.%s: своего тома у %s больше нет — он на томе data (data.storageClass, data.size)" $part $k $part) }}
+{{- end }}
+{{- end }}
+{{- end }}
+{{- if or .Values.app.enabled .Values.soundfonts.enabled .Values.milkdrop.enabled }}true{{ end }}
+{{- end }}
+
+{{/* An init container that makes the data volume's folders before a container mounts one
+of them (subPath): kubelet would make a missing one itself, as root, and the Jobs could not
+write there. The only container that sees the whole volume besides the application. */}}
+{{- define "ps.dataDirs" -}}
+- name: data-dirs
+  image: {{ include "ps.webImage" . }}
+  imagePullPolicy: {{ .Values.image.pullPolicy }}
+  command:
+    - /bin/mkdir
+    - -p
+    {{- if .Values.soundfonts.enabled }}
+    - /data/soundfonts
+    {{- end }}
+    {{- if .Values.milkdrop.enabled }}
+    - /data/milkdrop
+    {{- end }}
+  securityContext:
+    {{- toYaml .Values.containerSecurityContext | nindent 4 }}
+  resources:
+    requests: { cpu: 5m, memory: 8Mi }
+    limits: { memory: 16Mi }
+  volumeMounts:
+    - name: data
+      mountPath: /data
 {{- end }}
