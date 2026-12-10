@@ -19,8 +19,10 @@ mkdir -p "$out"
 out=$(cd "$out" && pwd)
 work="$root/build/milkviz-presets"
 
+# pack <id> <clone> [<folder>]: the presets of <folder> in the clone (by default all of it)
+# at the archive's root, as the starter list names them (original/<file>, cream/<category>/…)
 pack() {
-  local id=$1 src=$2
+  local id=$1 src=$2 sub=${3:-}
   local dir="$work/$id"
   rm -rf "$dir"
   mkdir -p "$dir"
@@ -31,8 +33,10 @@ pack() {
     if [[ -n "$skip" ]] && grep -qxF "$src/${f#./}" <<< "$skip"; then
       continue
     fi
-    mkdir -p "$dir/$(dirname "$f")"
-    cp -p "$src/$f" "$dir/$f"
+    local to=${f#./}
+    [[ -n "$sub" ]] && to=${to#"$sub"/}
+    mkdir -p "$dir/$(dirname "$to")"
+    cp -p "$src/$f" "$dir/$to"
   done
   {
     echo "# Source"
@@ -55,5 +59,5 @@ pack() {
   sha256sum "$out/milkdrop-presets-$id.tar.gz"
 }
 
-pack original "$original"
+pack original "$original" Milkdrop-Original
 pack cream "$cream"

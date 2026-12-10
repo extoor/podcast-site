@@ -221,7 +221,7 @@ nginx (как в образе `web-nginx`, `nginx/`) запускается в D
 dev-контейнера), папка сборки, медиатеки и `nginx/` подключены только на чтение, как в
 образе: UID 65532, корень только на чтение. Настройки — в окружении (`nginx/entrypoint.sh`
 проверяет каждую): `SITE_ADDRESS`, `HEALTH_ADDRESS`, `BUILD_DIR`,
-`MEDIA_DIR`, `MODULES_DIR`, `AY_DIR`, `SOUNDFONTS_DIR`, `LIBRARIES_DIR`, `PAGES`,
+`MEDIA_DIR`, `MODULES_DIR`, `AY_DIR`, `SOUNDFONTS_DIR`, `MILKDROP_DIR`, `LIBRARIES_DIR`, `PAGES`,
 `APP_UPSTREAM`, `MEDIA_SOURCES`, `TRUSTED_PROXIES`, `RATE_LIMIT`, `RATE_LIMIT_SIGN_IN`,
 `LOG_PROBES`. Изменённые файлы `nginx/` — перезапуском контейнера.
 
@@ -240,6 +240,11 @@ MP3 играет через `<audio>`, а модули не играют вов�
 `MEDIA_SOURCES='https://*.r2.cloudflarestorage.com'`, иначе CSP страниц остановит плеер.
 Скан читает только новые и изменённые файлы (размер и время изменения), остальное — из
 `build/scan-cache.json`; чтобы прочитать всё заново, удалите его.
+
+`--milkdrop <milkviz.wasm>` (с `--engine`; или `$MILKDROP_WASM`) добавляет на сайт плагин
+MilkDrop в плеере: его скрипт, движок, стартовый список и наши пресеты; наборы пресетов и
+текстуры — из `MILKDROP_DIR` у nginx (папки `original/`, `cream/`, `textures/` —
+распакованные архивы релиза, как это делает Job чарта).
 
 Сайт как приложение вместо статических страниц: `cargo run --release -p siteapp -- --scan
 --base-url http://<host>:8080 --gopher-host <host> --engine <wasm>` принимает параметры sitegen

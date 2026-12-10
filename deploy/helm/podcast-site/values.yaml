@@ -291,6 +291,40 @@ soundfonts:
     requests: { cpu: 10m, memory: 16Mi }
     limits: { memory: 64Mi }
 
+# The player's MilkDrop plugin (milkviz): its presets and textures on a volume of their own,
+# as the SoundFonts: a Job (after install and upgrade) downloads the archives of the list,
+# checks their sha256 and unpacks each into a folder of its name, kept until its sum
+# changes. web serves them under /milkdrop/ (only presets and the textures' pictures); the
+# generator puts the plugin into the player (MILKDROP_WASM: the engine and our own presets
+# come with the generator image). The archives are assets of a release of this repository,
+# built by .github/workflows/milkdrop.yml on a tag milkdrop-<n>, which publishes only if
+# its archives have the sums below: put the new sums here (utils/milkviz-presets.sh and
+# utils/milkviz-textures.sh give them in the dev container) before tagging. The textures:
+# our own set, licences in its CREDITS.md; the presets: projectM's preset repositories
+# (MilkDrop's originals and Cream of the Crop), SOURCE.md in each archive.
+milkdrop:
+  enabled: true
+  # as soundfonts.storageClass
+  storageClass: openebs-hostpath
+  size: 1Gi
+  accessMode: ReadWriteOnce
+  # name: the folder (original and cream — the preset packs, textures — the pictures);
+  # url: HTTPS only; sha256: of the archive
+  archives:
+    - name: original
+      url: https://github.com/extoor/podcast-site/releases/download/milkdrop-1/milkdrop-presets-original.tar.gz
+      sha256: c42c35cafaa8d29ad6b7634153aa4dee60b6f5a5bcdce1b552ed7a4068893f50
+    - name: cream
+      url: https://github.com/extoor/podcast-site/releases/download/milkdrop-1/milkdrop-presets-cream.tar.gz
+      sha256: efd1ec4fffa81efa141338e7fd41ef3a8f7fb43ebf7ecf21ce2b48b451ad09a2
+    - name: textures
+      url: https://github.com/extoor/podcast-site/releases/download/milkdrop-1/milkdrop-textures.tar.gz
+      sha256: b11a4b3701c83b12c72f99112ed9e01a420edeef23757857b7d7c741bd245639
+  ttlSecondsAfterFinished: 86400
+  resources:
+    requests: { cpu: 10m, memory: 16Mi }
+    limits: { memory: 64Mi }
+
 # --- pods ------------------------------------------------------------------------------
 podSecurityContext:
   runAsNonRoot: true

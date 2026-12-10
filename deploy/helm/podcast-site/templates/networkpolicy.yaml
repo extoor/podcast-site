@@ -135,4 +135,23 @@ spec:
     {{- include "ps.dnsEgress" . | nindent 4 }}
     {{- include "ps.publicHttpsEgress" . | nindent 4 }}
 {{- end }}
+{{- if .Values.milkdrop.enabled }}
+---
+# The MilkDrop archives' download Job: DNS, and HTTPS to public addresses only (never to the
+# cluster or the local networks).
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: {{ include "ps.fullname" . }}-milkdrop-out
+  labels:
+    {{- include "ps.labels" . | nindent 4 }}
+spec:
+  podSelector:
+    matchLabels:
+      {{- include "ps.selector" (list . "milkdrop") | nindent 6 }}
+  policyTypes: [Egress]
+  egress:
+    {{- include "ps.dnsEgress" . | nindent 4 }}
+    {{- include "ps.publicHttpsEgress" . | nindent 4 }}
+{{- end }}
 {{- end }}

@@ -184,8 +184,13 @@ commit `player.svg` with the change: CI (`textplayer picture is up to date`) run
   projectM's repositories; presets that show a brand (Winamp) are left out, `SOURCE.md`
   names the commit and what was left out.
 
-Both give the same archive from the same sources, byte for byte. Needs ImageMagick
-(`magick`) and `unzip`.
+Both give the same archive from the same sources, byte for byte (on the same Debian: the
+dev container's, as the release workflow's). Needs ImageMagick (`magick`) and `unzip`. The
+presets are at each archive's root as the starter list names them (`original/<file>`,
+`cream/<category>/…`). The release is built by GitHub: `.github/workflows/milkdrop.yml`
+runs both on a tag `milkdrop-<n>` and publishes the archives only if their sha256 are those
+of the chart's `milkdrop.archives` for that tag; so the sums these scripts print go into
+`deploy/helm/podcast-site/values.yaml` first, then the tag.
 
 - `milkviz-ref.sh build` — the reference for the visualizer: libprojectM 4 as a tool, cloned
   and built in `build/milkviz-ref/` with local patches: frame time from the frame number

@@ -105,6 +105,13 @@ RUN --mount=type=cache,target=/usr/local/cargo/registry,sharing=locked \
     cargo build --release --locked --target wasm32-unknown-unknown -p audiocore \
       ${AUDIOCORE_FEATURES:+--no-default-features --features "$AUDIOCORE_FEATURES"} \
  && cp target/wasm32-unknown-unknown/release/audiocore.wasm /out/
+# The MilkDrop visualizer's engine (milkviz, WebAssembly), the player's plugin: sitegen puts
+# it in the site when the chart turns MilkDrop on (MILKDROP_WASM, below).
+RUN --mount=type=cache,target=/usr/local/cargo/registry,sharing=locked \
+    --mount=type=cache,target=/usr/local/cargo/git,sharing=locked \
+    --mount=type=cache,target=/src/target,id=podcast-site-target-${TARGETARCH} \
+    cargo build --release --locked --target wasm32-unknown-unknown -p milkviz \
+ && cp target/wasm32-unknown-unknown/release/milkviz.wasm /out/
 
 # --- generator: CronJob ----------------------------------------------------------------
 # Needs: /media (read-only), /site (writable); /modules and /ay (read-only), the tracker
@@ -118,6 +125,9 @@ COPY --from=build /out/siteapp /usr/local/bin/siteapp
 # the player's WebAssembly engine: sitegen puts it on the site under a content name
 COPY --from=build /out/audiocore.wasm /usr/share/podcast-site/audiocore.wasm
 ENV AUDIOCORE_WASM=/usr/share/podcast-site/audiocore.wasm
+# not in ENV: the plugin needs the presets and textures on the server, so the chart sets
+# MILKDROP_WASM to this file only with milkdrop.enabled
+COPY --from=build /out/milkviz.wasm /usr/share/podcast-site/milkviz.wasm
 # /site owned by the image user: a fresh volume mounted there inherits it (in Kubernetes
 # the pod sets fsGroup: 65532 as well)
 COPY --from=build --chown=65532:65532 /out/site /site
@@ -173,7 +183,8 @@ RUN rm -f /etc/nginx/conf.d/default.conf \
 COPY nginx/ /etc/nginx/site/
 COPY --from=build --chown=65532:65532 /out/site /site
 ENV SITE_ADDRESS=:8080 HEALTH_ADDRESS=:8081 BUILD_DIR=/site MEDIA_DIR=/media \
-    MODULES_DIR=/modules AY_DIR=/ay SOUNDFONTS_DIR=/soundfonts LIBRARIES_DIR=/libraries
+    MODULES_DIR=/modules AY_DIR=/ay SOUNDFONTS_DIR=/soundfonts MILKDROP_DIR=/milkdrop \
+    LIBRARIES_DIR=/libraries
 USER 65532:65532
 EXPOSE 8080
 STOPSIGNAL SIGQUIT

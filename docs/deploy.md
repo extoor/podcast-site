@@ -103,10 +103,24 @@ The Helm chart `deploy/helm/podcast-site` deploys everything:
   removed. The web pod serves them under `/soundfonts/` (Range: the player fetches only the
   parts a song needs), the generator puts the list in the pages (the first is the default).
   `soundfonts.enabled: false` turns it off (MIDI then has no SoundFont);
+- the player's MilkDrop plugin (`M` in the player) — its presets and textures — lives on a
+  volume of its own the same way (`milkdrop.*`, `milkdrop.storageClass` as above): after
+  every install/upgrade a Job downloads the archives of `milkdrop.archives` (assets of a
+  release `milkdrop-<n>` of this repository: MilkDrop's original presets, Cream of the
+  Crop and our texture set, about 14 MB), checks their sha256 and unpacks each into a folder
+  of its name; one already there with the right sum is not downloaded again. The web pod
+  serves them under `/milkdrop/` (presets and the textures' pictures only), the generator
+  puts the plugin into the player (`MILKDROP_WASM`; the engine, the starter list and our own
+  presets come with the generator image). `milkdrop.enabled: false` turns it off. A new
+  release: `.github/workflows/milkdrop.yml` builds the archives on a tag `milkdrop-<n>` and
+  publishes them only if their sums are those of `milkdrop.archives` for that tag — so put
+  the new URLs and sums in the values first (the scripts `utils/milkviz-presets.sh` and
+  `utils/milkviz-textures.sh` give the same archives in the dev container), then push the
+  tag, then deploy: the Job fails, and the sync with it, while the release isn't there;
 - every pod passes Pod Security "restricted"; NetworkPolicy is deny by default
   (`networkPolicy.enabled`, on): no pod takes or opens a connection, except web from
-  Traefik (port 8080), gopherd from anyone on its port, and the SoundFont Job to DNS and to
-  HTTPS on public addresses.
+  Traefik (port 8080), gopherd from anyone on its port, and the SoundFont and MilkDrop Jobs
+  to DNS and to HTTPS on public addresses.
 
 ## What the cluster needs
 
@@ -121,8 +135,8 @@ The Helm chart `deploy/helm/podcast-site` deploys everything:
 - a CNI that enforces NetworkPolicy (k3s does, with its built-in kube-router; flannel
   alone does not); DNS pods labelled as in `networkPolicy.dns` (CoreDNS in `kube-system`,
   `k8s-app: kube-dns`, by default); Traefik in `networkPolicy.traefikNamespace`;
-- for the SoundFonts: HTTPS from the cluster to github.com (and its download host
-  `release-assets.githubusercontent.com`).
+- for the SoundFonts and the MilkDrop archives: HTTPS from the cluster to github.com (and its
+  download host `release-assets.githubusercontent.com`).
 
 ## 1. Your values, outside git
 

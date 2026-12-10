@@ -39,7 +39,10 @@ pub const OPTIONS_HELP: &str = "\
                         SoundFont для MIDI на выбор посетителя: файл в /soundfonts/
                         на сайте (его отдаёт веб-сервер) и название в плеере; можно
                         несколько раз, первый — по умолчанию (по умолчанию —
-                        строки ФАЙЛ=НАЗВАНИЕ из $SOUNDFONTS)";
+                        строки ФАЙЛ=НАЗВАНИЕ из $SOUNDFONTS)
+  --milkdrop <ФАЙЛ>     milkviz.wasm — плагин MilkDrop в плеере (с --engine); пресеты
+                        и текстуры отдаёт веб-сервер под /milkdrop/
+                        (по умолчанию $MILKDROP_WASM)";
 
 /// What to build and where.
 pub struct Settings {
@@ -51,11 +54,13 @@ pub struct Settings {
     pub engine: Option<PathBuf>,
     /// `--soundfont`: SoundFonts for MIDI under `/soundfonts/`.
     pub soundfonts: Vec<Soundfont>,
+    /// `--milkdrop`: milkviz.wasm, the player's MilkDrop plugin (with `engine` only).
+    pub milkdrop: Option<PathBuf>,
     /// The pages are handed out by the site application (siteapp, which sets this): it
     /// checks every request, so a closed or hidden section's pages are in the same tree as
     /// everyone's; the section switcher is drawn by the page's script from `/auth/me`
     /// (who sees what changes without a page written), and `www/.app` tells a web server
-    /// left serving the files itself (Caddy without `PAGES=app`) to refuse.
+    /// left serving the files itself (nginx without `PAGES=app`) to refuse.
     pub app: bool,
 }
 
@@ -86,6 +91,9 @@ impl Settings {
         let mut base_url = std::env::var("PODCAST_BASE_URL").ok();
         let mut engine = std::env::var_os("AUDIOCORE_WASM").map(PathBuf::from);
         let mut soundfonts = Vec::new();
+        let mut milkdrop = std::env::var_os("MILKDROP_WASM")
+            .filter(|v| !v.is_empty())
+            .map(PathBuf::from);
 
         let mut it = args.into_iter();
         while let Some(arg) = it.next() {
@@ -102,6 +110,7 @@ impl Settings {
                 "--rules" => rules = value()?.into(),
                 "--base-url" => base_url = Some(value()?),
                 "--engine" => engine = Some(value()?.into()),
+                "--milkdrop" => milkdrop = Some(value()?.into()),
                 "--soundfont" => {
                     let v = value()?;
                     soundfonts.push(
@@ -163,6 +172,7 @@ impl Settings {
             scan,
             engine,
             soundfonts,
+            milkdrop,
             app: false,
         }))
     }
@@ -215,9 +225,19 @@ pub fn prepare(catalog: Catalog, s: &Settings) -> Result<Data> {
                 format!("не удалось прочитать движок плеера {}", path.display())
             })?);
             e.soundfonts = s.soundfonts.clone();
+            if let Some(path) = &s.milkdrop {
+                e.add_milkdrop(fs::read(path).with_context(|| {
+                    format!("не удалось прочитать движок MilkDrop {}", path.display())
+                })?);
+            }
             Some(e)
         }
-        None => None,
+        None => {
+            if s.milkdrop.is_some() {
+                qlog::warn!("MilkDrop без движка плеера (--engine) не подключается");
+            }
+            None
+        }
     };
     let mut renderer = html::Renderer::new(catalog, &s.server, engine.as_ref())?;
     renderer.drawn_switcher(s.app);
@@ -243,7 +263,7 @@ pub fn prepare(catalog: Catalog, s: &Settings) -> Result<Data> {
     Ok(Data {
         renderer,
         menus,
-        // gzip copies next to the player's files: Caddy sends them as they are
+        // gzip copies next to the player's files: nginx sends them as they are (gzip_static)
         files: podscan::gz::with_copies(www),
     })
 }

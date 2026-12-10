@@ -5,7 +5,7 @@
 //! then sent on to where Audius keeps the track's bytes (`302` to its storage's signed
 //! address, [`DIRECT`]): the visitor's browser fetches the media itself, from its own
 //! address, not every visitor's through this server's one (the catalog, the search, the
-//! checks stay here). Storage elsewhere (not allowed by the pages' CSP, Caddy's
+//! checks stay here). Storage elsewhere (not allowed by the pages' CSP, nginx's
 //! `MEDIA_SOURCES`): this module streams the track on, the visitor's Range passed on (a
 //! seek), nothing kept.
 //!
@@ -119,7 +119,7 @@ const AT_ONCE: usize = 8;
 const ADDRESS_TTL: Duration = Duration::from_secs(60);
 
 /// The storage a browser is sent to for a track's bytes (a host ending so; it allows any
-/// page's script to read them, Range too): the same as Caddy's `MEDIA_SOURCES`.
+/// page's script to read them, Range too): the same as nginx's `MEDIA_SOURCES`.
 const DIRECT: &[&str] = &[".r2.cloudflarestorage.com"];
 
 /// Bytes read from Audius and handed on at a time.

@@ -223,7 +223,7 @@ nginx (the `web-nginx` image's, `nginx/`) runs in Docker with the host's network
 container's own Docker), the build folder, the libraries and `nginx/` mounted read-only,
 as the image runs it: UID 65532, a read-only root. Its settings are in the environment
 (`nginx/entrypoint.sh` checks each): `SITE_ADDRESS`, `HEALTH_ADDRESS`, `BUILD_DIR`,
-`MEDIA_DIR`, `MODULES_DIR`, `AY_DIR`, `SOUNDFONTS_DIR`, `LIBRARIES_DIR`, `PAGES`,
+`MEDIA_DIR`, `MODULES_DIR`, `AY_DIR`, `SOUNDFONTS_DIR`, `MILKDROP_DIR`, `LIBRARIES_DIR`, `PAGES`,
 `APP_UPSTREAM`, `MEDIA_SOURCES`, `TRUSTED_PROXIES`, `RATE_LIMIT`, `RATE_LIMIT_SIGN_IN`,
 `LOG_PROBES`. Changed files of `nginx/` take a restart of the container.
 
@@ -242,6 +242,11 @@ and fetched by the browser from Audius's storage — run nginx with
 `MEDIA_SOURCES='https://*.r2.cloudflarestorage.com'`, or the pages' CSP stops the player.
 A scan reads only new and changed files (size and time of change): the rest comes from
 `build/scan-cache.json`; delete it to read everything again.
+
+`--milkdrop <milkviz.wasm>` (with `--engine`; or `$MILKDROP_WASM`) puts the player's
+MilkDrop plugin on the site: its script, engine, starter list and our own presets; the
+preset packs and textures come from nginx's `MILKDROP_DIR` (folders `original/`, `cream/`,
+`textures/` — the release archives unpacked, as the chart's Job does it).
 
 The site as an application instead of the static pages: `cargo run --release -p siteapp -- --scan
 --base-url http://<host>:8080 --gopher-host <host> --engine <wasm>` takes sitegen's options

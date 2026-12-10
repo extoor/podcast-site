@@ -79,11 +79,11 @@ node utils/milkviz-test.mjs <presets folder> <sound file>     # the test page
 The server keeps every preset; the player starts with a starter set,
 [`presets/starter.txt`](presets/starter.txt) (one preset a line, `<pack>/<path in it>`, a tab and its
 version: 1, or 2 — with MilkDrop 2 shaders),
-made by the `pick_presets` example: first our own (2, [below](#our-own-presets)), then MilkDrop's own presets rated 4 or 5 (170) and from
+made by the `pick_presets` example: first our own (2, [below](#our-own-presets)), then MilkDrop's own presets rated 4 or 5 (167) and from
 each subcategory of "Cream of the Crop" 4 different ones, variants of one preset counted
 once (694); presets whose equations don't all read are left out, those that show a brand, the subcategory
 «! Transition» (fades to black, made to go between presets) and those
-of [`presets/excluded.txt`](presets/excluded.txt) (they stay black or hang the page; a line a preset, or `<start>*` for a whole family). 866 presets (161 of version 1, 705 of version 2), about 10 MB
+of [`presets/excluded.txt`](presets/excluded.txt) (they stay black or hang the page; a line a preset, or `<start>*` for a whole family) and those whose name has `#`, `?`, `%`, `;` or `\` (the ingress in front of the site refuses them encoded in a path). 863 presets (159 of version 1, 704 of version 2), about 10 MB
 (a preset is ~10 KB, 2–4 KB gzipped). How the rest are shown (the visitors' ratings,
 categories) is for later.
 
@@ -119,8 +119,11 @@ each). `utils/milkviz-textures.sh` builds the archive `milkdrop-textures.tar.gz`
 pictures, 2.7 MB, with `CREDITS.md`); `utils/milkviz-presets.sh` the two preset archives
 (MilkDrop's own set and "Cream of the Crop", from projectM's repositories). Presets that
 show a brand (Winamp: a `sampler_winamp…` picture) are left out — of the archives and of
-the starter set (`Preset::branded`, example `branded_presets`). The archives are kept as
-assets of a release of this repository, as the SoundFonts.
+the starter set (`Preset::branded`, example `branded_presets`). The archives are
+assets of a release `milkdrop-<n>` of this repository, built by GitHub
+(`.github/workflows/milkdrop.yml`); on the server the chart's Job unpacks them and the web
+server serves them under `/milkdrop/` (`docs/deploy.md`), sitegen adds the plugin itself,
+the starter list and our own presets (`--milkdrop`).
 
 [`web/milkviz`](../web/milkviz/) loads a preset's pictures when it starts (`textures`
 option: the folder with `index.json`); a random one is picked from those whose name

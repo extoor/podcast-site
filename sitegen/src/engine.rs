@@ -1,6 +1,6 @@
 //! The text player's WebAssembly engine as site files: audiocore's module and the
 //! worklet, under names made from their contents (`player/audiocore.<hash>.wasm`). A new
-//! build of either gets a new name, so browsers may cache them for good (Caddy sends
+//! build of either gets a new name, so browsers may cache them for good (nginx sends
 //! `immutable`) and still never keep an old one: the pages, revalidated on every visit,
 //! point at the new names.
 
@@ -17,9 +17,48 @@ pub struct Engine {
     /// SoundFonts for MIDI the visitor can pick (served by the web server from its own
     /// volume under `/soundfonts/`, not written by sitegen).
     pub soundfonts: Vec<Soundfont>,
+    /// The MilkDrop plugin, if the server has its presets and textures.
+    pub milkdrop: Option<Milkdrop>,
     /// Path relative to the www root → contents.
     pub files: Vec<(String, Vec<u8>)>,
 }
+
+/// The player's MilkDrop plugin (milkviz) as site files: its script, its engine and the
+/// starter list under content names, our own presets (`milkviz/presets/quasar/`) under
+/// `milkdrop/presets/quasar/`. The two preset packs and the textures are not sitegen's:
+/// the chart's Job unpacks them onto a volume the web server serves under
+/// `/milkdrop/presets/original/`, `/milkdrop/presets/cream/` and `/milkdrop/textures/`.
+pub struct Milkdrop {
+    pub script_url: String,
+    pub wasm_url: String,
+    pub list_url: String,
+}
+
+/// The plugin's script (web/milkviz/milkviz.js).
+const MILKVIZ_JS: &str = include_str!("../../web/milkviz/milkviz.js");
+
+/// The presets the plugin starts with (milkviz/presets/starter.txt).
+const STARTER: &str = include_str!("../../milkviz/presets/starter.txt");
+
+/// Our own presets, written by milkviz/presets/quasar/cubes.py (a test checks this list
+/// against the folder).
+pub const QUASAR: &[(&str, &[u8])] = &[
+    (
+        "extoor + Claude - spectrum cubes glow.milk",
+        include_bytes!("../../milkviz/presets/quasar/extoor + Claude - spectrum cubes glow.milk"),
+    ),
+    (
+        "extoor + Claude - spectrum cubes.milk",
+        include_bytes!("../../milkviz/presets/quasar/extoor + Claude - spectrum cubes.milk"),
+    ),
+];
+
+/// The preset the plugin opens with: ours, the MilkDrop 2 one (a line of the list).
+pub const FIRST: &str = "quasar/extoor + Claude - spectrum cubes glow.milk\t2";
+
+/// Where the presets and the textures are on the site.
+pub const PRESETS_URL: &str = "/milkdrop/presets/";
+pub const TEXTURES_URL: &str = "/milkdrop/textures/";
 
 /// One SoundFont: its file under `/soundfonts/` and the title the player shows.
 #[derive(Debug, Clone, PartialEq)]
@@ -72,11 +111,33 @@ impl Engine {
             worklet_url: format!("/{worklet_path}"),
             silence_url: format!("/{silence_path}"),
             soundfonts: Vec::new(),
+            milkdrop: None,
             files: vec![
                 (wasm_path, wasm),
                 (worklet_path, WORKLET_JS.as_bytes().to_vec()),
                 (silence_path, silence),
             ],
+        }
+    }
+}
+
+impl Engine {
+    /// Adds the MilkDrop plugin, from the bytes of `milkviz.wasm`.
+    pub fn add_milkdrop(&mut self, wasm: Vec<u8>) {
+        let script = content_name("player", "milkviz", "js", MILKVIZ_JS.as_bytes());
+        let engine = content_name("player", "milkviz", "wasm", &wasm);
+        let list = content_name("player", "milkdrop", "txt", STARTER.as_bytes());
+        self.milkdrop = Some(Milkdrop {
+            script_url: format!("/{script}"),
+            wasm_url: format!("/{engine}"),
+            list_url: format!("/{list}"),
+        });
+        self.files.push((script, MILKVIZ_JS.as_bytes().to_vec()));
+        self.files.push((engine, wasm));
+        self.files.push((list, STARTER.as_bytes().to_vec()));
+        for (name, bytes) in QUASAR {
+            self.files
+                .push((format!("milkdrop/presets/quasar/{name}"), bytes.to_vec()));
         }
     }
 }
@@ -116,6 +177,30 @@ pub fn content_name(dir: &str, stem: &str, ext: &str, bytes: &[u8]) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn our_presets_are_all_listed_and_the_first_opens_the_list() {
+        let dir = concat!(env!("CARGO_MANIFEST_DIR"), "/../milkviz/presets/quasar");
+        let mut on_disk: Vec<String> = std::fs::read_dir(dir)
+            .unwrap()
+            .map(|e| e.unwrap().file_name().to_string_lossy().into_owned())
+            .filter(|n| n.ends_with(".milk"))
+            .collect();
+        on_disk.sort();
+        let mut listed: Vec<String> = QUASAR.iter().map(|(n, _)| n.to_string()).collect();
+        listed.sort();
+        assert_eq!(listed, on_disk);
+        assert_eq!(STARTER.lines().next(), Some(FIRST));
+        let mut e = Engine::new(b"\0asm".to_vec());
+        e.add_milkdrop(b"\0asm".to_vec());
+        let m = e.milkdrop.as_ref().unwrap();
+        assert!(m.list_url.starts_with("/player/milkdrop.") && m.list_url.ends_with(".txt"));
+        assert!(
+            e.files
+                .iter()
+                .any(|(p, _)| p.starts_with("milkdrop/presets/quasar/"))
+        );
+    }
 
     #[test]
     fn names_follow_contents() {

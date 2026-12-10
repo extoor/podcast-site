@@ -388,7 +388,7 @@ async fn callback(
     };
     match tokio::task::spawn_blocking(move || auth.finish(&headers, &code, &state)).await {
         Ok(Ok((cookies, to))) => see_other(&to, &cookies),
-        // blocked: the site's error page (Caddy draws it, X-Error-Page), not a retry
+        // blocked: the site's error page (the web server draws it, X-Error-Page), not a retry
         Ok(Err(e)) if e.is::<auth::Blocked>() => error_page(StatusCode::FORBIDDEN),
         Ok(Err(e)) => {
             qlog::error!("вход не удался: {e:#}");

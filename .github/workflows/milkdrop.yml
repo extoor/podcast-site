@@ -1,0 +1,109 @@
+# The MilkDrop visualizer's files for the server, as assets of a release of this repository:
+# the texture set (utils/milkviz-textures.sh) and the two preset packs
+# (utils/milkviz-presets.sh, from projectM's preset repositories at the commits below).
+# The chart's Job downloads them (values milkdrop.archives), checks their sha256 and
+# unpacks them onto the volume web serves under /milkdrop/.
+#
+# A tag milkdrop-<n> (not v*: no images are built) builds the archives and publishes the
+# release, if every archive's sha256 is the one milkdrop.archives in
+# deploy/helm/podcast-site/values.yaml gives for this tag: the chart and the release never
+# disagree. The archives come out the same byte for byte from the same sources and tools:
+# the build runs on Debian 13, as the dev container, so `utils/milkviz-*.sh` there gives the
+# sums to put in values before the tag. By hand (workflow_dispatch): build and check only.
+name: milkdrop assets
+
+on:
+  push:
+    tags: ['milkdrop-*']
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: milkdrop-${{ github.ref }}
+  cancel-in-progress: false
+
+env:
+  # projectM's preset repositories at these commits (SOURCE.md in each archive names it)
+  ORIGINAL_REPO: https://github.com/projectM-visualizer/presets-milkdrop-original.git
+  ORIGINAL_COMMIT: e03b83e3338d8f1ed6cbcf908c719f249ef24288
+  CREAM_REPO: https://github.com/projectM-visualizer/presets-cream-of-the-crop.git
+  CREAM_COMMIT: 0180df21f5e0bd39b9060cc5de420ed2f1f9e509
+
+jobs:
+  build:
+    name: build archives
+    runs-on: ubuntu-latest
+    container: docker.io/library/rust:1.100.1-slim-trixie
+    steps:
+      - name: tools
+        run: |
+          apt-get update
+          apt-get install -y --no-install-recommends git ca-certificates curl unzip imagemagick
+      - uses: actions/checkout@v7
+      - name: preset repositories
+        run: |
+          for set in original cream; do
+            case $set in
+              original) repo=$ORIGINAL_REPO commit=$ORIGINAL_COMMIT ;;
+              cream) repo=$CREAM_REPO commit=$CREAM_COMMIT ;;
+            esac
+            git init -q "/tmp/presets-$set"
+            git -C "/tmp/presets-$set" remote add origin "$repo"
+            git -C "/tmp/presets-$set" fetch -q --depth 1 origin "$commit"
+            git -C "/tmp/presets-$set" checkout -q FETCH_HEAD
+          done
+      - name: textures
+        run: utils/milkviz-textures.sh out
+      - name: presets
+        run: utils/milkviz-presets.sh /tmp/presets-original /tmp/presets-cream out
+      - name: the sums the chart expects
+        run: |
+          values=deploy/helm/podcast-site/values.yaml
+          tag=${GITHUB_REF_NAME}
+          failed=0
+          for f in out/*.tar.gz; do
+            name=${f#out/}
+            sum=$(sha256sum "$f" | cut -d' ' -f1)
+            # the entry's url line ends with /<tag>/<file>, its sha256 is on the next line
+            want=$(awk -v tail="/$tag/$name" '
+              index($0, "url:") && substr($0, length($0) - length(tail) + 1) == tail { found = 1; next }
+              found && /sha256:/ { print $2; exit }' "$values")
+            echo "$name: $sum (в values: ${want:-нет})"
+            [ "$sum" = "$want" ] || failed=1
+          done
+          if [ "$failed" = 1 ]; then
+            if [ "$GITHUB_REF_TYPE" = tag ]; then
+              echo "суммы не совпадают с milkdrop.archives в $values: релиз не опубликован" >&2
+              exit 1
+            fi
+            echo "не совпадает с values (без тега — только проверка)"
+          fi
+      - uses: actions/upload-artifact@v4
+        with:
+          name: milkdrop
+          path: out/*.tar.gz
+          if-no-files-found: error
+
+  release:
+    name: publish the release
+    needs: build
+    if: github.ref_type == 'tag'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: milkdrop
+          path: out
+      - name: release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          (cd out && sha256sum *.tar.gz > SHA256SUMS)
+          gh release create "$GITHUB_REF_NAME" out/*.tar.gz out/SHA256SUMS \
+            --repo "$GITHUB_REPOSITORY" --verify-tag --latest=false \
+            --title "MilkDrop presets and textures ($GITHUB_REF_NAME)" \
+            --notes "Files of the MilkDrop visualizer for the server (the chart's milkdrop.archives): the texture set with CREDITS.md (author, source and license of each picture), MilkDrop's original presets and Cream of the Crop from projectM's preset repositories (SOURCE.md in each archive: repository, commit, presets left out)."

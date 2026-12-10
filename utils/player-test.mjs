@@ -2,7 +2,7 @@
 // A test page of the text player for development: every file of a folder in a list, the
 // ones the player plays as links, played through the engine (audiocore) as on the site.
 // Builds the engine (cargo, wasm32), serves the player straight from web/textplayer, so
-// a change shows on reload; Range requests as Caddy answers them. The site's fonts come
+// a change shows on reload; Range requests as nginx answers them. The site's fonts come
 // from sitegen/fonts (the player brings none: without them the analyzer's Braille is the
 // system's, hollow dots on a Mac). Not for production.
 //

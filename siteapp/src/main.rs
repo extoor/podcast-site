@@ -1,6 +1,6 @@
 //! siteapp: builds the site in the background (on start, every `--rescan`, on SIGHUP and
 //! from the admin pages) with the sections of its database, writing the same files sitegen
-//! writes (catalog, playlists, Gopher menus, pages, the web's own files) for Caddy and
+//! writes (catalog, playlists, Gopher menus, pages, the web's own files) for nginx and
 //! gopherd. With a
 //! Google OAuth client it also signs people in and serves the admin pages.
 

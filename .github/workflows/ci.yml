@@ -49,12 +49,12 @@ jobs:
       - run: cargo fmt --all --check
       - run: cargo clippy --all-targets --locked -- -D warnings
       - run: cargo test --locked
-      # the player's engine is built for the browser too
-      - name: audiocore for WebAssembly
+      # the player's engine and its MilkDrop plugin are built for the browser too
+      - name: audiocore and milkviz for WebAssembly
         run: |
           rustup target add wasm32-unknown-unknown
-          cargo clippy --locked -p audiocore --target wasm32-unknown-unknown -- -D warnings
-          cargo build --locked --release -p audiocore --target wasm32-unknown-unknown
+          cargo clippy --locked -p audiocore -p milkviz --target wasm32-unknown-unknown -- -D warnings
+          cargo build --locked --release -p audiocore -p milkviz --target wasm32-unknown-unknown
       # a build with some formats only (Cargo features): none, each alone, a few together
       - name: audiocore with some formats
         run: |

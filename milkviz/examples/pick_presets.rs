@@ -6,8 +6,9 @@
 //! `… mix` — count once), spread over the subcategory. Presets whose equations don't
 //! all read are left out, and those showing a brand (`Preset::branded`, or one in the
 //! file's name), the subcategory "! Transition" (fades to black, made to go between two
-//! presets), and those of `milkviz/presets/excluded.txt` (they draw nothing worth
-//! showing; a line each, `<start>*` for all that start so, `#` a comment). The same packs give the same list.
+//! presets), those of `milkviz/presets/excluded.txt` (they draw nothing worth
+//! showing; a line each, `<start>*` for all that start so, `#` a comment) and those whose
+//! name has `#`, `?`, `%`, `;` or `\` (the site's ingress refuses them encoded in a path). The same packs give the same list.
 //!
 //!   cargo run --release -p milkviz --example pick_presets -- <original> <cream> [per subcategory]
 
@@ -110,11 +111,14 @@ fn main() {
             .filter(|l| !l.is_empty() && !l.starts_with('#'))
             .map(String::from)
             .collect();
+    // also names the site can't serve: `#`, `?`, `%`, `;` or `\` encoded in a path are refused
+    // by the ingress in front of it (400), so such a preset could never load
     let excluded = |name: &str| {
-        excluded.iter().any(|e| match e.strip_suffix('*') {
-            Some(start) => name.starts_with(start),
-            None => e == name,
-        })
+        name.contains(['#', '?', '%', ';', '\\'])
+            || excluded.iter().any(|e| match e.strip_suffix('*') {
+                Some(start) => name.starts_with(start),
+                None => e == name,
+            })
     };
     // `<pack>/<path>` and the preset's version
     let mut out: Vec<(String, u32)> = Vec::new();

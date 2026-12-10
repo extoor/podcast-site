@@ -1,5 +1,5 @@
-//! Gzip copies of the files the web serves (`page.html` → `page.html.gz`): Caddy sends
-//! them as they are (`file_server { precompressed gzip }`) instead of compressing every
+//! Gzip copies of the files the web serves (`page.html` → `page.html.gz`): nginx sends
+//! them as they are (`gzip_static`) instead of compressing every
 //! response on the fly.
 
 use flate2::Compression;
@@ -11,7 +11,7 @@ const MIN_SIZE: usize = 256;
 
 /// Extensions of files worth compressing; images and audio are compressed already.
 const TEXT_LIKE: &[&str] = &[
-    "html", "css", "js", "wasm", "txt", "wav", "ico", "m3u8", "m3u", "json",
+    "html", "css", "js", "wasm", "txt", "wav", "ico", "m3u8", "m3u", "json", "milk",
 ];
 
 /// The gzip copy of `bytes`, at the best compression; `None` if the file is too small or

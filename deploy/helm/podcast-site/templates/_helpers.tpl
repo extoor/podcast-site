@@ -296,6 +296,11 @@ item, ps.mounts: the third) the added album libraries too, at /libraries/<id>. *
     {{ .file }}={{ .title }}
     {{- end }}
 {{- end }}
+{{- if .Values.milkdrop.enabled }}
+# the player's MilkDrop plugin (its presets and textures: web, from their own volume)
+- name: MILKDROP_WASM
+  value: /usr/share/podcast-site/milkviz.wasm
+{{- end }}
 {{- end -}}
 
 {{/* The build's volumes beyond the data ones: podcasts.toml from the values. */}}
@@ -372,6 +377,31 @@ volume, a line of the download script's list and an entry in the pages. */}}
 {{- if or (not $t) (gt (len $t) 60) (regexMatch "[\\x00-\\x1f\\x7f]" $t) }}
 {{- fail (printf "%s.title: required, one line" $at) }}
 {{- end }}
+{{- end }}
+{{- end -}}
+
+{{/* Checks milkdrop.archives (renders nothing): the three archives the site needs, each
+once — its name is a folder on the volume and in the web server's paths. */}}
+{{- define "ps.milkdropList" -}}
+{{- $seen := dict }}
+{{- range $i, $a := .Values.milkdrop.archives }}
+{{- $at := printf "values.milkdrop.archives[%d]" $i }}
+{{- if not (has (toString $a.name) (list "original" "cream" "textures")) }}
+{{- fail (printf "%s.name: %q, expected original, cream or textures" $at (toString $a.name)) }}
+{{- end }}
+{{- if hasKey $seen $a.name }}
+{{- fail (printf "%s.name: %q is listed twice" $at $a.name) }}
+{{- end }}
+{{- $_ := set $seen $a.name true }}
+{{- if not (regexMatch "^[0-9a-fA-F]{64}$" (toString $a.sha256)) }}
+{{- fail (printf "%s.sha256: expected 64 hex digits" $at) }}
+{{- end }}
+{{- if not (regexMatch "^https://[^\\s]+$" (toString $a.url)) }}
+{{- fail (printf "%s.url: HTTPS only, without spaces" $at) }}
+{{- end }}
+{{- end }}
+{{- if ne (len $seen) 3 }}
+{{- fail "values.milkdrop.archives: original, cream and textures are all needed (or milkdrop.enabled=false)" }}
 {{- end }}
 {{- end -}}
 

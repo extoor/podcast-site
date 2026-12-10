@@ -59,7 +59,7 @@
    - вторая медиатека — модули (`--modules`, по умолчанию `/media/trackers`, в подах `/modules`;
      нет папки — пропускается): то же устройство (папка = автор, у эпизода без исполнителя
      исполнитель — имя папки), ссылки `/modules/…`; `Episode.path` — путь на сайте с корнем
-     (`media/KissFM/a.mp3`, `modules/HOFFMAN/b.mod`); в Caddy — сниппет `audio_library` для обоих
+     (`media/KissFM/a.mp3`, `modules/HOFFMAN/b.mod`); в nginx — `nginx/audio.conf` для всех
      корней (`MODULES_DIR`), в gopherd — `Root::Modules` (`--modules`, необязательный), в чарте —
      `modules.enabled` (второй PV rclone, Secret от `media`); третья — музыка ZX Spectrum
      (`--ay`, по умолчанию `/media/ay`, в подах `/ay`, ссылки `/ay/…`, `AY_DIR`, `Root::Ay`,
@@ -73,8 +73,8 @@
      «исполнитель — альбом» из тегов; файлы такой медиатеки — только в разделах, где она указана
      (пустой список медиатек раздела — только встроенные); FLAC (STREAMINFO, Vorbis comment) и
      DSF (заголовок, ID3 из хвоста) — `podscan/src/lossless.rs`, виды `flac` и `dsd`, у эпизода
-     `lossless` (формат, частота, биты, каналы; `catalog.json` формат 5); в Caddy маршрута
-     `/lib/` пока нет (этап 4 п. 9 — доступ);
+     `lossless` (формат, частота, биты, каналы; `catalog.json` формат 5); в nginx `/lib/<id>/…`
+     — через приложение (`X-Accel-Redirect`, п. 9);
    - трекерные модули (`.mod/.xm/.s3m/.it`, `podscan/src/tracker.rs`) читаются целиком через
      xmrs (модель данных плеера): название — из заголовка модуля (иначе из имени файла),
      длительность — по таймлайну первой песни, как в xmrsplayer; в `catalog.json` — `module`
@@ -122,7 +122,7 @@
    на сборку (`Layout::set_sections`); пиксельный шрифт баннера — `banner::CHARSET`:
    A–Z, 0–9, `- . !`). Языки: английский — основной; на диске русский и украинский — под
    `www/ru/` и `www/ua/` (`Lang::prefix`), но в адресах языка нет (решено 07.12.2026): у
-   страницы один URL, Caddy (сниппеты `language`, `pages_language`) переписывает страницу в
+   страницы один URL, nginx (`map` по cookie и `Accept-Language` в `nginx/nginx.conf`) переписывает страницу в
    папку языка — cookie `lang`, иначе первый язык `Accept-Language`, иначе английский
    (`Vary: Cookie, Accept-Language`); старые `/ru/…`, `/ua/…` — 302 на путь без языка с
    cookie, `/lang/en|uk|ru` — cookie и 302: `/lang/<код>/<путь>` — на путь (так ссылки
@@ -134,7 +134,7 @@
    сменили в другой вкладке), перезагружается один раз (`remember_lang`, метка в
    `sessionStorage` — без зацикливания);
    `lang="uk"` (ISO-код языка), папка и подпись — `ua`; Gopher — на русском.
-   Caddy: `Referrer-Policy same-origin` — по referrer keynav выделяет подкаст, из которого
+   nginx (`nginx/security.conf`): `Referrer-Policy same-origin` — по referrer keynav выделяет подкаст, из которого
    вернулись. Ссылки в HTML относительные
    (`/media/…`, `/playlists/…`), страницы работают на любом хосте.
    HTML в ретро-стиле: всё оформление — только текстовыми символами (без картинок и SVG).
@@ -159,7 +159,7 @@
    кладёт `player/audiocore.<хеш>.wasm`, `player/worklet.<хеш>.js` и `player/silence.<хеш>.wav`
    (беззвучный WAV 6 с: без играющего медиаэлемента у Web Audio нет медиасессии, и не работают
    мультимедийные клавиши; плеер регистрирует Media Session) — имя из FNV-1a
-   содержимого (`sitegen/src/engine.rs`); Caddy отдаёт `/player/*` с `immutable` на год,
+   содержимого (`sitegen/src/engine.rs`); nginx отдаёт `/player/*` с `immutable` на год,
    страницы — с `no-cache`, так что новый модуль подхватывается сразу.
    **audiocore** (Rust → wasm32-unknown-unknown, без wasm-bindgen, MIT; nanomp3, xmrs,
    xmrsplayer, claxon (FLAC) и lewton (Vorbis) — из своих копий `github.com/extoor/*` через `[patch.crates-io]` в
@@ -393,8 +393,8 @@
 в `<time datetime>`, скрипт показывает время в часовом поясе браузера, без JS — `… UTC`.
 
 Сайт не для поисковиков: `sitegen` кладёт `robots.txt` (`Disallow: /`) в корень веба и Gopher,
-в каждой странице — `<meta name="robots" content="noindex, nofollow, noarchive, ...">`, Caddy
-шлёт тот же `X-Robots-Tag` на все ответы (MP3 и плейлисты тоже).
+в каждой странице — `<meta name="robots" content="noindex, nofollow, noarchive, ...">`, nginx
+шлёт тот же `X-Robots-Tag` на все ответы (`nginx/security.conf`) (MP3 и плейлисты тоже).
 
 Генератор запускается по команде или по расписанию, не на каждый запрос.
 
@@ -445,7 +445,7 @@
   (`/admin/users/<id>`, `/admin/log/<id>`, `/admin/sections/<id>`, `/admin/sections/new`,
   `/admin/player/<вид>`), сообщение после формы — одноразовая cookie `__Host-flash`
   (`routes::back`, `flash`; страница стирает её, показав), язык — `/lang/<код>[/<путь>]`
-  (Caddy), возврат после входа — Referer своего сайта или cookie `__Host-back` (её ставит
+  (nginx), возврат после входа — Referer своего сайта или cookie `__Host-back` (её ставит
   переход на вход со страниц админки). Исключение — только ответ Google на вход
   (`/auth/google/callback?code=…&state=…`, протокол OAuth), приложение сразу уводит с него.
 - Документация — вся и всегда: каждая правка сверяется со всей документацией (README и
@@ -507,7 +507,8 @@
    (`ghcr.io/<owner>/<repo>/{generator,gopherd,web-nginx}`) из main и тегов `v*`, PR — только сборка,
    еженедельная пересборка (свежий nginx); push в main собирает образы, только если менялись
    их исходники (`paths` без `*.md`: документация, чарт, `deploy/` приложение не перезапускают;
-   для PR фильтра нет — проверки обязательные). Dependabot — actions, cargo, базовые образы.
+   для PR фильтра нет — проверки обязательные); `milkdrop.yml` — архивы пресетов и текстур
+   MilkDrop в релиз по тегу `milkdrop-<n>` (п. 16). Dependabot — actions, cargo, базовые образы.
    Docker в dev-контейнере — для локальной проверки сборки.
 5. [x] HTTPS через Caddy с Range-запросами: `caddy/Caddyfile` готов и проверен в dev (Range,
        attachment для плейлистов, CSP); в кластере TLS делают Traefik и cert-manager.
@@ -565,7 +566,7 @@
        - веб — Service + Traefik IngressRoute (`web` — порт 80, только
          middleware redirect-scheme из ns traefik; `websecure` — без middleware)
          + cert-manager Certificate (ClusterIssuer
-         zerossl-production), Caddy внутри на 8080;
+         zerossl-production), nginx внутри на 8080;
        - Gopher — Multus macvlan со своим IP: `gopher.network` (master — интерфейс ноды,
          интерфейс `net1`) — чарт создаёт NetworkAttachmentDefinition и аннотацию пода; через
          шлюз — маршруты `0.0.0.0/1` и `128.0.0.0/1`: `default-route` Multus с k3s/flannel не
@@ -609,13 +610,13 @@
        лицензия: можно использовать и менять в программах) и FluidR3_GM 3.1 (148 МБ, MIT,
        из исходников Debian, sha256 `74594e8f…bc1cb0`). Хранение (решено): ассеты релиза в
        нашем репозитории на GitHub; при деплое чарт создаёт том, Job качает туда по списку
-       «имя, URL, sha256» — есть и сумма сходится — не трогает, иначе обновляет; Caddy
+       «имя, URL, sha256» — есть и сумма сходится — не трогает, иначе обновляет; nginx
        отдаёт их с тома (Range). Сделано: релиз `soundfonts-1` (не latest, тег не `v*` — образы
        не собирает; ассеты — два `.sf2` и их лицензии); чарт — `soundfonts.*` (PVC RWO, `soundfonts.storageClass`, по умолчанию `openebs-hostpath`, — того же вида, что у сайта; ConfigMap
        со списком и `files/soundfonts-sync.sh`, Job-хук как `generator-init` на образе web:
        busybox `wget` + `sha256sum`, файл ставится через `.part` только с верной суммой,
        лишние `.sf2` удаляются; список проверяет `ps.soundfontList`); web монтирует том
-       только на чтение в `/soundfonts` (`SOUNDFONTS_DIR`), Caddy — `/soundfonts/*`, только
+       только на чтение в `/soundfonts` (`SOUNDFONTS_DIR`), nginx — `/soundfonts/*`, только
        `*.sf2` прямо в папке; generator получает `$SOUNDFONTS` (`ФАЙЛ=НАЗВАНИЕ` по строке;
        или `sitegen --soundfont`), sitegen пишет `engine.soundfonts` (`engine::Soundfont`,
        имя проверяется, `<` в JSON — `\u003c`). Потом (TODO): загрузчик на Rust вместо
@@ -630,11 +631,11 @@
        (`Settings::parse` — общие параметры с sitegen, `build`/`render`/`write`), при запуске
        (сначала страницы из прошлого `catalog.json`, потом скан), каждые `--rescan` часов и по
        SIGHUP; пишет те же файлы, что sitegen, страницы тоже — на диск (решено 05.12.2026:
-       не держать страницы в памяти; Caddy отдаёт их файлами с ETag и gzip-копиями);
-       `--listen` 8082, `--health` 8083 (`/health` — 200 после первой сборки). Caddy:
-       `PAGES=app` — `import pages_app` (вход и админка — reverse_proxy на `APP_UPSTREAM`,
-       остальное — файлы), иначе `pages_static`. Закрытые разделы (этап 4, предложено):
-       их страницы — в отдельной папке без прямого маршрута, Caddy спрашивает приложение,
+       не держать страницы в памяти; nginx отдаёт их файлами с ETag и gzip-копиями);
+       `--listen` 8082, `--health` 8083 (`/health` — 200 после первой сборки). nginx:
+       `PAGES=app` — `nginx/pages-app.conf` (вход и админка — `proxy_pass` на `APP_UPSTREAM`,
+       страницы — через приложение), иначе `nginx/pages-static.conf`. Закрытые разделы (этап 4, предложено):
+       их страницы — в отдельной папке без прямого маршрута, nginx спрашивает приложение,
        оно отвечает `X-Accel-Redirect` на внутренний путь (как для файлов медиатеки). Чарт: `app.enabled` (по умолчанию выкл.) — Deployment `app` (Recreate,
        один писатель тома) вместо CronJob и Job генератора, Service 8082, NetworkPolicy
        web → app (и DNS), app ← web.
@@ -646,11 +647,11 @@
        CSRF у сессии + проверка Origin/Referer), база — SQLite (`db.rs`, миграции по
        `user_version`; users, sessions, logins — не больше 10 000 начатых входов; `login_log` —
        журнал входов: вошёл, отказ блокированному, не удался (с причиной), вышел; IP — из
-       `X-Real-IP`, его Caddy ставит из `client_ip`; 180 дней, не больше 10 000 записей), страницы —
+       `X-Real-IP`, его nginx ставит (`real_ip` от доверенных прокси); 180 дней, не больше 10 000 записей), страницы —
        `ui.rs`/`routes.rs` в виде текстовой программы (рамки с заголовком в линии, строка
        состояния, строка меню — «◄ на сайт», 1 Пользователи, 2 Журнал входов, 3 Разделы, 4 Плеер,
        5 Профиль, строка клавиш — кликабельна; `EN | UA | RU` — тексты `ui::TEXTS`, выбор — `/lang/<код><страница>`
-       (Caddy) и cookie `lang`, общая с сайтом; клавиатура — `admin.js` (`/admin/admin.<хеш>.js`, на год, `immutable`; 07.12.2026): ↑↓ — список, Enter —
+       (nginx) и cookie `lang`, общая с сайтом; клавиатура — `admin.js` (`/admin/admin.<хеш>.js`, на год, `immutable`; 07.12.2026): ↑↓ — список, Enter —
        в поля карточки (↑↓ между ними, пробел и ←→ меняют, Esc — назад к списку), S и Ctrl+S —
        сохранить, `/` — поиск в свёрнутом списке, Shift+↑↓ — порядок раздела, N, Del, R, P, B,
        цифры — меню, Q — сайт (кнопки — `data-key`); рамка с фокусом — голубая; длинные списки
@@ -666,8 +667,8 @@
        и G; админы — `SITE_ADMINS`, в чарте — `app.auth.admins` (обязателен при входе, рендер иначе
        падает; вход никого не делает админом); профиль `/account` — ник (`users.nick`, уникален без
        учёта регистра — `nick_key`), его же меняет админ в карточке; на сайте показывается ник,
-       иначе имя Google; Caddy — CSP с `form-action 'self'`
-       только для `/auth/*`, `/admin*` (матчеры `csp_matchers`); чарт — `app.auth` (Secret
+       иначе имя Google; nginx — CSP с `form-action 'self'`
+       только для `/auth/*`, `/admin*` (`map $csp` в `nginx/nginx.conf`); чарт — `app.auth` (Secret
        `podcast-site-auth`, проверка в `checks.yaml`, NetworkPolicy app → DNS и 443 наружу).
        Этап 3 [x] passkey (решено 05.12.2026: без webauthn-rs — он тянет OpenSSL и MPL;
        проверка своя, `siteapp/src/passkey.rs`, подписи — aws-lc-rs, он уже есть через rustls:
@@ -702,7 +703,7 @@
        пересобирается лишь дерево Gopher (`site::gopher_files`, `write_gopher`), каталог
        перед сборкой получает доступ из базы (`with_access`). В Gopher — только
        `Section::public()` разделы, его плейлисты `.m3u` — в своём дереве
-       `build/gopher/playlists/` (gopherd берёт их оттуда). `PAGES=app`: Caddy каждую
+       `build/gopher/playlists/` (gopherd берёт их оттуда). `PAGES=app`: nginx каждую
        страницу и плейлист (кроме иконок и robots.txt) спрашивает у приложения (`page_app`,
        `siteapp/src/private.rs`, fallback роутера): путь — только `[A-Za-z0-9._-]` по
        сегментам, раздел — по префиксу пути (после папки языка), можно — `X-Accel-Redirect`
@@ -714,8 +715,8 @@
        (`.pending`), но со своей строкой: ничего под баннером не сдвигается, когда скрипт его
        дорисует; скрипт сразу рисует список, запомненный во вкладке (`sessionStorage`
        `sections`), и обновляет по ответу. Сборка приложения
-       помечена `www/.app` (`site::APP_MARK`): Caddy без `PAGES=app` на ней отвечает 503
-       (`not_app_build`), а не отдаёт закрытые страницы. Старый `build/private/` удаляется.
+       помечена `www/.app` (`site::APP_MARK`): nginx без `PAGES=app` на ней отвечает 503
+       (`nginx/pages-static.conf`), а не отдаёт закрытые страницы. Старый `build/private/` удаляется.
        Дальше: файлы медиатек закрытых разделов (`/lib/…`), плеер.
        Инкрементальный скан [x] (06.12.2026): `scan::Cache` — разобранный эпизод каждого файла
        по пути, размеру и mtime в `build/scan-cache.json` (`build::CACHE`, JSON, запись через
@@ -797,7 +798,7 @@
          следуя) — подписанный адрес хранилища (R2, 5 мин; кэш 60 с) из `DIRECT` →
          302 туда, браузер качает сам (CORS `*`, Range без preflight); другое хранилище —
          `Audius::stream` отдаёт байты через приложение (ureq, только https) с Range;
-         страницам Caddy разрешает хранилище `MEDIA_SOURCES` (CSP `connect-src`,
+         страницам nginx разрешает хранилище `MEDIA_SOURCES` (CSP `connect-src`,
          `media-src`; в чарте `app.audius.mediaSources`, проверка `https://[*.]хост`);
          чарт открывает приложению 443 наружу (политика `app-out`);
        - раздел заводится сам после первого скана (`auto_sections`), закрытый, баннер
@@ -858,7 +859,7 @@
        - [x] лимиты в админке: «Лимиты для всех» и «Лимиты» пользователя на вкладке
          «Пользователи» (`settings` и `users.limit_files`/`limit_gb`, миграция 8; пусто — как у
          всех / как у программы, `--limit-files`/`--limit-gb`; 0 — без лимита;
-         `usage::Limits::of`); лимиты запросов Caddy — только в чарте (админ-API Caddy выключен);
+         `usage::Limits::of`); лимиты запросов nginx (`limit_req`) — только в чарте;
        - [x] база siteapp не теряется: свой PVC `<release>-data` (`app.data`, `keep`:
          `helm.sh/resource-policy: keep` и Argo CD `Delete=false,Prune=false`), `--db
          /data/siteapp.db`, база из тома сайта копируется при первом запуске (`Db::adopt`);
@@ -895,7 +896,7 @@
        - [x] 07.12.2026, медиатеки альбомов в чарте — список `libraries` (нужен `app.enabled`;
          `ps.libraries`: `id`, ключи `media`, свой Secret `csi.nodePublishSecretRef` — иначе от
          `media`): том rclone каждой — только на чтение в `/libraries/<id>` лишь у app и web,
-         приложению — `$LIBRARIES`, Caddy — `/lib/<id>/…` через приложение; новой медиатеке после первого
+         приложению — `$LIBRARIES`, nginx — `/lib/<id>/…` через приложение; новой медиатеке после первого
          скана приложение само заводит раздел (`sections::auto_sections`: путь `<id>/`, подпись
          и баннер из id, виды её файлов, доступ «отмеченным» без отмеченных) — один раз на
          медиатеку (`auto_sections` в `settings`: удалённый раздел не возвращается); проверка Secret —
@@ -917,7 +918,7 @@
          полуполосные ÷2 до 88,2/96 кГц, дальше `resample`), потоково, как WAV (`flac_*`),
          перемотка точная, теги из хвоста файла, LOCAL; сверка — `dsd_compare` (эталон f64,
          FFmpeg, mpv: 122–124 дБ против эталона, у FFmpeg 107–110);
-       - Caddy: `*.flac`, `*.dsf`, `*.dff` в медиатеке (`Content-Type`, Range);
+       - nginx: `*.flac`, `*.dsf`, `*.dff` в медиатеке (`Content-Type`, Range);
        - [x] объём: DSD64 стерео ~700 КБ/с: запас плеера — 2 мин, но не больше 32 МБ, запрос —
          ~20 с файла (от 512 КБ до 4 МБ);
        - ответы владельца: раздел скрытый, доступ — избранным: в админке у раздела выбираются
@@ -993,7 +994,20 @@
        Хранение (решено 09.12.2026): архивами в релизе GitHub, как SoundFont'ы —
        `milkdrop-textures.tar.gz` (`utils/milkviz-textures.sh`), `milkdrop-presets-original`
        и `-cream.tar.gz` (`utils/milkviz-presets.sh`, из клонов projectM, `SOURCE.md` с
-       коммитом); на сервер — Job чарта (скачать, sha256, распаковать) — сделать.
+       коммитом). Сделано 10.12.2026: релиз собирает GitHub — `.github/workflows/milkdrop.yml` по
+       тегу `milkdrop-<n>` (в контейнере `rust:…-slim-trixie`, тот же Debian 13, что в dev: архивы
+       байт в байт как локальные) и публикует, только если суммы совпали с `milkdrop.archives` в
+       values для этого тега (сначала суммы в values, потом тег); в архиве `original` пресеты в
+       корне (без `Milkdrop-Original/`). Чарт — `milkdrop.*` (как `soundfonts`: PVC RWO, Job-хук на
+       образе web — `files/milkdrop-sync.sh`: скачать, sha256, распаковать в `.<имя>.new` и
+       подменить папку, сумма — в `<имя>/.sha256`; `ps.milkdropList` — ровно original, cream,
+       textures; NetworkPolicy Job'а — DNS и 443 наружу); web монтирует том в `/milkdrop`
+       (`MILKDROP_DIR`), nginx отдаёт `/milkdrop/presets/{original,cream}/…*.milk`,
+       `/milkdrop/textures/<картинка|index.json>` (`nginx/milkdrop.conf`), наши пресеты —
+       `/milkdrop/presets/quasar/` из сборки; генератор/app получает `MILKDROP_WASM`
+       (`sitegen --milkdrop`: в `player/` — `milkviz.<хеш>.js`, `.wasm`, `milkdrop.<хеш>.txt`
+       — стартовый список, в странице `plugins` с `first` — наш «glow»); milkviz.wasm — в
+       образе generator (`/usr/share/podcast-site/milkviz.wasm`).
        Сверка (идёт, 09.12.2026; путь владельца — пресеты по одной функции и разбор по
        исходнику MilkDrop, не MilkDrop под Wine): `utils/milkviz-ref.sh` — libprojectM 4.1.8
        как инструмент (клон и сборка в `build/milkviz-ref/`, обвязка `utils/milkviz-ref.c`,
@@ -1042,7 +1056,7 @@
        (часть визуализатора, авторы extoor и Claude, MIT; третий набор `quasar/` на сервере, первые
        в `starter.txt`): «spectrum cubes» — 3D-анализатор спектра из кубиков, MD1 и MD2 («glow»),
        оба пишет `cubes.py` (править скрипт, не файлы); владелец хочет «glow» визитной карточкой
-       плагина — на сайте `first` в настройках плагина (`attach`), когда плагин подключат к сайту.
+       плагина — на сайте `first` в настройках плагина (`attach`) — так и сделано (`engine::FIRST`).
        Найдено при сверке (10.12.2026): в обвязке эталона (`utils/milkviz-ref.c`, libprojectM
        4.1.8, EGL без окна) шейдер композита MD2 компилируется, но до кадра не доходит (даже
        `ret = float3(1,0,0)` не красный; и в сборке без наших патчей) — пока это не найдено,
@@ -1056,12 +1070,10 @@
        профиле на сервере (siteapp, база; при входе — слить с браузерными); как отмечать и где
        ещё показывать — решить.
        Дальше: Tripmaker, Marphet's Shrine, multisphere, Xtal, Demonology и др.; значения
-       кадра, MD2;
-       релиз с архивами и Job, переход между пресетами, панель плеера,
-       пресеты с сервера. Решено 09.12.2026: на сервере — все
+       кадра, MD2. Решено 09.12.2026: на сервере — все
        пресеты (оба набора), плеер начинает со стартового набора `milkviz/presets/starter.txt`
-       (пример `pick_presets`: свои — 2, оригинальные с `fRating` 4–5 — 170, из каждой из 188 подкатегорий
-       Cream of the Crop по 4 разных, варианты одного пресета — один раз, — 694; всего 866,
+       (пример `pick_presets`: свои — 2, оригинальные с `fRating` 4–5 — 167, из каждой из 188 подкатегорий
+       Cream of the Crop по 4 разных, варианты одного пресета — один раз, — 694; имена с `#?%;\` — нет (Traefik отвечает 400); всего 863,
        ~10 МБ); у Cream of the Crop `fRating` у всех 5 — рейтинга нет; как показывать
        остальные (оценки слушателей: смотрели, пролистали, лайк; категории в настройках) —
        потом.

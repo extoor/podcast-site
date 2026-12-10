@@ -194,6 +194,25 @@ Job запускается после каждой установки/обнов
   `networkPolicy.traefikNamespace` (неймспейс ищется по метке `kubernetes.io/metadata.name`).
 - `/soundfonts/…` отвечает 404 на файл из списка: Job ещё не завершился или упал.
 
+## MilkDrop (пресеты и текстуры плагина)
+
+```sh
+kubectl -n podcasts get job,pod -l app.kubernetes.io/component=milkdrop
+kubectl -n podcasts logs job/podcast-site-milkdrop
+curl -sI https://<domain>/milkdrop/textures/index.json
+```
+
+Job работает как Job SoundFont'ов (выше), только с архивами: каждый распаковывается в папку
+с его именем, архив с несовпавшей суммой не распаковывается никогда (старая папка остаётся).
+
+- Job падает с «не удалось загрузить», а релиза `milkdrop-<n>` из `milkdrop.archives` нет
+  (GitHub → Releases): сделайте push тега (workflow `milkdrop assets` его опубликует), потом
+  синхронизируйте снова. Workflow упал на суммах: собранные архивы отличаются от
+  `milkdrop.archives`; в его логе — обе.
+- Плагин ничего не показывает, в консоли браузера 404 на `/milkdrop/…`: Job ещё не
+  завершился или упал; `MILKDROP_WASM` у генератора (или app) есть только с
+  `milkdrop.enabled`.
+
 ## Gopher
 
 **1. Сервер жив** (та же проверка, что у проб; работает только изнутри пода, с любого

@@ -46,8 +46,8 @@ pub struct Auth {
     pub admins: Vec<String>,
 }
 
-/// Who is asking, for the sign-in log: the address (`X-Real-IP`, set by Caddy from its
-/// `client_ip`: only Caddy reaches the application) and the browser.
+/// Who is asking, for the sign-in log: the address (`X-Real-IP`, set by nginx from the
+/// visitor's address, trusted proxies' headers only: only nginx reaches the application) and the browser.
 #[derive(Debug, Clone, Default)]
 pub struct Client {
     pub ip: String,

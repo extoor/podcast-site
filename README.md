@@ -49,7 +49,7 @@ never per request; the servers only read files.
 | [`caddy/Caddyfile`](caddy/Caddyfile) | The same on Caddy, as it was on 07.12.2026: no longer maintained or built, kept for a possible return. |
 | [`web/textplayer`](web/textplayer/) | The DOS-style audio player; a standalone module with no dependencies, usable in other projects. |
 | [`audiocore`](audiocore/) | The player's audio engine (Rust → WebAssembly): streaming MP3 with gapless playback, tracker modules (MOD, XM, S3M, IT, on xmrsplayer) and AY music (PT3, TurboSound too); sitegen puts it on the site as `player/audiocore.<hash>.wasm`. |
-| [`milkviz`](milkviz/) | A visualizer that plays MilkDrop presets (Rust → WebAssembly) for the player's panel; in progress: MilkDrop 1 and 2 presets play (the shaders translated to GLSL); not yet in the player. |
+| [`milkviz`](milkviz/) | A visualizer that plays MilkDrop presets (Rust → WebAssembly) for the player's panel; MilkDrop 1 and 2 presets (the shaders translated to GLSL), soft preset changes, our own presets; in the player as the plugin `M`. |
 | [`web/keynav`](web/keynav/) | Keyboard navigation for the pages: ↑↓ to select, Enter to open or play, Backspace to go back. |
 
 Terms: a **podcast** is a show (e.g. Zebra), a **folder** is a directory in the media
@@ -167,6 +167,8 @@ GitHub Actions (`.github/workflows/`):
   bottom of every page (a link to the commit) and in the Gopher root menu. A local build
   takes it from git (`-dirty` with uncommitted changes). Under it is the time the catalog
   was built (`DD.MM.YYYY HH:MM`), in the visitor's own time zone (UTC without JS).
+- `milkdrop.yml` on a tag `milkdrop-<n>`: the MilkDrop plugin's preset and texture archives,
+  published as a release only if their sums are the chart's (`milkdrop.archives`).
 - Dependabot keeps the actions, crates and base images up to date.
 
 ## Security

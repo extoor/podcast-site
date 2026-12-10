@@ -223,7 +223,7 @@ fn audius_sections(defs: &[SectionDef]) -> Vec<String> {
 }
 
 /// A search's page (`/<section>search/<words>/`, the language's folder in front if
-/// Caddy put it there): drawn for a visitor who may see the section, with what Audius
+/// nginx put it there): drawn for a visitor who may see the section, with what Audius
 /// finds; `None`: not a search's path (or not this visitor's: the 404 of any page).
 async fn search(app: &Arc<App>, path: &str, headers: &HeaderMap) -> Option<Response> {
     let au = app.audius.clone()?;
@@ -289,7 +289,7 @@ fn library_file(rel: &str) -> Response {
     r
 }
 
-/// A HEAD request (Caddy passes the method on): nothing fetched. The method is not among
+/// A HEAD request (nginx passes the method on): nothing fetched. The method is not among
 /// the headers; `handout` keeps GET and HEAD only and marks HEAD for this.
 fn method_head(headers: &HeaderMap) -> bool {
     headers.contains_key(HEAD_MARK)

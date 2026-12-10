@@ -69,8 +69,9 @@ starts with it and that a change to the crate raises it.
 - Example `pick_presets` writes each preset's version after a tab (1, or 2 with MilkDrop 2
   shaders) and leaves out those of `presets/excluded.txt` (a line a preset, or `<start>*` for
   a whole family) and the subcategory «! Transition», and puts our own presets
-  (`presets/quasar/`) first. The starter set, checked by a run of all its presets: 866 — our
-  2, 170 original, 694 from Cream of the Crop; 12 left out as black, 9 as hanging the page,
+  (`presets/quasar/`) first; names with `#`, `?`, `%`, `;` or `\` are left out too (the
+  ingress in front of the site refuses them encoded in a path). The starter set, checked by
+  a run of all its presets: 863 — our 2, 167 original, 694 from Cream of the Crop; 12 left out as black, 9 as hanging the page,
   and the 4 of «! Transition»; others from the same subcategories in their place, checked
   too.
 - `hlsl`: floats multiply and divide as on Direct3D 9 (`_mul`, `_div`): 0 times anything,

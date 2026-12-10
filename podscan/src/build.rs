@@ -203,7 +203,7 @@ pub fn assemble(o: &Options, folders: Vec<Folder>) -> Result<Catalog> {
         }
     }
     // Every playlist twice: `.m3u8` (the web) and `.m3u` (Gopher), the same text; each
-    // with a gzip copy for the web (Caddy sends it as it is).
+    // with a gzip copy for the web (nginx sends it as it is).
     for (rel, text) in &playlists {
         let gz = crate::gz::gzip(text.as_bytes());
         for rel in [rel.clone(), m3u::m3u_path(rel)] {

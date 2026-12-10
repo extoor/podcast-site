@@ -195,6 +195,24 @@ Job запускається після кожного встановлення/
   `kubernetes.io/metadata.name`).
 - `/soundfonts/…` відповідає 404 на файл зі списку: Job ще не завершився або впав.
 
+## MilkDrop (пресети й текстури плагіна)
+
+```sh
+kubectl -n podcasts get job,pod -l app.kubernetes.io/component=milkdrop
+kubectl -n podcasts logs job/podcast-site-milkdrop
+curl -sI https://<domain>/milkdrop/textures/index.json
+```
+
+Job працює як Job SoundFont'ів (вище), лише з архівами: кожен розпаковується в теку з його
+назвою, архів із несправжньою сумою не розпаковується ніколи (стара тека лишається).
+
+- Job падає з «не удалось загрузить», а релізу `milkdrop-<n>` із `milkdrop.archives` немає
+  (GitHub → Releases): зробіть push тегу (workflow `milkdrop assets` його опублікує), потім
+  синхронізуйте знову. Workflow упав на сумах: зібрані архіви відрізняються від
+  `milkdrop.archives`; у його лозі — обидві.
+- Плагін нічого не показує, у консолі браузера 404 на `/milkdrop/…`: Job ще не завершився
+  або впав; `MILKDROP_WASM` у генератора (чи app) є лише з `milkdrop.enabled`.
+
 ## Gopher
 
 **1. Сервер живий** (та сама перевірка, що в проб; працює лише зсередини пода, з будь-якої
