@@ -144,6 +144,15 @@ mount | grep rclone
 - Без lingering (`loginctl show-user "$USER" -p Linger`) юніти користувача
   зупиняються разом з останньою сесією: під час виходу із системи монтування зникають.
 
+### Інші медіатеки
+
+Медіатеки альбомів (`--library`, у «Запуск сайту») монтуються так само: ще один юніт на
+кожну, зі своїм `<remote>:<path>` (будь-який remote: з `crypt` або звичайний S3) і своєю
+точкою монтування під `/media`, наприклад `/media/<id>` (`mkdir` і `chown`, як вище).
+Контейнер бачить її через той самий `/media`, без перезбирання; сайт отримує її через
+`--library <id>=/media/<id>`. Які медіатеки й remote є на сервері, у репозиторії не пишемо:
+цей список — у `deploy/local/`.
+
 ## Монтування в контейнері
 
 `.devcontainer/devcontainer.json` пробрасує весь `/media` хоста лише для читання з
@@ -151,6 +160,48 @@ mount | grep rclone
 після старту контейнера, теж з'явиться в ньому. `/media` має існувати до старту
 контейнера (його створює крок вище). Після зміни `devcontainer.json` контейнер перезбирають (Dev Containers: Rebuild
 Container); робоча копія не втрачається.
+
+## Підпис комітів
+
+Коміти підписуються ключем GPG, секретна частина якого лишається на вашому комп’ютері: його
+агент прокидається через SSH на хост, а VS Code прокидає його далі в контейнер, де є лише
+публічний ключ (`.devcontainer/signing-key.asc`, імпортує `post-create.sh`). Один раз на хост:
+
+- у `/etc/ssh/sshd_config` хоста: `StreamLocalBindUnlink yes`, потім `sudo systemctl reload
+  ssh` (інакше лишається сокет від минулої сесії, і новий проброс тихо не працює);
+- власний агент хоста не повинен займати цей сокет: `systemctl --user mask gpg-agent.socket
+  gpg-agent-extra.socket`;
+- у `~/.ssh/config` на вашому комп’ютері, для цього хоста: `RemoteForward` з `S.gpg-agent` і
+  `S.gpg-agent.extra` хоста (`gpgconf --list-dirs agent-socket` на хості:
+  `/run/user/<uid>/gnupg/…`, uid користувача хоста) на ваш локальний
+  `gpgconf --list-dirs agent-extra-socket`.
+
+Перевірка в контейнері: `echo test | gpg --clearsign`. Разовий `ssh` на хост, поки
+підключено VS Code: `-o ClearAllForwardings=yes`, інакше він перехопить проброс у сесії VS Code.
+
+## Другий dev-сервер
+
+Середовище не прив’язане до одного хоста: другий сервер (запасний або переїзд) — те саме
+налаштування ще раз.
+
+1. На новому хості: Docker (контейнер привілейований: у ньому свій Docker), кроки з
+   «Медіатеки на хості» і «Підпис комітів». `rclone.conf` і юніти копіюйте зі старого хоста
+   через `scp`, ніколи через git: у конфігурації ключі `crypt`.
+2. Клонуйте репозиторій і відкрийте його в контейнері (VS Code через Remote-SSH, потім
+   «Dev Containers: Reopen in Container»).
+3. Вручну скопіюйте те, чого немає в git: `deploy/local/` і, якщо треба, іменовані томи
+   контейнера: `podcast-site-claude` (налаштування й пам’ять Claude Code) —
+   `docker run --rm -v podcast-site-claude:/v -v "$PWD":/out alpine tar czf /out/claude.tgz -C /v .`
+   на старому хості, `docker volume create podcast-site-claude` і те саме з
+   `tar xzf /out/claude.tgz -C /v` на новому; `podcast-site-gh` простіше створити заново
+   (`gh auth login`), `podcast-site-cargo` — лише кеш.
+4. `build/` збирається сам: сайт (вище), еталон для milkviz (`utils/milkviz-ref.sh build`),
+   тестові текстури й пресети (`utils/README.uk.md`).
+
+Дві робочі копії сходяться лише через GitHub: push перед переходом на інший хост, fetch там.
+Порти 7070 і 8080 опубліковані на хості: на хості з публічною адресою закрийте їх ззовні
+(Docker обходить ufw: правило в ланцюжку `DOCKER-USER`) або приберіть `appPort` з
+`devcontainer.json` і користуйтеся прокиданням портів VS Code.
 
 ## Запуск сайту
 

@@ -143,6 +143,15 @@ Notes:
 - Without lingering (`loginctl show-user "$USER" -p Linger`) the user's units stop when
   the last session ends: the mounts vanish when you log out.
 
+### More libraries
+
+Album libraries (`--library`, under “Running the site”) are mounted the same way: one more
+unit each, with its own `<remote>:<path>` (any remote: with `crypt` or a plain S3 one) and its
+own mount point under `/media`, say `/media/<id>` (`mkdir` and `chown` as above). The
+container sees it through the same `/media` bind, without a rebuild; the site gets it with
+`--library <id>=/media/<id>`. Which libraries and remotes a server has is not written in the
+repository: keep that list in `deploy/local/`.
+
 ## The mounts in the container
 
 `.devcontainer/devcontainer.json` binds the host's whole `/media` read-only with
@@ -150,6 +159,52 @@ Notes:
 after the container started shows up in it too. `/media` must exist when the container
 starts (the step above makes it). After changing `devcontainer.json`, rebuild the container (Dev
 Containers: Rebuild Container); the work tree is not lost.
+
+## Commit signing
+
+Commits are signed with a GPG key whose secret part stays on your own computer: its agent is
+forwarded over SSH to the host, and VS Code forwards it on into the container, which holds
+only the public key (`.devcontainer/signing-key.asc`, imported by `post-create.sh`). Once per
+host:
+
+- in the host's `/etc/ssh/sshd_config`: `StreamLocalBindUnlink yes`, then `sudo systemctl
+  reload ssh` (otherwise the socket left by the last session stays, and the new forward
+  silently fails);
+- keep the host's own agent off that socket: `systemctl --user mask gpg-agent.socket
+  gpg-agent-extra.socket`;
+- in `~/.ssh/config` on your computer, for this host: `RemoteForward` from the host's
+  `S.gpg-agent` and `S.gpg-agent.extra` (`gpgconf --list-dirs agent-socket` on the host:
+  `/run/user/<uid>/gnupg/…`, the uid of the host's user) to your local
+  `gpgconf --list-dirs agent-extra-socket`.
+
+Check in the container: `echo test | gpg --clearsign`. A one-off `ssh` to the host while
+VS Code is connected: `-o ClearAllForwardings=yes`, or it takes the forward over from the
+VS Code session.
+
+## A second dev server
+
+Nothing ties the environment to one host: a second server (a spare one, or a move) is the
+same setup again.
+
+1. On the new host: Docker (the container is privileged: it runs a Docker of its own), the
+   steps of “The audio libraries on the host” and “Commit signing”. Copy `rclone.conf` and
+   the units from the old host with `scp`, never through git: the configuration holds the
+   `crypt` keys.
+2. Clone the repository and reopen it in the container (VS Code over Remote-SSH, then
+   “Dev Containers: Reopen in Container”).
+3. Copy by hand what git does not carry: `deploy/local/`, and the container's named volumes
+   if you need them: `podcast-site-claude` (Claude Code's settings and memory) —
+   `docker run --rm -v podcast-site-claude:/v -v "$PWD":/out alpine tar czf /out/claude.tgz -C /v .`
+   on the old host, `docker volume create podcast-site-claude` and the same with
+   `tar xzf /out/claude.tgz -C /v` on the new one; `podcast-site-gh` is simpler to redo
+   (`gh auth login`), `podcast-site-cargo` is only a cache.
+4. `build/` rebuilds itself: the site (above), the reference for milkviz
+   (`utils/milkviz-ref.sh build`), the test textures and presets (`utils/README.md`).
+
+Two working copies meet only through GitHub: push before moving to the other host, fetch
+there. Ports 7070 and 8080 are published on the host: on a host with a public address,
+close them from outside (Docker bypasses ufw: a rule in the `DOCKER-USER` chain), or remove
+`appPort` from `devcontainer.json` and use VS Code's port forwarding.
 
 ## Running the site
 

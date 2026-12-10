@@ -9,7 +9,9 @@
 
 ## Окружение
 
-- Сервер: Radxa на Intel N100 (x86_64), Linux.
+- Сервер разработки: Linux x86_64; их два — основной и запасной, настроены одинаково
+  (второй dev-сервер — `docs/dev.md`; работа между ними — только через GitHub: push перед
+  переходом, `deploy/local/` копируется вручную).
 - Окружение для разработки целиком (контейнер, медиатеки, user-юниты rclone, запуск) —
   `docs/dev.md` / `docs/dev.ru.md`.
 - Разработка идёт в dev-контейнере (`.devcontainer/`, образ `mcr.microsoft.com/devcontainers/rust`),
@@ -22,9 +24,9 @@
   **только на чтение**. Писать туда нельзя и не нужно.
 - Порты в разработке: 7070 (Gopher), 8080 (HTTP). Порты <1024 в разработке не используем, root не нужен.
 - Коммиты подписываются GPG-ключом `E1D456A80E71B7AF640F9B5A9D5A6C199F1B5404`. Секретный ключ —
-  только на маке; агент пробрасывается мак → radxa (`RemoteForward` на `S.gpg-agent` и
-  `S.gpg-agent.extra`) → контейнер (VS Code). Публичный ключ — `.devcontainer/signing-key.asc`,
-  импортируется в `postCreateCommand`. Для разовых `ssh radxa` — `-o ClearAllForwardings=yes`,
+  только на маке; агент пробрасывается мак → dev-сервер (`RemoteForward` на `S.gpg-agent` и
+  `S.gpg-agent.extra`, на хосте `StreamLocalBindUnlink yes`; `docs/dev.md`) → контейнер (VS Code). Публичный ключ — `.devcontainer/signing-key.asc`,
+  импортируется в `postCreateCommand`. Для разовых `ssh` на dev-сервер — `-o ClearAllForwardings=yes`,
   иначе проброс у сессии VS Code перехватывается.
 
 - Репозиторий: https://github.com/extoor/podcast-site (публичный, remote `github`). Ветка `main`
@@ -494,7 +496,7 @@
        (KissFM, 291 MP3): читается ~9 КБ на файл, скан ~8 с через rclone.
 3. [x] Генератор `sitegen`: gophermap и HTML (`cargo run -p sitegen -- --gopher-host <dev-host>`;
        хост и порт Gopher — `--gopher-host`, `--gopher-port`).
-   Dev-запуск в контейнере (порты 7070 и 8080 опубликованы и на radxa, `appPort`):
+   Dev-запуск в контейнере (порты 7070 и 8080 опубликованы и на dev-сервере, `appPort`):
    `cargo run -p podscan -- --base-url http://<dev-host>:8080`, затем sitegen, затем
    `cargo run -p gopherd -- --listen 0.0.0.0:7070` и nginx в Docker (`docs/dev.md`).
 4. [x] Gopher-сервер `gopherd` (tokio): селекторы `/`, `/podcast/<slug>/`, `/dir/<slug>/`,
@@ -522,7 +524,7 @@
        Все образы rootless: UID/GID 65532 числом (иначе runAsNonRoot в Kubernetes не проверит),
        без capabilities, корневая ФС только на чтение. В dev-контейнере свой Docker
        (фича docker-in-docker) для `docker buildx`. Проверка живости — `gopherd --check <адрес>`.
-7. [x] Kubernetes (radxa — только разработка, работает всё в кластере). Helm-чарт
+7. [x] Kubernetes (dev-сервер — только разработка, работает всё в кластере). Helm-чарт
        `deploy/helm/podcast-site` (проверка в CI — job `helm chart`: lint + kubeconform);
        развёрнут 27.11.2026: веб по HTTPS, Gopher снаружи, аудио из S3 через rclone. Решено:
        - бета-окружение: постоянная ветка `beta` (main + проверяемые фичи; коммиты без PR, CI
