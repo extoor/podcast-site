@@ -313,10 +313,10 @@ milkdrop:
   archives:
     - name: original
       url: https://github.com/extoor/podcast-site/releases/download/milkdrop-1/milkdrop-presets-original.tar.gz
-      sha256: c42c35cafaa8d29ad6b7634153aa4dee60b6f5a5bcdce1b552ed7a4068893f50
+      sha256: 80ea27fccc13371d2b1e4bbd18aa714e7409d069789aed1f6a163b4aa6ff22d9
     - name: cream
       url: https://github.com/extoor/podcast-site/releases/download/milkdrop-1/milkdrop-presets-cream.tar.gz
-      sha256: efd1ec4fffa81efa141338e7fd41ef3a8f7fb43ebf7ecf21ce2b48b451ad09a2
+      sha256: e013db64c5d0e70a520ff13f3e48aa83246d602c688694c14dc2e4c3a199e915
     - name: textures
       url: https://github.com/extoor/podcast-site/releases/download/milkdrop-1/milkdrop-textures.tar.gz
       sha256: b11a4b3701c83b12c72f99112ed9e01a420edeef23757857b7d7c741bd245639

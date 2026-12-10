@@ -52,7 +52,10 @@ pack() {
       echo "- none"
     fi
   } > "$dir/SOURCE.md"
-  tar -C "$dir" --sort=name --mtime=@0 --owner=0 --group=0 --numeric-owner -cf - . |
+  # modes as well as times and owners: a clone's files are 644 or 600 by the umask it was
+  # made with, and the archive would differ (the release workflow's clone against a local one)
+  tar -C "$dir" --sort=name --mtime=@0 --owner=0 --group=0 --numeric-owner \
+    --mode=u+rw,go+r,go-w,a+X -cf - . |
     gzip -9 -n > "$out/milkdrop-presets-$id.tar.gz"
   echo "$id: пресетов $(find "$dir" -iname '*.milk' | wc -l), без брендов: $(grep -c . <<< "$skip" || true)"
   ls -l "$out/milkdrop-presets-$id.tar.gz"
