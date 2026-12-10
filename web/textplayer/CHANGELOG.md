@@ -5,6 +5,11 @@ MAJOR for incompatible changes to options, the API or the CSS variables, MINOR f
 features, PATCH for fixes. The version lives in one place, `VERSION` in `textplayer.js`;
 CI checks that every change to the file bumps it and that this file has an entry for it.
 
+## 0.23.0
+
+- The plugin full screen: the mouse pointer hides after 2 s without a move; a move, a click
+  or the wheel brings it back.
+
 ## 0.22.0
 
 - Where the plugin shows (Shift+M, the options' "Plugin view"): in the analyzer's place as

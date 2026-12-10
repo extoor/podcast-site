@@ -324,7 +324,8 @@ the player's own elements left out) so the page reads over it, the
 window's backdrop clear; the analyzer and the cover in the window are hidden while the plugin
 is the background or full screen, `A` and the options turn them on there (their own cookies,
 `pluginSpectrumCookie`, `pluginCoverCookie`); it takes no clicks or keys
-(its menu closes). Full screen: the picture alone, with the keys and the menu its own;
+(its menu closes). Full screen: the picture alone, with the keys and the menu its own (the mouse pointer
+hides after 2 s still);
 leaving full screen (`Esc`) goes back to where it was. The panel or the background is kept
 in a cookie; full screen is not (a browser enters it on a key or a click only). Detached
 (`D`), the panel only. Closing the player or hiding the plugin takes it off the page.

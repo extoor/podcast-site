@@ -15,7 +15,7 @@
 
   // Semantic version of this module, its only copy: the title and TextPlayer.version
   // show it. Bump it with every change and add a CHANGELOG.md entry (CI checks).
-  const VERSION = "0.22.0";
+  const VERSION = "0.23.0";
 
   const DEFAULTS = {
     links: "a[data-tp]",                 // CSS selector or an array of <a> elements
@@ -442,6 +442,7 @@ ${lookCss}
   opacity: var(--tp-plug-back-dim, .6); }
 .tp-plughost:fullscreen { z-index: auto; pointer-events: auto; }
 .tp-plughost:fullscreen .tp-plug { opacity: 1; cursor: pointer; }
+.tp-plughost.tp-plug-idle, .tp-plughost.tp-plug-idle .tp-plug { cursor: none; }
 .tp-overlay.tp-plugback { background: none; }
 /* the page over it: everything it draws outlined in black (text, its banner, frames), else
    light text on a light picture can't be read; a filter, not text-shadow: a shadow would
@@ -3269,8 +3270,17 @@ html.tp-plugback-page body > :not(.tp-overlay):not(.tp-plughost) {
         plug.host = doc.createElement("div");
         plug.host.className = "tp-plughost";
         plug.host.hidden = true;
+        // full screen: the mouse pointer goes after 2 s still, a move or a click brings it back
+        let still = 0;
+        const awake = () => {
+          clearTimeout(still);
+          plug.host.classList.remove("tp-plug-idle");
+          if (doc.fullscreenElement === plug.host) still = setTimeout(() => plug.host.classList.add("tp-plug-idle"), 2000);
+        };
+        for (const t of ["pointermove", "pointerdown", "wheel"]) plug.host.addEventListener(t, awake, { passive: true });
         // full screen left (Esc, the browser's own): back to where it was before
         plug.host.addEventListener("fullscreenchange", () => {
+          awake();
           if (!doc.fullscreenElement && plug.view === "full") plugViewSet(plug.before || "panel", false);
         });
         doc.body.prepend(plug.host);
