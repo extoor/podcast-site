@@ -167,6 +167,7 @@ async fn main() -> Result<()> {
         auth,
         audius: audius.clone(),
         rescan: rebuild.clone(),
+        rescan_as_is: Default::default(),
         resplit: Arc::new(Notify::new()),
         library: std::sync::RwLock::new(siteapp::routes::Library {
             added: (settings.scan.iter())
@@ -433,6 +434,9 @@ fn library_of(folders: &[Folder]) -> Vec<(String, String, [usize; KINDS.len()])>
 /// split into sections when they change (`resplit`), from the folders of the last scan,
 /// without reading a file. With `--scan`, the first round puts up the last scan's catalog
 /// first (if there is one), so the pages are up in a moment rather than after the scan.
+/// After a full scan that failed: the next one.
+const RETRY: Duration = Duration::from_secs(600);
+
 async fn builder(
     settings: Arc<Settings>,
     app: Arc<AppState>,
@@ -486,6 +490,12 @@ async fn builder(
             };
             let mut o = o.clone();
             o.sections = section_defs(&a);
+            // the admin's button: an empty library is meant (see Options::allow_empty)
+            if full {
+                o.allow_empty |= a
+                    .rescan_as_is
+                    .swap(false, std::sync::atomic::Ordering::Relaxed);
+            }
             let scanned = match known {
                 Some(f) if !full => f,
                 _ => {
@@ -524,10 +534,16 @@ async fn builder(
                 Ok(Ok((Some(f), _))) if full => {
                     lib.folders = library_of(f);
                     lib.scanned = siteapp::auth::now();
+                    lib.failed = None;
                 }
+                Ok(Err(e)) if full => lib.failed = Some(format!("{e:#}")),
+                Err(e) if full => lib.failed = Some(e.to_string()),
                 _ => {}
             }
         }
+        // a full scan that failed (a library's volume gone, most often) is tried again
+        // soon, not at the next --rescan: the site keeps its last build meanwhile
+        let failed = full && !matches!(result, Ok(Ok(_)));
         match result {
             Ok(Ok((scanned, n))) => {
                 if scanned.is_some() {
@@ -545,10 +561,15 @@ async fn builder(
             Err(e) => qlog::error!("ошибка сборки: {e}"),
         }
         let resplit = app.resplit.clone();
+        let every = if failed {
+            Some(every.map_or(RETRY, |d| d.min(RETRY)))
+        } else {
+            every
+        };
         (scan, why) = match every {
             Some(d) => {
                 tokio::select! {
-                    _ = tokio::time::sleep(d) => (true, "по расписанию"),
+                    _ = tokio::time::sleep(d) => (true, if failed { "повтор после ошибки скана" } else { "по расписанию" }),
                     _ = rebuild.notified() => (true, "по запросу: админка или SIGHUP"),
                     _ = resplit.notified() => (false, "разделы изменены"),
                 }

@@ -241,7 +241,10 @@ on its section's page, its tracks checked by the application (`/lib/audius/<id>.
 and fetched by the browser from Audius's storage — run nginx with
 `MEDIA_SOURCES='https://*.r2.cloudflarestorage.com'`, or the pages' CSP stops the player.
 A scan reads only new and changed files (size and time of change): the rest comes from
-`build/scan-cache.json`; delete it to read everything again.
+`build/scan-cache.json`; delete it to read everything again. A library found empty though
+the cache has files of it, most of its files unreadable or its folder unreachable (not
+missing: a broken mount) stop the scan, the last build and cache kept; `--allow-empty`
+(podscan, sitegen, siteapp; the admin's Rescan) takes such a library as it is.
 
 `--milkdrop <milkviz.wasm>` (with `--engine`; or `$MILKDROP_WASM`) puts the player's
 MilkDrop plugin on the site: its script, engine, starter list and our own presets; the

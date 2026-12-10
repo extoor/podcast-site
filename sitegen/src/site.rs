@@ -26,6 +26,9 @@ pub const OPTIONS_HELP: &str = "\
                         несколько раз; по умолчанию — строки ID=ПАПКА из $LIBRARIES);
                         её файлы только в разделах, где она указана
   --rules <ФАЙЛ>        с --scan: правила подкастов (по умолчанию podcasts.toml)
+  --allow-empty         с --scan: медиатека без файлов (или почти все не читаются) —
+                        как есть; без него такой скан останавливается (похоже на
+                        отвалившийся том), прежняя сборка остаётся
   --base-url <URL>      с --scan: базовый URL сайта для плейлистов
                         (по умолчанию $PODCAST_BASE_URL или http://localhost:8080)
   --gopher-host <ИМЯ>   имя Gopher-сервера в меню
@@ -83,6 +86,7 @@ impl Settings {
         let mut host = std::env::var("GOPHER_HOST").unwrap_or_else(|_| "localhost".into());
         let mut port = std::env::var("GOPHER_PORT").unwrap_or_else(|_| "7070".into());
         let mut scan = false;
+        let mut allow_empty = false;
         let mut media = PathBuf::from("/media/podcasts");
         let mut modules = PathBuf::from("/media/trackers");
         let mut ay = PathBuf::from("/media/ay");
@@ -103,6 +107,7 @@ impl Settings {
                 "--gopher-host" => host = value()?,
                 "--gopher-port" => port = value()?,
                 "--scan" => scan = true,
+                "--allow-empty" => allow_empty = true,
                 "--media" => media = value()?.into(),
                 "--modules" => modules = value()?.into(),
                 "--ay" => ay = value()?.into(),
@@ -162,6 +167,7 @@ impl Settings {
                 rules,
                 base_url: build::base_url(&base_url)?,
                 sections: podscan::catalog::presets(),
+                allow_empty,
             })
         } else {
             None

@@ -29,6 +29,9 @@ pub struct App {
     pub audius: Option<Arc<crate::audius::Audius>>,
     /// Asks the builder to scan the libraries again (the admin pages' button).
     pub rescan: Arc<tokio::sync::Notify>,
+    /// The next scan takes the libraries as they are, an empty one too (the admin's
+    /// button: an administrator means it); else an empty library stops the scan.
+    pub rescan_as_is: std::sync::atomic::AtomicBool,
     /// Tells the builder the sections changed: split the scanned folders again.
     pub resplit: Arc<tokio::sync::Notify>,
     /// What the last scan found, for the admin pages.
@@ -62,6 +65,8 @@ pub struct Library {
     pub scanned: i64,
     /// A scan is under way.
     pub scanning: bool,
+    /// Why the last scan failed (the site kept the build before it); `None`: it did not.
+    pub failed: Option<String>,
 }
 
 pub fn router(app: Arc<App>) -> Router {

@@ -189,11 +189,20 @@ fn render(
     } else {
         ui::button("/admin/rescan", &s.csrf, &[], st.rescan, "", "r")
     };
+    // the last scan failed: the site has the build before it; why, and what the button does
+    let failed = lib.failed.as_deref().map_or(String::new(), |why| {
+        format!(
+            r#"<p class="bad msg">{}: {}</p><p class="note">{}</p>"#,
+            esc(st.scan_failed),
+            esc(why),
+            esc(st.scan_failed_note)
+        )
+    });
     let library = ui::frame(
         "",
         &esc(st.library),
         &format!(
-            r#"<dl class="kv"><dt>{}</dt><dd>{scanned}</dd><dt>{}</dt><dd>{}</dd></dl><div class="actions">{action}</div><p class="note">{}</p>"#,
+            r#"<dl class="kv"><dt>{}</dt><dd>{scanned}</dd><dt>{}</dt><dd>{}</dd></dl>{failed}<div class="actions">{action}</div><p class="note">{}</p>"#,
             esc(st.scanned),
             esc(st.folders_found),
             lib.folders.len(),
@@ -843,6 +852,8 @@ pub async fn rescan(
         .write()
         .unwrap_or_else(|e| e.into_inner())
         .scanning = true;
+    app.rescan_as_is
+        .store(true, std::sync::atomic::Ordering::Relaxed);
     app.rescan.notify_one();
     let _: Option<HeaderValue> = None;
     crate::routes::back("/admin/sections", "rescan")

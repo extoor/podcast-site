@@ -23,6 +23,9 @@ const USAGE: &str = "\
   --rules <ФАЙЛ>      правила подкастов (по умолчанию podcasts.toml)
   --base-url <URL>    базовый URL сайта, например https://example.org
                       (по умолчанию $PODCAST_BASE_URL или http://localhost:8080)
+  --allow-empty       медиатека без файлов (или почти все не читаются) — как есть;
+                      без него такой скан останавливается: похоже на отвалившийся
+                      том, прежний каталог остаётся
   -h, --help          эта справка";
 
 fn parse_args() -> Result<Option<Options>> {
@@ -33,6 +36,7 @@ fn parse_args() -> Result<Option<Options>> {
     let mut rules = PathBuf::from("podcasts.toml");
     let mut base_url = std::env::var("PODCAST_BASE_URL").ok();
     let mut libraries = Vec::new();
+    let mut allow_empty = false;
 
     let mut it = std::env::args().skip(1);
     while let Some(arg) = it.next() {
@@ -45,6 +49,7 @@ fn parse_args() -> Result<Option<Options>> {
             "--out" => out = value("--out")?.into(),
             "--rules" => rules = value("--rules")?.into(),
             "--base-url" => base_url = Some(value("--base-url")?),
+            "--allow-empty" => allow_empty = true,
             "-h" | "--help" => {
                 println!("{USAGE}");
                 return Ok(None);
@@ -69,6 +74,7 @@ fn parse_args() -> Result<Option<Options>> {
         rules,
         base_url: build::base_url(&base_url)?,
         sections: podscan::catalog::presets(),
+        allow_empty,
     }))
 }
 

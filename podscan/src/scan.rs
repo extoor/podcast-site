@@ -82,6 +82,9 @@ pub struct Progress {
     /// Files of the library met so far, and of them read (not from the cache).
     pub files: usize,
     pub read: usize,
+    /// Of those read, the ones that could not be (an error of the file system, not of the
+    /// format): many of them, and the library's volume is likely broken.
+    pub failed: usize,
     /// The file being read (its path in the library), and since when.
     pub current: String,
     pub since: Option<std::time::Instant>,
@@ -92,6 +95,7 @@ pub static PROGRESS: std::sync::Mutex<Progress> = std::sync::Mutex::new(Progress
     library: String::new(),
     files: 0,
     read: 0,
+    failed: 0,
     current: String::new(),
     since: None,
 });
@@ -111,6 +115,21 @@ struct Files {
     new: HashMap<String, Cached>,
     tails: HashMap<String, String>,
     read: usize,
+    /// Files met (audio, read or from the cache).
+    met: usize,
+}
+
+thread_local! {
+    /// Files that could not be read, on this thread (a scan runs on one): counted apart
+    /// from [`PROGRESS`], which another scan at the same time (a test) would reset.
+    static FAILED: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
+}
+
+/// What one library's scan met: for [`check_root`].
+struct Count {
+    files: usize,
+    read: usize,
+    failed: usize,
 }
 
 /// Characters of a path that a link encodes (`%23` …) and a strict Ingress rejects.
@@ -138,17 +157,28 @@ pub struct Root<'a> {
 /// unique across all of them). Hidden entries and symlinks are skipped. Folders
 /// without audio are left out.
 pub fn scan(roots: &[Root], base_url: &str, rules: &PodcastRules) -> Result<Vec<Folder>> {
-    scan_cached(roots, base_url, rules, Cache::default()).map(|(f, _, _)| f)
+    scan_cached(roots, base_url, rules, Cache::default(), true).map(|(f, _, _)| f)
 }
 
 /// [`scan`], reading only the files `cache` does not have as they are now; returns the
 /// cache of this scan (the files it found, not those gone) and how many files it read.
+/// A library that looks gone against the cache stops it (see [`check_root`]) unless
+/// `allow_empty`.
 pub fn scan_cached(
     roots: &[Root],
     base_url: &str,
     rules: &PodcastRules,
     cache: Cache,
+    allow_empty: bool,
 ) -> Result<(Vec<Folder>, Cache, usize)> {
+    // how many files each library had in the last scan
+    let had: Vec<usize> = roots
+        .iter()
+        .map(|r| {
+            let start = format!("{}/", r.prefix);
+            cache.files.keys().filter(|k| k.starts_with(&start)).count()
+        })
+        .collect();
     let mut used_slugs = HashSet::new();
     let mut folders = Vec::new();
     let mut files = Files {
@@ -156,8 +186,9 @@ pub fn scan_cached(
         new: HashMap::new(),
         tails: HashMap::new(),
         read: 0,
+        met: 0,
     };
-    for root in roots {
+    for (root, &had) in roots.iter().zip(&had) {
         let started = std::time::Instant::now();
         qlog::info!("скан {}: {}", root.prefix, root.dir.display());
         set_progress(|p| {
@@ -166,6 +197,7 @@ pub fn scan_cached(
                 ..Progress::default()
             }
         });
+        let before = (files.met, files.read, FAILED.get());
         let done = scan_root(
             root,
             base_url,
@@ -177,6 +209,12 @@ pub fn scan_cached(
         let p = progress();
         set_progress(|p| *p = Progress::default());
         done?;
+        let count = Count {
+            files: files.met - before.0,
+            read: files.read - before.1,
+            failed: FAILED.get() - before.2,
+        };
+        check_root(root.prefix, &count, had, allow_empty)?;
         qlog::info!(
             "скан {}: файлов {}, прочитано {} за {:.1} с",
             root.prefix,
@@ -782,6 +820,7 @@ fn cached_episode(
         ));
     }
     set_progress(|p| p.files += 1);
+    files.met += 1;
     if let Some(c) = files
         .old
         .remove(rel)
@@ -849,7 +888,7 @@ fn mp3_episode(
     let head = match mpeg::Head::read(file) {
         Ok(h) => h,
         Err(e) => {
-            warn(&format!("{rel}: не удалось прочитать, пропущено: {e}"));
+            failed_read(rel, &e);
             return None;
         }
     };
@@ -938,7 +977,7 @@ fn lossless_episode(
     let p = match probe {
         Ok(p) => p,
         Err(e) => {
-            warn(&format!("{rel}: не удалось прочитать, пропущено: {e:#}"));
+            failed_read(rel, &format!("{e:#}"));
             return None;
         }
     };
@@ -985,7 +1024,7 @@ fn module_episode(
     let bytes = match fs::read(file) {
         Ok(b) => b,
         Err(e) => {
-            warn(&format!("{rel}: не удалось прочитать, пропущено: {e}"));
+            failed_read(rel, &e);
             return None;
         }
     };
@@ -1064,6 +1103,44 @@ fn stem(name: &str) -> &str {
 
 fn warn(msg: &str) {
     qlog::warn!("{msg}");
+}
+
+/// A file that could not be read: said, and counted (see [`check_root`]).
+fn failed_read(rel: &str, e: &dyn std::fmt::Display) {
+    warn(&format!("{rel}: не удалось прочитать, пропущено: {e}"));
+    set_progress(|p| p.failed += 1);
+    FAILED.set(FAILED.get() + 1);
+}
+
+/// Fewer unreadable files than this in a library are just broken files.
+const FAILED_FEW: usize = 3;
+
+/// A library after its scan, against the last one: none of its files found though the
+/// last scan had some, or most of those read failing, is a volume that is not there (an
+/// rclone mount whose remote is down lists nothing or fails every read), not a library
+/// emptied. The scan stops then: the last build and its cache stay as they are (a build
+/// from it would take the library's pages off the site). `allow_empty`: an administrator
+/// asked for this scan and means it.
+fn check_root(prefix: &str, p: &Count, had: usize, allow_empty: bool) -> Result<()> {
+    if allow_empty {
+        return Ok(());
+    }
+    if p.files == 0 && had > 0 {
+        anyhow::bail!(
+            "медиатека {prefix}: файлов нет, а в прошлый раз было {had} — том не смонтирован \
+             или недоступен? Сайт остаётся прежним; если медиатеку опустошили намеренно — \
+             «Пересканировать» в админке (или --allow-empty)"
+        );
+    }
+    if p.failed >= FAILED_FEW && p.failed * 2 > p.read {
+        anyhow::bail!(
+            "медиатека {prefix}: не прочитано {} файлов из {} — том недоступен? Сайт \
+             остаётся прежним",
+            p.failed,
+            p.read
+        );
+    }
+    Ok(())
 }
 
 #[cfg(test)]
@@ -1380,7 +1457,7 @@ mod tests {
             albums: true,
         };
         let rules = PodcastRules::default();
-        let run = |cache| scan_cached(&[root()], "http://x", &rules, cache).unwrap();
+        let run = |cache| scan_cached(&[root()], "http://x", &rules, cache, false).unwrap();
         let (first, cache, read) = run(Cache::load(&dir.join("none"), "s"));
         assert_eq!((read, cache.len()), (2, 2));
         let file = dir.join("cache.json");
@@ -1402,6 +1479,68 @@ mod tests {
         assert_eq!((read, cache.len()), (1, 1));
         assert_eq!(third[0].episodes[0].title, "Two!");
         let _ = fs::remove_dir_all(&dir);
+    }
+
+    /// A library with no files left, though the last scan had some, stops the scan (a
+    /// volume gone), unless an administrator asked; one that never had any does not.
+    #[test]
+    fn an_emptied_library_stops_the_scan() {
+        use crate::lossless::tests::flac_file;
+        let dir = std::env::temp_dir().join(format!("podscan-emptied-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&dir);
+        let p = dir.join("A/B/1.flac");
+        fs::create_dir_all(p.parent().unwrap()).unwrap();
+        fs::write(&p, flac_file(10, &["TITLE=One", "ARTIST=A", "ALBUM=B"])).unwrap();
+        let root = || Root {
+            prefix: "lib/x",
+            dir: &dir,
+            artist_folders: false,
+            albums: true,
+        };
+        let rules = PodcastRules::default();
+        let new = || Cache::load(&dir.join("none"), "s");
+        let (_, cache, _) = scan_cached(&[root()], "http://x", &rules, new(), false).unwrap();
+        assert_eq!(cache.len(), 1);
+        let file = dir.join("cache.json");
+        cache.save(&file).unwrap();
+        fs::remove_dir_all(dir.join("A")).unwrap();
+        let e = scan_cached(
+            &[root()],
+            "http://x",
+            &rules,
+            Cache::load(&file, "s"),
+            false,
+        )
+        .unwrap_err();
+        assert!(format!("{e:#}").contains("в прошлый раз было 1"), "{e:#}");
+        let (folders, cache, _) =
+            scan_cached(&[root()], "http://x", &rules, Cache::load(&file, "s"), true).unwrap();
+        assert_eq!(
+            (folders.len(), cache.len()),
+            (0, 0),
+            "asked for: taken as it is"
+        );
+        // an empty library that was empty before: nothing to say
+        scan_cached(&[root()], "http://x", &rules, new(), false).unwrap();
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn unreadable_files_stop_the_scan() {
+        let count = |files, read, failed| Count {
+            files,
+            read,
+            failed,
+        };
+        // a broken file or two is just that
+        assert!(check_root("m", &count(10, 4, 2), 10, false).is_ok());
+        // most of those read failing: the volume
+        assert!(check_root("m", &count(10, 4, 3), 10, false).is_err());
+        assert!(check_root("m", &count(100, 100, 40), 100, false).is_ok());
+        assert!(check_root("m", &count(100, 100, 60), 100, false).is_err());
+        assert!(check_root("m", &count(100, 100, 60), 100, true).is_ok());
+        assert!(check_root("m", &count(0, 0, 0), 0, false).is_ok());
+        assert!(check_root("m", &count(0, 0, 0), 5, false).is_err());
     }
 
     #[test]

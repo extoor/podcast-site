@@ -34,6 +34,10 @@ pub struct Options {
     pub base_url: String,
     /// The site's sections (`catalog::presets()` unless an administrator changed them).
     pub sections: Vec<SectionDef>,
+    /// A library with no files left (or most of them unreadable) is taken as it is,
+    /// not as a volume gone (see `scan::scan_cached`): `--allow-empty`, the admin's
+    /// rescan.
+    pub allow_empty: bool,
 }
 
 /// Checks a base URL: http(s), no spaces or control characters; trailing `/` dropped.
@@ -68,7 +72,7 @@ pub fn scan_folders(o: &Options) -> Result<Vec<Folder>> {
         ("ay", &o.ay, "музыки ZX Spectrum"),
     ] {
         let Some(dir) = dir else { continue };
-        if dir.is_dir() {
+        if present(dir)? {
             roots.push(scan::Root {
                 prefix,
                 dir,
@@ -85,7 +89,7 @@ pub fn scan_folders(o: &Options) -> Result<Vec<Folder>> {
         .map(|(id, _)| format!("{ADDED}/{id}"))
         .collect();
     for ((id, dir), prefix) in o.libraries.iter().zip(&prefixes) {
-        if dir.is_dir() {
+        if present(dir)? {
             roots.push(scan::Root {
                 prefix,
                 dir,
@@ -106,7 +110,8 @@ pub fn scan_folders(o: &Options) -> Result<Vec<Folder>> {
     );
     let cache = scan::Cache::load(&path, &stamp);
     let had = cache.len();
-    let (folders, cache, read) = scan::scan_cached(&roots, &o.base_url, &rules, cache)?;
+    let (folders, cache, read) =
+        scan::scan_cached(&roots, &o.base_url, &rules, cache, o.allow_empty)?;
     qlog::info!(
         "файлов: {}, прочитано {read} (в кэше было {had})",
         cache.len()
@@ -119,6 +124,22 @@ pub fn scan_folders(o: &Options) -> Result<Vec<Folder>> {
         qlog::warn!("кэш скана не записан: {e:#}");
     }
     Ok(folders)
+}
+
+/// Whether a library's folder is there: not there (no such path: the library is not
+/// mounted, it is left out) is not an error, but a path that cannot be looked at is (a
+/// broken FUSE mount answers "transport endpoint is not connected"): the scan stops,
+/// rather than build the site without that library.
+fn present(dir: &Path) -> Result<bool> {
+    match fs::metadata(dir) {
+        Ok(m) if m.is_dir() => Ok(true),
+        Ok(_) => Ok(false),
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(false),
+        Err(e) => Err(anyhow::Error::from(e).context(format!(
+            "медиатека {} недоступна (том не смонтирован?): сайт остаётся прежним",
+            dir.display()
+        ))),
+    }
 }
 
 /// The scan's cache in the build folder (the files read, for the next scan).
@@ -616,6 +637,7 @@ mod tests {
             rules: out.join("none.toml"),
             base_url: "http://x".into(),
             sections: presets(),
+            allow_empty: false,
         };
         let folders = || {
             vec![
@@ -630,6 +652,7 @@ mod tests {
         assert!(hoff.exists() && zx.exists());
         let o = Options {
             sections: defs,
+            allow_empty: false,
             ..o
         };
         let c = assemble(&o, folders()).unwrap();
@@ -699,5 +722,24 @@ mod tests {
         left.sort();
         assert_eq!(left, ["dir", "podcast", "trackers"]);
         fs::remove_dir_all(&dir).unwrap();
+    }
+
+    /// A library not there is left out; one that cannot be looked at stops the scan.
+    #[test]
+    fn a_library_not_there_or_not_reachable() {
+        use std::os::unix::fs::PermissionsExt;
+        let dir = std::env::temp_dir().join(format!("podscan-present-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&dir);
+        fs::create_dir_all(dir.join("locked/lib")).unwrap();
+        assert!(present(&dir).unwrap());
+        assert!(!present(&dir.join("none")).unwrap());
+        fs::set_permissions(dir.join("locked"), fs::Permissions::from_mode(0o000)).unwrap();
+        // root reads it anyway: the check means nothing then
+        let as_root = fs::metadata(dir.join("locked/lib")).is_ok();
+        if !as_root {
+            assert!(present(&dir.join("locked/lib")).is_err());
+        }
+        fs::set_permissions(dir.join("locked"), fs::Permissions::from_mode(0o755)).unwrap();
+        let _ = fs::remove_dir_all(&dir);
     }
 }
