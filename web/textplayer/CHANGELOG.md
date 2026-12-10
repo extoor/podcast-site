@@ -5,6 +5,21 @@ MAJOR for incompatible changes to options, the API or the CSS variables, MINOR f
 features, PATCH for fixes. The version lives in one place, `VERSION` in `textplayer.js`;
 CI checks that every change to the file bumps it and that this file has an entry for it.
 
+## 0.22.0
+
+- Where the plugin shows (Shift+M, the options' "Plugin view"): in the analyzer's place as
+  before, the page's background (behind the page, over the whole viewport, dimmed —
+  `--tp-plug-back-dim`, `--tp-plug-back-z`; the window's backdrop clear, the analyzer back
+  in the window; everything the page draws outlined, `--tp-plug-back-outline`, so it reads) or full screen (the picture alone, its keys and menu its own; leaving full
+  screen goes back to where it was). Cookie `tp_plugin_view` (option `pluginViewCookie`)
+  keeps the panel or the background; full screen is not kept (the browser wants a key or a
+  click for it). Detached (D): the panel only. Closing the player or hiding the plugin
+  takes it off the page.
+- With the plugin as the background or full screen the analyzer and the cover are hidden by
+  default; A and the options turn them on there, kept apart from the window's own choice
+  (cookies `tp_spectrum_plug`, `tp_cover_plug`; options `pluginSpectrumCookie`,
+  `pluginCoverCookie`).
+
 ## 0.21.0
 
 - Visualizer plugins: option `plugins` (`{ milkdrop: { script, wasm, presets, list,

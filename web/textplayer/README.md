@@ -120,6 +120,9 @@ the options (`O`) turns it off (then no metadata is kept).
 | `plugin`       | `"milkdrop"`            | the plugin picked until the visitor picks another in the options (`""`: none) |
 | `pluginCookie` | `"tp_plugin"`           | cookie that keeps the plugin picked in the options (`-`: none) |
 | `pluginShownCookie` | `"tp_plugin_shown"` | cookie that keeps whether its panel is shown (`M`; hidden at first) |
+| `pluginViewCookie` | `"tp_plugin_view"` | cookie that keeps where it shows (`Shift+M`): `panel` or `back`; full screen is not kept |
+| `pluginSpectrumCookie` | `"tp_spectrum_plug"` | the analyzer shown (`1`) while the plugin is the background or full screen; hidden by default there, the window keeps `spectrumCookie` |
+| `pluginCoverCookie` | `"tp_cover_plug"` | the same for the cover (`coverCookie` in the window) |
 
 `attach` returns `{ open(index), close(), audio, setLinks(links) }`, or `null` if there are
 no links. `setLinks` gives the player another list (a selector or an array of links; a page
@@ -313,6 +316,19 @@ keys: `M` its menu, `N` / `B` the next / previous preset, `L` lock the preset; o
 stay the player's. Its script and engine load when it is first shown; one that fails says
 so in the panel. It needs Web Audio, as the analyzer (same-origin files).
 
+`Shift+M` (or the options' «Plugin view») moves it: in the analyzer's place (the panel, as
+above), the page's background, full screen, in turn. The background: the picture behind the
+page over the whole viewport, dimmed (`--tp-plug-back-dim`) and everything the page draws
+outlined in black (`--tp-plug-back-outline`: a `drop-shadow` filter on the body's children,
+the player's own elements left out) so the page reads over it, the
+window's backdrop clear; the analyzer and the cover in the window are hidden while the plugin
+is the background or full screen, `A` and the options turn them on there (their own cookies,
+`pluginSpectrumCookie`, `pluginCoverCookie`); it takes no clicks or keys
+(its menu closes). Full screen: the picture alone, with the keys and the menu its own;
+leaving full screen (`Esc`) goes back to where it was. The panel or the background is kept
+in a cookie; full screen is not (a browser enters it on a key or a click only). Detached
+(`D`), the panel only. Closing the player or hiding the plugin takes it off the page.
+
 ## Output and casting
 
 **Output** (in the options, `O`): the sound goes to the system's default output, or to one
@@ -364,6 +380,9 @@ values.
 | `--tp-font`       | `"DejaVu Sans Mono", Menlo, Consolas, "Liberation Mono", monospace` | font |
 | `--tp-font-size`  | `min(16px, calc((100vw - 2rem) / 44))` | font size: the window fits a phone screen |
 | `--tp-z`          | `1000`       | z-index |
+| `--tp-plug-back-dim` | `.6`      | the plugin as the page's background: its opacity over black |
+| `--tp-plug-back-outline` | `#000` | the plugin as the page's background: the outline around everything the page draws |
+| `--tp-plug-back-z` | `-1`        | its z-index (behind the page's content; a page whose content has an opaque background of its own needs another) |
 | `--tp-spec-low`, `--tp-spec-mid`, `--tp-spec-high` | `#1a1`, `#cc0`, `#d22` | analyzer segments in the Classic theme: bottom, middle, top |
 | `--tp-mark-font` | `"JetBrains Mono Box", "JetBrains Mono", "DejaVu Sans Mono", monospace` | font of the play/pause mark (▶, ▌▐): one the page loads, so that the mark is the same in every system (JetBrains Mono's box drawing and shapes; the site loads them as "JetBrains Mono Box"); the waiting snake takes `--tp-braille-font` |
 | `--tp-braille-font` | `"Noto Sans Symbols 2", "DejaVu Sans Mono", "DejaVu Sans", sans-serif` | font of the Scope's Braille dots: one that draws the raised dots only (macOS's own Braille font draws the others as rings); load Noto Sans Symbols 2 from Google Fonts for it |

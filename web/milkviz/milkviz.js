@@ -12,8 +12,10 @@
  *   const viz = await MilkViz.create(canvas, { wasm: "/player/milkviz.<hash>.wasm",
  *     textures: "/milkdrop/textures/" });   // optional: pictures for sampler_<name>
  *                                            // (index.json there lists them)
- *   await viz.load(presetText);              // a .milk file's text; resolves once the
- *                                            // pictures it reads are there (5 s at most)
+ *   await viz.load(presetText);              // a .milk file's text; the one before plays
+ *                                            // on until its shaders are compiled and the
+ *                                            // pictures it reads there (5 s at most): it
+ *                                            // resolves when the new one starts
  *   viz.render(seconds, left, right);        // each frame: the last 576 samples of each
  *                                            // channel (Float32Array, −1..1)
  *   viz.destroy();
@@ -24,7 +26,7 @@
   "use strict";
 
   // the module's version (semver); every change raises it, see CHANGELOG.md
-  const VERSION = "0.1.0";
+  const VERSION = "0.2.0";
 
   // the frame drawn into is this many pixels a side (the canvas shows it scaled), and the
   // cells of the warp mesh across and down, unless the options say otherwise
@@ -196,20 +198,37 @@ void main() {
     U_SHADE = 391, U_LEN = 403;
   const ROT = ["s", "d", "f", "vf", "uf", "rand"].flatMap((k) => [1, 2, 3, 4].map((n) => `rot_${k}${n}`));
 
-  function compile(gl, vs, fs) {
-    const p = gl.createProgram();
+  // A program in two steps: begin() hands the sources to the driver and asks nothing back
+  // (any question waits for the compiler: the page stalls), finish() reads the result. In
+  // between the driver compiles on its own (KHR_parallel_shader_compile says when it's done).
+  function begin(gl, vs, fs) {
+    const p = gl.createProgram(), parts = [];
     for (const [type, src] of [[gl.VERTEX_SHADER, vs], [gl.FRAGMENT_SHADER, fs]]) {
       const s = gl.createShader(type);
       gl.shaderSource(s, src);
       gl.compileShader(s);
-      if (!gl.getShaderParameter(s, gl.COMPILE_STATUS)) throw new Error(gl.getShaderInfoLog(s));
       gl.attachShader(p, s);
-      gl.deleteShader(s);
+      parts.push(s);
     }
     // the same places in every program: one vertex array serves several
     for (const [i, name] of ["pos", "uv", "ra", "alpha"].entries()) gl.bindAttribLocation(p, i, name);
     gl.linkProgram(p);
-    if (!gl.getProgramParameter(p, gl.LINK_STATUS)) throw new Error(gl.getProgramInfoLog(p));
+    return { p, parts };
+  }
+  function abandon(gl, job) {
+    for (const s of job.parts) gl.deleteShader(s);
+    gl.deleteProgram(job.p);
+  }
+  function finish(gl, { p, parts }) {
+    try {
+      for (const s of parts) if (!gl.getShaderParameter(s, gl.COMPILE_STATUS)) throw new Error(gl.getShaderInfoLog(s));
+      if (!gl.getProgramParameter(p, gl.LINK_STATUS)) throw new Error(gl.getProgramInfoLog(p));
+    } catch (e) {
+      gl.deleteProgram(p);
+      throw e;
+    } finally {
+      for (const s of parts) gl.deleteShader(s);
+    }
     const u = {};
     const n = gl.getProgramParameter(p, gl.ACTIVE_UNIFORMS);
     for (let i = 0; i < n; i++) {
@@ -218,6 +237,7 @@ void main() {
     }
     return { p, u, a: (name) => gl.getAttribLocation(p, name) };
   }
+  const compile = (gl, vs, fs) => finish(gl, begin(gl, vs, fs));
 
   // a frame: a texture to draw into and read from
   function target(gl, w, h) {
@@ -390,11 +410,11 @@ void main() {
 
     // which file each sampler of the preset reads: sampler_<name> its own; randNN a random
     // one (whose name starts with the prefix, if any), the same for a slot in both shaders
-    function pickFiles() {
+    function pickFiles(set) {
       let r = (o.seed ^ Math.imul(++loads, 0x9e3779b1)) >>> 0;
       const rand = () => ((r = (Math.imul(r ^ (r >>> 15), 0x2c1b3c6d) + 0x6d2b79f5) >>> 0) / 2 ** 32);
       const slots = new Map();
-      for (const sh of [shaders.warp, shaders.comp]) {
+      for (const sh of set) {
         if (!sh) continue;
         for (const sm of sh.samplers) {
           const f = /^file:(.+)$/.exec(sm.tex), rd = /^rand(\d\d):(.*)$/.exec(sm.tex);
@@ -426,17 +446,24 @@ void main() {
       shaders = oldShaders = NONE;
     }
 
-    // a pass's shader from the engine, compiled; null without one or when GL refuses it
-    // (then that pass is drawn as in MilkDrop 1)
-    function shader(stage) {
+    // the description of a pass's shader (mv_shader: 0 warp, 1 composite; 2 and 3 those of
+    // the preset translated ahead), null without one
+    function describe(stage) {
       const len = x.mv_shader(stage);
       if (!len) return null;
-      const d = JSON.parse(new TextDecoder().decode(new Uint8Array(x.memory.buffer, x.mv_out(), len)));
-      if (d.error) console.warn(`milkviz: ${stage ? "comp" : "warp"}: ${d.error}`);
+      return JSON.parse(new TextDecoder().decode(new Uint8Array(x.memory.buffer, x.mv_out(), len)));
+    }
+    const vertexOf = (stage) => (stage % 2 ? SH_COMP_VS : SH_WARP_VS);
+    // a pass's shader, compiled (from `job`, begun ahead, if there is one); null without one
+    // or when GL refuses it (then that pass is drawn as in MilkDrop 1)
+    function shader(stage, d, job) {
+      if (!d) return null;
+      const name = stage % 2 ? "comp" : "warp";
+      if (d.error) console.warn(`milkviz: ${name}: ${d.error}`);
       try {
-        return { prog: compile(gl, stage ? SH_COMP_VS : SH_WARP_VS, d.glsl), samplers: d.samplers };
+        return { prog: job ? finish(gl, job) : compile(gl, vertexOf(stage), d.glsl), samplers: d.samplers };
       } catch (e) {
-        console.warn(`milkviz: ${stage ? "comp" : "warp"}: GLSL: ${e.message}`);
+        console.warn(`milkviz: ${name}: GLSL: ${e.message}`);
         return null;
       }
     }
@@ -577,13 +604,24 @@ void main() {
     }
     setup();
 
-    // A preset: its text; `blend` seconds of a soft change from the one before (0: cut),
-    // `keep`: go on from the picture there is (MilkDrop does), not from black.
-    function load(text, { blend = 0, keep = false } = {}) {
-      const bytes = typeof text === "string" ? new TextEncoder().encode(text) : new Uint8Array(text);
+    // the pictures the samplers read (pickFiles first), or 5 s: a slow one shows black until
+    // it comes, as a missing one does
+    function pictures(list) {
+      const wait = list.filter((sm) => sm.file).map((sm) => image(sm.file).ready);
+      return Promise.race([Promise.all(wait), new Promise((r) => setTimeout(r, 5000))]);
+    }
+    const samplersOf = (...sets) => sets.flatMap((sh) => (sh ? sh.samplers : []));
+
+    function put(bytes) {
       // the address first: asking for room may grow the memory (and detach older views)
       const at = x.mv_text(bytes.length);
       new Uint8Array(x.memory.buffer, at, bytes.length).set(bytes);
+    }
+
+    // the preset starts: the engine, its shaders (descriptions `d` and programs `jobs` begun
+    // ahead, or now)
+    function start(bytes, blend, keep, d, jobs) {
+      put(bytes);
       const soft = loaded && blend > 0;
       x.mv_load(bytes.length, fw, fh, meshX, meshY, o.seed, o.profile === "projectm" ? 1 : 0, soft ? blend : 0);
       if (soft) {
@@ -591,7 +629,8 @@ void main() {
         drop(oldShaders);
         oldShaders = shaders;
       } else dropShaders();
-      shaders = { warp: shader(0), comp: shader(1), passes: x.mv_blur_passes() };
+      d = d || [describe(0), describe(1)];
+      shaders = { warp: shader(0, d[0], jobs && jobs[0]), comp: shader(1, d[1], jobs && jobs[1]), passes: x.mv_blur_passes() };
       if (!keep && !soft) {
         for (const t of frames) {
           gl.bindFramebuffer(gl.FRAMEBUFFER, t.fb);
@@ -599,14 +638,47 @@ void main() {
         }
       }
       loaded = true;
-      if (!base) return Promise.resolve();
-      pickFiles();
-      const wait = [shaders.warp, shaders.comp, oldShaders.warp, oldShaders.comp]
-        .flatMap((sh) => (sh ? sh.samplers : []))
-        .filter((sm) => sm.file)
-        .map((sm) => image(sm.file).ready);
-      // a slow picture shows black until it comes, as a missing one does
-      return Promise.race([Promise.all(wait), new Promise((r) => setTimeout(r, 5000))]);
+    }
+
+    // A preset: its text; `blend` seconds of a soft change from the one before (0: cut),
+    // `keep`: go on from the picture there is (MilkDrop does), not from black. The one
+    // playing goes on until the new one is ready — its shaders compiled (the driver does it
+    // on its own while frames are drawn), the pictures they read there (5 s at most) — and
+    // the promise resolves when it starts; a later load() makes an earlier one give up.
+    // `now`: at once, compiling in this call (a change of size or mesh needs it so).
+    let ticket = 0;
+    const parallel = gl.getExtension("KHR_parallel_shader_compile");
+    async function load(text, { blend = 0, keep = false, now = false } = {}) {
+      const my = ++ticket;
+      const bytes = typeof text === "string" ? new TextEncoder().encode(text) : new Uint8Array(text);
+      if (now || !loaded) {
+        start(bytes, blend, keep);
+        if (!base) return;
+        pickFiles([shaders.warp, shaders.comp]);
+        return pictures(samplersOf(shaders.warp, shaders.comp, oldShaders.warp, oldShaders.comp));
+      }
+      put(bytes);
+      x.mv_translate(bytes.length);
+      const d = [describe(2), describe(3)];
+      const jobs = d.map((sd, stage) => (sd ? begin(gl, vertexOf(stage), sd.glsl) : null));
+      const pics = base ? (pickFiles(d), pictures(samplersOf(...d))) : null;
+      // asked once a frame or so; without the extension the driver gets a few frames (the
+      // question then waits for whatever is left); a lost context answers nothing: 5 s
+      await new Promise((resolve) => {
+        let n = 0;
+        const done = (j) => !j || (parallel ? gl.getProgramParameter(j.p, parallel.COMPLETION_STATUS_KHR) : n > 3);
+        const tick = () => {
+          if (my !== ticket || jobs.every(done) || ++n > 300) resolve();
+          else setTimeout(tick, 16);
+        };
+        tick();
+      });
+      if (pics) await pics;
+      if (my !== ticket) {
+        for (const j of jobs) if (j) abandon(gl, j);
+        return;
+      }
+      start(bytes, blend, keep, d, jobs);
     }
 
     // the draws of the engine with the given flag (BEFORE_WARP or not); before the warp they
@@ -785,6 +857,7 @@ void main() {
     }
 
     function destroy() {
+      ticket++;
       dropShaders();
       for (const t of [...frames, ...blurs]) {
         gl.deleteTexture(t.tex);
@@ -1041,7 +1114,7 @@ void main() { color = texture(text, vUv); }`;
       const [w, h] = frameDims(), [mx, my] = mesh();
       built = `${w}x${h}`;
       viz.setup({ width: w, height: h, meshX: mx, meshY: my, profile: S.profile });
-      if (text) viz.load(text);
+      if (text) viz.load(text, { now: true });
     }
 
     // --- the overlay: the menu, the preset's name, short notes ----------------------
@@ -1057,6 +1130,8 @@ void main() { color = texture(text, vUv); }`;
     gl.vertexAttribPointer(0, 2, gl.FLOAT, false, 8, 0);
     gl.bindVertexArray(null);
     let dirty = true, shown = false, menu = false, sel = 0, note = "", noteUntil = 0, rows = [];
+    // the menu's box on the canvas (its pixels), as last drawn: a click out of it closes it
+    let box = null;
 
     function flash(t, seconds = 2) {
       note = t;
@@ -1168,14 +1243,19 @@ void main() { color = texture(text, vUv); }`;
         const bw = Math.min(w - 2 * m, Math.max(lw + px * 3 + vw, kw) + 2 * m), bh = (items.length + 3) * lh + 2 * m;
         pen.fillStyle = "rgba(0,0,0,0.6)";
         pen.fillRect(m, m, bw, bh);
+        box = { x: m, y: m, w: bw, h: bh };
         let y = 2 * m;
         shadowed(T.title, 2 * m, y, "#8ab4ff");
         y += lh * 1.5;
         items.forEach((it, i) => {
           const on = i === sel, color = on ? "#ffd23f" : "#ffffff";
-          rows.push({ y, h: lh, i });
+          const value = ITEMS[i].act ? it.value : on ? `‹ ${it.value} ›` : it.value;
+          // the row's text, for a click: from its label to the end of its value
+          const vx = 2 * m + lw + px * 3;
+          const end = it.value ? vx + pen.measureText(value).width : 2 * m + pen.measureText(`► ${it.label}`).width;
+          rows.push({ x: 2 * m, w: end - 2 * m, y, h: lh, i });
           shadowed((on ? "► " : "  ") + it.label, 2 * m, y, color);
-          shadowed(ITEMS[i].act ? it.value : on ? `‹ ${it.value} ›` : it.value, 2 * m + lw + px * 3, y, on ? color : "#cfd8e3");
+          shadowed(value, vx, y, on ? color : "#cfd8e3");
           y += lh;
         });
         y += lh * 0.5;
@@ -1251,6 +1331,8 @@ void main() { color = texture(text, vUv); }`;
     if (!canvas.hasAttribute("tabindex")) canvas.tabIndex = 0;
     function onKey(e) {
       if (e.ctrlKey || e.metaKey || e.altKey) return;
+      // Shift+M is the page's (the player: where the plugin shows)
+      if (e.shiftKey && e.code === "KeyM") return;
       let done = true;
       if (menu) {
         const n = ITEMS.length;
@@ -1272,13 +1354,17 @@ void main() { color = texture(text, vUv); }`;
     function onPointer(e) {
       if (e.button) return;
       const r = canvas.getBoundingClientRect();
+      const x = (e.clientX - r.left) * (canvas.width / r.width);
       const y = (e.clientY - r.top) * (canvas.height / r.height);
       if (menu) {
-        const row = rows.find((x) => y >= x.y && y < x.y + x.h);
+        // a row's text changes it; the box elsewhere does nothing; out of the box: closed
+        const row = rows.find((o) => x >= o.x && x < o.x + o.w && y >= o.y && y < o.y + o.h);
+        const inBox = box && x >= box.x && x < box.x + box.w && y >= box.y && y < box.y + box.h;
         if (row) {
           sel = row.i;
           change(ITEMS[sel], e.shiftKey);
-        } else menu = false;
+        } else if (!inBox) menu = false;
+        else return;
       } else if (canvas.ownerDocument.activeElement === canvas) { menu = true; note = ""; }
       else flash(T.hint);
       dirty = true;

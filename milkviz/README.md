@@ -186,7 +186,9 @@ version in the list), «Show FPS»: at the bottom left, no strip — frames draw
 browser's own frames a second (the second falls when the page can't keep up). Its menu is drawn
 into the picture (WebGL); while the canvas has the focus `M` opens it, `N` / `B` next /
 previous preset, `L` lock; «Reset to defaults» brings back the MilkDrop profile and everything else.
-The player only picks and shows it.
+The mouse in it: a click on a row's text changes it, elsewhere in its box nothing, out of the
+box closes it; `Shift+M` is left to the page. The player only picks and shows it (in its
+window, as the page's background or full screen).
 
 ## Soft change
 
@@ -203,6 +205,11 @@ Unlike MilkDrop, the main wave, the borders and the motion vectors of both prese
 drawn, one fading out as the other fades in (MilkDrop mixes their values and draws them
 once). `mv_load(…, blend)`, `mv_blending`, `mv_old_uniforms`; the mesh has a fifth
 number a vertex, that alpha.
+
+A change does not stall the page: `mv_translate` gives the new preset's shaders before it
+starts, `milkviz.js` hands them to the driver and asks nothing back until they are compiled
+(`KHR_parallel_shader_compile`; without it a few frames later) and their pictures have come,
+the old preset playing on meanwhile; only then `mv_load`.
 
 ## Next
 

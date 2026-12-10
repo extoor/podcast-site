@@ -15,7 +15,7 @@
 
   // Semantic version of this module, its only copy: the title and TextPlayer.version
   // show it. Bump it with every change and add a CHANGELOG.md entry (CI checks).
-  const VERSION = "0.21.0";
+  const VERSION = "0.22.0";
 
   const DEFAULTS = {
     links: "a[data-tp]",                 // CSS selector or an array of <a> elements
@@ -63,6 +63,9 @@
     plugin: "milkdrop",                  // the plugin picked unless the visitor picked another (or "" none)
     pluginCookie: "tp_plugin",           // cookie that keeps the choice in the options ("-": none)
     pluginShownCookie: "tp_plugin_shown",// cookie that keeps the M key choice (shown / hidden; hidden at first)
+    pluginViewCookie: "tp_plugin_view",  // cookie that keeps where it shows: "panel" (the window) or "back" (the page's background)
+    pluginSpectrumCookie: "tp_spectrum_plug", // the analyzer while the plugin is out of the window (background, full screen): hidden at first
+    pluginCoverCookie: "tp_cover_plug",  // the cover then: hidden at first
   };
 
   // Visualizer plugins the player knows: a script that defines `global` with
@@ -91,7 +94,7 @@
         ["V  Shift+V", "next / previous analyzer mode"],
         ["T  Shift+T", "next / previous analyzer theme"],
         ["O", "options: window, output, cast, gapless, cover, analyzer, its mode and theme, plugin, MIDI SoundFont, AY machine, chip and stereo"],
-        ["M", "show / hide the plugin (MilkDrop) in the analyzer's place; a click on it gives it the keys: M its menu, N B next / previous preset, L lock the preset"],
+        ["M  Shift+M", "show / hide the plugin (MilkDrop) / where: in the analyzer's place, the page's background, full screen; a click on it gives it the keys: M its menu, N B next / previous preset, L lock the preset"],
         ["H  Shift+H", "this help / what the analyzer mode shows"],
         ["Ctrl+A", "about the player (or a click on the title)"],
         ["D", "detach into a small window over all others, or [↗]"],
@@ -112,7 +115,7 @@
         ["V  Shift+V", "следующий / предыдущий режим анализатора"],
         ["T  Shift+T", "следующая / предыдущая тема анализатора"],
         ["O", "настройки: окно, выход, трансляция, бесшовность, обложка, анализатор, его режим и тема, плагин, SoundFont для MIDI, машина, чип и стерео AY"],
-        ["M", "показать / спрятать плагин (MilkDrop) вместо анализатора; клик по нему отдаёт ему клавиши: M его меню, N B следующий / предыдущий пресет, L закрепить пресет"],
+        ["M  Shift+M", "показать / спрятать плагин (MilkDrop) / где: вместо анализатора, фоном страницы, на весь экран; клик по нему отдаёт ему клавиши: M его меню, N B следующий / предыдущий пресет, L закрепить пресет"],
         ["H  Shift+H", "эта справка / что показывает режим анализатора"],
         ["Ctrl+A", "о плеере (или клик по заголовку окна)"],
         ["D", "открепить в маленькое окно поверх всех, или [↗]"],
@@ -133,7 +136,7 @@
         ["V  Shift+V", "наступний / попередній режим аналізатора"],
         ["T  Shift+T", "наступна / попередня тема аналізатора"],
         ["O", "налаштування: вікно, вихід, трансляція, безшовність, обкладинка, аналізатор, його режим і тема, плагін, SoundFont для MIDI, машина, чип і стерео AY"],
-        ["M", "показати / сховати плагін (MilkDrop) замість аналізатора; клік по ньому віддає йому клавіші: M його меню, N B наступний / попередній пресет, L закріпити пресет"],
+        ["M  Shift+M", "показати / сховати плагін (MilkDrop) / де: замість аналізатора, тлом сторінки, на весь екран; клік по ньому віддає йому клавіші: M його меню, N B наступний / попередній пресет, L закріпити пресет"],
         ["H  Shift+H", "ця довідка / що показує режим аналізатора"],
         ["Ctrl+A", "про плеєр (або клік по заголовку вікна)"],
         ["D", "відкріпити в маленьке вікно поверх усіх, або [↗]"],
@@ -233,7 +236,7 @@
       cast: "Play on", castPick: "Enter: Chromecast / AirPlay", casting: "the device", castNo: "not in this browser",
       castFail: "The device couldn't play this file. Files of closed sections need a sign-in, which a device can't do yet.",
       castSkip: "This file is for the player only (the device can't play it): it plays here.",
-      plugin: "Plugin", panel: "Plugin panel", none: "none", plugFail: "the plugin did not start",
+      plugin: "Plugin", panel: "Plugin panel", view: "Plugin view", views: ["in the window", "page background", "full screen"], none: "none", plugFail: "the plugin did not start",
       on: "on", off: "off", shown: "shown", hidden: "hidden", na: "not available",
       keys: "↑↓ select   ←→ Space change   O Esc close" },
     ru: { title: "Настройки", font: "SoundFont для MIDI", machine: "Машина для AY", chip: "Чип AY", stereo: "Стерео AY", gapless: "Бесшовное воспроизведение", spectrum: "Анализатор", mode: "Режим анализатора", theme: "Тема анализатора", fullscreen: "Открывать на весь экран", look: "Окно", cover: "Обложка",
@@ -241,7 +244,7 @@
       cast: "Играть на", castPick: "Enter: Chromecast / AirPlay", casting: "устройстве", castNo: "нет в этом браузере",
       castFail: "Устройство не смогло сыграть этот файл. Файлам закрытых разделов нужен вход, а устройство пока так не умеет.",
       castSkip: "Этот файл играет только сам плеер (устройство его не сыграет): он звучит здесь.",
-      plugin: "Плагин", panel: "Панель плагина", none: "нет", plugFail: "плагин не запустился",
+      plugin: "Плагин", panel: "Панель плагина", view: "Вид плагина", views: ["в окне", "фон страницы", "весь экран"], none: "нет", plugFail: "плагин не запустился",
       on: "вкл", off: "выкл", shown: "показан", hidden: "скрыт", na: "недоступно",
       keys: "↑↓ выбор   ←→ пробел изменить   O Esc закрыть" },
     uk: { title: "Налаштування", font: "SoundFont для MIDI", machine: "Машина для AY", chip: "Чип AY", stereo: "Стерео AY", gapless: "Безшовне відтворення", spectrum: "Аналізатор", mode: "Режим аналізатора", theme: "Тема аналізатора", fullscreen: "Відкривати на весь екран", look: "Вікно", cover: "Обкладинка",
@@ -249,7 +252,7 @@
       cast: "Грати на", castPick: "Enter: Chromecast / AirPlay", casting: "пристрої", castNo: "немає в цьому браузері",
       castFail: "Пристрій не зміг зіграти цей файл. Файлам закритих розділів потрібен вхід, а пристрій поки так не вміє.",
       castSkip: "Цей файл грає лише сам плеєр (пристрій його не зіграє): він звучить тут.",
-      plugin: "Плагін", panel: "Панель плагіна", none: "немає", plugFail: "плагін не запустився",
+      plugin: "Плагін", panel: "Панель плагіна", view: "Вид плагіна", views: ["у вікні", "тло сторінки", "весь екран"], none: "немає", plugFail: "плагін не запустився",
       on: "увімк", off: "вимк", shown: "показано", hidden: "приховано", na: "недоступно",
       keys: "↑↓ вибір   ←→ пробіл змінити   O Esc закрити" },
   };
@@ -429,6 +432,23 @@ ${lookCss}
 .tp-win .tp-plugbox { display: inline-block; vertical-align: top; position: relative; }
 .tp-win .tp-plugname { position: relative; z-index: 1; background: var(--tp-bg, #aaa); cursor: pointer; }
 .tp-win .tp-plug { position: absolute; display: block; outline: none; cursor: pointer; }
+/* the plugin out of the window (Shift+M): behind the page, over the whole viewport, dimmed so
+   the page reads over it (the window's backdrop clear then: the page as it is); or alone on
+   the screen (full screen), the keys its own */
+.tp-plughost { position: fixed; inset: 0; z-index: var(--tp-plug-back-z, -1); pointer-events: none;
+  background: #000; }
+.tp-plughost[hidden] { display: none; }
+.tp-plughost .tp-plug { position: absolute; inset: 0; width: 100%; height: 100%; display: block; outline: none;
+  opacity: var(--tp-plug-back-dim, .6); }
+.tp-plughost:fullscreen { z-index: auto; pointer-events: auto; }
+.tp-plughost:fullscreen .tp-plug { opacity: 1; cursor: pointer; }
+.tp-overlay.tp-plugback { background: none; }
+/* the page over it: everything it draws outlined in black (text, its banner, frames), else
+   light text on a light picture can't be read; a filter, not text-shadow: a shadow would
+   cover text drawn with a background through transparent letters (a gradient banner) */
+html.tp-plugback-page body > :not(.tp-overlay):not(.tp-plughost) {
+  filter: drop-shadow(1px 0 0 var(--tp-plug-back-outline, #000)) drop-shadow(-1px 0 0 var(--tp-plug-back-outline, #000))
+    drop-shadow(0 1px 0 var(--tp-plug-back-outline, #000)) drop-shadow(0 -1px 0 var(--tp-plug-back-outline, #000)); }
 .tp-win .tp-cover { position: absolute; left: 1ch; top: 0; display: block; }
 .tp-win .tp-hascover .tp-spec { display: inline-block; vertical-align: top;
   transform: scaleX(var(--tp-cover-k, 1)); transform-origin: right; }
@@ -2207,7 +2227,7 @@ ${lookCss}
       head: (url, bytes) => learn(url, bytes),
       tags: (url, info) => learn(url, null, info),
       // the file's picture: its metadata, once, while the option shows covers
-      coverWanted: (url) => coverShown && !covers.has(url) && !coverLink(url),
+      coverWanted: (url) => coverOn() && !covers.has(url) && !coverLink(url),
       cover: (url, bytes) => coverLearn(url, bytes),
       heAac: (url, tools, rate) => {
         heAac.set(url, [tools, rate]);
@@ -2244,7 +2264,16 @@ ${lookCss}
     // or not readable); the last COVERS kept. The option (O) shows or hides them.
     const COVERS = 8;                   // a picture kept is up to 4 MB
     const covers = new Map();
-    let coverShown = readCookie(o.coverCookie) ? readCookie(o.coverCookie) === "1" : o.cover;
+    // The cover's and the analyzer's choice (O, A) is kept twice: for the window as it is,
+    // and for when the plugin is out of it (the page's background, full screen), where the
+    // picture is the plugin's and both start hidden. Which one counts: plugOutside, set
+    // where the plugin is made.
+    const cover = {
+      panel: readCookie(o.coverCookie) ? readCookie(o.coverCookie) === "1" : o.cover,
+      out: readCookie(o.pluginCoverCookie) === "1",
+    };
+    let plugOutside = () => false;
+    const coverOn = () => (plugOutside() ? cover.out : cover.panel);
     function coverLearn(url, bytes) {
       if (covers.has(url)) return;
       covers.set(url, null);
@@ -2266,7 +2295,7 @@ ${lookCss}
       return a && a.dataset.cover ? a.dataset.cover : "";
     };
     function coverFetch() {
-      if (!coverShown || !spec.on || cur < 0 || !global.createImageBitmap) return;
+      if (!coverOn() || !spec.on || cur < 0 || !global.createImageBitmap) return;
       const url = links[cur].href, src = coverLink(url);
       if (!src || covers.has(url)) return;
       covers.set(url, null);
@@ -2285,7 +2314,7 @@ ${lookCss}
         .catch(() => { /* no picture */ });
     }
     // the playing file's cover cells, if shown and it has one
-    const coverNow = () => (coverShown && spec.on && cur >= 0 && covers.get(links[cur].href)) || null;
+    const coverNow = () => (coverOn() && spec.on && cur >= 0 && covers.get(links[cur].href)) || null;
     let look = [readCookie(o.lookCookie), o.look]
       .map((id) => LOOKS.findIndex((l) => l.id === (LOOK_ALIASES[id] || id)))
       .find((i) => i >= 0) ?? 0;
@@ -2443,7 +2472,7 @@ ${lookCss}
         // above it as below
         // the cover at its left, the analyzer narrowed beside it (coverFit); the analyzer
         // hidden (A): the cover alone
-        ...(spec.on && (spec.shown || coverNow()) && !plugOn() ? [`<span class="tp-specbox${coverNow() ? " tp-hascover" : ""}">${coverNow() ? '<canvas class="tp-cover"></canvas>' : ""}${gapLine(gaps()[0])}\n<span class="tp-specin" style="line-height:${spec.lineHeight()}em">${(spec.shown ? spec.draw() : Array.from({ length: spec.lines() }, () => " ".repeat(W - 2))).map((l) =>
+        ...(spec.on && (spec.shown || coverNow()) && !plugPanel() ? [`<span class="tp-specbox${coverNow() ? " tp-hascover" : ""}">${coverNow() ? '<canvas class="tp-cover"></canvas>' : ""}${gapLine(gaps()[0])}\n<span class="tp-specin" style="line-height:${spec.lineHeight()}em">${(spec.shown ? spec.draw() : Array.from({ length: spec.lines() }, () => " ".repeat(W - 2))).map((l) =>
           `<span class="tp-fr">║</span> <span class="tp-spec">${l}</span> <span class="tp-fr">║</span>`).join("\n")}</span>\n${gapLine(gaps()[1])}</span>`] : []),
         // a plugin (M): its panel, in the playback section as the analyzer is (no title line:
         // its name shows for a while in the line below it, at the right)
@@ -2481,7 +2510,10 @@ ${lookCss}
     // to the same height, so switching modes never moves the window.
     const spec = {
       on: o.spectrum && sameOrigin && !!(global.AudioContext || global.webkitAudioContext),
-      shown: readCookie(o.spectrumCookie) !== "0",   // the A key; shown unless turned off
+      // the A key: shown unless turned off; with the plugin out of the window, hidden unless
+      // turned on (spec.shown: the one that counts now)
+      shownPanel: readCookie(o.spectrumCookie) !== "0",
+      shownOut: readCookie(o.pluginSpectrumCookie) === "1",
       // the T key: the remembered theme, else the option's, else the first one
       theme: [readCookie(o.spectrumThemeCookie), o.spectrumTheme]
         .map((id) => THEMES.findIndex((t) => t.id === id)).find((i) => i >= 0) ?? 0,
@@ -2524,6 +2556,10 @@ ${lookCss}
         return DRAW[this.viz.id](this, n);
       },
     };
+    Object.defineProperty(spec, "shown", {
+      get: () => (plugOutside() ? spec.shownOut : spec.shownPanel),
+      set: (v) => { if (plugOutside()) spec.shownOut = v; else spec.shownPanel = v; },
+    });
     const COLS = W - 2;
     const span = (color, text) => (text.trim() ? `<span style="color:${color}">${esc(text)}</span>` : text);
     const center = (html, len) => {           // `len` visible columns centered in W - 2
@@ -3069,7 +3105,7 @@ ${lookCss}
     function specToggle() {
       if (!spec.on) return;
       spec.shown = !spec.shown;
-      writeCookie(o.spectrumCookie, spec.shown ? "1" : "0");
+      writeCookie(plugOutside() ? o.pluginSpectrumCookie : o.spectrumCookie, spec.shown ? "1" : "0");
       render();
       if (spec.shown) specStart();
     }
@@ -3160,13 +3196,24 @@ ${lookCss}
         return plugIds.includes(c) ? c : plugIds.includes(o.plugin) ? o.plugin : "";
       })(),
       shown: readCookie(o.pluginShownCookie) === "1",
+      // where it shows: "panel" (the analyzer's place), "back" (the page's background),
+      // "full" (alone, full screen: not kept, the browser asks for a key or a click);
+      // detached (D), the panel only
+      view: readCookie(o.pluginViewCookie) === "back" ? "back" : "panel",
+      host: null,                           // the element it is in out of the window
       canvas: null, api: null, loading: null, error: "", raf: 0,
       flash: "", named: 0,                  // its name shown for a while on showing it, the timer
     };
     // shown (M): the analyzer and the cover stay away; drawn: not while the help or the
     // options are open, they take its place (the window would grow off the screen)
     const plugOn = () => !!plug.id && plug.shown && spec.on && !cast;
-    const plugVisible = () => plugOn() && !helpShown && !optsShown;
+    const plugView = () => (pip ? "panel" : plug.view);
+    // in the analyzer's place (the panel): the analyzer and the cover away
+    const plugPanel = () => plugOn() && plugView() === "panel";
+    const plugVisible = () => plugPanel() && !helpShown && !optsShown;
+    // drawn: in the panel as above, out of the window whatever the window shows
+    const plugRuns = () => plugOn() && (plugView() !== "panel" || (!helpShown && !optsShown));
+    plugOutside = () => plugOn() && plugView() !== "panel";
     const plugName = (id = plug.id) => (PLUGINS.find((x) => x.id === id) || {}).name || optsText.none;
     // A plugin's name for two seconds after showing or picking it; another starts it again.
     function plugFlash() {
@@ -3193,6 +3240,11 @@ ${lookCss}
     // sides, its size whole screen pixels (the plugin draws them one for one: nothing
     // stretched by the browser); the focus kept
     function plugFit(focused) {
+      const back = plugOn() && plugView() === "back" && !overlay.hidden;
+      overlay.classList.toggle("tp-plugback", back);
+      doc.documentElement.classList.toggle("tp-plugback-page", back);
+      if (plugOn() && plugView() !== "panel") return plugOut(focused);
+      if (plug.host) plug.host.hidden = true;
       const box = win.querySelector(".tp-plugbox");
       if (!box || !plug.canvas || plug.error) return;
       box.append(plug.canvas);
@@ -3210,6 +3262,69 @@ ${lookCss}
         width: `${w}px`, height: `${h}px` });
       if (focused) plug.canvas.focus({ preventScroll: true });
     }
+    // out of the window: the canvas in its own element over the whole viewport, behind the
+    // page, or full screen; hidden with the player
+    function plugOut(focused) {
+      if (!plug.host) {
+        plug.host = doc.createElement("div");
+        plug.host.className = "tp-plughost";
+        plug.host.hidden = true;
+        // full screen left (Esc, the browser's own): back to where it was before
+        plug.host.addEventListener("fullscreenchange", () => {
+          if (!doc.fullscreenElement && plug.view === "full") plugViewSet(plug.before || "panel", false);
+        });
+        doc.body.prepend(plug.host);
+      }
+      plug.host.hidden = overlay.hidden || !plug.canvas || !!plug.error;
+      if (plug.canvas && plug.canvas.parentNode !== plug.host) {
+        plug.canvas.removeAttribute("style");
+        plug.host.append(plug.canvas);
+      }
+      if (focused && plug.canvas && plugView() === "full") plug.canvas.focus({ preventScroll: true });
+    }
+    // Shift+M, the options: where it shows (back: the one before), kept unless full screen
+    function plugViewSet(view, request = true) {
+      const was = plug.view;
+      if (view === "full" && was !== "full") plug.before = was;
+      plug.view = view;
+      if (view !== "full") writeCookie(o.pluginViewCookie, view);
+      // behind the page nothing reaches it (no clicks, no keys): its menu closed
+      if (view === "back" && plug.api && plug.api.menu) plug.api.menu(false);
+      coverFetch();
+      render();
+      plugStart();
+      specStart();
+      if (view === "full" && request && plug.host && !plug.host.hidden) {
+        const req = plug.host.requestFullscreen || plug.host.webkitRequestFullscreen;
+        // no full screen here (not allowed, no API): where it was
+        const back = () => { if (plug.view === "full") plugViewSet(plug.before || "panel", false); };
+        if (!req) return back();
+        Promise.resolve(req.call(plug.host, { navigationUI: "hide" }))
+          .then(() => plug.canvas && plug.canvas.focus({ preventScroll: true }))
+          .catch(back);
+      } else if (view !== "full" && was === "full" && doc.fullscreenElement === plug.host) {
+        Promise.resolve(doc.exitFullscreen()).catch(() => {});
+      }
+    }
+    // the player closed, the plugin hidden: nothing of it left on the page (full screen: a
+    // view that ends with it, the one before kept)
+    function plugAway() {
+      overlay.classList.remove("tp-plugback");
+      doc.documentElement.classList.remove("tp-plugback-page");
+      if (plug.host) plug.host.hidden = true;
+      if (plug.view === "full") {
+        plug.view = plug.before || "panel";
+        if (doc.fullscreenElement === plug.host) Promise.resolve(doc.exitFullscreen()).catch(() => {});
+      }
+    }
+    const PLUG_VIEWS = ["panel", "back", "full"];
+    function plugViewNext(back) {
+      if (!plugIds.length || !spec.on || pip) return;
+      if (!plug.id) plug.id = plugIds[0];
+      if (!plug.shown) { plug.shown = true; writeCookie(o.pluginShownCookie, "1"); }
+      const i = PLUG_VIEWS.indexOf(plug.view);
+      plugViewSet(PLUG_VIEWS[(i + (back ? PLUG_VIEWS.length - 1 : 1)) % PLUG_VIEWS.length]);
+    }
     // the plugin's script, once (it defines its global)
     function plugScript(def, cfg) {
       if (global[def.global]) return Promise.resolve(global[def.global]);
@@ -3222,7 +3337,8 @@ ${lookCss}
       });
     }
     function plugStart() {
-      if (overlay.hidden || !plugVisible()) return;
+      if (plug.host) plug.host.hidden = overlay.hidden || !plugOn() || plugView() === "panel" || !plug.canvas || !!plug.error;
+      if (overlay.hidden || !plugRuns()) return;
       if (!specGraph()) { render(); return; }
       if (spec.ctx.state === "suspended") spec.ctx.resume().catch(() => {});
       if (!plug.canvas) {
@@ -3230,6 +3346,7 @@ ${lookCss}
         plug.canvas.className = "tp-plug";
         plug.canvas.setAttribute("aria-label", plugName());
         plugFit(false);
+        if (plug.host) plug.host.hidden = overlay.hidden || plugView() === "panel";
       }
       if (!plug.api && !plug.loading && !plug.error) {
         const id = plug.id, cfg = o.plugins[id], canvas = plug.canvas;
@@ -3244,7 +3361,7 @@ ${lookCss}
     }
     function plugTick() {
       plug.raf = 0;
-      if (overlay.hidden || !plugVisible() || plug.error) return;
+      if (overlay.hidden || !plugRuns() || plug.error) return;
       if (plug.api && spec.anL) {
         spec.anL.getFloatTimeDomainData(spec.waveL);
         spec.anR.getFloatTimeDomainData(spec.waveR);
@@ -3263,6 +3380,7 @@ ${lookCss}
     function plugDrop() {
       if (plug.api) try { plug.api.destroy(); } catch { /* gone anyway */ }
       if (plug.canvas) plug.canvas.remove();
+      if (plug.host) plug.host.hidden = true;
       Object.assign(plug, { api: null, canvas: null, error: "" });
     }
     // M: show / hide the panel (none picked yet: the first there is)
@@ -3272,6 +3390,7 @@ ${lookCss}
       plug.shown = !plug.shown;
       writeCookie(o.pluginShownCookie, plug.shown ? "1" : "0");
       if (plug.shown) plugFlash();
+      else plugAway();
       render();
       plugStart();
       specStart();                          // hidden again: the analyzer back
@@ -3302,7 +3421,7 @@ ${lookCss}
     };
     function specTick() {
       spec.raf = 0;
-      if (overlay.hidden || !spec.an || !spec.shown || plugOn()) { spec.last = 0; return; }
+      if (overlay.hidden || !spec.an || !spec.shown || plugPanel()) { spec.last = 0; return; }
       // the page's clock, not the frame's time: a detached window (D) counts its own time
       // from when it opened, and the levels would rise instead of falling
       const now = global.performance.now();
@@ -3486,10 +3605,11 @@ ${lookCss}
           writeCookie(o.gaplessCookie, audio.gapless ? "1" : "0");
         } },
       { label: optsText.cover, can: () => spec.on && !!audio.tap,
-        value: () => (coverShown ? `[■] ${optsText.shown}` : `[ ] ${optsText.hidden}`),
+        value: () => (coverOn() ? `[■] ${optsText.shown}` : `[ ] ${optsText.hidden}`),
         change: () => {
-          coverShown = !coverShown;
-          writeCookie(o.coverCookie, coverShown ? "1" : "0");
+          const out = plugOutside(), on = !coverOn();
+          cover[out ? "out" : "panel"] = on;
+          writeCookie(out ? o.pluginCoverCookie : o.coverCookie, on ? "1" : "0");
           coverFetch();
         } },
       { label: optsText.spectrum, can: () => spec.on,
@@ -3506,7 +3626,10 @@ ${lookCss}
         change: (back) => plugPick(back) },
       { label: optsText.panel, can: () => spec.on && !!plug.id,
         value: () => (plug.shown ? `[■] ${optsText.shown}` : `[ ] ${optsText.hidden}`),
-        change: () => plugToggle() }] : []),
+        change: () => plugToggle() },
+      { label: optsText.view, can: () => spec.on && !!plug.id && !pip,
+        value: () => `‹ ${optsText.views[PLUG_VIEWS.indexOf(plugView())]} ›`,
+        change: (back) => plugViewNext(back) }] : []),
       { label: optsText.font, can: () => "midiFont" in audio && audio.fonts.length > 0,
         value: () => `‹ ${audio.fonts[audio.midiFont].name || audio.fonts[audio.midiFont].id} ›`,
         change: (back) => {
@@ -3573,6 +3696,7 @@ ${lookCss}
       audio.pause();
       fullscreen(false);
       overlay.hidden = true;
+      plugAway();
       if (pip) pip.close();                 // the player comes back into the page, closed
       if (cur >= 0) {
         itemOf(links[cur]).classList.remove(o.playingClass);
@@ -3921,7 +4045,7 @@ ${lookCss}
       const back = () => (helpShown ? helpToggle(false) : optsShown ? optsToggle(false) : close());
       return {
         Space: () => open(cur + 1), KeyP: () => open(cur - 1), KeyS: toggle, KeyA: specToggle, KeyT: () => specTheme(shift), KeyV: () => specMode(shift), KeyH: () => (shift ? spec.on && helpToggle(helpShown === "viz" ? false : "viz") : helpToggle(helpShown !== true)),
-        KeyO: () => optsToggle(), KeyM: () => plugToggle(), KeyD: () => detachToggle(), KeyF: () => fullscreen(!isFull()), Escape: back, Backspace: back,
+        KeyO: () => optsToggle(), KeyM: () => (shift ? plugViewNext() : plugToggle()), KeyD: () => detachToggle(), KeyF: () => fullscreen(!isFull()), Escape: back, Backspace: back,
         About: () => helpToggle(helpShown === "about" ? false : "about"),
         Comma: () => seekBy(-10), Period: () => seekBy(10), ArrowLeft: () => seekBy(-10), ArrowRight: () => seekBy(10),
         ArrowUp: () => seekBy(60), ArrowDown: () => seekBy(-60),   // bigger steps, as in mpv

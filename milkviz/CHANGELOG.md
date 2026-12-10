@@ -6,6 +6,12 @@ to the exported WebAssembly functions (`web/milkviz` depends on them), MINOR for
 features, PATCH for fixes. The version is the one in `Cargo.toml`; CI checks that this file
 starts with it and that a change to the crate raises it.
 
+## 0.2.0
+
+- `mv_translate(len)`: the shaders of the preset at `mv_text`, translated without starting
+  it (`mv_shader(2)`, `mv_shader(3)` describe them); the page compiles them while the
+  preset before plays on, and `mv_load` of the same text then gives the same shaders.
+
 ## 0.1.0
 
 - `preset`: a `.milk` file read into its values, equations (per frame, per vertex, custom

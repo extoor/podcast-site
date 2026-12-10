@@ -20,6 +20,10 @@
 //!   `{"glsl": …, "samplers": [{"name", "dim", "tex", "wrap", "bilinear"}], "texsizes":
 //!   […], "error": … or null}`; `tex` is `main`, `blur1`…`blur3`, a noise texture's name,
 //!   `rand03:prefix` or `file:name`; `mv_blur_passes()` — how many blur passes to draw;
+//! - before `mv_load`, with the text at `mv_text`: `mv_translate(len)` translates the
+//!   shaders of that preset alone, the one playing goes on; `mv_shader(2)` and
+//!   `mv_shader(3)` describe them (the page compiles them while the old preset plays and
+//!   changes when they are ready: the same text gives the same shaders after `mv_load`);
 //! - each frame after `mv_render`: `mv_uniforms()`, [`UNIFORMS`] floats (see
 //!   [`uniforms`]);
 //! - once: `mv_noise(i)` puts noise texture `i` (of `md2::NOISE`) at `mv_out()` and
@@ -65,6 +69,8 @@ struct State {
     old_uniforms: Vec<f32>,
     blending: bool,
     text: Vec<u8>,
+    /// The shaders of a preset not started yet (`mv_translate`).
+    ahead: Option<md2::Shaders>,
     audio: Vec<f32>,
     draws: Vec<u32>,
     comp: [f32; COMP],
@@ -82,6 +88,7 @@ static STATE: Mutex<State> = Mutex::new(State {
     old_uniforms: Vec::new(),
     blending: false,
     text: Vec::new(),
+    ahead: None,
     audio: Vec::new(),
     draws: Vec::new(),
     comp: [0.0; COMP],
@@ -250,6 +257,17 @@ pub extern "C" fn mv_load(
             None => Engine::new(&preset, opts, seed as u64),
         });
         st.text = Vec::new();
+        st.ahead = None;
+    })
+}
+
+/// Translates the shaders of the preset put at `mv_text` (`len` bytes) without starting it:
+/// `mv_shader(2)` and `mv_shader(3)` describe them; the text stays for `mv_load`.
+#[unsafe(no_mangle)]
+pub extern "C" fn mv_translate(len: u32) {
+    with(|st| {
+        let len = (len as usize).min(st.text.len());
+        st.ahead = Some(md2::Shaders::of(&Preset::parse(&st.text[..len])));
     })
 }
 
@@ -409,13 +427,17 @@ pub extern "C" fn mv_comp() -> *const f32 {
 }
 
 /// The description of the warp (0) or composite (1) shader at `mv_out()`; its length, 0
-/// when the pass has no shader.
+/// when the pass has no shader. 2 and 3: the same of the preset `mv_translate` read.
 #[unsafe(no_mangle)]
 pub extern "C" fn mv_shader(stage: u32) -> u32 {
     with(|st| {
-        let Some(e) = &st.engine else { return 0 };
-        let s = e.shaders();
-        let d = match stage {
+        let s = if stage >= 2 {
+            st.ahead.as_ref()
+        } else {
+            st.engine.as_ref().map(|e| e.shaders())
+        };
+        let Some(s) = s else { return 0 };
+        let d = match stage % 2 {
             0 => s.warp.as_ref().map(|g| describe(g, &s.warp_error)),
             _ => s.comp.as_ref().map(|g| describe(g, &s.comp_error)),
         };

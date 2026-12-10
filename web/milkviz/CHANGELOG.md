@@ -5,6 +5,18 @@ All notable changes to milkviz.js, which draws MilkDrop presets with WebGL2 (the
 The version lives in one place, `VERSION` in `milkviz.js`; CI checks that every change to
 the file raises it and that this file starts with it.
 
+## 0.2.0
+
+- The menu and the mouse: a click on a row's text (its label or value) changes it, a click
+  in the menu's box elsewhere does nothing, a click out of the box closes the menu (before,
+  a click anywhere at a row's height changed it).
+- Shift+M is left to the page (the player switches where the plugin shows with it).
+- A preset change no longer stalls the page: `load()` translates the new preset's shaders
+  (`mv_translate`) and hands them to the driver without waiting, the preset playing goes on
+  while they compile (`KHR_parallel_shader_compile` says when; without it a few frames) and
+  the pictures they read come, then the new one starts; a later `load()` makes an earlier
+  one give up. `load(text, { now: true })` starts at once (a change of size or mesh).
+
 ## 0.1.0
 
 - `MilkViz.create(canvas, { wasm })`, `load(text)`, `render(seconds, left, right)`,

@@ -15,6 +15,7 @@ cream/Supernova/Orbits/Syst3mFailur - satanic ring_Phat+EoS_DIEty_FREEquency_Rem
 cream/Waveform/Wire Spirograph/$$$ Royal - Mashup (326).milk
 cream/Dancer/Lasers/186.milk
 cream/Geometric/Squares Glass/goody - woven beads.milk
+cream/Drawing/Feedback/suksma - finding joy in nothing.milk
 
 # In the check the page stopped answering (software GL); on a weak GPU a visitor's tab could hang.
 cream/Fractal/Core Mirror/$$$ Royal - Mashup (135).milk
