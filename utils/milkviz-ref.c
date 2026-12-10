@@ -11,7 +11,9 @@
 // the last). A window-less OpenGL 3.3 context: EGL on Mesa's surfaceless platform, pbuffer.
 #include <EGL/egl.h>
 #include <EGL/eglext.h>
+#define GL_GLEXT_PROTOTYPES
 #include <GL/gl.h>
+#include <GL/glext.h>
 #include <projectM-4/projectM.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -109,17 +111,21 @@ int main(int argc, char** argv) {
     projectm_opengl_render_frame(pm);
     if (wanted(shots, i + 1, frames)) {
       glFinish();
+      // what projectM shows: its output copy binds only the draw framebuffer (0), the read
+      // one stays its own — the frame before an MD2 shader composite (MD1's composite is
+      // drawn back into it, so there the two agree, the other way up)
+      glBindFramebuffer(GL_READ_FRAMEBUFFER, 0);
       glReadPixels(0, 0, size, size, GL_RGBA, GL_UNSIGNED_BYTE, px);
       char name[4096];
       snprintf(name, sizeof name, "%s%ld.ppm", prefix, i + 1);
       FILE* o = fopen(name, "wb");
       if (!o) return fail("не записать кадр");
       fprintf(o, "P6\n%d %d\n255\n", size, size);
-      // rows bottom-up as GL reads them: projectM's frame comes out the other way up from
-      // MilkDrop's screen (MilkDrop's main wave at wave_y = 1 is at the top — the note on
-      // 1.04 in its plugin.cpp — and its shapes' y maps the same way; projectM puts both at
-      // the bottom), so read like this it is MilkDrop's way up
-      for (int y = 0; y < size; y++)
+      // rows top-down: projectM's frame on the screen stands the other way up from
+      // MilkDrop's (MilkDrop's main wave at wave_y = 1 is at the top — the note on 1.04 in
+      // its plugin.cpp — and its shapes' y maps the same way; projectM puts both at the
+      // bottom), and GL reads it from the bottom: so it is MilkDrop's way up
+      for (int y = size - 1; y >= 0; y--)
         for (int x = 0; x < size; x++) fwrite(px + ((size_t)y * size + x) * 4, 1, 3, o);
       fclose(o);
     }
