@@ -1,0 +1,366 @@
+#!/usr/bin/env bash
+# A check of the MilkDrop visualizer (milkviz) against a reference: libprojectM 4 as a tool —
+# built from its sources in build/milkviz-ref/, linked to utils/milkviz-ref.c, none of its
+# code taken into the project. projectM is not MilkDrop itself (its sound analysis differs
+# from MilkDrop's code, for one), so a difference is judged by MilkDrop's source; on silence
+# the sound levels of both are exactly 1, and only the drawing is compared.
+#
+#   utils/milkviz-ref.sh build
+#       clones projectM (tag $PM_TAG), patches it for the local build only — frame time from
+#       the frame number (PM_FRAME_STEP), the sound levels of each frame in the log
+#       (PM_AUDIO_LOG); the y of the warp waves, the hue mix by fShader and a textured
+#       shape's alpha as in MilkDrop's code; a start on black (not on the frame of projectM's
+#       idle preset with its logo) — builds it and the harness
+#   utils/milkviz-ref.sh compare <presets folder> <list> <sound> <frames> <out folder> [textures]
+#       frame <frames> of each preset of the list (paths in the folder, a line each) in both,
+#       PSNR and SSIM a line each, pictures side by side (ours on the left) in <out>/pairs
+#   MILKVIZ_PROFILE=projectm utils/milkviz-ref.sh build | compare …
+#       the same for milkviz's projectM profile: projectM as it is (only what the tool needs
+#       patched — the frame time, the logs, the start on black, the hue's random start),
+#       built apart (…-asis), against our frames drawn with --profile projectm
+#
+# Needs: git, cmake, a C/C++ compiler, EGL and GL headers (libegl-dev, libgl-dev), glm,
+# ffmpeg, ImageMagick, node and Chromium (utils/milkviz-test.mjs). A development tool.
+set -euo pipefail
+
+root=$(cd "$(dirname "$0")/.." && pwd)
+dir="$root/build/milkviz-ref"
+tag=${PM_TAG:-v4.1.8}
+step=0.016666666666666666
+# milkviz's random start of the hue for seed 1 (utils/milkviz-test.mjs; Engine::new):
+# xorshift64 from 1, eight steps, then (x >> 33) % 64841, 53751, 42661, 31571, times 0.01
+rand_start=541.41,62.47,210.40,231.07
+# gently (a long run once hung a 4-core machine with 11 GB), sized to the machine: heavy steps
+# take half of its cores at most — jobs side by side (a quarter of the cores, at least one),
+# two threads each for the software GL of the reference (llvmpipe) and ImageMagick; a step is
+# stopped when free memory falls below an eighth of it (1500 MB at least); presets a batch —
+# 20, 40 from 32 GB
+cores=$(nproc)
+mem=$(awk '/^MemTotal:/ { print int($2 / 1024) }' /proc/meminfo)
+jobs=${MILKVIZ_JOBS:-$(( cores >= 8 ? cores / 4 : 1 ))}
+batch=${MILKVIZ_BATCH:-$(( mem >= 32000 ? 40 : 20 ))}
+min_free=${MILKVIZ_MIN_FREE_MB:-$(( mem / 8 > 1500 ? mem / 8 : 1500 ))}
+export LP_NUM_THREADS=2 MAGICK_THREAD_LIMIT=2
+
+# projectM as it is (the projectM profile) or as MILKVIZ's MilkDrop: built apart
+profile=${MILKVIZ_PROFILE:-milkdrop}
+asis=$([[ $profile == projectm ]] && echo -asis || true)
+export MILKVIZ_PROFILE=$profile
+
+build() {
+  mkdir -p "$dir"
+  if [[ ! -d "$dir/projectm" ]]; then
+    git clone -q --depth 1 --branch "$tag" --recurse-submodules --shallow-submodules \
+      https://github.com/projectM-visualizer/projectm.git "$dir/projectm"
+  fi
+  (cd "$dir/projectm" && git checkout -q -- . && git submodule -q foreach git checkout -q -- . &&
+    python3 - <<'EOF'
+p = "src/libprojectM/TimeKeeper.cpp"
+s = open(p).read()
+s = s.replace("#include <random>\n", "#include <random>\n#include <cstdlib>\n", 1)
+old = "    double currentFrameTime = std::chrono::duration<double>(currentTime - m_startTime).count();"
+assert old in s
+s = s.replace(old, old + """
+    static const char* step = std::getenv("PM_FRAME_STEP");
+    static long frames = -1;
+    if (step) { currentFrameTime = std::atof(step) * static_cast<double>(frames < 0 ? 0 : frames); frames++; }""", 1)
+open(p, "w").write(s)
+p = "src/libprojectM/Audio/PCM.cpp"
+s = open(p).read()
+old = "    m_treble.Update(m_spectrumL, secondsSinceLastFrame, frame);\n"
+assert s.count(old) == 1
+s = s.replace(old, old + """    if (std::getenv("PM_AUDIO_LOG"))
+    {
+        std::fprintf(stderr, "AUDIO %u %.6f %.6f %.6f %.6f %.6f %.6f %.6f\\n", frame, secondsSinceLastFrame,
+                     m_bass.CurrentRelative(), m_middles.CurrentRelative(), m_treble.CurrentRelative(),
+                     m_bass.AverageRelative(), m_middles.AverageRelative(), m_treble.AverageRelative());
+    }
+""")
+open(p, "w").write("#include <cstdio>\n#include <cstdlib>\n" + s)
+# the per-frame values after each frame's equations in the log: PM_VALUES_LOG names them
+# (zoom,q1,wave_mode,…); "VALUES <frame> <value> …", as milkviz's example frame_values prints
+p = "src/libprojectM/MilkdropPreset/MilkdropPreset.cpp"
+s = open(p).read()
+old = "    m_perFrameContext.ExecutePerFrameCode();\n"
+assert s.count(old) == 1
+s = s.replace(old, old + """    if (const char* names = std::getenv("PM_VALUES_LOG"))
+    {
+        static unsigned long frame = 0;
+        std::string list(names);
+        std::fprintf(stderr, "VALUES %lu", frame++);
+        for (std::size_t at = 0; at <= list.size();)
+        {
+            auto end = list.find(',', at);
+            if (end == std::string::npos) end = list.size();
+            auto* value = projectm_eval_context_register_variable(m_perFrameContext.perFrameCodeContext,
+                                                                   list.substr(at, end - at).c_str());
+            std::fprintf(stderr, " %.6f", static_cast<double>(*value));
+            at = end + 1;
+        }
+        std::fprintf(stderr, "\\n");
+    }
+""")
+open(p, "w").write("#include <cstdio>\n#include <cstdlib>\n#include <string>\n" + s)
+# the random start of the hue (MilkDrop's m_fRandStart) from PM_RAND_START, the four values
+# milkviz takes for the test page's seed: presets with fShader can be compared
+p = "src/libprojectM/MilkdropPreset/PresetState.cpp"
+s = open(p).read()
+old = "    hueRandomOffsets[3] = static_cast<float>(distrib(randomGenerator) % 31571L) * 0.01f;\n"
+assert s.count(old) == 1
+s = s.replace(old, old + """    if (const char* fixed = std::getenv("PM_RAND_START"))
+    {
+        std::sscanf(fixed, "%f,%f,%f,%f", &hueRandomOffsets[0], &hueRandomOffsets[1],
+                    &hueRandomOffsets[2], &hueRandomOffsets[3]);
+    }
+""")
+open(p, "w").write("#include <cstdio>\n#include <cstdlib>\n" + s)
+# a preset starts on the last frame of the one before; the one before ours is projectM's idle
+# preset, with its logo: a reference run starts on black, as MilkDrop's first preset does
+p = "src/libprojectM/ProjectM.cpp"
+s = open(p).read()
+old = "    if (m_activePreset)\n    {\n        preset->DrawInitialImage("
+assert s.count(old) == 1
+s = s.replace(old, "    if (m_activePreset && !std::getenv(\"PM_FRAME_STEP\"))\n    {\n        preset->DrawInitialImage(")
+open(p, "w").write("#include <cstdlib>\n" + s)
+# what only the tool needs ends here; the rest makes projectM draw as MilkDrop's code does,
+# and the "as is" build (MILKVIZ_PROFILE=projectm) leaves it out: projectM's own drawing, to check
+# milkviz's projectM profile against
+import os, sys
+if os.environ.get("MILKVIZ_PROFILE") == "projectm":
+    sys.exit(0)
+# projectM's frame stands the other way up from MilkDrop's, and its warp shader flips v for it
+# but not the y of the four warp waves: MilkDrop's code has m_verts[n].y there (milkdropfs.cpp,
+# "warping:"), which is -pos.y in projectM's frame
+p = "src/libprojectM/MilkdropPreset/Shaders/PresetWarpVertexShaderGlsl330.vert"
+s = open(p).read()
+assert s.count("pos.y * warpFactors") == 4
+s = s.replace("pos.y * warpFactors", "(-pos.y) * warpFactors")
+# MilkDrop takes the zoom's power on the CPU (powf): a negative zoom to a whole power is a
+# number; GLSL's pow is undefined for a negative base, and projectM's mesh breaks up
+old = "    float zoom2 = pow(zoom, pow(zoomExp, radius * 2.0 - 1.0));"
+assert s.count(old) == 1
+s = s.replace(old, """    float zoomPower = pow(zoomExp, radius * 2.0 - 1.0);
+    float zoom2 = zoom >= 0.0 ? pow(zoom, zoomPower)
+        : (zoomPower == floor(zoomPower)
+            ? (mod(zoomPower, 2.0) == 0.0 ? 1.0 : -1.0) * pow(-zoom, zoomPower)
+            : 0.0 / 0.0);""")
+open(p, "w").write(s)
+# the hue of the composite without a shader: MilkDrop mixes it with white by fShader
+# (ShowToUser_NoShaders: shade * fShaderAmount + 1 * (1 - fShaderAmount)); projectM leaves
+# the mix out and tints every such preset
+p = "src/libprojectM/MilkdropPreset/VideoEcho.cpp"
+s = open(p).read()
+old = "            m_shade[i][k] = 0.5f + 0.5f * m_shade[i][k];\n"
+assert s.count(old) == 1
+s = s.replace(old, old + "            m_shade[i][k] = m_shade[i][k] * m_presetState.shader + 1.0f * (1.0f - m_presetState.shader);\n")
+open(p, "w").write(s)
+# a textured shape's alpha is its vertex colour's only (MilkDrop: D3DTSS_ALPHAOP SELECTARG1
+# DIFFUSE); projectM multiplies it by the previous frame's alpha, which blending left below 1
+p = "src/libprojectM/MilkdropPreset/Shaders/TexturedDrawFragmentShaderGlsl330.frag"
+s = open(p).read()
+old = "    color = fragment_color * texture(texture_sampler, fragment_texture.st);"
+assert s.count(old) == 1
+open(p, "w").write(s.replace(old, "    color = vec4(fragment_color.rgb * texture(texture_sampler, fragment_texture.st).rgb, fragment_color.a);"))
+# the composite without a shader takes echo, gamma and the four filters from the frame's
+# equations (MilkDrop: var_pf_echo_zoom, var_pf_gamma, var_pf_invert …); projectM reads them
+# from the preset file only, and builds the filters only if the file turns one on
+p = "src/libprojectM/MilkdropPreset/FinalComposite.cpp"
+s = open(p).read()
+old = """        if (presetState.brighten ||
+            presetState.darken ||
+            presetState.solarize ||
+            presetState.invert)
+        {
+            m_filters = std::make_unique<Filters>(presetState);
+        }"""
+assert s.count(old) == 1
+s = s.replace(old, "        m_filters = std::make_unique<Filters>(presetState);")
+old = """        // Apply old-school filters
+        m_videoEcho->Draw();
+        if (m_filters)
+        {
+            m_filters->Draw();
+        }"""
+assert s.count(old) == 1
+s = s.replace(old, """        // Apply old-school filters, with the frame's values
+        auto& state = const_cast<PresetState&>(presetState);
+        auto const z = state.videoEchoZoom; auto const a = state.videoEchoAlpha;
+        auto const o = state.videoEchoOrientation; auto const g = state.gammaAdj;
+        bool const b = state.brighten, d = state.darken, so = state.solarize, i = state.invert;
+        state.videoEchoZoom = static_cast<float>(*perFrameContext.echo_zoom);
+        state.videoEchoAlpha = static_cast<float>(*perFrameContext.echo_alpha);
+        state.videoEchoOrientation = static_cast<int>(*perFrameContext.echo_orient) % 4;
+        state.gammaAdj = static_cast<float>(*perFrameContext.gamma);
+        state.brighten = *perFrameContext.brighten != 0.0;
+        state.darken = *perFrameContext.darken != 0.0;
+        state.solarize = *perFrameContext.solarize != 0.0;
+        state.invert = *perFrameContext.invert != 0.0;
+        m_videoEcho->Draw();
+        if (m_filters)
+        {
+            m_filters->Draw();
+        }
+        state.videoEchoZoom = z; state.videoEchoAlpha = a; state.videoEchoOrientation = o;
+        state.gammaAdj = g; state.brighten = b; state.darken = d; state.solarize = so; state.invert = i;""")
+open(p, "w").write(s)
+# the main wave's mode from the frame's equations (MilkDrop: (int)var_pf_wave_mode % NUM_WAVES,
+# "since it can be changed from per-frame code"); projectM keeps the file's
+p = "src/libprojectM/MilkdropPreset/Waveform.cpp"
+s = open(p).read()
+old = "    m_mode = static_cast<WaveformMode>(m_presetState.waveMode % static_cast<int>(WaveformMode::Count));\n"
+assert s.count(old) == 1
+s = s.replace(old, """    auto const mode = static_cast<WaveformMode>(static_cast<int>(*presetPerFrameContext.wave_mode) % static_cast<int>(WaveformMode::Count));
+    if (mode != m_mode || !m_waveformMath)
+    {
+        m_mode = mode;
+        m_waveformMath.reset();
+    }
+""")
+# and so its additive, thick and dots flags (var_pf_wave_additive, _thick, _usedots)
+for old, new in [("m_presetState.additiveWaves)", "*presetPerFrameContext.wave_additive != 0.0)"),
+                 ("m_presetState.waveThick || m_presetState.waveDots ?",
+                  "*presetPerFrameContext.wave_thick != 0.0 || *presetPerFrameContext.wave_usedots != 0.0 ?"),
+                 ("m_presetState.waveDots ? GL_POINTS", "*presetPerFrameContext.wave_usedots != 0.0 ? GL_POINTS")]:
+    assert s.count(old) == 1
+    s = s.replace(old, new)
+open(p, "w").write(s)
+# motion vectors: MilkDrop draws plain 1-pixel lines at least one texel long (DrawMotionVectors:
+# min_len = 1 / m_nTexSizeX); projectM smooths them (wider, brighter where they pile up) and
+# makes them at least 1.25 pixels each way long
+p = "src/libprojectM/MilkdropPreset/MotionVectors.cpp"
+s = open(p).read()
+old = "    float const minimumLength = sqrtf(inverseWidth * inverseWidth + inverseHeight * inverseHeight);"
+assert s.count(old) == 1
+s = s.replace(old, "    float const minimumLength = 1.0f / static_cast<float>(m_presetState.renderContext.viewportSizeX);\n    (void)inverseWidth; (void)inverseHeight;")
+assert s.count("    glEnable(GL_LINE_SMOOTH);\n") == 1
+s = s.replace("    glEnable(GL_LINE_SMOOTH);\n", "")
+open(p, "w").write(s)
+# and it reads the warp's u/v of a vector at the mirrored point, its v turned: the same under a
+# shift, but around a centre off the middle (cy) the vectors turn about the mirrored one;
+# MilkDrop's ReversePropagatePoint takes the mesh at the vector's own point
+p = "src/libprojectM/MilkdropPreset/Shaders/PresetMotionVectorsVertexShaderGlsl330.vert"
+s = open(p).read()
+old = "texture(warp_coordinates, vec2(pos.x, 1.0 - pos.y)).xy"
+assert s.count(old) == 1
+s = s.replace(old, "texture(warp_coordinates, pos).xy")
+old = "        vec2 dist = oldUV - pos;"
+assert s.count(old) == 1
+open(p, "w").write(s.replace(old, "        oldUV.y = 1.0 - oldUV.y;\n        vec2 dist = oldUV - pos;"))
+# decay is a vertex colour in MilkDrop, a byte (D3DCOLOR_RGBA_01: (int)(decay * 255)); projectM
+# passes the float on, and dim pixels of the 8-bit frame stop fading earlier
+p = "src/libprojectM/MilkdropPreset/PerPixelMesh.cpp"
+s = open(p).read()
+old = "    float decay = std::min(static_cast<float>(*perFrameContext.decay), 1.0f);\n"
+assert s.count(old) == 1
+s = s.replace(old, old + "    decay = static_cast<float>(static_cast<int>(decay * 255.0f)) / 255.0f;\n")
+open(p, "w").write(s)
+# % in MilkDrop's ns-eel: fabs of both, fistp, unsigned div — never negative; projectm-eval
+# keeps the sign
+p = "vendor/projectm-eval/projectm-eval/TreeFunctions.c"
+s = open(p).read()
+old = "    PRJM_EVAL_I divisor = (PRJM_EVAL_I) *val2_ptr;\n"
+assert s.count(old) == 2
+s = s.replace(old, old + "    if (divisor < 0) divisor = -divisor;\n")
+for left in ["(PRJM_EVAL_I) *val1_ptr", "(PRJM_EVAL_I)(**ret_val)"]:
+    old = "(" + left + " % divisor)"
+    assert s.count(old) == 1
+    s = s.replace(old, "((" + left + " < 0 ? -(" + left + ") : (" + left + ")) % divisor)")
+open(p, "w").write(s)
+EOF
+  )
+  cmake -S "$dir/projectm" -B "$dir/pm-build$asis" -DCMAKE_BUILD_TYPE=Release -DENABLE_PLAYLIST=OFF \
+    -DENABLE_SYSTEM_PROJECTM_EVAL=OFF -DBUILD_TESTING=OFF -DCMAKE_INSTALL_PREFIX="$dir/pm-install$asis" > "$dir/cmake$asis.log"
+  nice -n 19 cmake --build "$dir/pm-build$asis" -j"$(( cores / 2 > 1 ? cores / 2 : 1 ))" > "$dir/build$asis.log"
+  cmake --install "$dir/pm-build$asis" >> "$dir/build$asis.log"
+  gcc -O2 -Wall -o "$dir/milkviz-ref$asis" "$root/utils/milkviz-ref.c" -I"$dir/pm-install$asis/include" \
+    -L"$dir/pm-install$asis/lib" -lprojectM-4 -lEGL -lGL -Wl,-rpath,"$dir/pm-install$asis/lib"
+  echo "собрано: $dir/milkviz-ref$asis"
+}
+
+# a heavy step, gently: its own process group at the lowest priority, killed with all its
+# children when free memory falls below $min_free MB (the run stops then) or after $1 seconds
+guarded() {
+  local limit=$1 pid free
+  shift
+  setsid nice -n 19 timeout "$limit" "$@" &
+  pid=$!
+  while kill -0 "$pid" 2>/dev/null; do
+    free=$(awk '/^MemAvailable:/ { print int($2 / 1024) }' /proc/meminfo)
+    if (( free < min_free )); then
+      kill -KILL -- "-$pid" 2>/dev/null || true
+      wait "$pid" 2>/dev/null || true
+      echo "мало памяти ($free МБ свободно, нужно $min_free): прогон остановлен"
+      exit 1
+    fi
+    sleep 1
+  done
+  wait "$pid"
+}
+
+compare() {
+  local presets list sound frames out textures
+  presets=$(cd "$1" && pwd)
+  list=$(realpath "$2")
+  sound=$(realpath "$3")
+  frames=$4
+  out=$5
+  textures=${6:-}
+  [[ -x "$dir/milkviz-ref$asis" ]] || { echo "нет эталона: MILKVIZ_PROFILE=$profile utils/milkviz-ref.sh build"; exit 1; }
+  mkdir -p "$out/ref" "$out/pairs" "$out/batches"
+  out=$(cd "$out" && pwd)
+  # the raw samples of the same sound (Chromium decodes MP3 with FFmpeg too)
+  local raw="$out/sound.f32"
+  [[ -s "$raw" ]] || guarded 300 ffmpeg -v error -y -i "$sound" -t 120 -f f32le -ac 2 -ar 44100 "$raw"
+  # the list in batches: a fresh Chromium for each, nothing piles up over a long run
+  rm -f "$out/batches/"*
+  : > "$out/ours.log"
+  grep -v '^[[:space:]]*$' "$list" | split -l "$batch" - "$out/batches/"
+  printf "%-8s %-8s %s\n" PSNR SSIM preset
+  local part p b
+  for part in "$out/batches/"*; do
+    # the reference frames, $jobs side by side (one guarded group, so the watchdog stops all)
+    PM_FRAME_STEP=$step PM_RAND_START=$rand_start guarded 1800 xargs -a "$part" -d '\n' -P "$jobs" -I{} \
+      "$0" one "$presets" {} "$raw" "$frames" "$out" "$textures"
+    (cd "$root" && guarded 900 node utils/milkviz-test.mjs "$presets" "$sound" --shots "$out/ours" \
+      --list "$part" --frames "$frames" --port 8191 --profile "$profile" ${textures:+--textures "$textures"} >> "$out/ours.log" 2>&1) ||
+      { echo "наши кадры не сняты: $out/ours.log"; exit 1; }
+    # PSNR and SSIM side by side too, printed in the list's order
+    guarded 900 xargs -a "$part" -d '\n' -P "$jobs" -I{} "$0" measure {} "$frames" "$out"
+    while IFS= read -r p; do
+      b=${p%.milk}
+      cat "$out/pairs/${b//\//__}.txt" 2>/dev/null || printf "%-8s %-8s %s\n" - - "$p"
+    done < "$part"
+  done
+}
+
+# one preset's reference frame (a step of compare, run by xargs)
+one() {
+  local presets=$1 p=$2 raw=$3 frames=$4 out=$5 textures=$6 b
+  b=${p%.milk}
+  b=${b//\//__}
+  timeout 120 "$dir/milkviz-ref$asis" "$presets/$p" "$raw" "$frames" "$out/ref/$b-" ${textures:+"$textures"} \
+    2>/dev/null || echo "! $p: эталон не нарисован"
+}
+
+# one preset's PSNR and SSIM, and the pair of pictures (a step of compare, run by xargs)
+measure() {
+  local p=$1 frames=$2 out=$3 b o r ps ss
+  b=${p%.milk}
+  b=${b//\//__}
+  o="$out/ours/$b.png"
+  r="$out/ref/$b-$frames.ppm"
+  rm -f "$out/pairs/$b.txt"
+  [[ -s "$o" && -s "$r" ]] || return 0
+  ps=$(magick compare -metric PSNR "$o" "$r" null: 2>&1 | cut -d' ' -f1 || true)
+  ss=$(magick compare -metric SSIM "$o" "$r" null: 2>&1 | cut -d' ' -f1 || true)
+  magick "$o" "$r" +append "$out/pairs/$b.png"
+  printf "%-8.2f %-8.3f %s\n" "$ps" "$ss" "$p" > "$out/pairs/$b.txt"
+}
+
+case "${1:-}" in
+  build) build ;;
+  compare) shift; compare "$@" ;;
+  one) shift; one "$@" ;;
+  measure) shift; measure "$@" ;;
+  *) echo "использование: utils/milkviz-ref.sh build | compare <пресеты> <список> <звук> <кадр> <папка> [текстуры]"; exit 2 ;;
+esac

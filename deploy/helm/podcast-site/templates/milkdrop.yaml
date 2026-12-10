@@ -1,0 +1,85 @@
+{{- if .Values.milkdrop.enabled }}
+{{- include "ps.milkdropList" . }}
+# The MilkDrop plugin's presets and textures: their own volume, filled by the Job below from
+# the release archives (values milkdrop.archives), read by web under /milkdrop/.
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata:
+  name: {{ include "ps.fullname" . }}-milkdrop
+  labels:
+    {{- include "ps.labels" . | nindent 4 }}
+spec:
+  accessModes: [{{ .Values.milkdrop.accessMode }}]
+  storageClassName: {{ .Values.milkdrop.storageClass | quote }}
+  resources:
+    requests:
+      storage: {{ .Values.milkdrop.size }}
+---
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: {{ include "ps.fullname" . }}-milkdrop
+  labels:
+    {{- include "ps.labels" . | nindent 4 }}
+data:
+  # one archive a line: the folder it is unpacked into, sha256, URL
+  list: |
+    {{- range .Values.milkdrop.archives }}
+    {{ .name }} {{ .sha256 | lower }} {{ .url }}
+    {{- end }}
+  sync.sh: |
+    {{- .Files.Get "files/milkdrop-sync.sh" | nindent 4 }}
+---
+# After install and upgrade: download and unpack what is missing or changed. A Sync hook in ArgoCD
+# (like generator-init: PostSync would wait for web, which does not need the files to be
+# healthy, but there is no reason to wait either).
+apiVersion: batch/v1
+kind: Job
+metadata:
+  name: {{ include "ps.fullname" . }}-milkdrop
+  labels:
+    {{- include "ps.labels" . | nindent 4 }}
+    app.kubernetes.io/component: milkdrop
+  annotations:
+    helm.sh/hook: post-install,post-upgrade
+    helm.sh/hook-delete-policy: before-hook-creation,hook-succeeded
+    argocd.argoproj.io/hook: Sync
+    argocd.argoproj.io/hook-delete-policy: BeforeHookCreation,HookSucceeded
+spec:
+  backoffLimit: 3
+  activeDeadlineSeconds: 1800
+  {{- with .Values.milkdrop.ttlSecondsAfterFinished }}
+  ttlSecondsAfterFinished: {{ . }}
+  {{- end }}
+  template:
+    metadata:
+      labels:
+        {{- include "ps.selector" (list . "milkdrop") | nindent 8 }}
+    spec:
+      {{- include "ps.podSpec" . | nindent 6 }}
+      restartPolicy: OnFailure
+      containers:
+        # the web image (nginx on Alpine): busybox sh, wget (HTTPS), sha256sum and tar,
+        # nothing else needed
+        - name: sync
+          image: {{ include "ps.webImage" . }}
+          imagePullPolicy: {{ .Values.image.pullPolicy }}
+          command: [/bin/sh, /etc/milkdrop/sync.sh, /etc/milkdrop/list, /milkdrop]
+          securityContext:
+            {{- toYaml .Values.containerSecurityContext | nindent 12 }}
+          resources:
+            {{- toYaml .Values.milkdrop.resources | nindent 12 }}
+          volumeMounts:
+            - name: milkdrop
+              mountPath: /milkdrop
+            - name: config
+              mountPath: /etc/milkdrop
+              readOnly: true
+      volumes:
+        - name: milkdrop
+          persistentVolumeClaim:
+            claimName: {{ include "ps.fullname" . }}-milkdrop
+        - name: config
+          configMap:
+            name: {{ include "ps.fullname" . }}-milkdrop
+{{- end }}

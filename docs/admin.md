@@ -85,6 +85,12 @@ A saved change is on the site at once: the folders of the last scan are split ag
 is read. New files in the libraries need a scan: **Rescan** in the **Libraries** frame (the
 site keeps the old data until it is done); the site also rescans on its schedule.
 
+A scan that finds a library empty though the last one had files in it, or can't read most
+of them, or can't reach a library's folder at all, stops: that is a volume that has gone
+(a storage or a mount down), and a site built from it would lose those pages. The site keeps
+what it had, the **Libraries** frame says why the last scan failed, and the scan is tried
+again in 10 minutes. A library emptied on purpose: **Rescan** takes it as it is.
+
 A library added to the deployment gets a section of its own after its first scan: closed,
 with nobody ticked, so nobody sees it until users are ticked here. It is made once: a deleted
 one does not come back.

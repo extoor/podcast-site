@@ -10,7 +10,7 @@
 //! Font License 1.1 (`sitegen/fonts/OFL-*.txt`).
 //!
 //! The files get names made from their contents (`fonts/<name>.<hash>.woff2`, see
-//! `engine::content_name`), the stylesheet too (`fonts/fonts.<hash>.css`): Caddy sends
+//! `engine::content_name`), the stylesheet too (`fonts/fonts.<hash>.css`): nginx sends
 //! them as `immutable`.
 
 use std::sync::OnceLock;

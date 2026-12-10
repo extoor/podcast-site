@@ -1,0 +1,95 @@
+# Changelog
+
+All notable changes to milkviz, the MilkDrop preset visualizer of the text player.
+Versions follow [Semantic Versioning](https://semver.org/): MAJOR for incompatible changes
+to the exported WebAssembly functions (`web/milkviz` depends on them), MINOR for new
+features, PATCH for fixes. The version is the one in `Cargo.toml`; CI checks that this file
+starts with it and that a change to the crate raises it.
+
+## 0.2.0
+
+- `mv_translate(len)`: the shaders of the preset at `mv_text`, translated without starting
+  it (`mv_shader(2)`, `mv_shader(3)` describe them); the page compiles them while the
+  preset before plays on, and `mv_load` of the same text then gives the same shaders.
+
+## 0.1.0
+
+- `preset`: a `.milk` file read into its values, equations (per frame, per vertex, custom
+  waves and shapes) and the shaders of MilkDrop 2; UTF-8 or Windows-1252.
+- `eel`: the presets' expression language: operators and functions, `megabuf` (one per
+  context) and `gmegabuf`, the shared registers `reg00`…`reg99`; loops within one budget
+  of steps a frame for all programs, so no preset can hang a frame.
+- `sound`: the waveform (576 samples a channel), the spectrum and the bass, mid and treble
+  relative to the last seconds, as MilkDrop 2 measures them.
+- `engine`: a MilkDrop 1 preset frame by frame — per-frame and per-vertex equations, the
+  warp mesh, decay, motion vectors, custom shapes (textured too, instances), custom waves,
+  the main wave's 8 modes, borders, darken center, video echo, gamma, hue, brighten,
+  darken, solarize, invert; following MilkDrop 2's own source (BSD-3-Clause, Nullsoft).
+- `wasm`: `mv_*` functions for the page; the frame as a mesh, vertices and draw calls.
+- `hlsl`: MilkDrop 2's warp and composite pixel shaders (HLSL, shader models 2 and 3)
+  translated into GLSL ES 3.00 — wrapped as MilkDrop wraps them (`include.fx`, the
+  stage's defines), preprocessed, parsed, typed and written out with HLSL's conversions,
+  matrices, `mul`, intrinsics and sampler names (wrap/clamp, smooth/point, noise, blur,
+  texture files); lookups take Direct3D's v (from the top). 16 379 of 16 380 shaders of
+  both preset sets translate and compile (the one left has a syntax error).
+- `md2`: what MilkDrop 2's shaders read each frame (`ApplyShaderParams`: time, sound,
+  blur ranges, roaming values, q1…q32, random vectors, the 24 rotation matrices), the
+  default and fallback shaders, the blur passes and sizes, the composite grid, the noise
+  textures.
+- `wasm`: `mv_shader`, `mv_blur_passes`, `mv_uniforms`, `mv_noise`, `mv_comp_grid`,
+  `mv_comp_index`, `mv_out`.
+- `preset::Preset::branded`, `BRANDS`: a preset that shows a brand (a `sampler_winamp…`
+  picture) — left out of the starter set (`pick_presets`) and of the preset archives
+  (example `branded_presets`).
+- Example `make_textures`: the pictures of the texture set made by program, under the
+  names presets ask for; `textures/sources.tsv`: the photographs and maps of the set
+  (CC0, public domain, CC BY) with source, author, license and sha256.
+- Textured shapes read the previous frame the right way up: MilkDrop's `tv` counts from
+  the frame's top row, ours is stored bottom row first (found by the check against a
+  reference, `utils/milkviz-ref.sh`).
+- Example `sound_levels`: bass, mid, treble and their `_att` of each frame on raw sound,
+  for a check against a reference.
+- The hue's random start (`m_fRandStart`) covers MilkDrop's range: `rand() % 64841` …
+  `% 31571` times 0.01 — hundreds of radians, the corners start anywhere on the circle.
+- Motion vectors count y from the bottom, as MilkDrop's `DrawMotionVectors` and
+  `ReversePropagatePoint` do: the rows of a fractional count and `mv_dy` were mirrored.
+- The sound and the frame count belong to the visualizer, not to a preset (`Engine::next`,
+  `mv_load` after a preset): the init code of the next preset sees the levels of the sound
+  playing, `frame` keeps counting; before any sound the levels are 0, as MilkDrop's zeroed
+  sound (init code such as `mtime = 150 + bass_att*1000`).
+- `%` takes both sides without their sign, as ns-eel does (`fabs`, `fistp`, unsigned
+  division): `-7 % 3` is 1.
+- Example `frame_values`: the per-frame values of a preset after each frame's equations,
+  any variable by name, for a check against a reference's values.
+- Profiles (`engine::Profile`, `Options::profile`; `mv_load`'s last argument, 0 or 1):
+  MilkDrop's own drawing, or projectM 4's where it departs from it — the sound's levels
+  (samples not cut to 8 bits, the bands on the damped spectrum), `%` keeping the left
+  side's sign (`eel::Env::signed_mod`), the warp waves' y turned, the main wave's mode and
+  flags and the composite's echo, gamma and filters from the preset file only, the hue on
+  every preset without shader, decay not cut to a byte, motion vectors a texel's diagonal
+  long at least and read at the mirrored point. Checked against projectM as it is
+  (`MILKVIZ_PROFILE=projectm utils/milkviz-ref.sh`): the projectM profile is
+  closer to it than the MilkDrop one by 6–12 dB on 8 of 10 presets.
+- `mv_levels`: the last frame's bass, mid, treb and their `_att` (the page's hard cuts).
+- Examples `sound_levels` and `frame_values` take `--projectm`.
+- Example `pick_presets` writes each preset's version after a tab (1, or 2 with MilkDrop 2
+  shaders) and leaves out those of `presets/excluded.txt` (a line a preset, or `<start>*` for
+  a whole family) and the subcategory «! Transition», and puts our own presets
+  (`presets/quasar/`) first; names with `#`, `?`, `%`, `;` or `\` are left out too (the
+  ingress in front of the site refuses them encoded in a path). The starter set, checked by
+  a run of all its presets: 863 — our 2, 167 original, 694 from Cream of the Crop; 12 left out as black, 9 as hanging the page,
+  and the 4 of «! Transition»; others from the same subcategories in their place, checked
+  too.
+- `hlsl`: floats multiply and divide as on Direct3D 9 (`_mul`, `_div`): 0 times anything,
+  infinity too, is 0, so 0 / 0 is 0. In GL these were NaN, and whole frames black: the
+  "Blendin to myself … glassball dance" and "if it's good enough … re-m flx" families and 6
+  other presets draw now, and are back in the starter set. A literal factor or divisor
+  other than 0 stays a plain product or quotient.
+- `presets/quasar/`: our own presets, by extoor and Claude (MIT), written by `cubes.py`:
+  "spectrum cubes", a 3D spectrum analyzer of cubes, in MilkDrop 1 and, as "spectrum cubes
+  glow", MilkDrop 2 (a ray traced field, a camera turning round it, smoke, glow).
+- `blend`: a soft change of preset as MilkDrop 2 makes it — both presets play, their
+  meshes mixed vertex by vertex along a random pattern (wipe, plasma, circle) that also
+  gives the new preset's passes their alpha, the composite's values mixed by a cosine and
+  switched at the snap point; `mv_load(…, blend)`, `mv_blending`, `mv_old_uniforms`, the
+  mesh five numbers a vertex (the alpha).

@@ -1,0 +1,303 @@
+MILKDROP_PRESET_VERSION=201
+PSVERSION=2
+PSVERSION_WARP=2
+PSVERSION_COMP=2
+[preset00]
+fRating=5.000
+fGammaAdj=1.000
+fDecay=0.000
+fVideoEchoZoom=1.000
+fVideoEchoAlpha=0.000
+nVideoEchoOrientation=0
+nWaveMode=0
+bAdditiveWaves=0
+bWaveDots=0
+bWaveThick=0
+bModWaveAlphaByVolume=0
+bMaximizeWaveColor=0
+bTexWrap=0
+bDarkenCenter=0
+bRedBlueStereo=0
+bBrighten=0
+bDarken=0
+bSolarize=0
+bInvert=0
+fWaveAlpha=0.000
+fWaveScale=1.000
+fWaveSmoothing=0.000
+fWaveParam=0.000
+fModWaveAlphaStart=0.750
+fModWaveAlphaEnd=0.950
+fWarpAnimSpeed=1.000
+fWarpScale=1.000
+fZoomExponent=1.000
+fShader=0.000
+zoom=1.000
+rot=0.000
+cx=0.500
+cy=0.500
+dx=0.000
+dy=0.000
+warp=0.000
+sx=1.000
+sy=1.000
+wave_r=0.000
+wave_g=0.000
+wave_b=0.000
+wave_x=0.500
+wave_y=0.500
+ob_size=0.000
+ob_r=0.000
+ob_g=0.000
+ob_b=0.000
+ob_a=0.000
+ib_size=0.000
+ib_r=0.000
+ib_g=0.000
+ib_b=0.000
+ib_a=0.000
+nMotionVectorsX=12.000
+nMotionVectorsY=9.000
+mv_dx=0.000
+mv_dy=0.000
+mv_l=0.000
+mv_r=1.000
+mv_g=1.000
+mv_b=1.000
+mv_a=0.000
+wavecode_0_enabled=1
+wavecode_0_samples=512
+wavecode_0_sep=0
+wavecode_0_bSpectrum=1
+wavecode_0_bUseDots=1
+wavecode_0_bDrawThick=0
+wavecode_0_bAdditive=0
+wavecode_0_scaling=1.00000
+wavecode_0_smoothing=0.00000
+wavecode_0_r=1.000
+wavecode_0_g=1.000
+wavecode_0_b=1.000
+wavecode_0_a=0.000
+wave_0_per_point1=gmegabuf(1000 + floor(sample*511 + .5)) = value1;
+wave_0_per_point2=a = 0;
+wavecode_1_enabled=0
+wavecode_2_enabled=0
+wavecode_3_enabled=0
+per_frame_init_1=// extoor + Claude, 2026 (MIT): a 3D spectrum of cubes; made by milkviz/presets/quasar/cubes.py
+per_frame_init_2=n = 0;  loop(3000, gmegabuf(n) = 0; n += 1);
+per_frame_init_3=gain = .001;  shifted = 0;  kick = 0;
+per_frame_1=decay = 0;  q6 = aspecty;  q5 = aspectx;
+per_frame_2=// the motion: a sway (MilkDrop 1: in the frame's plane; 2: the camera turns round the
+per_frame_3=// field, q11, and tilts, q12), drifting, breathing, a kick on the bass
+per_frame_4=kick = max(kick*.9, min(.08, .05*max(0, bass - 1.15)));
+per_frame_5=q9 = .17*sin(.11*time) + .05*sin(.29*time + 1);
+per_frame_6=q10 = 1 + .045*sin(.19*time) + kick;
+per_frame_7=q7 = .03*sin(.13*time + 2);  q8 = .02*sin(.21*time) - .02 + .3*kick;
+per_frame_8=q11 = .7854 + .55*sin(.083*time) + .15*sin(.21*time + 2);
+per_frame_9=q12 = .58 + .1*sin(.13*time + 1);
+per_frame_10=// 12 bands of the spectrum, log spaced (7.4 octaves from bin 1), the loudest bin of each,
+per_frame_11=// levelled (the spectrum rises with frequency: x1.134 a 16th of the range, as measured on
+per_frame_12=// music); the height: 25 dB to the peak
+per_frame_13=peak = 0;  i = 0;
+per_frame_14=loop(12, lo = floor(i*1.6000 + pow(2, i*7.4/12) + .5);  hi = floor((i + 1)*1.6000 + pow(2, (i + 1)*7.4/12) + .5);  m = 0;  j = lo;  loop(hi - lo, m = max(m, gmegabuf(1000 + j));  j += 1);  m /= pow(1.1825, i);  gmegabuf(2200 + i) = m;  peak = max(peak, m);  i += 1);
+per_frame_15=gain = max(max(peak, .0001), gain*.998);
+per_frame_16=// up fast, down slowly: the cubes bounce
+per_frame_17=i = 0;
+per_frame_18=loop(12, v = 5*max(0, 1 + log(max(gmegabuf(2200 + i), .000001)/gain)/2.8);  cur = gmegabuf(2100 + i);  cur = if(above(v, cur), cur + (v - cur)*.45, max(0, cur - 7/max(fps, 10)));  gmegabuf(2100 + i) = cur;  i += 1);
+per_frame_19=// the rows slide forward all the time (q13: 0..1 of a row), a little lower; every 0.15 s they
+per_frame_20=// move a cell on and the field slides back a row: the same picture; the back row is live
+per_frame_21=shift = above(time - shifted, .15);  shifted = if(shift, time, shifted);
+per_frame_22=q13 = min(1, (time - shifted)/.15);
+per_frame_23=sink = pow(.93, 1/(max(fps, 10)*.15));
+per_frame_24=i = 131;
+per_frame_25=loop(120, gmegabuf(2000 + i) = if(shift, gmegabuf(2000 + i - 12), gmegabuf(2000 + i))*sink;  i -= 1);
+per_frame_26=i = 0;
+per_frame_27=loop(12, gmegabuf(2000 + i) = gmegabuf(2100 + i);  i += 1);
+shapecode_0_enabled=1
+shapecode_0_sides=4
+shapecode_0_additive=0
+shapecode_0_thickOutline=0
+shapecode_0_textured=0
+shapecode_0_num_inst=132
+shapecode_0_x=0.500
+shapecode_0_y=0.500
+shapecode_0_rad=0.100
+shapecode_0_ang=0.000
+shapecode_0_tex_ang=0.000
+shapecode_0_tex_zoom=1.000
+shapecode_0_r=1.000
+shapecode_0_g=1.000
+shapecode_0_b=1.000
+shapecode_0_a=1.000
+shapecode_0_r2=1.000
+shapecode_0_g2=1.000
+shapecode_0_b2=1.000
+shapecode_0_a2=1.000
+shapecode_0_border_r=0.000
+shapecode_0_border_g=0.000
+shapecode_0_border_b=0.000
+shapecode_0_border_a=0.000
+shape_0_per_frame1=ca = instance % 12;  cb = floor(instance/12);
+shape_0_per_frame2=du = 1/128;  dv = du*q6/q5;
+shape_0_per_frame3=x = (ca + .5)*du;  y = (cb + .5)*dv;
+shape_0_per_frame4=rad = 1.5*dv;  ang = .7854;
+shape_0_per_frame5=r = max(1, gmegabuf(2000 + cb*12 + ca))/8;  g = 0;  b = 0;
+shape_0_per_frame6=r2 = r;  g2 = 0;  b2 = 0;  a = 1;  a2 = 1;  border_a = 0;
+shapecode_1_enabled=0
+shapecode_1_sides=3
+shapecode_1_additive=0
+shapecode_1_thickOutline=0
+shapecode_1_textured=0
+shapecode_1_num_inst=1
+shapecode_1_x=0.500
+shapecode_1_y=0.500
+shapecode_1_rad=0.100
+shapecode_1_ang=0.000
+shapecode_1_tex_ang=0.000
+shapecode_1_tex_zoom=1.000
+shapecode_1_r=1.000
+shapecode_1_g=1.000
+shapecode_1_b=1.000
+shapecode_1_a=1.000
+shapecode_1_r2=1.000
+shapecode_1_g2=1.000
+shapecode_1_b2=1.000
+shapecode_1_a2=1.000
+shapecode_1_border_r=0.000
+shapecode_1_border_g=0.000
+shapecode_1_border_b=0.000
+shapecode_1_border_a=0.000
+shapecode_2_enabled=0
+shapecode_2_sides=3
+shapecode_2_additive=0
+shapecode_2_thickOutline=0
+shapecode_2_textured=0
+shapecode_2_num_inst=1
+shapecode_2_x=0.500
+shapecode_2_y=0.500
+shapecode_2_rad=0.100
+shapecode_2_ang=0.000
+shapecode_2_tex_ang=0.000
+shapecode_2_tex_zoom=1.000
+shapecode_2_r=1.000
+shapecode_2_g=1.000
+shapecode_2_b=1.000
+shapecode_2_a=1.000
+shapecode_2_r2=1.000
+shapecode_2_g2=1.000
+shapecode_2_b2=1.000
+shapecode_2_a2=1.000
+shapecode_2_border_r=0.000
+shapecode_2_border_g=0.000
+shapecode_2_border_b=0.000
+shapecode_2_border_a=0.000
+shapecode_3_enabled=0
+shapecode_3_sides=3
+shapecode_3_additive=0
+shapecode_3_thickOutline=0
+shapecode_3_textured=0
+shapecode_3_num_inst=1
+shapecode_3_x=0.500
+shapecode_3_y=0.500
+shapecode_3_rad=0.100
+shapecode_3_ang=0.000
+shapecode_3_tex_ang=0.000
+shapecode_3_tex_zoom=1.000
+shapecode_3_r=1.000
+shapecode_3_g=1.000
+shapecode_3_b=1.000
+shapecode_3_a=1.000
+shapecode_3_r2=1.000
+shapecode_3_g2=1.000
+shapecode_3_b2=1.000
+shapecode_3_a2=1.000
+shapecode_3_border_r=0.000
+shapecode_3_border_g=0.000
+shapecode_3_border_b=0.000
+shapecode_3_border_a=0.000
+warp_1=`shader_body {
+warp_2=`  float du = 1.0/128;
+warp_3=`  float dv = du*texsize.x*texsize.w;
+warp_4=`  // the camera: orthographic, turned round the field by q11, tilted down by q12
+warp_5=`  float3 F = float3(sin(q11)*cos(q12), -sin(q12), cos(q11)*cos(q12));
+warp_6=`  float3 R = float3(cos(q11), 0, -sin(q11));
+warp_7=`  float3 U = float3(sin(q11)*sin(q12), cos(q12), cos(q11)*sin(q12));
+warp_8=`  float S = 15/q10*max(1, 1.25*texsize.y*texsize.z);
+warp_9=`  float2 sc = float2((uv_orig.x - .5)*texsize.x*texsize.w - q7, .5 - uv_orig.y - q8)*S;
+warp_10=`  float3 P = float3(0, .6, 0) + R*sc.x + U*sc.y - F*40;
+warp_11=`  // the field: x 0..12 (bands), z 0..11 (rows; the back one, b 0, at z 11), y up
+warp_12=`  float3 lo = float3(-6.0, 0, -5.5 - q13);
+warp_13=`  float3 hi = float3(6.0, 5.5, 5.5 - q13);
+warp_14=`  float3 iv = 1/(F + (abs(F) < 1e-5)*1e-5);
+warp_15=`  float3 ta = (lo - P)*iv;
+warp_16=`  float3 tb = (hi - P)*iv;
+warp_17=`  float3 tn = min(ta, tb);
+warp_18=`  float3 tx = max(ta, tb);
+warp_19=`  float t0 = max(max(tn.x, tn.y), tn.z);
+warp_20=`  float t1 = min(min(tx.x, tx.y), tx.z);
+warp_21=`  float3 col = 0;
+warp_22=`  float hit = 0;
+warp_23=`  if (t0 < t1) {
+warp_24=`    float3 N = (tn.x >= t0) ? float3(-sign(F.x), 0, 0) : ((tn.z >= t0) ? float3(0, 0, -sign(F.z)) : float3(0, 1, 0));
+warp_25=`    float3 p = P + F*(t0 + 1e-4);
+warp_26=`    float ix = clamp(floor(p.x - lo.x), 0, 11);
+warp_27=`    float iz = clamp(floor(p.z - lo.z), 0, 10);
+warp_28=`    float sx = sign(F.x);
+warp_29=`    float sz = sign(F.z);
+warp_30=`    float nx = (ix + lo.x + (sx > 0) - P.x)*iv.x;
+warp_31=`    float nz = (iz + lo.z + (sz > 0) - P.z)*iv.z;
+warp_32=`    float t = t0;
+warp_33=`    float h = 0;
+warp_34=`    float bot = 0;   // the columns stand on the floor
+warp_35=`    for (int n = 0; n < 25; n++) {
+warp_36=`      h = tex2D(sampler_pc_main, float2((ix + .5)*du, 1 - (10 - iz + .5)*dv)).x*8;
+warp_37=`      // the new back row grows from the floor, the front one sinks into it
+warp_38=`      float top = h*((iz > 9.5) ? saturate(q13*3) : ((iz < .5) ? 1 - q13 : 1));
+warp_39=`      float te = min(min(nx, nz), t1);
+warp_40=`      float yi = P.y + F.y*t;
+warp_41=`      if (yi <= top && yi >= bot) { hit = 1; break; }
+warp_42=`      if (yi > top && P.y + F.y*te <= top) { t = (top - P.y)/F.y; N = float3(0, 1, 0); hit = 1; break; }
+warp_43=`      if (te >= t1) break;
+warp_44=`      if (nx < nz) { ix += sx; t = nx; nx += abs(iv.x); N = float3(-sx, 0, 0); }
+warp_45=`      else { iz += sz; t = nz; nz += abs(iv.z); N = float3(0, 0, -sz); }
+warp_46=`      if (ix < 0 || ix > 11 || iz < 0 || iz > 10) break;
+warp_47=`    }
+warp_48=`    if (hit > 0) {
+warp_49=`      float3 q = P + F*t;
+warp_50=`      float b = 10 - iz + q13;
+warp_51=`      float hue = 6.2832*ix/12 + .4*sin(.05*time);
+warp_52=`      float3 base = .55 + .45*sin(hue + float3(0, 2.094, 4.189));
+warp_53=`      float light = .38 + .62*saturate(dot(N, normalize(float3(.45, 1, -.3))));
+warp_54=`      // the seams between cubes: at whole heights and cell edges
+warp_55=`      float3 f = frac(q - float3(lo.x, bot, lo.z));
+warp_56=`      float3 e = min(f, 1 - f);
+warp_57=`      float2 g2 = (N.y > .5) ? e.xz : ((abs(N.x) > .5) ? float2(e.z, e.y) : float2(e.x, e.y));
+warp_58=`      float seam = .62 + .38*smoothstep(.02, .07, min(g2.x, g2.y));
+warp_59=`      col = base*light*seam*(1 - .3*b/10)*(.75 + .25*saturate(h/5));
+warp_60=`    }
+warp_61=`  }
+warp_62=`  // elsewhere the last frame rises a little and waves: a glowing smoke over the cubes
+warp_63=`  // (nothing from past the edges, nor from the block of heights)
+warp_64=`  float2 uv2 = uv_orig + float2(.0025*sin(uv_orig.y*31 + time*2.3) + .0015*sin(uv_orig.y*13 - time*1.1), .0035);
+warp_65=`  float inside = step(0, uv2.x)*step(uv2.x, 1)*step(uv2.y, 1)*(1 - step(uv2.x, 15*du)*step(1 - 14*dv, uv2.y));
+warp_66=`  float3 smoke = (lerp(tex2D(sampler_main, uv2).xyz, GetBlur1(uv2), .3)*float3(.90, .91, .95) - .006)*inside;
+warp_67=`  ret = (hit > 0) ? col : smoke;
+warp_68=`}
+comp_1=`shader_body {
+comp_2=`  float du = 1.0/128;
+comp_3=`  float dv = du*texsize.x*texsize.w;
+comp_4=`  // the block of heights in the corner: not shown, nor its glow
+comp_5=`  float2 d = float2(uv.x/(20*du), (1 - uv.y)/(19*dv));
+comp_6=`  float keep = saturate(max(d.x, d.y)*4 - 3);
+comp_7=`  float3 c = tex2D(sampler_main, uv).xyz*step(1, max(uv.x/(14*du), (1 - uv.y)/(13*dv)));
+comp_8=`  float3 glow = (GetBlur1(uv)*.6 + GetBlur2(uv)*1.0)*keep;
+comp_9=`  ret = c + glow*(.16 + .22*saturate(bass_att - .8));
+comp_10=`  // stars behind, twinkling
+comp_11=`  float2 st = uv*texsize.xy*texsize_noise_lq.zw*.5;
+comp_12=`  float n = tex2D(sampler_noise_lq, st).x;
+comp_13=`  float tw = .5 + .5*sin(time*3 + n*40);
+comp_14=`  ret += pow(n, 40)*tw*.9*(1 - saturate(length(c)*3));
+comp_15=`  // scan lines and a vignette
+comp_16=`  ret *= .9 + .1*sin(uv.y*texsize.y*1.5708);
+comp_17=`  ret *= 1 - .55*pow(rad, 2.2);
+comp_18=`}

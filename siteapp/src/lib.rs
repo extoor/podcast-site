@@ -1,6 +1,6 @@
 //! The site as an application: it scans the libraries, writes the site (Gopher menus, pages,
 //! playlists, the site's own files) into the build folder, rescans in the background and
-//! swaps the new files in whole; sections come from its database and the admin pages. Caddy
+//! swaps the new files in whole; sections come from its database and the admin pages. nginx
 //! serves the files and hands only the application's own pages here (sign-in, the admin
 //! pages, the profile).
 

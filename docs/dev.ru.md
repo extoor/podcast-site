@@ -15,6 +15,9 @@ Kubernetes ([deploy.ru.md](deploy.ru.md)); хост — только для ра
   работает на nginx; плагины лога и ограничения запросов добавлены `caddy add-package` для
   старого `caddy/Caddyfile`);
 - Chromium, Node.js, GPG (коммиты подписываются через проброшенный агент), GitHub CLI;
+- для визуализатора MilkDrop: glslang (проверяет шейдеры, переведённые в GLSL), ImageMagick
+  и unzip (архив картинок, `utils/milkviz-textures.sh`), cmake, заголовки EGL и GL, glm и
+  ffmpeg (сверка с эталоном, `utils/milkviz-ref.sh`);
 - свой Docker (docker-in-docker) для сборки образов через `docker buildx`.
 
 Всё это ставит `.devcontainer/post-create.sh`. Порты 7070 (Gopher) и 8080 (HTTP)
@@ -141,6 +144,15 @@ mount | grep rclone
 - Без lingering (`loginctl show-user "$USER" -p Linger`) юниты пользователя
   останавливаются вместе с последней сессией: при выходе из системы монтирования пропадают.
 
+### Другие медиатеки
+
+Медиатеки альбомов (`--library`, в «Запуск сайта») монтируются так же: ещё один юнит на
+каждую, со своим `<remote>:<path>` (любой remote: с `crypt` или обычный S3) и своей точкой
+монтирования под `/media`, например `/media/<id>` (`mkdir` и `chown`, как выше). Контейнер
+видит её через тот же `/media`, без пересборки; сайт получает её через
+`--library <id>=/media/<id>`. Какие медиатеки и remote есть на сервере, в репозитории не
+пишем: этот список — в `deploy/local/`.
+
 ## Монтирования в контейнере
 
 `.devcontainer/devcontainer.json` пробрасывает весь `/media` хоста только на чтение с
@@ -148,6 +160,49 @@ mount | grep rclone
 после старта контейнера, тоже появится в нём. `/media` должен существовать к старту
 контейнера (его создаёт шаг выше). После правки `devcontainer.json` контейнер пересобирают (Dev Containers: Rebuild
 Container); рабочая копия не теряется.
+
+## Подпись коммитов
+
+Коммиты подписываются ключом GPG, секретная часть которого остаётся на вашем компьютере: его
+агент пробрасывается по SSH на хост, а VS Code пробрасывает его дальше в контейнер, где есть
+только публичный ключ (`.devcontainer/signing-key.asc`, импортирует `post-create.sh`). Один
+раз на хост:
+
+- в `/etc/ssh/sshd_config` хоста: `StreamLocalBindUnlink yes`, затем `sudo systemctl reload
+  ssh` (иначе остаётся сокет от прошлой сессии, и новый проброс молча не работает);
+- собственный агент хоста не должен занимать этот сокет: `systemctl --user mask
+  gpg-agent.socket gpg-agent-extra.socket`;
+- в `~/.ssh/config` на вашем компьютере, для этого хоста: `RemoteForward` с `S.gpg-agent` и
+  `S.gpg-agent.extra` хоста (`gpgconf --list-dirs agent-socket` на хосте:
+  `/run/user/<uid>/gnupg/…`, uid пользователя хоста) на ваш локальный
+  `gpgconf --list-dirs agent-extra-socket`.
+
+Проверка в контейнере: `echo test | gpg --clearsign`. Разовый `ssh` на хост, пока подключён
+VS Code: `-o ClearAllForwardings=yes`, иначе он перехватит проброс у сессии VS Code.
+
+## Второй dev-сервер
+
+Окружение не привязано к одному хосту: второй сервер (запасной или переезд) — та же
+настройка ещё раз.
+
+1. На новом хосте: Docker (контейнер привилегированный: в нём свой Docker), шаги из
+   «Медиатеки на хосте» и «Подпись коммитов». `rclone.conf` и юниты копируйте со старого
+   хоста через `scp`, никогда через git: в конфигурации ключи `crypt`.
+2. Клонируйте репозиторий и откройте его в контейнере (VS Code через Remote-SSH, затем
+   «Dev Containers: Reopen in Container»).
+3. Вручную скопируйте то, чего нет в git: `deploy/local/` и, если нужно, именованные тома
+   контейнера: `podcast-site-claude` (настройки и память Claude Code) —
+   `docker run --rm -v podcast-site-claude:/v -v "$PWD":/out alpine tar czf /out/claude.tgz -C /v .`
+   на старом хосте, `docker volume create podcast-site-claude` и то же с
+   `tar xzf /out/claude.tgz -C /v` на новом; `podcast-site-gh` проще завести заново
+   (`gh auth login`), `podcast-site-cargo` — только кэш.
+4. `build/` собирается сам: сайт (выше), эталон для milkviz (`utils/milkviz-ref.sh build`),
+   тестовые текстуры и пресеты (`utils/README.ru.md`).
+
+Две рабочие копии сходятся только через GitHub: push перед переходом на другой хост, fetch
+там. Порты 7070 и 8080 опубликованы на хосте: на хосте с публичным адресом закройте их
+снаружи (Docker обходит ufw: правило в цепочке `DOCKER-USER`) или уберите `appPort` из
+`devcontainer.json` и пользуйтесь пробросом портов VS Code.
 
 ## Запуск сайта
 
@@ -166,7 +221,7 @@ nginx (как в образе `web-nginx`, `nginx/`) запускается в D
 dev-контейнера), папка сборки, медиатеки и `nginx/` подключены только на чтение, как в
 образе: UID 65532, корень только на чтение. Настройки — в окружении (`nginx/entrypoint.sh`
 проверяет каждую): `SITE_ADDRESS`, `HEALTH_ADDRESS`, `BUILD_DIR`,
-`MEDIA_DIR`, `MODULES_DIR`, `AY_DIR`, `SOUNDFONTS_DIR`, `LIBRARIES_DIR`, `PAGES`,
+`MEDIA_DIR`, `MODULES_DIR`, `AY_DIR`, `SOUNDFONTS_DIR`, `MILKDROP_DIR`, `LIBRARIES_DIR`, `PAGES`,
 `APP_UPSTREAM`, `MEDIA_SOURCES`, `TRUSTED_PROXIES`, `RATE_LIMIT`, `RATE_LIMIT_SIGN_IN`,
 `LOG_PROBES`. Изменённые файлы `nginx/` — перезапуском контейнера.
 
@@ -184,7 +239,16 @@ MP3 играет через `<audio>`, а модули не играют вов�
 скачивает из хранилища Audius — запускайте nginx с
 `MEDIA_SOURCES='https://*.r2.cloudflarestorage.com'`, иначе CSP страниц остановит плеер.
 Скан читает только новые и изменённые файлы (размер и время изменения), остальное — из
-`build/scan-cache.json`; чтобы прочитать всё заново, удалите его.
+`build/scan-cache.json`; чтобы прочитать всё заново, удалите его. Медиатека пуста, хотя в
+кэше есть её файлы, большая часть её файлов не читается или её папка недоступна (не
+отсутствует, а сломанное монтирование) — скан останавливается, прошлая сборка и кэш
+остаются; `--allow-empty` (podscan, sitegen, siteapp; «Пересканировать» в админке) принимает
+такую медиатеку как есть.
+
+`--milkdrop <milkviz.wasm>` (с `--engine`; или `$MILKDROP_WASM`) добавляет на сайт плагин
+MilkDrop в плеере: его скрипт, движок, стартовый список и наши пресеты; наборы пресетов и
+текстуры — из `MILKDROP_DIR` у nginx (папки `original/`, `cream/`, `textures/` —
+распакованные архивы релиза, как это делает Job чарта).
 
 Сайт как приложение вместо статических страниц: `cargo run --release -p siteapp -- --scan
 --base-url http://<host>:8080 --gopher-host <host> --engine <wasm>` принимает параметры sitegen

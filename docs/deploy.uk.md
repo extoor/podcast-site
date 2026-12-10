@@ -100,10 +100,23 @@
   списку, видаляється. Веб-под віддає їх під `/soundfonts/` (Range: плеєр завантажує лише ті
   частини, що потрібні пісні), генератор вписує список у сторінки (перший — типовий).
   `soundfonts.enabled: false` вимикає це (тоді MIDI без SoundFont);
+- плагін MilkDrop у плеєрі (`M`) — його пресети й текстури — так само на власному томі
+  (`milkdrop.*`, `milkdrop.storageClass` — як вище): після кожного install/upgrade Job
+  завантажує архіви `milkdrop.archives` (ассети релізу `milkdrop-<n>` цього репозиторію:
+  оригінальні пресети MilkDrop, Cream of the Crop і наш набір текстур, близько 14 МБ),
+  перевіряє їхній sha256 і розпаковує кожен у теку з його назвою; той, що вже є з правильною
+  сумою, не завантажується вдруге. Веб-под віддає їх під `/milkdrop/` (лише пресети й
+  картинки текстур), генератор вмикає плагін у плеєрі (`MILKDROP_WASM`; рушій, стартовий
+  список і наші пресети — в образі генератора). `milkdrop.enabled: false` вимикає це. Новий
+  реліз: `.github/workflows/milkdrop.yml` збирає архіви на тег `milkdrop-<n>` і публікує їх,
+  лише якщо їхні суми — ті, що в `milkdrop.archives` для цього тегу, — тож спершу нові
+  адреси й суми у values (скрипти `utils/milkviz-presets.sh` і `utils/milkviz-textures.sh`
+  дають у dev-контейнері ті самі архіви), потім push тегу, потім деплой: доки релізу немає,
+  Job падає, а з ним і синхронізація;
 - усі поди проходять Pod Security «restricted»; NetworkPolicy — заборона за замовчуванням
   (`networkPolicy.enabled`, увімкнено): жоден под не приймає й не відкриває з'єднань, окрім
-  веб-пода від Traefik (порт 8080), gopherd від будь-кого на його порт і Job SoundFont'ів до
-  DNS та HTTPS на публічні адреси.
+  веб-пода від Traefik (порт 8080), gopherd від будь-кого на його порт і Job'ів SoundFont'ів
+  та MilkDrop до DNS та HTTPS на публічні адреси.
 
 ## Що потрібно в кластері
 
@@ -118,8 +131,8 @@
 - CNI, що виконує NetworkPolicy (k3s — так, вбудованим kube-router; сам flannel — ні);
   поди DNS з мітками, як у `networkPolicy.dns` (типово CoreDNS у `kube-system`,
   `k8s-app: kube-dns`); Traefik у `networkPolicy.traefikNamespace`;
-- для SoundFont'ів — HTTPS із кластера до github.com (і його хоста завантажень
-  `release-assets.githubusercontent.com`).
+- для SoundFont'ів і архівів MilkDrop — HTTPS із кластера до github.com (і його хоста
+  завантажень `release-assets.githubusercontent.com`).
 
 ## 1. Свої значення — поза git
 

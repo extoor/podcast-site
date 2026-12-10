@@ -1,0 +1,219 @@
+# milkviz
+
+**English** | [Українська](README.uk.md) | [Русский](README.ru.md)
+
+A visualizer that plays MilkDrop presets (`.milk`), in Rust built to WebAssembly, for a
+panel of the [text player](../web/textplayer/) in the analyzer's place; the page
+draws with WebGL2 ([`web/milkviz`](../web/milkviz/)). The engine and the sound analysis
+follow MilkDrop 2's own source, which Nullsoft opened under BSD-3-Clause (its notice is in
+`src/engine.rs` and `src/sound.rs`); the expression language is written from its
+description. No code of projectM is taken (LGPL; this project is MIT): its renders are
+only a reference to check against.
+
+## Presets
+
+One file format for both versions: `[preset00]`, then `key=value` lines.
+
+- **MilkDrop 1**: values (zoom, rotation, decay, the wave's mode and colors, borders,
+  motion vectors, …) and equations run per frame, per vertex of the warp mesh, per point
+  of the four custom waves and per frame of the four custom shapes;
+- **MilkDrop 2** (`MILKDROP_PRESET_VERSION=201`, `PSVERSION=2` or `3`): the same plus two
+  pixel shaders in HLSL, `warp` and `comp`. Most presets around are of this kind.
+
+The presets live on the server and the player loads one at a time, when it needs it, as
+it does with media and SoundFonts.
+
+## Done
+
+- `preset`: a `.milk` read into values, equations (lines joined in number order) and
+  shaders; UTF-8 or Windows-1252, any case of keys.
+- `eel`: the expression language — numbers only, variables ignoring case, operators and
+  functions of the presets, `megabuf` (one per context: per frame, per vertex, each wave,
+  each shape) and `gmegabuf`, the shared registers `reg00`…`reg99`, whitespace ignored even
+  inside names (presets count on that). Loops share one budget of steps a frame, all
+  programs together: the per-vertex program runs 2,401 times a frame, a budget per run
+  would let a preset take seconds a frame. A program that can't be read is skipped; the
+  rest of the preset plays.
+- `sound`: the waveform (576 samples a channel, the scale of 8-bit audio), the spectrum and
+  bass, mid, treble relative to the last seconds (`bass`, `bass_att`, …), as MilkDrop 2
+  measures them.
+- `engine`: a MilkDrop 1 preset frame by frame — the per-frame and per-vertex equations, the
+  warp mesh (zoom, rotation, stretch, warp, shift), decay, motion vectors, custom shapes
+  (textured, instances), custom waves (dots, thick, spectrum), the main wave's 8 modes,
+  borders, darken center; for the composite: video echo, gamma, hue, brighten, darken,
+  solarize, invert. Colors wrap around as bytes (1.2 is 50/255), as in MilkDrop.
+- `hlsl`: MilkDrop 2's pixel shaders translated into GLSL ES 3.00 for WebGL2 — the
+  preset's text wrapped as MilkDrop wraps it (`include.fx`, the warp or composite
+  shader's defines), then our own preprocessor, parser and typed writer: HLSL's implicit
+  conversions, matrices (`mul`, `floatRxC`), intrinsics, the sampler names (wrap or clamp,
+  smooth or point; noise, blur, texture files). Lookups count v from the top, as
+  Direct3D; the pictures are kept as GL keeps them. Floats multiply and divide as on
+  Direct3D 9, the hardware MilkDrop was made for: 0 times anything, infinity too, is 0, so
+  0 / 0 is 0. Presets rely on it (a q never set divided by another, a 1 / 0 times a q of
+  0): in GL that is NaN, and the whole frame is black.
+- `md2`: what the shaders read each frame (time, sound, blur ranges, roaming values,
+  q1…q32, random vectors, 24 rotation matrices), the default and fallback shaders, the
+  blur passes, the composite grid and the six noise textures — from MilkDrop 2's source.
+- `wasm` and [`web/milkviz`](../web/milkviz/): the frame as a mesh, vertices and draw
+  calls, the shaders as GLSL and their values; two frames drawn into in turn (the panel's own pixels, any shape; 512×512 on the test page),
+  with MilkDrop 2 the warp shader, up to six blur passes and the composite shader.
+
+Checked on 10,347 presets (the projectM "Cream of the Crop" pack and MilkDrop's own):
+10,340 read with every equation; the 7 others have broken code. Each runs 60 frames
+without a panic (`run_presets`, in batches); a frame takes 2 ms on average (native, Intel N100), up to 27 ms for the heaviest 1%; memory up to 17 MB.
+
+Shaders: all 16,380 of both packs translate but one (it has a syntax error), and every
+translation compiles (`glslangValidator`); all 249 MilkDrop 2 presets of MilkDrop's own
+set play in WebGL2 (headless Chromium, SwiftShader) without a shader GL refuses.
+
+```sh
+cargo test -p milkviz
+cargo run --release -p milkviz --example check_presets -- <folder>...
+cargo run --release -p milkviz --example translate_presets -- <folder>... --out <dir>
+nice -n 19 cargo run --release -p milkviz --example run_presets -- <folder>... --skip 0 --limit 200
+node utils/milkviz-test.mjs <presets folder> <sound file>     # the test page
+```
+
+## Starter set
+
+The server keeps every preset; the player starts with a starter set,
+[`presets/starter.txt`](presets/starter.txt) (one preset a line, `<pack>/<path in it>`, a tab and its
+version: 1, or 2 — with MilkDrop 2 shaders),
+made by the `pick_presets` example: first our own (2, [below](#our-own-presets)), then MilkDrop's own presets rated 4 or 5 (167) and from
+each subcategory of "Cream of the Crop" 4 different ones, variants of one preset counted
+once (694); presets whose equations don't all read are left out, those that show a brand, the subcategory
+«! Transition» (fades to black, made to go between presets) and those
+of [`presets/excluded.txt`](presets/excluded.txt) (they stay black or hang the page; a line a preset, or `<start>*` for a whole family) and those whose name has `#`, `?`, `%`, `;` or `\` (the ingress in front of the site refuses them encoded in a path). 863 presets (159 of version 1, 704 of version 2), about 10 MB
+(a preset is ~10 KB, 2–4 KB gzipped). How the rest are shown (the visitors' ratings,
+categories) is for later.
+
+```sh
+cargo run --release -p milkviz --example pick_presets -- <original> <cream> > presets/starter.txt
+```
+
+## Our own presets
+
+[`presets/quasar/`](presets/quasar/) is part of the visualizer: presets of our own, by extoor
+and Claude, MIT like the crate. On the server they are a third pack, `quasar/`, next to
+`original/` and `cream/`; they open the starter set. "spectrum cubes" is a 3D spectrum
+analyzer: 12 bands by 11 rows of cubes sliding forward, the last 1.6 s of the music, the
+back row live. It comes in two versions: MilkDrop 1 (custom shapes, the view sways and
+drifts) and "glow", MilkDrop 2 (the warp shader traces the field with a camera turning
+round it, glowing smoke over the peaks; the composite adds a glow on the bass, stars and
+scan lines). Both are written by [`cubes.py`](presets/quasar/cubes.py), which describes how
+they work; change the script, not the files:
+
+```sh
+python3 milkviz/presets/quasar/cubes.py
+```
+
+## Textures and preset archives
+
+About a fifth of the presets read pictures (`sampler_worms`, `sampler_clouds`, random
+`sampler_rand00`). MilkDrop's own pictures are not under a free license, nor is the set
+projectM gathers, so the site has its own set under the same names: drawn by program
+(`examples/make_textures.rs`: gradients, optical illusions, flames, noise, cells, worms;
+MIT) and photographs and maps under CC0, public domain or CC BY
+([`textures/sources.tsv`](textures/sources.tsv): source, author, license and sha256 of
+each). `utils/milkviz-textures.sh` builds the archive `milkdrop-textures.tar.gz` (67
+pictures, 2.7 MB, with `CREDITS.md`); `utils/milkviz-presets.sh` the two preset archives
+(MilkDrop's own set and "Cream of the Crop", from projectM's repositories). Presets that
+show a brand (Winamp: a `sampler_winamp…` picture) are left out — of the archives and of
+the starter set (`Preset::branded`, example `branded_presets`). The archives are
+assets of a release `milkdrop-<n>` of this repository, built by GitHub
+(`.github/workflows/milkdrop.yml`); on the server the chart's Job unpacks them and the web
+server serves them under `/milkdrop/` (`docs/deploy.md`), sitegen adds the plugin itself,
+the starter list and our own presets (`--milkdrop`).
+
+[`web/milkviz`](../web/milkviz/) loads a preset's pictures when it starts (`textures`
+option: the folder with `index.json`); a random one is picked from those whose name
+starts with the prefix; a picture that isn't there reads black, as in MilkDrop.
+
+## Check against a reference
+
+`utils/milkviz-ref.sh` draws the same frame of a preset with libprojectM 4 (a tool built
+from its sources, its code not taken) on the same sound and time, and gives PSNR and SSIM;
+the example `frame_values` and the reference's `PM_VALUES_LOG` print the per-frame values
+of both. projectM is not MilkDrop: where the two differ, MilkDrop's source decides. Found
+that way so far (09.12.2026):
+
+- in projectM, not here: bass, mid and treble (MilkDrop takes them from the left channel's
+  8-bit samples without smoothing, projectM from a smoothed float spectrum); the frame stands
+  the other way up; the y of the warp waves; a negative zoom's power; the hue applied
+  without the composite shader whatever `fShader` is; echo, gamma and the four filters, the
+  main wave's mode and its additive, thick and dots flags taken from the preset file, not
+  from the frame's equations; decay as a float, not a byte; motion vectors smoothed, at
+  least 1.25 pixels long, the warp read at the mirrored point; a textured shape's alpha
+  times the previous frame's; `%` keeping the sign; some presets it cannot load and shows
+  its idle logo instead;
+- here: textured shapes read the previous frame upside down; motion vectors were never
+  drawn (a feedback loop WebGL refuses) and counted y from the top; the hue's random start
+  too narrow; the sound and the frame count started over with each preset (the init code
+  saw levels of 1, not the sound playing or, before any, 0); `%` kept the sign; the test
+  page drew frames past the one asked for — all fixed.
+
+On silence (the sound levels of both exactly 1) 27 presets of one feature each — zoom,
+rotation, warp, centre, stretch, decay, echo, gamma, the filters, motion vectors, shapes,
+borders — agree at 21–31 dB PSNR, SSIM 0.92–0.98, the rest is projectM's borders and
+filtering; motion vectors of one feature each (shift, rotation, centre, a fractional grid)
+at 22–38 dB. Of the 28 MilkDrop 1 presets that differed most, 18 now agree at 18–34 dB
+(Sugar Spun Sister 8.4 → 32.2, PeopleWhoEatAcid 5.6 → 29.2, Unified Drag 2 13.9 → 29.5);
+Demonology (Vampire Soul Mix) 9.3 → 23.3. Over 140 of the 204 MilkDrop 1 presets without
+randomness: 12 the same, 56 at 30 dB or more, 61 at 20–30, 7 at 15–20, 4 below 15 (before:
+38, 53, 17 and 20). Tripmaker, Marphet's Shrine, multisphere, Xtal, Demonology, Temporal
+singularities and oldschool tree are still to be looked into.
+
+## Profiles and the plugin
+
+Two profiles, MilkDrop and projectM (`engine::Profile`): the MilkDrop profile follows
+MilkDrop's code; the projectM profile draws as projectM 4 does where it departs from it —
+the sound's levels (samples not cut to 8 bits, the bands on the damped spectrum), `%` with
+the left side's sign, the warp waves' y, the main wave's mode and flags and the
+composite's echo, gamma and filters from the preset file only, the hue on every preset
+without shader, decay not cut to a byte, the motion vectors, a textured shape's alpha.
+Checked against projectM as it is (`MILKVIZ_PROFILE=projectm utils/milkviz-ref.sh`): the
+projectM profile comes 6–12 dB closer to it than the MilkDrop one on 8 of 10 presets.
+
+`MilkViz.attach` ([`web/milkviz`](../web/milkviz/milkviz.js)) is the plugin on its own: it
+plays the presets of a list in turn and keeps its settings in `localStorage`; a profile
+brings its program's defaults (MilkDrop 2: 16 s and up to 10 more, a random order, hard
+cuts off at 2.5, a 48×36 mesh, 30 frames a second; projectM 4: 30 ± 1 s, hard cuts off at
+2.0 and not before 20 s, 32×24, 35), each can be changed: preset time, random extra,
+soft change (seconds, 0 — a cut), order, hard cuts on loud beats and their loudness, mesh, resolution (the canvas's own
+pixels or fewer of the same shape), frames a second, the preset's name;
+and, outside the profiles, «Presets» (all, MilkDrop 1 or MilkDrop 2 only — by the
+version in the list), «Show FPS»: at the bottom left, no strip — frames drawn / the
+browser's own frames a second (the second falls when the page can't keep up). Its menu is drawn
+into the picture (WebGL); while the canvas has the focus `M` opens it, `N` / `B` next /
+previous preset, `L` lock; «Reset to defaults» brings back the MilkDrop profile and everything else.
+The mouse in it: a click on a row's text changes it, elsewhere in its box nothing, out of the
+box closes it; `Shift+M` is left to the page. The player only picks and shows it (in its
+window, as the page's background or full screen).
+
+## Soft change
+
+The next preset comes in over a few seconds, as in MilkDrop 2 (`blend.rs`, by its
+`RandomizeBlendPattern`, `ComputeGridAlphaValues`, `WarpedBlit`, `ShowToUser`): both
+presets play; their warp meshes are mixed vertex by vertex along a pattern picked at
+random — a wipe in some direction, a plasma, a circle out or in — which also gives each
+vertex the alpha the new preset's warp and composite shaders are drawn with over the
+old one's; the composite's numbers are mixed by a cosine of the progress, its on/off
+values change at MilkDrop's snap point. The new preset goes on from the picture there is.
+Times as each program has them: MilkDrop 2.7 s by the time, 1.7 s on N / B
+(`fBlendTimeAuto`, `fBlendTimeUser`), projectM 3 s; a hard cut on a beat stays a cut.
+Unlike MilkDrop, the main wave, the borders and the motion vectors of both presets are
+drawn, one fading out as the other fades in (MilkDrop mixes their values and draws them
+once). `mv_load(…, blend)`, `mv_blending`, `mv_old_uniforms`; the mesh has a fifth
+number a vertex, that alpha.
+
+A change does not stall the page: `mv_translate` gives the new preset's shaders before it
+starts, `milkviz.js` hands them to the driver and asks nothing back until they are compiled
+(`KHR_parallel_shader_compile`; without it a few frames later) and their pictures have come,
+the old preset playing on meanwhile; only then `mv_load`.
+
+## Next
+
+Comparison with a reference: the presets that still differ (several effects at once),
+per-frame values (zoom, q1…q32, the mesh), MilkDrop 2 shaders; the archives on
+the server (the chart's Job, as for SoundFonts) and the credits linked from the player;
+presets from the server.

@@ -15,6 +15,9 @@ Kubernetes ([deploy.md](deploy.md)); the host only develops.
   nginx; the log and rate-limit plugins are added with `caddy add-package` for the old
   `caddy/Caddyfile`);
 - Chromium, Node.js, GPG (commits are signed through the forwarded agent), the GitHub CLI;
+- for the MilkDrop visualizer: glslang (checks the shaders translated to GLSL), ImageMagick
+  and unzip (the texture archive, `utils/milkviz-textures.sh`), cmake, the EGL and GL
+  headers, glm and ffmpeg (the check against a reference, `utils/milkviz-ref.sh`);
 - Docker of its own (docker-in-docker), for building the images with `docker buildx`.
 
 `.devcontainer/post-create.sh` installs all that. Ports 7070 (Gopher) and 8080 (HTTP)
@@ -140,6 +143,15 @@ Notes:
 - Without lingering (`loginctl show-user "$USER" -p Linger`) the user's units stop when
   the last session ends: the mounts vanish when you log out.
 
+### More libraries
+
+Album libraries (`--library`, under “Running the site”) are mounted the same way: one more
+unit each, with its own `<remote>:<path>` (any remote: with `crypt` or a plain S3 one) and its
+own mount point under `/media`, say `/media/<id>` (`mkdir` and `chown` as above). The
+container sees it through the same `/media` bind, without a rebuild; the site gets it with
+`--library <id>=/media/<id>`. Which libraries and remotes a server has is not written in the
+repository: keep that list in `deploy/local/`.
+
 ## The mounts in the container
 
 `.devcontainer/devcontainer.json` binds the host's whole `/media` read-only with
@@ -147,6 +159,52 @@ Notes:
 after the container started shows up in it too. `/media` must exist when the container
 starts (the step above makes it). After changing `devcontainer.json`, rebuild the container (Dev
 Containers: Rebuild Container); the work tree is not lost.
+
+## Commit signing
+
+Commits are signed with a GPG key whose secret part stays on your own computer: its agent is
+forwarded over SSH to the host, and VS Code forwards it on into the container, which holds
+only the public key (`.devcontainer/signing-key.asc`, imported by `post-create.sh`). Once per
+host:
+
+- in the host's `/etc/ssh/sshd_config`: `StreamLocalBindUnlink yes`, then `sudo systemctl
+  reload ssh` (otherwise the socket left by the last session stays, and the new forward
+  silently fails);
+- keep the host's own agent off that socket: `systemctl --user mask gpg-agent.socket
+  gpg-agent-extra.socket`;
+- in `~/.ssh/config` on your computer, for this host: `RemoteForward` from the host's
+  `S.gpg-agent` and `S.gpg-agent.extra` (`gpgconf --list-dirs agent-socket` on the host:
+  `/run/user/<uid>/gnupg/…`, the uid of the host's user) to your local
+  `gpgconf --list-dirs agent-extra-socket`.
+
+Check in the container: `echo test | gpg --clearsign`. A one-off `ssh` to the host while
+VS Code is connected: `-o ClearAllForwardings=yes`, or it takes the forward over from the
+VS Code session.
+
+## A second dev server
+
+Nothing ties the environment to one host: a second server (a spare one, or a move) is the
+same setup again.
+
+1. On the new host: Docker (the container is privileged: it runs a Docker of its own), the
+   steps of “The audio libraries on the host” and “Commit signing”. Copy `rclone.conf` and
+   the units from the old host with `scp`, never through git: the configuration holds the
+   `crypt` keys.
+2. Clone the repository and reopen it in the container (VS Code over Remote-SSH, then
+   “Dev Containers: Reopen in Container”).
+3. Copy by hand what git does not carry: `deploy/local/`, and the container's named volumes
+   if you need them: `podcast-site-claude` (Claude Code's settings and memory) —
+   `docker run --rm -v podcast-site-claude:/v -v "$PWD":/out alpine tar czf /out/claude.tgz -C /v .`
+   on the old host, `docker volume create podcast-site-claude` and the same with
+   `tar xzf /out/claude.tgz -C /v` on the new one; `podcast-site-gh` is simpler to redo
+   (`gh auth login`), `podcast-site-cargo` is only a cache.
+4. `build/` rebuilds itself: the site (above), the reference for milkviz
+   (`utils/milkviz-ref.sh build`), the test textures and presets (`utils/README.md`).
+
+Two working copies meet only through GitHub: push before moving to the other host, fetch
+there. Ports 7070 and 8080 are published on the host: on a host with a public address,
+close them from outside (Docker bypasses ufw: a rule in the `DOCKER-USER` chain), or remove
+`appPort` from `devcontainer.json` and use VS Code's port forwarding.
 
 ## Running the site
 
@@ -165,7 +223,7 @@ nginx (the `web-nginx` image's, `nginx/`) runs in Docker with the host's network
 container's own Docker), the build folder, the libraries and `nginx/` mounted read-only,
 as the image runs it: UID 65532, a read-only root. Its settings are in the environment
 (`nginx/entrypoint.sh` checks each): `SITE_ADDRESS`, `HEALTH_ADDRESS`, `BUILD_DIR`,
-`MEDIA_DIR`, `MODULES_DIR`, `AY_DIR`, `SOUNDFONTS_DIR`, `LIBRARIES_DIR`, `PAGES`,
+`MEDIA_DIR`, `MODULES_DIR`, `AY_DIR`, `SOUNDFONTS_DIR`, `MILKDROP_DIR`, `LIBRARIES_DIR`, `PAGES`,
 `APP_UPSTREAM`, `MEDIA_SOURCES`, `TRUSTED_PROXIES`, `RATE_LIMIT`, `RATE_LIMIT_SIGN_IN`,
 `LOG_PROBES`. Changed files of `nginx/` take a restart of the container.
 
@@ -183,7 +241,15 @@ on its section's page, its tracks checked by the application (`/lib/audius/<id>.
 and fetched by the browser from Audius's storage — run nginx with
 `MEDIA_SOURCES='https://*.r2.cloudflarestorage.com'`, or the pages' CSP stops the player.
 A scan reads only new and changed files (size and time of change): the rest comes from
-`build/scan-cache.json`; delete it to read everything again.
+`build/scan-cache.json`; delete it to read everything again. A library found empty though
+the cache has files of it, most of its files unreadable or its folder unreachable (not
+missing: a broken mount) stop the scan, the last build and cache kept; `--allow-empty`
+(podscan, sitegen, siteapp; the admin's Rescan) takes such a library as it is.
+
+`--milkdrop <milkviz.wasm>` (with `--engine`; or `$MILKDROP_WASM`) puts the player's
+MilkDrop plugin on the site: its script, engine, starter list and our own presets; the
+preset packs and textures come from nginx's `MILKDROP_DIR` (folders `original/`, `cream/`,
+`textures/` — the release archives unpacked, as the chart's Job does it).
 
 The site as an application instead of the static pages: `cargo run --release -p siteapp -- --scan
 --base-url http://<host>:8080 --gopher-host <host> --engine <wasm>` takes sitegen's options

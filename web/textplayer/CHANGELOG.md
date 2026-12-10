@@ -5,6 +5,36 @@ MAJOR for incompatible changes to options, the API or the CSS variables, MINOR f
 features, PATCH for fixes. The version lives in one place, `VERSION` in `textplayer.js`;
 CI checks that every change to the file bumps it and that this file has an entry for it.
 
+## 0.22.0
+
+- Where the plugin shows (Shift+M, the options' "Plugin view"): in the analyzer's place as
+  before, the page's background (behind the page, over the whole viewport, dimmed —
+  `--tp-plug-back-dim`, `--tp-plug-back-z`; the window's backdrop clear, the analyzer back
+  in the window; everything the page draws outlined, `--tp-plug-back-outline`, so it reads) or full screen (the picture alone, its keys and menu its own; leaving full
+  screen goes back to where it was). Cookie `tp_plugin_view` (option `pluginViewCookie`)
+  keeps the panel or the background; full screen is not kept (the browser wants a key or a
+  click for it). Detached (D): the panel only. Closing the player or hiding the plugin
+  takes it off the page.
+- With the plugin as the background or full screen the analyzer and the cover are hidden by
+  default; A and the options turn them on there, kept apart from the window's own choice
+  (cookies `tp_spectrum_plug`, `tp_cover_plug`; options `pluginSpectrumCookie`,
+  `pluginCoverCookie`).
+
+## 0.21.0
+
+- Visualizer plugins: option `plugins` (`{ milkdrop: { script, wasm, presets, list,
+  textures, first } }`) — MilkDrop (milkviz) in a panel in the analyzer's place, as wide as the
+  window, its picture at the panel's own screen pixels (nothing stretched). The player
+  only picks the plugin (options: «Plugin», «Plugin panel»; cookie `tp_plugin`), shows or
+  hides it (M; cookie `tp_plugin_shown`) and gives it the sound of each frame; the
+  analyzer, the cover and the key line are not drawn while it is shown (H and O open in
+  the panel's place, the window keeps its height), nor a title line: the panel sits in the playback section, its picture reaches
+  down to the frame, and its name shows at the right of the bottom frame for two seconds
+  after M or picking it. The plugin keeps its own
+  settings and menu; a click on it gives it the keys (its M, N, B, L), and it keeps the
+  focus while the window is drawn again. Loaded when first shown; one that fails says so
+  in its panel.
+
 ## 0.20.2
 
 - The options (`O`) are aligned again: 0.20.1's column measure was shadowed by another

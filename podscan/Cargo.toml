@@ -8,7 +8,7 @@ description = "Podcast library scanner: ID3 → M3U8 + catalog.json"
 
 [dependencies]
 anyhow = "1.0.105"
-# gzip copies of what the web serves (Caddy sends them precompressed); pure Rust
+# gzip copies of what the web serves (nginx sends them precompressed); pure Rust
 flate2 = { version = "1.1.11", default-features = false, features = ["rust_backend"] }
 id3 = { version = "1.17.4", default-features = false }
 serde = { version = "1.0.229", features = ["derive"] }

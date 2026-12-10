@@ -466,7 +466,7 @@ pub struct Lang {
     ),
 }
 
-/// The HTTP errors with a page of their own (`errors/<lang>/<code>.html`); Caddy answers
+/// The HTTP errors with a page of their own (`errors/<lang>/<code>.html`); nginx answers
 /// the others with a line of text.
 pub const ERROR_CODES: [u16; 17] = [
     400, 401, 403, 404, 405, 408, 410, 413, 414, 416, 429, 431, 500, 501, 502, 503, 504,
@@ -776,6 +776,24 @@ pub const LANGS: [Lang; 3] = [
 /// The player's SoundFont list as a script literal: `[{ id, name, url }]`. File names
 /// are checked by `Soundfont::parse`; titles go through JSON, and `<` becomes `\u003c`
 /// so no title can close the script element.
+/// The player's `plugins` option: MilkDrop, its files and where the presets are.
+fn plugins_js(m: &crate::engine::Milkdrop) -> String {
+    use crate::engine::{FIRST, PRESETS_URL, TEXTURES_URL};
+    let config = serde_json::json!({
+        "script": m.script_url,
+        "wasm": m.wasm_url,
+        "presets": PRESETS_URL,
+        "list": m.list_url,
+        "textures": TEXTURES_URL,
+        "first": FIRST,
+    });
+    // as a script's text: `</` must not close the element
+    format!(
+        ", plugins: {{ milkdrop: {} }}",
+        config.to_string().replace("</", "<\\/")
+    )
+}
+
 fn soundfonts_json(list: &[crate::engine::Soundfont]) -> String {
     let v: Vec<serde_json::Value> = list
         .iter()
@@ -833,6 +851,9 @@ impl Renderer {
                 e.silence_url,
                 soundfonts_json(&e.soundfonts)
             );
+            if let Some(m) = &e.milkdrop {
+                layout.engine.push_str(&plugins_js(m));
+            }
         }
         layout.built = built_time(catalog.generated_at);
         layout.set_sections(&catalog.sections)?;
@@ -1580,6 +1601,18 @@ mod tests {
             r#"[{"id":"GeneralUser-GS","name":"A \"B\" \u003c/script>","url":"/soundfonts/GeneralUser-GS.sf2"}]"#
         );
         assert_eq!(soundfonts_json(&[]), "[]");
+        let m = crate::engine::Milkdrop {
+            script_url: "/player/milkviz.1.js".into(),
+            wasm_url: "/player/milkviz.2.wasm".into(),
+            list_url: "/player/milkdrop.3.txt".into(),
+        };
+        let js = plugins_js(&m);
+        assert!(js.starts_with(", plugins: { milkdrop: {"), "{js}");
+        assert!(js.contains(r#""presets":"/milkdrop/presets/""#), "{js}");
+        assert!(
+            js.contains(r#""first":"quasar/extoor + Claude - spectrum cubes glow.milk\t2""#),
+            "{js}"
+        );
     }
 
     #[test]
@@ -1676,6 +1709,7 @@ mod tests {
             scan: None,
             engine: None,
             soundfonts: Vec::new(),
+            milkdrop: None,
             app: true,
         };
         let menus = crate::site::gopher_files(&catalog, &s).unwrap();

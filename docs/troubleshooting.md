@@ -197,6 +197,25 @@ file: in place, downloaded, or failed. A file whose sum doesn't match is never p
   `kubernetes.io/metadata.name` label).
 - `/soundfonts/…` answers 404 for a listed file: the Job hasn't finished yet, or it failed.
 
+## MilkDrop (the plugin's presets and textures)
+
+```sh
+kubectl -n podcasts get job,pod -l app.kubernetes.io/component=milkdrop
+kubectl -n podcasts logs job/podcast-site-milkdrop
+curl -sI https://<domain>/milkdrop/textures/index.json
+```
+
+The Job works as the SoundFonts' one (above), for archives: each is unpacked into a folder
+of its name, and an archive whose sum doesn't match is never unpacked (the old folder stays).
+
+- The Job fails with "не удалось загрузить" and the release `milkdrop-<n>` of
+  `milkdrop.archives` isn't published (GitHub → Releases): push the tag (the workflow
+  `milkdrop assets` publishes it), then sync again. The workflow failed on the sums: the
+  archives it built differ from `milkdrop.archives`; its log prints both.
+- The plugin shows nothing, the browser's console has 404 for `/milkdrop/…`: the Job hasn't
+  finished yet or failed; `MILKDROP_WASM` is set on the generator (or app) only with
+  `milkdrop.enabled`.
+
 ## Gopher
 
 **1. The server is alive** (the same check as the probes; it works only from inside the pod,

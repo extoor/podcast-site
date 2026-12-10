@@ -116,6 +116,13 @@ the options (`O`) turns it off (then no metadata is kept).
 | `cover`        | `true`                  | with the engine: the picture the file carries beside the analyzer (see below) |
 | `coverCookie`  | `"tp_cover"`            | cookie that keeps the choice made in the options (`O`); it wins over `cover` |
 | `outputCookie` | `"tp_output"`           | cookie that keeps the audio output picked in the options (a device id; none: the system's) |
+| `plugins`      | `null`                  | visualizer plugins by id, `{ milkdrop: { script, wasm, presets, list, textures, first } }`: URLs of `milkviz.js`, its engine, the presets' folder, their list, the shaders' pictures (see below); `first` — the preset to start with |
+| `plugin`       | `"milkdrop"`            | the plugin picked until the visitor picks another in the options (`""`: none) |
+| `pluginCookie` | `"tp_plugin"`           | cookie that keeps the plugin picked in the options (`-`: none) |
+| `pluginShownCookie` | `"tp_plugin_shown"` | cookie that keeps whether its panel is shown (`M`; hidden at first) |
+| `pluginViewCookie` | `"tp_plugin_view"` | cookie that keeps where it shows (`Shift+M`): `panel` or `back`; full screen is not kept |
+| `pluginSpectrumCookie` | `"tp_spectrum_plug"` | the analyzer shown (`1`) while the plugin is the background or full screen; hidden by default there, the window keeps `spectrumCookie` |
+| `pluginCoverCookie` | `"tp_cover_plug"` | the same for the cover (`coverCookie` in the window) |
 
 `attach` returns `{ open(index), close(), audio, setLinks(links) }`, or `null` if there are
 no links. `setLinks` gives the player another list (a selector or an array of links; a page
@@ -278,7 +285,7 @@ touch screen the `[↗]` in the top border is this button, as a phone can't deta
 keeps the player open), `Shift+H` — in the same
 place, what the analyzer's current mode shows (its own text for each mode; it follows a
 change of mode), `O` — the options in its
-  place: the window (Grey or a dark neon look: Synthwave, Cyberpunk, Acid, Sunset, Midnight, Black edge), the output and casting (see below), gapless playback, the cover, the analyzer, its mode and theme, the MIDI SoundFont, the AY machine, chip and stereo (see the engine above), full screen on open (touch screens only) (`↑↓` pick, `←→` / Space / Enter
+  place: the window (Grey or a dark neon look: Synthwave, Cyberpunk, Acid, Sunset, Midnight, Black edge), the output and casting (see below), gapless playback, the cover, the analyzer, its mode and theme, the plugin and its panel (`M`, see below), the MIDI SoundFont, the AY machine, chip and stereo (see the engine above), full screen on open (touch screens only) (`↑↓` pick, `←→` / Space / Enter
   change; each choice is kept in a cookie), `Esc` or
   Backspace — close (with the help open: close the help). Keys are matched by `e.code`, so they
   work in any keyboard layout. Back to the browser (from another app or tab), the focus is
@@ -291,6 +298,36 @@ change of mode), `O` — the options in its
   `+-` each sign is a button of its own); a click on the title of the help or the options
   closes them, a click on an option changes it; Shift+click on `H` is `Shift+H`. A click
   on the analyzer does nothing (its modes and themes: `V`, `T`, the options).
+
+## Visualizer plugins
+
+With `plugins`, `M` shows a plugin's panel in the analyzer's place: MilkDrop presets
+([milkviz](../../milkviz/README.md)). The analyzer and the cover are not drawn while it is
+shown, nor the key line (`H` and `O` open in the panel's place). The panel has no title
+line: it sits in the playback section, as the analyzer does, and the plugin's name shows at
+the right of the bottom frame for two seconds after `M` or picking it. The panel reaches the
+window's frame; its canvas is sized in whole screen pixels and
+the plugin draws exactly those (any shape, nothing stretched by the browser). The player
+only picks the plugin (options: «Plugin», «Plugin panel»), shows or hides it and gives it
+the sound of each frame (the channels' analysers, as the VU meter); the plugin keeps its
+own settings (profiles MilkDrop and projectM, preset time, mesh, resolution, …) in
+`localStorage` and draws its own menu into its picture. A click on the picture gives it the
+keys: `M` its menu, `N` / `B` the next / previous preset, `L` lock the preset; other keys
+stay the player's. Its script and engine load when it is first shown; one that fails says
+so in the panel. It needs Web Audio, as the analyzer (same-origin files).
+
+`Shift+M` (or the options' «Plugin view») moves it: in the analyzer's place (the panel, as
+above), the page's background, full screen, in turn. The background: the picture behind the
+page over the whole viewport, dimmed (`--tp-plug-back-dim`) and everything the page draws
+outlined in black (`--tp-plug-back-outline`: a `drop-shadow` filter on the body's children,
+the player's own elements left out) so the page reads over it, the
+window's backdrop clear; the analyzer and the cover in the window are hidden while the plugin
+is the background or full screen, `A` and the options turn them on there (their own cookies,
+`pluginSpectrumCookie`, `pluginCoverCookie`); it takes no clicks or keys
+(its menu closes). Full screen: the picture alone, with the keys and the menu its own;
+leaving full screen (`Esc`) goes back to where it was. The panel or the background is kept
+in a cookie; full screen is not (a browser enters it on a key or a click only). Detached
+(`D`), the panel only. Closing the player or hiding the plugin takes it off the page.
 
 ## Output and casting
 
@@ -343,6 +380,9 @@ values.
 | `--tp-font`       | `"DejaVu Sans Mono", Menlo, Consolas, "Liberation Mono", monospace` | font |
 | `--tp-font-size`  | `min(16px, calc((100vw - 2rem) / 44))` | font size: the window fits a phone screen |
 | `--tp-z`          | `1000`       | z-index |
+| `--tp-plug-back-dim` | `.6`      | the plugin as the page's background: its opacity over black |
+| `--tp-plug-back-outline` | `#000` | the plugin as the page's background: the outline around everything the page draws |
+| `--tp-plug-back-z` | `-1`        | its z-index (behind the page's content; a page whose content has an opaque background of its own needs another) |
 | `--tp-spec-low`, `--tp-spec-mid`, `--tp-spec-high` | `#1a1`, `#cc0`, `#d22` | analyzer segments in the Classic theme: bottom, middle, top |
 | `--tp-mark-font` | `"JetBrains Mono Box", "JetBrains Mono", "DejaVu Sans Mono", monospace` | font of the play/pause mark (▶, ▌▐): one the page loads, so that the mark is the same in every system (JetBrains Mono's box drawing and shapes; the site loads them as "JetBrains Mono Box"); the waiting snake takes `--tp-braille-font` |
 | `--tp-braille-font` | `"Noto Sans Symbols 2", "DejaVu Sans Mono", "DejaVu Sans", sans-serif` | font of the Scope's Braille dots: one that draws the raised dots only (macOS's own Braille font draws the others as rings); load Noto Sans Symbols 2 from Google Fonts for it |

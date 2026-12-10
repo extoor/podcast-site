@@ -734,6 +734,9 @@ pub struct SecText {
     pub saved: &'static str,
     pub deleted: &'static str,
     pub rescan_started: &'static str,
+    /// The last scan failed (its error after it), and what to do.
+    pub scan_failed: &'static str,
+    pub scan_failed_note: &'static str,
     /// Why a section was not saved, by `check_sections`' code.
     pub errors: [(&'static str, &'static str); 14],
 }
@@ -900,6 +903,8 @@ pub const TEXTS: [Text; 3] = [
             saved: "Saved: the site is being updated.",
             deleted: "Deleted.",
             rescan_started: "Scanning the libraries: the site keeps the old data until it is done.",
+            scan_failed: "The last scan failed",
+            scan_failed_note: "The site shows what it had before it; a scan is tried again in 10 minutes. A library emptied on purpose: Rescan takes it as it is.",
             errors: [
                 ("id", "The id: a-z, 0-9 and -, up to 32."),
                 (
@@ -1091,6 +1096,8 @@ pub const TEXTS: [Text; 3] = [
             saved: "Збережено: сайт оновлюється.",
             deleted: "Видалено.",
             rescan_started: "Сканую медіатеки: доки не закінчу, сайт працює на старих даних.",
+            scan_failed: "Останнє сканування не вдалося",
+            scan_failed_note: "Сайт показує те, що було до нього; наступна спроба — за 10 хвилин. Медіатеку спорожнили навмисно — «Пересканувати» прийме її як є.",
             errors: [
                 ("id", "id: a-z, 0-9 та -, до 32."),
                 (
@@ -1282,6 +1289,8 @@ pub const TEXTS: [Text; 3] = [
             saved: "Сохранено: сайт обновляется.",
             deleted: "Удалено.",
             rescan_started: "Сканирую медиатеки: пока не закончу, сайт работает на старых данных.",
+            scan_failed: "Последний скан не удался",
+            scan_failed_note: "Сайт показывает то, что было до него; следующая попытка — через 10 минут. Медиатеку опустошили намеренно — «Пересканировать» примет её как есть.",
             errors: [
                 ("id", "id: a-z, 0-9 и -, до 32."),
                 (

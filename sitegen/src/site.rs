@@ -26,6 +26,9 @@ pub const OPTIONS_HELP: &str = "\
                         несколько раз; по умолчанию — строки ID=ПАПКА из $LIBRARIES);
                         её файлы только в разделах, где она указана
   --rules <ФАЙЛ>        с --scan: правила подкастов (по умолчанию podcasts.toml)
+  --allow-empty         с --scan: медиатека без файлов (или почти все не читаются) —
+                        как есть; без него такой скан останавливается (похоже на
+                        отвалившийся том), прежняя сборка остаётся
   --base-url <URL>      с --scan: базовый URL сайта для плейлистов
                         (по умолчанию $PODCAST_BASE_URL или http://localhost:8080)
   --gopher-host <ИМЯ>   имя Gopher-сервера в меню
@@ -39,7 +42,10 @@ pub const OPTIONS_HELP: &str = "\
                         SoundFont для MIDI на выбор посетителя: файл в /soundfonts/
                         на сайте (его отдаёт веб-сервер) и название в плеере; можно
                         несколько раз, первый — по умолчанию (по умолчанию —
-                        строки ФАЙЛ=НАЗВАНИЕ из $SOUNDFONTS)";
+                        строки ФАЙЛ=НАЗВАНИЕ из $SOUNDFONTS)
+  --milkdrop <ФАЙЛ>     milkviz.wasm — плагин MilkDrop в плеере (с --engine); пресеты
+                        и текстуры отдаёт веб-сервер под /milkdrop/
+                        (по умолчанию $MILKDROP_WASM)";
 
 /// What to build and where.
 pub struct Settings {
@@ -51,11 +57,13 @@ pub struct Settings {
     pub engine: Option<PathBuf>,
     /// `--soundfont`: SoundFonts for MIDI under `/soundfonts/`.
     pub soundfonts: Vec<Soundfont>,
+    /// `--milkdrop`: milkviz.wasm, the player's MilkDrop plugin (with `engine` only).
+    pub milkdrop: Option<PathBuf>,
     /// The pages are handed out by the site application (siteapp, which sets this): it
     /// checks every request, so a closed or hidden section's pages are in the same tree as
     /// everyone's; the section switcher is drawn by the page's script from `/auth/me`
     /// (who sees what changes without a page written), and `www/.app` tells a web server
-    /// left serving the files itself (Caddy without `PAGES=app`) to refuse.
+    /// left serving the files itself (nginx without `PAGES=app`) to refuse.
     pub app: bool,
 }
 
@@ -78,6 +86,7 @@ impl Settings {
         let mut host = std::env::var("GOPHER_HOST").unwrap_or_else(|_| "localhost".into());
         let mut port = std::env::var("GOPHER_PORT").unwrap_or_else(|_| "7070".into());
         let mut scan = false;
+        let mut allow_empty = false;
         let mut media = PathBuf::from("/media/podcasts");
         let mut modules = PathBuf::from("/media/trackers");
         let mut ay = PathBuf::from("/media/ay");
@@ -86,6 +95,9 @@ impl Settings {
         let mut base_url = std::env::var("PODCAST_BASE_URL").ok();
         let mut engine = std::env::var_os("AUDIOCORE_WASM").map(PathBuf::from);
         let mut soundfonts = Vec::new();
+        let mut milkdrop = std::env::var_os("MILKDROP_WASM")
+            .filter(|v| !v.is_empty())
+            .map(PathBuf::from);
 
         let mut it = args.into_iter();
         while let Some(arg) = it.next() {
@@ -95,6 +107,7 @@ impl Settings {
                 "--gopher-host" => host = value()?,
                 "--gopher-port" => port = value()?,
                 "--scan" => scan = true,
+                "--allow-empty" => allow_empty = true,
                 "--media" => media = value()?.into(),
                 "--modules" => modules = value()?.into(),
                 "--ay" => ay = value()?.into(),
@@ -102,6 +115,7 @@ impl Settings {
                 "--rules" => rules = value()?.into(),
                 "--base-url" => base_url = Some(value()?),
                 "--engine" => engine = Some(value()?.into()),
+                "--milkdrop" => milkdrop = Some(value()?.into()),
                 "--soundfont" => {
                     let v = value()?;
                     soundfonts.push(
@@ -153,6 +167,7 @@ impl Settings {
                 rules,
                 base_url: build::base_url(&base_url)?,
                 sections: podscan::catalog::presets(),
+                allow_empty,
             })
         } else {
             None
@@ -163,6 +178,7 @@ impl Settings {
             scan,
             engine,
             soundfonts,
+            milkdrop,
             app: false,
         }))
     }
@@ -215,9 +231,19 @@ pub fn prepare(catalog: Catalog, s: &Settings) -> Result<Data> {
                 format!("не удалось прочитать движок плеера {}", path.display())
             })?);
             e.soundfonts = s.soundfonts.clone();
+            if let Some(path) = &s.milkdrop {
+                e.add_milkdrop(fs::read(path).with_context(|| {
+                    format!("не удалось прочитать движок MilkDrop {}", path.display())
+                })?);
+            }
             Some(e)
         }
-        None => None,
+        None => {
+            if s.milkdrop.is_some() {
+                qlog::warn!("MilkDrop без движка плеера (--engine) не подключается");
+            }
+            None
+        }
     };
     let mut renderer = html::Renderer::new(catalog, &s.server, engine.as_ref())?;
     renderer.drawn_switcher(s.app);
@@ -243,7 +269,7 @@ pub fn prepare(catalog: Catalog, s: &Settings) -> Result<Data> {
     Ok(Data {
         renderer,
         menus,
-        // gzip copies next to the player's files: Caddy sends them as they are
+        // gzip copies next to the player's files: nginx sends them as they are (gzip_static)
         files: podscan::gz::with_copies(www),
     })
 }
