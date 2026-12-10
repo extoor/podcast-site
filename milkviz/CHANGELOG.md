@@ -11,6 +11,9 @@ starts with it and that a change to the crate raises it.
 - Starter set: "EoS - glowsticks v2 05 … madhatter_v4 abdomen claw" left out (its picture
   is mostly the texture pictures it mixes in, ours not MilkDrop's: grey blotches);
   "EoS - matrix cube F" from the same subcategory instead.
+- Example `shader_randoms`: what is random in a preset's shaders as the test page draws it
+  (the noise textures; rand_frame, rand_preset and the rotations of each frame), for the
+  reference to take in place of its own.
 
 ## 0.2.0
 

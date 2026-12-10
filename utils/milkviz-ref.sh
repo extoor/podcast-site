@@ -123,12 +123,88 @@ old = "    if (m_activePreset)\n    {\n        preset->DrawInitialImage("
 assert s.count(old) == 1
 s = s.replace(old, "    if (m_activePreset && !std::getenv(\"PM_FRAME_STEP\"))\n    {\n        preset->DrawInitialImage(")
 open(p, "w").write("#include <cstdlib>\n" + s)
+# what is random in the shaders, as milkviz draws it (its example shader_randoms writes it):
+# the noise textures from PM_NOISE_DIR, and rand_frame, rand_preset and the 24 rotation
+# matrices of each frame from the file PM_SHADER_RANDOMS — a preset's shaders on its noise
+# and random values can be compared pixel by pixel
+p = "src/libprojectM/Renderer/MilkdropNoise.cpp"
+s = open(p).read()
+for dim, count in [("2D", "size * size"), ("3D", "size * size * size")]:
+    old = "auto MilkdropNoise::generate%s(int size, int zoomFactor) -> std::vector<uint32_t>\n{\n" % dim
+    assert s.count(old) == 1
+    s = s.replace(old, old + """    if (const char* dir = std::getenv("PM_NOISE_DIR"))
+    {
+        std::ifstream in(std::string(dir) + "/%s-" + std::to_string(size) + "-" + std::to_string(zoomFactor) + ".bgra", std::ios::binary);
+        std::vector<uint32_t> data(static_cast<std::size_t>(%s));
+        if (in.read(reinterpret_cast<char*>(data.data()), static_cast<std::streamsize>(data.size() * 4)))
+        {
+            return data;
+        }
+    }
+""" % (dim.lower(), count))
+open(p, "w").write("#include <cstdlib>\n#include <fstream>\n#include <string>\n" + s)
+p = "src/libprojectM/MilkdropPreset/MilkdropShader.cpp"
+s = open(p).read()
+old = '    m_shader.SetUniformMat3x4("rot_rand4", tempMatrices[23]);\n'
+assert s.count(old) == 1
+s = s.replace(old, old + """    if (const char* file = std::getenv("PM_SHADER_RANDOMS"))
+    {
+        static std::vector<std::vector<float>> rows;
+        static bool read = false;
+        if (!read)
+        {
+            read = true;
+            std::ifstream in(file);
+            for (std::string line; std::getline(in, line);)
+            {
+                std::istringstream values(line);
+                rows.emplace_back(std::istream_iterator<float>(values), std::istream_iterator<float>());
+            }
+        }
+        auto const n = static_cast<std::size_t>(presetState.renderContext.frame);
+        if (n < rows.size() && rows[n].size() == 8 + 24 * 12)
+        {
+            auto const& v = rows[n];
+            m_shader.SetUniformFloat4("rand_frame", {v[0], v[1], v[2], v[3]});
+            m_shader.SetUniformFloat4("rand_preset", {v[4], v[5], v[6], v[7]});
+            static const char* const names[24] = {"rot_s1", "rot_s2", "rot_s3", "rot_s4", "rot_d1", "rot_d2", "rot_d3", "rot_d4",
+                "rot_f1", "rot_f2", "rot_f3", "rot_f4", "rot_vf1", "rot_vf2", "rot_vf3", "rot_vf4",
+                "rot_uf1", "rot_uf2", "rot_uf3", "rot_uf4", "rot_rand1", "rot_rand2", "rot_rand3", "rot_rand4"};
+            for (int i = 0; i < 24; i++)
+            {
+                // the translated shader multiplies the vector by column j of this as MilkDrop's
+                // float4x3 by its column j: so MilkDrop's rows go in as they are (projectM's
+                // own glm matrices go in turned: rotations the other way, no translation)
+                glm::mat4 m(0.0f);
+                for (int c = 0; c < 3; c++)
+                {
+                    for (int r = 0; r < 4; r++)
+                    {
+                        m[c][r] = v[8 + i * 12 + r * 3 + c];
+                    }
+                }
+                m_shader.SetUniformMat3x4(names[i], m);
+            }
+        }
+    }
+""")
+open(p, "w").write("#include <cstdlib>\n#include <fstream>\n#include <iterator>\n#include <sstream>\n#include <string>\n#include <vector>\n" + s)
 # what only the tool needs ends here; the rest makes projectM draw as MilkDrop's code does,
 # and the "as is" build (MILKVIZ_PROFILE=projectm) leaves it out: projectM's own drawing, to check
 # milkviz's projectM profile against
 import os, sys
 if os.environ.get("MILKVIZ_PROFILE") == "projectm":
     sys.exit(0)
+# the composite grid's uv: MilkDrop adds half a texel for Direct3D 9, whose pixel centres
+# fall half a pixel off the texels'; in GL they fall on them, and projectM's half texel moves
+# every point-sampled texture of a composite shader by a pixel
+p = "src/libprojectM/MilkdropPreset/FinalComposite.cpp"
+s = open(p).read()
+for old in ["            vertex.u = u + halfTexelWidth;\n", "            vertex.v = v + halfTexelHeight;\n"]:
+    assert s.count(old) == 1
+s = s.replace("            vertex.u = u + halfTexelWidth;\n", "            vertex.u = u;\n            (void)halfTexelWidth;\n")
+s = s.replace("            vertex.v = v + halfTexelHeight;\n", "            vertex.v = v;\n            (void)halfTexelHeight;\n")
+open(p, "w").write(s)
 # projectM's frame stands the other way up from MilkDrop's, and its warp shader flips v for it
 # but not the y of the four warp waves: MilkDrop's code has m_verts[n].y there (milkdropfs.cpp,
 # "warping:"), which is -pos.y in projectM's frame
@@ -346,6 +422,12 @@ compare() {
   # the raw samples of the same sound (Chromium decodes MP3 with FFmpeg too)
   local raw="$out/sound.f32"
   [[ -s "$raw" ]] || guarded 300 ffmpeg -v error -y -i "$sound" -t 120 -f f32le -ac 2 -ar 44100 "$raw"
+  # our noise textures for the reference (the same for every preset; its random values are
+  # each preset's own, written by one)
+  (cd "$root" && cargo build -q --release -p milkviz --example shader_randoms) ||
+    { echo "пример shader_randoms не собран"; exit 1; }
+  mkdir -p "$out/noise" "$out/randoms"
+  "$root/target/release/examples/shader_randoms" --noise "$out/noise" || { echo "шум не записан"; exit 1; }
   # the list in batches: a fresh Chromium for each, nothing piles up over a long run
   rm -f "$out/batches/"*
   : > "$out/ours.log"
@@ -373,7 +455,11 @@ one() {
   local presets=$1 p=$2 raw=$3 frames=$4 out=$5 textures=$6 b
   b=${p%.milk}
   b=${b//\//__}
-  timeout 120 "$dir/milkviz-ref$asis" "$presets/$p" "$raw" "$frames" "$out/ref/$b-" ${textures:+"$textures"} \
+  # the preset's random shader values as ours (rand_frame, rand_preset, the rotations)
+  "$root/target/release/examples/shader_randoms" "$presets/$p" "$raw" "$frames" "$out/randoms/$b.txt" ||
+    { echo "! $p: случайные значения не записаны"; return 0; }
+  PM_NOISE_DIR="$out/noise" PM_SHADER_RANDOMS="$out/randoms/$b.txt" \
+    timeout 120 "$dir/milkviz-ref$asis" "$presets/$p" "$raw" "$frames" "$out/ref/$b-" ${textures:+"$textures"} \
     2>/dev/null || echo "! $p: эталон не нарисован"
 }
 
