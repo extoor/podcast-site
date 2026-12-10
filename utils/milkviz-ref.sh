@@ -8,9 +8,10 @@
 #   utils/milkviz-ref.sh build
 #       clones projectM (tag $PM_TAG), patches it for the local build only — frame time from
 #       the frame number (PM_FRAME_STEP), the sound levels of each frame in the log
-#       (PM_AUDIO_LOG); the y of the warp waves, the hue mix by fShader and a textured
-#       shape's alpha as in MilkDrop's code; a start on black (not on the frame of projectM's
-#       idle preset with its logo) — builds it and the harness
+#       (PM_AUDIO_LOG); the y of the warp waves, the hue mix by fShader, a textured
+#       shape's alpha, the main wave's mode 3 and its alpha by volume as in MilkDrop's code;
+#       a start on black (not on the frame of projectM's idle preset with its logo) —
+#       builds it and the harness
 #   utils/milkviz-ref.sh compare <presets folder> <list> <sound> <frames> <out folder> [textures]
 #       frame <frames> of each preset of the list (paths in the folder, a line each) in both,
 #       PSNR and SSIM a line each, pictures side by side (ours on the left) in <out>/pairs
@@ -265,6 +266,40 @@ for left in ["(PRJM_EVAL_I) *val1_ptr", "(PRJM_EVAL_I)(**ret_val)"]:
     old = "(" + left + " % divisor)"
     assert s.count(old) == 1
     s = s.replace(old, "((" + left + " < 0 ? -(" + left + ") : (" + left + ")) % divisor)")
+open(p, "w").write(s)
+# the main wave's mode 3 (centered spiro, alpha by volume): MilkDrop sets the alpha by the
+# texture's size, not times wave_a, and squares the treble's own level (its "treble_rel" is
+# mysound.imm[2]: 0 on silence, nothing drawn), not the level relative to the last seconds
+for p, old, new in [
+    ("src/libprojectM/Audio/Loudness.hpp", "    auto CurrentRelative() const -> float;\n",
+     "    auto CurrentRelative() const -> float;\n    auto Current() const -> float { return m_current; }\n"),
+    ("src/libprojectM/Audio/FrameAudioData.hpp", "    float trebAtt{0.f};\n", "    float trebAtt{0.f};\n    float trebImm{0.f};\n"),
+    ("src/libprojectM/Audio/PCM.cpp", "    data.trebAtt = m_treble.AverageRelative();\n",
+     "    data.trebAtt = m_treble.AverageRelative();\n    data.trebImm = m_treble.Current();\n"),
+    ("src/libprojectM/MilkdropPreset/Waveform.cpp", "        m_tempAlpha *= std::pow(m_presetState.audioData.treb, 2.0f);\n",
+     "        m_tempAlpha *= std::pow(m_presetState.audioData.trebImm, 2.0f);\n"),
+]:
+    s = open(p).read()
+    assert s.count(old) == 1, p
+    open(p, "w").write(s.replace(old, new))
+p = "src/libprojectM/MilkdropPreset/Waveform.cpp"
+s = open(p).read()
+at = s.index("    else if (m_mode == WaveformMode::CenteredSpiroVolume)")
+end = s.index("        m_tempAlpha *= 1.3f;", at)
+part = s[at:end]
+for k in ["0.075f", "0.15f", "0.22f", "0.33f"]:
+    assert part.count("m_tempAlpha *= " + k + ";") == 1
+    part = part.replace("m_tempAlpha *= " + k + ";", "m_tempAlpha = " + k + ";")
+s = s[:at] + part + s[end:]
+# and the alpha by volume multiplies the mode's alpha (MilkDrop: alpha *= (vol - start) /
+# (end - start), clamped after); projectM puts wave_a times that in its place
+at = s.index("void Waveform::ModulateOpacityByVolume")
+at = s.index("{", at)
+end = s.index("\n}\n", at)
+s = s[:at] + """{
+    (void)presetPerFrameContext;
+    m_tempAlpha *= (m_presetState.audioData.vol - m_presetState.modWaveAlphaStart) /
+                   (m_presetState.modWaveAlphaEnd - m_presetState.modWaveAlphaStart);""" + s[end:]
 open(p, "w").write(s)
 EOF
   )
