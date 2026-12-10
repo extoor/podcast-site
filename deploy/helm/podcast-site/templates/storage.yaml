@@ -13,6 +13,32 @@ spec:
   resources:
     requests:
       storage: {{ .Values.site.size }}
+{{- if include "ps.data" . }}
+---
+# The data volume: the application's database at its root, the SoundFonts and the MilkDrop
+# files in folders of their own. Nothing rebuilds the database, so it outlives the release
+# (keep).
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata:
+  name: {{ include "ps.fullname" . }}-data
+  labels:
+    {{- include "ps.labels" . | nindent 4 }}
+    app.kubernetes.io/component: data
+  {{- if .Values.data.keep }}
+  annotations:
+    helm.sh/resource-policy: keep
+    argocd.argoproj.io/sync-options: Delete=false,Prune=false
+  {{- end }}
+spec:
+  accessModes: [ReadWriteOnce]
+  {{- with .Values.data.storageClass | default .Values.site.storageClass }}
+  storageClassName: {{ . | quote }}
+  {{- end }}
+  resources:
+    requests:
+      storage: {{ .Values.data.size }}
+{{- end }}
 {{- include "ps.library" (list . "media" .Values.media) }}
 {{- if .Values.modules.enabled }}
 {{- include "ps.library" (list . "modules" .Values.modules) }}

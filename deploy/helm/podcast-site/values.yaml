@@ -150,19 +150,10 @@ app:
     # redirects to (siteapp's DIRECT).
     mediaSources:
       - "https://*.r2.cloudflarestorage.com"
-  # The application's database (SQLite, /data/siteapp.db) on a volume of its own: the
-  # site volume holds what a scan rebuilds, this one what nothing rebuilds. keep: the
-  # volume outlives the release (helm uninstall, an Argo CD application deleted or
-  # pruned leave it; delete it by hand). Before a schema change and once a day the
-  # application copies the database beside it (siteapp.db.v<N>.bak, siteapp.db.daily.bak).
-  # A database of the site volume's (/site/siteapp.db, before this volume) is copied over
-  # on the first start.
-  # storageClass: empty takes site.storageClass (all pods of the release live on one node:
-  # with a replicated class there, the database volume must move with them)
-  data:
-    storageClass: ""
-    size: 1Gi
-    keep: true
+  # The application's database (SQLite, /data/siteapp.db) is on the data volume (data
+  # below). Before a schema change and once a day the application copies it beside it
+  # (siteapp.db.v<N>.bak, siteapp.db.daily.bak). A database of the site volume's
+  # (/site/siteapp.db, before that volume) is copied over on the first start.
   resources:
     requests: { cpu: 20m, memory: 64Mi }
     limits: { memory: 256Mi }
@@ -174,6 +165,7 @@ app:
 # is; with a replicated class (Mayastor, e.g. mayastor-thin-r3, or Ceph RBD) the pods
 # move to another node together. Gopher can only run where its network interface
 # (gopher.network.master) exists: limit the nodes with nodeSelector below.
+# site.storageClass is also the data volume's class when data.storageClass is empty.
 site:
   storageClass: openebs-hostpath
   size: 1Gi
@@ -259,7 +251,23 @@ ay:
 #         nodePublishSecretRef: { name: <secret with configData> }
 libraries: []
 
-# SoundFonts for the player's MIDI, on a volume of their own: a Job (after install and
+# The data volume: one ReadWriteOnce PVC, <release>-data, for what the scan does not
+# rebuild — the application's database at its root (app.enabled), the SoundFonts in
+# soundfonts/ and the MilkDrop presets and textures in milkdrop/. Made when any of them is
+# on. web and the Jobs mount only their folder (subPath; web read-only): neither sees the
+# database, and a Job's clean-up can't reach past its folder. keep: the volume outlives the
+# release (helm uninstall, an Argo CD application deleted or pruned leave it; delete it by
+# hand) — nothing rebuilds the database; the Jobs fill their folders again on a new one.
+# storageClass: empty takes site.storageClass (all pods of the release live on one node:
+# with a replicated class there, this volume must move with them). size: the SoundFonts
+# take ~180 MB, MilkDrop ~160 MB and as much again while an archive is being replaced, the
+# database a few MB.
+data:
+  storageClass: ""
+  size: 1Gi
+  keep: true
+
+# SoundFonts for the player's MIDI, in the data volume's soundfonts/: a Job (after install and
 # upgrade) downloads the files of the list, checks their sha256 and keeps them until the
 # list changes (a file already there with the right sum is not downloaded again; files
 # no longer listed are removed). web serves them under /soundfonts/ (Range: the player
@@ -269,12 +277,6 @@ libraries: []
 # than linking to the author's) and FluidR3_GM (MIT); their licences are assets too.
 soundfonts:
   enabled: true
-  # the same kind as site.storageClass: the pods of the release stay on one node together,
-  # and a node-local volume would pin web to its node where the site's replicated volume
-  # lets the group move (with a replicated site class set a replicated one here too)
-  storageClass: openebs-hostpath
-  size: 512Mi
-  accessMode: ReadWriteOnce
   # file: the name under /soundfonts/ (letters, digits, ._- and .sf2); title: shown in
   # the player; url: HTTPS only; sha256: of the file
   list:
@@ -291,8 +293,8 @@ soundfonts:
     requests: { cpu: 10m, memory: 16Mi }
     limits: { memory: 64Mi }
 
-# The player's MilkDrop plugin (milkviz): its presets and textures on a volume of their own,
-# as the SoundFonts: a Job (after install and upgrade) downloads the archives of the list,
+# The player's MilkDrop plugin (milkviz): its presets and textures in the data volume's
+# milkdrop/, as the SoundFonts: a Job (after install and upgrade) downloads the archives of the list,
 # checks their sha256 and unpacks each into a folder of its name, kept until its sum
 # changes. web serves them under /milkdrop/ (only presets and the textures' pictures); the
 # generator puts the plugin into the player (MILKDROP_WASM: the engine and our own presets
@@ -304,10 +306,6 @@ soundfonts:
 # (MilkDrop's originals and Cream of the Crop), SOURCE.md in each archive.
 milkdrop:
   enabled: true
-  # as soundfonts.storageClass
-  storageClass: openebs-hostpath
-  size: 1Gi
-  accessMode: ReadWriteOnce
   # name: the folder (original and cream — the preset packs, textures — the pictures);
   # url: HTTPS only; sha256: of the archive
   archives:

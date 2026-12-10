@@ -20,9 +20,7 @@
   образі generator): Deployment, що збирає сайт під час запуску й кожні `app.rescanHours` і
   пише його в том сайту (сторінки віддає веб), з розділами зі своєї бази (адмінка); веб
   передає йому вхід і сторінки адмінки; база (користувачі, сесії, розділи, ліміти, журнали)
-  — на окремому томі (`app.data`: `<release>-data`, типово клас тому сайту (`site.storageClass`)), який
-  переживає реліз: `helm uninstall` і видалений або прибраний (prune) застосунок Argo CD
-  його лишають (`app.data.keep`; видаляйте вручну). Перед зміною схеми й раз на добу
+  — у корені тому даних (нижче). Перед зміною схеми й раз на добу
   застосунок копіює базу поруч (`siteapp.db.v<N>.bak`, `siteapp.db.daily.bak`); база, новіша
   за програму (образ відкотили), зупиняє її з помилкою, а не використовується. База з тому
   сайту, що була раніше, копіюється під час першого запуску;
@@ -90,9 +88,16 @@
 - `gopherd` отримує свою адресу через Multus (`gopher.network`) і слухає порт 70
   без root (sysctl пода `net.ipv4.ip_unprivileged_port_start=0`); меню посилаються на
   `gopher.host` (типово `domain` — те саме ім'я, що й у вебу);
-- SoundFont'и для MIDI (опція плеєра «MIDI SoundFont») лежать на власному томі
-  (`soundfonts.*`, PVC ReadWriteOnce; `soundfonts.storageClass` того ж виду, що й
-  `site.storageClass`: локальний на вузлі тримав би веб-под на своєму вузлі): після кожного встановлення/оновлення Job завантажує
+- том даних: ще один PVC ReadWriteOnce, `<release>-data` (`data.*`; клас —
+  `data.storageClass`, порожньо — як у сайту; локальний на вузлі тримав би поди на своєму
+  вузлі), для того, що сканування не перебудовує: база застосунку в корені, SoundFont'и й
+  MilkDrop — у своїх теках (`soundfonts/`, `milkdrop/`). Веб і Job'и монтують лише свою
+  теку (subPath, веб — лише на читання): бази вони не бачать, а прибирання Job'а не виходить
+  за його теку; теки заздалегідь створює init-контейнер. Том переживає реліз: `helm
+  uninstall` і видалений або прибраний (prune) застосунок Argo CD його лишають (`data.keep`;
+  видаляйте вручну); на новому томі Job'и завантажують свої файли знову;
+- SoundFont'и для MIDI (опція плеєра «MIDI SoundFont») лежать у теці `soundfonts/` тому
+  даних (`soundfonts.*`): після кожного встановлення/оновлення Job завантажує
   файли зі `soundfonts.list` (ассети релізу
   [`soundfonts-1`](https://github.com/extoor/podcast-site/releases/tag/soundfonts-1) цього
   репозиторію: GeneralUser GS і FluidR3_GM, близько 180 МБ) і перевіряє їхній sha256; файл,
@@ -100,8 +105,8 @@
   списку, видаляється. Веб-под віддає їх під `/soundfonts/` (Range: плеєр завантажує лише ті
   частини, що потрібні пісні), генератор вписує список у сторінки (перший — типовий).
   `soundfonts.enabled: false` вимикає це (тоді MIDI без SoundFont);
-- плагін MilkDrop у плеєрі (`M`) — його пресети й текстури — так само на власному томі
-  (`milkdrop.*`, `milkdrop.storageClass` — як вище): після кожного install/upgrade Job
+- плагін MilkDrop у плеєрі (`M`) — його пресети й текстури — так само в теці `milkdrop/`
+  тому даних (`milkdrop.*`): після кожного install/upgrade Job
   завантажує архіви `milkdrop.archives` (ассети релізу `milkdrop-<n>` цього репозиторію:
   оригінальні пресети MilkDrop, Cream of the Crop і наш набір текстур, близько 14 МБ),
   перевіряє їхній sha256 і розпаковує кожен у теку з його назвою; той, що вже є з правильною
@@ -125,7 +130,8 @@
 - cert-manager і видавець сертифікатів (`certificate.issuerRef`, типово ClusterIssuer
   `zerossl-production`);
 - rclone CSI-драйвер [veloxpack/csi-driver-rclone](https://github.com/veloxpack/csi-driver-rclone);
-- StorageClass для зібраного сайту (`site.storageClass`, типово клас тому сайту (`site.storageClass`));
+- StorageClass для зібраного сайту (`site.storageClass`, типово `openebs-hostpath`; том
+  даних бере його, якщо не задано `data.storageClass`);
 - для Gopher — Multus із CNI-плагінами macvlan і static (NetworkAttachmentDefinition створює
   чарт), або `gopher.enabled: false`;
 - CNI, що виконує NetworkPolicy (k3s — так, вбудованим kube-router; сам flannel — ні);

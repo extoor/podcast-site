@@ -20,6 +20,10 @@ spec:
         {{- include "ps.storageChecksum" . | nindent 8 }}
     spec:
       {{- include "ps.podSpec" . | nindent 6 }}
+      {{- if or .Values.soundfonts.enabled .Values.milkdrop.enabled }}
+      initContainers:
+        {{- include "ps.dataDirs" . | nindent 8 }}
+      {{- end }}
       containers:
         - name: {{ .Values.web.server }}
           image: {{ include "ps.webImage" . }}
@@ -70,29 +74,25 @@ spec:
             {{- include "ps.mounts" (list . "ro" "libs") | nindent 12 }}
             - name: tmp       # Caddy's data and config (XDG_*), nginx's config and buffers
               mountPath: /tmp
+            # the data volume's folders only, read-only: not the application's database
             {{- if .Values.soundfonts.enabled }}
-            - name: soundfonts  # SOUNDFONTS_DIR of the image
+            - name: data  # SOUNDFONTS_DIR of the image
               mountPath: /soundfonts
+              subPath: soundfonts
               readOnly: true
             {{- end }}
             {{- if .Values.milkdrop.enabled }}
-            - name: milkdrop  # MILKDROP_DIR of the image
+            - name: data  # MILKDROP_DIR of the image
               mountPath: /milkdrop
+              subPath: milkdrop
               readOnly: true
             {{- end }}
       volumes:
         {{- include "ps.volumes" (list . "libs") | nindent 8 }}
-        {{- if .Values.soundfonts.enabled }}
-        - name: soundfonts
+        {{- if or .Values.soundfonts.enabled .Values.milkdrop.enabled }}
+        - name: data
           persistentVolumeClaim:
-            claimName: {{ include "ps.fullname" . }}-soundfonts
-            readOnly: true
-        {{- end }}
-        {{- if .Values.milkdrop.enabled }}
-        - name: milkdrop
-          persistentVolumeClaim:
-            claimName: {{ include "ps.fullname" . }}-milkdrop
-            readOnly: true
+            claimName: {{ include "ps.fullname" . }}-data
         {{- end }}
         - name: tmp
           emptyDir:

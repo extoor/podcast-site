@@ -612,10 +612,10 @@
        нашем репозитории на GitHub; при деплое чарт создаёт том, Job качает туда по списку
        «имя, URL, sha256» — есть и сумма сходится — не трогает, иначе обновляет; nginx
        отдаёт их с тома (Range). Сделано: релиз `soundfonts-1` (не latest, тег не `v*` — образы
-       не собирает; ассеты — два `.sf2` и их лицензии); чарт — `soundfonts.*` (PVC RWO, `soundfonts.storageClass`, по умолчанию `openebs-hostpath`, — того же вида, что у сайта; ConfigMap
+       не собирает; ассеты — два `.sf2` и их лицензии); чарт — `soundfonts.*` (папка `soundfonts/` тома данных `<release>-data`, см. ниже; ConfigMap
        со списком и `files/soundfonts-sync.sh`, Job-хук как `generator-init` на образе web:
        busybox `wget` + `sha256sum`, файл ставится через `.part` только с верной суммой,
-       лишние `.sf2` удаляются; список проверяет `ps.soundfontList`); web монтирует том
+       лишние `.sf2` удаляются; список проверяет `ps.soundfontList`); web монтирует папку
        только на чтение в `/soundfonts` (`SOUNDFONTS_DIR`), nginx — `/soundfonts/*`, только
        `*.sf2` прямо в папке; generator получает `$SOUNDFONTS` (`ФАЙЛ=НАЗВАНИЕ` по строке;
        или `sitegen --soundfont`), sitegen пишет `engine.soundfonts` (`engine::Soundfont`,
@@ -867,8 +867,14 @@
          «Пользователи» (`settings` и `users.limit_files`/`limit_gb`, миграция 8; пусто — как у
          всех / как у программы, `--limit-files`/`--limit-gb`; 0 — без лимита;
          `usage::Limits::of`); лимиты запросов nginx (`limit_req`) — только в чарте;
-       - [x] база siteapp не теряется: свой PVC `<release>-data` (`app.data`, `keep`:
-         `helm.sh/resource-policy: keep` и Argo CD `Delete=false,Prune=false`), `--db
+       - [x] база siteapp не теряется: свой PVC `<release>-data` (`keep`:
+         `helm.sh/resource-policy: keep` и Argo CD `Delete=false,Prune=false`); с 10.12.2026 —
+         один том данных на всё, что скан не пересобирает (`data.*`, класс — `data.storageClass`,
+         пусто — `site.storageClass`; есть, если включён app, SoundFont'ы или MilkDrop): база в
+         корне, `soundfonts/` и `milkdrop/` — у web (только чтение) и Job'ов через `subPath`,
+         базы они не видят; папки создаёт init-контейнер `ps.dataDirs` (иначе kubelet создал бы
+         их от root); старые `app.data`, `soundfonts`/`milkdrop.storageClass|size|accessMode`
+         чарт отвергает (`ps.data`); `--db
          /data/siteapp.db`, база из тома сайта копируется при первом запуске (`Db::adopt`);
          копия перед миграцией (`.v<N>.bak`, `VACUUM INTO` через временный файл) и раз в сутки
          (`.daily.bak`); база новее программы — отказ с ошибкой; тесты миграций с каждой версии;
@@ -1005,10 +1011,10 @@
        тегу `milkdrop-<n>` (в контейнере `rust:…-slim-trixie`, тот же Debian 13, что в dev: архивы
        байт в байт как локальные) и публикует, только если суммы совпали с `milkdrop.archives` в
        values для этого тега (сначала суммы в values, потом тег); в архиве `original` пресеты в
-       корне (без `Milkdrop-Original/`). Чарт — `milkdrop.*` (как `soundfonts`: PVC RWO, Job-хук на
+       корне (без `Milkdrop-Original/`). Чарт — `milkdrop.*` (как `soundfonts`: папка `milkdrop/` тома данных, Job-хук на
        образе web — `files/milkdrop-sync.sh`: скачать, sha256, распаковать в `.<имя>.new` и
        подменить папку, сумма — в `<имя>/.sha256`; `ps.milkdropList` — ровно original, cream,
-       textures; NetworkPolicy Job'а — DNS и 443 наружу); web монтирует том в `/milkdrop`
+       textures; NetworkPolicy Job'а — DNS и 443 наружу); web монтирует папку в `/milkdrop`
        (`MILKDROP_DIR`), nginx отдаёт `/milkdrop/presets/{original,cream}/…*.milk`,
        `/milkdrop/textures/<картинка|index.json>` (`nginx/milkdrop.conf`), наши пресеты —
        `/milkdrop/presets/quasar/` из сборки; генератор/app получает `MILKDROP_WASM`

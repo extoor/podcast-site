@@ -1,19 +1,6 @@
 {{- if .Values.soundfonts.enabled }}
 {{- include "ps.soundfontList" . }}
-# SoundFonts for MIDI: their own volume, filled by the Job below, read by web.
-apiVersion: v1
-kind: PersistentVolumeClaim
-metadata:
-  name: {{ include "ps.fullname" . }}-soundfonts
-  labels:
-    {{- include "ps.labels" . | nindent 4 }}
-spec:
-  accessModes: [{{ .Values.soundfonts.accessMode }}]
-  storageClassName: {{ .Values.soundfonts.storageClass | quote }}
-  resources:
-    requests:
-      storage: {{ .Values.soundfonts.size }}
----
+# SoundFonts for MIDI: the data volume's soundfonts/, filled by the Job below, read by web.
 apiVersion: v1
 kind: ConfigMap
 metadata:
@@ -57,6 +44,8 @@ spec:
     spec:
       {{- include "ps.podSpec" . | nindent 6 }}
       restartPolicy: OnFailure
+      initContainers:
+        {{- include "ps.dataDirs" . | nindent 8 }}
       containers:
         # the web image (nginx on Alpine; the unmaintained Caddy one too): busybox sh, wget and
         # sha256sum (HTTPS), nothing else needed
@@ -69,15 +58,18 @@ spec:
           resources:
             {{- toYaml .Values.soundfonts.resources | nindent 12 }}
           volumeMounts:
-            - name: soundfonts
+            # its folder of the data volume only: the clean-up of the script can't reach
+            # past it
+            - name: data
               mountPath: /soundfonts
+              subPath: soundfonts
             - name: config
               mountPath: /etc/soundfonts
               readOnly: true
       volumes:
-        - name: soundfonts
+        - name: data
           persistentVolumeClaim:
-            claimName: {{ include "ps.fullname" . }}-soundfonts
+            claimName: {{ include "ps.fullname" . }}-data
         - name: config
           configMap:
             name: {{ include "ps.fullname" . }}-soundfonts
