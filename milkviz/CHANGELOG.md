@@ -6,6 +6,12 @@ to the exported WebAssembly functions (`web/milkviz` depends on them), MINOR for
 features, PATCH for fixes. The version is the one in `Cargo.toml`; CI checks that this file
 starts with it and that a change to the crate raises it.
 
+## 0.2.1
+
+- Starter set: "EoS - glowsticks v2 05 … madhatter_v4 abdomen claw" left out (its picture
+  is mostly the texture pictures it mixes in, ours not MilkDrop's: grey blotches);
+  "EoS - matrix cube F" from the same subcategory instead.
+
 ## 0.2.0
 
 - `mv_translate(len)`: the shaders of the preset at `mv_text`, translated without starting
