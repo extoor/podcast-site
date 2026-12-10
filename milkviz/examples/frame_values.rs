@@ -3,17 +3,20 @@
 //! n: the 576 samples before n / 60 s), for a check against a reference's values
 //! (utils/milkviz-ref.sh, PM_VALUES_LOG).
 //!
-//!   cargo run --release -p milkviz --example frame_values -- <preset.milk> <sound.f32> <frames> <names>
+//!   cargo run --release -p milkviz --example frame_values -- <preset.milk> <sound.f32> <frames> <names> [--projectm]
 //!
+//! `--projectm`: the projectM profile ([`Profile`]).
 //! sound.f32 — 32-bit float stereo LRLR at 44.1 kHz; names — comma-separated. Prints
 //! `VALUES <n> <value> …` a line, n from 0; a name the preset does not know prints nan.
 
-use milkviz::engine::{Engine, Options};
+use milkviz::engine::{Engine, Options, Profile};
 use milkviz::preset::Preset;
 use milkviz::sound::SAMPLES;
 
 fn main() {
-    let args: Vec<String> = std::env::args().collect();
+    let mut args: Vec<String> = std::env::args().collect();
+    let projectm = args.iter().any(|a| a == "--projectm");
+    args.retain(|a| a != "--projectm");
     if args.len() < 5 {
         eprintln!(
             "использование: frame_values <пресет.milk> <звук.f32> <кадров> <имена,через,запятую>"
@@ -44,6 +47,11 @@ fn main() {
         height: 512,
         mesh_x: 48,
         mesh_y: 48,
+        profile: if projectm {
+            Profile::ProjectM
+        } else {
+            Profile::MilkDrop
+        },
     };
     let mut engine = Engine::new(&preset, opts, 1);
     for n in 0..frames {

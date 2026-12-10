@@ -55,3 +55,14 @@ starts with it and that a change to the crate raises it.
   division): `-7 % 3` is 1.
 - Example `frame_values`: the per-frame values of a preset after each frame's equations,
   any variable by name, for a check against a reference's values.
+- Profiles (`engine::Profile`, `Options::profile`; `mv_load`'s last argument, 0 or 1):
+  MilkDrop's own drawing, or projectM 4's where it departs from it — the sound's levels
+  (samples not cut to 8 bits, the bands on the damped spectrum), `%` keeping the left
+  side's sign (`eel::Env::signed_mod`), the warp waves' y turned, the main wave's mode and
+  flags and the composite's echo, gamma and filters from the preset file only, the hue on
+  every preset without shader, decay not cut to a byte, motion vectors a texel's diagonal
+  long at least and read at the mirrored point. Checked against projectM as it is
+  (`MILKVIZ_PROFILE=projectm utils/milkviz-ref.sh`): the projectM profile is
+  closer to it than the MilkDrop one by 6–12 dB on 8 of 10 presets.
+- `mv_levels`: the last frame's bass, mid, treb and their `_att` (the page's hard cuts).
+- Examples `sound_levels` and `frame_values` take `--projectm`.

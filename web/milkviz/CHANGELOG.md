@@ -24,3 +24,15 @@ the file raises it and that this file starts with it.
 - Motion vectors are drawn: they go into the previous frame, which was also bound as the
   draws' texture — a feedback loop WebGL refuses, so not one was drawn (found by the check
   against a reference, `utils/milkviz-ref.sh`).
+- The frame's size, the mesh and the profile set by `create`'s options and `setup()`
+  (`width`, `height` — any shape, the shaders get its aspect —, `meshX`, `meshY`,
+  `profile`); `levels()`; with the projectM profile a textured shape's alpha takes the
+  frame's, as projectM does.
+- `MilkViz.attach(canvas, { wasm, textures, presets, list, lang, font, storage })`: the
+  plugin on its own — presets of a list in turn (by time, random or in order, a hard cut on
+  a loud beat as MilkDrop or projectM decides it, back, lock), its settings with the
+  profiles' defaults (MilkDrop 2: 16 + 0…10 s, 48×36, 30 fps; projectM 4: 30 ± 1 s,
+  32×24, 35 fps) kept in `localStorage`, the frame at the canvas's own pixels or a lower
+  resolution of the same shape, and its menu drawn into the picture (WebGL) in English,
+  Russian and Ukrainian; its keys (M menu, N, B, L) and clicks while the canvas has the
+  focus. The page gives it only the sound: `frame(seconds, left, right)`.

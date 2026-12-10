@@ -116,6 +116,10 @@ the options (`O`) turns it off (then no metadata is kept).
 | `cover`        | `true`                  | with the engine: the picture the file carries beside the analyzer (see below) |
 | `coverCookie`  | `"tp_cover"`            | cookie that keeps the choice made in the options (`O`); it wins over `cover` |
 | `outputCookie` | `"tp_output"`           | cookie that keeps the audio output picked in the options (a device id; none: the system's) |
+| `plugins`      | `null`                  | visualizer plugins by id, `{ milkdrop: { script, wasm, presets, list, textures } }`: URLs of `milkviz.js`, its engine, the presets' folder, their list, the shaders' pictures (see below) |
+| `plugin`       | `"milkdrop"`            | the plugin picked until the visitor picks another in the options (`""`: none) |
+| `pluginCookie` | `"tp_plugin"`           | cookie that keeps the plugin picked in the options (`-`: none) |
+| `pluginShownCookie` | `"tp_plugin_shown"` | cookie that keeps whether its panel is shown (`M`; hidden at first) |
 
 `attach` returns `{ open(index), close(), audio, setLinks(links) }`, or `null` if there are
 no links. `setLinks` gives the player another list (a selector or an array of links; a page
@@ -278,7 +282,7 @@ touch screen the `[↗]` in the top border is this button, as a phone can't deta
 keeps the player open), `Shift+H` — in the same
 place, what the analyzer's current mode shows (its own text for each mode; it follows a
 change of mode), `O` — the options in its
-  place: the window (Grey or a dark neon look: Synthwave, Cyberpunk, Acid, Sunset, Midnight, Black edge), the output and casting (see below), gapless playback, the cover, the analyzer, its mode and theme, the MIDI SoundFont, the AY machine, chip and stereo (see the engine above), full screen on open (touch screens only) (`↑↓` pick, `←→` / Space / Enter
+  place: the window (Grey or a dark neon look: Synthwave, Cyberpunk, Acid, Sunset, Midnight, Black edge), the output and casting (see below), gapless playback, the cover, the analyzer, its mode and theme, the plugin and its panel (`M`, see below), the MIDI SoundFont, the AY machine, chip and stereo (see the engine above), full screen on open (touch screens only) (`↑↓` pick, `←→` / Space / Enter
   change; each choice is kept in a cookie), `Esc` or
   Backspace — close (with the help open: close the help). Keys are matched by `e.code`, so they
   work in any keyboard layout. Back to the browser (from another app or tab), the focus is
@@ -291,6 +295,23 @@ change of mode), `O` — the options in its
   `+-` each sign is a button of its own); a click on the title of the help or the options
   closes them, a click on an option changes it; Shift+click on `H` is `Shift+H`. A click
   on the analyzer does nothing (its modes and themes: `V`, `T`, the options).
+
+## Visualizer plugins
+
+With `plugins`, `M` shows a plugin's panel in the analyzer's place: MilkDrop presets
+([milkviz](../../milkviz/README.md)). The analyzer and the cover are not drawn while it is
+shown, nor the key line (`H` and `O` still open in its place). The panel has no title
+line: it sits in the playback section, as the analyzer does, and the plugin's name shows at
+the right of the bottom frame for two seconds after `M` or picking it. The panel reaches the
+window's frame; its canvas is sized in whole screen pixels and
+the plugin draws exactly those (any shape, nothing stretched by the browser). The player
+only picks the plugin (options: «Plugin», «Plugin panel»), shows or hides it and gives it
+the sound of each frame (the channels' analysers, as the VU meter); the plugin keeps its
+own settings (profiles MilkDrop and projectM, preset time, mesh, resolution, …) in
+`localStorage` and draws its own menu into its picture. A click on the picture gives it the
+keys: `M` its menu, `N` / `B` the next / previous preset, `L` lock the preset; other keys
+stay the player's. Its script and engine load when it is first shown; one that fails says
+so in the panel. It needs Web Audio, as the analyzer (same-origin files).
 
 ## Output and casting
 

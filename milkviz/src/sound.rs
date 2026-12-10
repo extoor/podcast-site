@@ -79,12 +79,18 @@ pub fn rate_at(rate: f32, fps1: f32, fps: f32) -> f32 {
 impl Sound {
     /// Takes a new frame: `left` and `right` are the last [`SAMPLES`] samples (or fewer: the
     /// rest is silence), in −1..1; `frame` counts frames from the start, `fps` is the rate.
-    pub fn update(&mut self, left: &[f32], right: &[f32], frame: u64, fps: f32) {
+    /// `projectm`: measured as projectM measures it — the samples not cut to 8 bits, the
+    /// bands on the damped spectrum of the left channel, not on its plain one.
+    pub fn update(&mut self, left: &[f32], right: &[f32], frame: u64, fps: f32, projectm: bool) {
         for (ch, src) in [left, right].into_iter().enumerate() {
             for (i, w) in self.wave[ch].iter_mut().enumerate() {
-                // 8-bit samples in Winamp: whole numbers from −128 to 127
                 let s = src.get(i).copied().unwrap_or(0.0);
-                *w = (s * 128.0).clamp(-128.0, 127.0).trunc();
+                *w = if projectm {
+                    s * 128.0
+                } else {
+                    // 8-bit samples in Winamp: whole numbers from −128 to 127
+                    (s * 128.0).clamp(-128.0, 127.0).trunc()
+                };
             }
         }
         // the spectra of the shell: the input damped a little against high-frequency noise
@@ -99,7 +105,11 @@ impl Sound {
             self.fft.run(&damped, &mut self.spectrum[ch]);
         }
         // the bands: the lower half of the left channel's spectrum in three
-        self.fft.run(&self.wave[0], &mut self.spec_left);
+        if projectm {
+            self.spec_left = self.spectrum[0];
+        } else {
+            self.fft.run(&self.wave[0], &mut self.spec_left);
+        }
         for i in 0..3 {
             let (start, end) = (FREQS * i / 6, FREQS * (i + 1) / 6);
             self.imm[i] = self.spec_left[start..end].iter().sum();
@@ -249,19 +259,19 @@ mod tests {
         let mut s = Sound::default();
         let bass = sine(100.0, 44100.0, 0.5);
         for frame in 0..3000 {
-            s.update(&bass, &bass, frame, 60.0);
+            s.update(&bass, &bass, frame, 60.0, false);
         }
         // a steady tone: its band is at its average, the others quiet
         assert!((s.imm_rel[0] - 1.0).abs() < 0.01, "{:?}", s.imm_rel);
         assert!((s.avg_rel[0] - 1.0).abs() < 0.01);
         // twice as loud: above the average
         let loud = sine(100.0, 44100.0, 1.0);
-        s.update(&loud, &loud, 3000, 60.0);
+        s.update(&loud, &loud, 3000, 60.0, false);
         assert!(s.imm_rel[0] > 1.8, "{:?}", s.imm_rel);
         assert!(s.avg_rel[0] > 1.0 && s.avg_rel[0] < s.imm_rel[0]);
         // silence from the start: everything 1
         let mut q = Sound::default();
-        q.update(&[], &[], 0, 60.0);
+        q.update(&[], &[], 0, 60.0, false);
         assert_eq!(q.imm_rel, [1.0; 3]);
     }
 }

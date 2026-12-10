@@ -15,7 +15,12 @@ to the player or the engine shows after a restart and a reload. Range requests w
 ```sh
 node utils/player-test.mjs                      # build/test-media, port 8088
 node utils/player-test.mjs path/to/folder --port 8090
+node utils/player-test.mjs path/to/folder --milkdrop build/milkviz-test/served
 ```
+
+`--milkdrop <folder>`: the MilkDrop plugin too (milkviz built for wasm32), `M` in the player
+shows it; its starter list (`milkviz/presets/starter.txt`) names the presets
+`original/…` and `cream/…`, so the folder holds those two (links to the unpacked sets).
 
 Open `http://localhost:8088/`; in VS Code (Remote-SSH, the dev container) the port is
 forwarded to the Mac by itself (the Ports tab). The engine needs a secure context:
@@ -37,7 +42,8 @@ English without it.
 ## player-shots.mjs: screenshots of every panel of the player
 
 After any change to the player: screenshots of the window playing, the options (`O`), the
-help (`H`), the analyzer's help (`Shift+H`) and About (`Ctrl+A`), to look at each one
+help (`H`), the analyzer's help (`Shift+H`) and About (`Ctrl+A`) — with a plugin on the page
+also its panel (`M`) and its own menu —, to look at each one
 (frames closed, columns aligned, nothing cut). Drives headless Chromium on a running
 `player-test.mjs` page; the first file whose name has wide characters (`山本剛.mp3`) is the
 one opened, if the folder has one. PNG files into `build/player-shots/`.
@@ -158,7 +164,9 @@ commit `player.svg` with the change: CI (`textplayer picture is up to date`) run
 - `milkviz-test.mjs` — a test page of the visualizer: presets of a folder played on a
   sound file, frame n on the 576 samples before n/60 s (the same pictures each run); with
   `--shots` a picture of each preset (headless Chromium), with `--textures <folder>` the
-  pictures for the shaders. See [`milkviz`](../milkviz/README.md).
+  pictures for the shaders, with `--profile projectm` drawn as that profile draws; `/plugin` —
+  the whole plugin (`MilkViz.attach`: the starter list in turn, its settings and menu). See
+  [`milkviz`](../milkviz/README.md).
 - `milkviz-textures.sh <out>` — the texture set as one archive for a release,
   `milkdrop-textures.tar.gz`: the pictures made by program
   (`milkviz/examples/make_textures.rs`) and the photographs and maps of
@@ -190,7 +198,12 @@ Both give the same archive from the same sources, byte for byte. Needs ImageMagi
   and SSIM, the pictures side by side (ours on the left). projectM is not MilkDrop itself
   (its bass, mid and treble are measured differently): a difference is judged by
   MilkDrop's source; on silence the sound levels of both are 1 and only the drawing is
-  compared. Gently: presets in batches (`MILKVIZ_BATCH`, 20) with a fresh Chromium each, two
-  threads for the software GL and ImageMagick, each step at the lowest priority with a time
-  limit, and stopped when free memory falls below `MILKVIZ_MIN_FREE_MB` (1500): a long run
-  once hung the machine. Needs cmake, the EGL and GL headers, glm, ffmpeg.
+  compared. Gently, sized to the machine: presets in batches (`MILKVIZ_BATCH`; 20, 40 from 32 GB of
+  memory) with a fresh Chromium each; the reference frames and PSNR/SSIM side by side
+  (`MILKVIZ_JOBS`, a quarter of the cores), two threads each for the software GL and
+  ImageMagick — half the cores at most; each step at the lowest priority with a time limit,
+  and stopped when free memory falls below `MILKVIZ_MIN_FREE_MB` (an eighth of the memory,
+  1500 at least): a long run once hung a smaller machine. The result does not depend on
+  `MILKVIZ_JOBS`. With `MILKVIZ_PROFILE=projectm` (`build`, then `compare`) the reference is
+  projectM as it is — only what the tool needs patched, built apart (`milkviz-ref-asis`) —
+  against our frames in the projectM profile. Needs cmake, the EGL and GL headers, glm, ffmpeg.

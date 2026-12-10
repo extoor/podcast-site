@@ -6,7 +6,11 @@
 // from sitegen/fonts (the player brings none: without them the analyzer's Braille is the
 // system's, hollow dots on a Mac). Not for production.
 //
-//   node utils/player-test.mjs [folder] [--port 8088]
+//   node utils/player-test.mjs [folder] [--port 8088] [--milkdrop <presets folder>]
+//
+// --milkdrop: the MilkDrop plugin too (milkviz, built here): presets of that folder (its
+// starter list milkviz/presets/starter.txt names them original/… and cream/…: a folder
+// with those two, as links to the unpacked sets), M in the player shows it.
 
 import http from "node:http";
 import fs from "node:fs";
@@ -18,6 +22,8 @@ const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
 const args = process.argv.slice(2);
 const portAt = args.indexOf("--port");
 const port = portAt >= 0 ? Number(args.splice(portAt, 2)[1]) : 8088;
+const mdAt = args.indexOf("--milkdrop");
+const milkdrop = mdAt >= 0 ? path.resolve(args.splice(mdAt, 2)[1]) : null;
 const dir = path.resolve(args[0] || path.join(root, "build/test-media"));
 if (!fs.existsSync(dir)) {
   console.error(`Нет папки ${dir}: укажите папку с файлами первым аргументом.`);
@@ -29,6 +35,14 @@ const built = spawnSync("cargo", ["build", "--release", "-p", "audiocore", "--ta
   { cwd: root, stdio: "inherit" });
 if (built.status !== 0) process.exit(built.status || 1);
 const wasm = path.join(root, "target/wasm32-unknown-unknown/release/audiocore.wasm");
+if (milkdrop) {
+  console.log("Сборка плагина (milkviz, wasm32)...");
+  const mv = spawnSync("cargo", ["build", "--release", "-p", "milkviz", "--target", "wasm32-unknown-unknown"],
+    { cwd: root, stdio: "inherit" });
+  if (mv.status !== 0) process.exit(mv.status || 1);
+}
+const plugins = milkdrop ? { milkdrop: { script: "/milkviz.js", wasm: "/milkviz.wasm", presets: "/milkdrop/presets/",
+  list: "/milkdrop/starter.txt" } } : null;
 
 // what the player plays (textplayer.js: MP3, FLAC, WAV and the engine's modules)
 const PLAYABLE = /\.(mp3|flac|wav|mod|xm|s3m|it|pt3|ts|pt2|pt1|stc|stp|st3|sqt|asc|tfc|saa|vgm|vgz|mid|midi|kar)$/i;
@@ -73,7 +87,8 @@ ${rows}
 <script src="/textplayer.js"></script>
 <script>
   // the help's language from the address's #: /#ru, /#uk (default: English)
-  TextPlayer.attach({ links: "li a", lang: location.hash.slice(1), engine: { wasm: "/audiocore.wasm", worklet: "/worklet.js", soundfonts: ${JSON.stringify(soundfonts())} } });
+  TextPlayer.attach({ links: "li a", lang: location.hash.slice(1), engine: { wasm: "/audiocore.wasm", worklet: "/worklet.js", soundfonts: ${JSON.stringify(soundfonts())} },
+    plugins: ${JSON.stringify(plugins)} });
 </script>`;
 }
 
@@ -110,6 +125,15 @@ http.createServer((req, res) => {
     send(req, res, path.join(root, "web/textplayer", p), TYPES.js);
   } else if (p.startsWith("/soundfonts/") && /^[\w.-]+\.sf2$/i.test(p.slice(12)) && fs.existsSync(path.join(sfDir, p.slice(12)))) {
     send(req, res, path.join(sfDir, p.slice(12)));
+  } else if (milkdrop && p === "/milkviz.js") {
+    send(req, res, path.join(root, "web/milkviz/milkviz.js"), TYPES.js);
+  } else if (milkdrop && p === "/milkviz.wasm") {
+    send(req, res, path.join(root, "target/wasm32-unknown-unknown/release/milkviz.wasm"), TYPES.wasm);
+  } else if (milkdrop && p === "/milkdrop/starter.txt") {
+    send(req, res, path.join(root, "milkviz/presets/starter.txt"), "text/plain; charset=utf-8");
+  } else if (milkdrop && p.startsWith("/milkdrop/presets/") && /\.milk$/i.test(p)
+      && path.resolve(milkdrop, p.slice(18)).startsWith(milkdrop + path.sep) && fs.existsSync(path.resolve(milkdrop, p.slice(18)))) {
+    send(req, res, path.resolve(milkdrop, p.slice(18)), "text/plain; charset=utf-8");
   } else if (p === "/audiocore.wasm") {
     send(req, res, wasm, TYPES.wasm);
   } else if (p.startsWith("/files/") && !p.slice(7).includes("/") && fs.existsSync(path.join(dir, p.slice(7)))) {

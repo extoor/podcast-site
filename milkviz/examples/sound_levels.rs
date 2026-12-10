@@ -2,17 +2,20 @@
 //! way utils/milkviz-test.mjs feeds the engine (frame n: the 576 samples before n / 60 s),
 //! for a check against a reference's levels (utils/milkviz-ref.sh).
 //!
-//!   cargo run --release -p milkviz --example sound_levels -- <sound.f32> <frames>
+//!   cargo run --release -p milkviz --example sound_levels -- <sound.f32> <frames> [--projectm]
 //!
+//! `--projectm`: measured as in the projectM profile (`Sound::update`).
 //! sound.f32 — 32-bit float stereo LRLR at 44.1 kHz. Prints `AUDIO <n> <dt> <bass> <mid>
 //! <treb> <bass_att> <mid_att> <treb_att>` a line, n from 0.
 
 use milkviz::sound::{SAMPLES, Sound};
 
 fn main() {
-    let args: Vec<String> = std::env::args().collect();
+    let mut args: Vec<String> = std::env::args().collect();
+    let projectm = args.iter().any(|a| a == "--projectm");
+    args.retain(|a| a != "--projectm");
     if args.len() < 3 {
-        eprintln!("использование: sound_levels <звук.f32> <кадров>");
+        eprintln!("использование: sound_levels <звук.f32> <кадров> [--projectm]");
         std::process::exit(2);
     }
     let bytes = std::fs::read(&args[1]).unwrap_or_else(|e| {
@@ -38,6 +41,7 @@ fn main() {
             &right[end - SAMPLES..end],
             n as u64,
             60.0,
+            projectm,
         );
         let (i, a) = (sound.imm_rel, sound.avg_rel);
         println!(

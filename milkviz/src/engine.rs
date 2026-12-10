@@ -293,7 +293,22 @@ pub struct Frame {
     pub uniforms: Option<Uniforms>,
 }
 
-/// Size of the picture and of the mesh.
+/// Whose drawing a preset gets: MilkDrop's own (its source decides), or projectM's, where
+/// projectM 4 departs from it (found by the check against it, `utils/milkviz-ref.sh`):
+/// the sound's levels (`Sound::update`), `%` keeping its sign, the y of the warp's four
+/// waves turned, the main wave's mode and flags and the composite's echo, gamma and
+/// filters from the preset file only (not from the frame's equations), the hue without
+/// shader on every preset (not mixed in by `fShader`), decay not cut to a byte, motion
+/// vectors a texel's diagonal long at least and turned about the mirrored point. Not
+/// repeated: what GLSL leaves undefined (a negative zoom's power), its smoothed lines.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub enum Profile {
+    #[default]
+    MilkDrop,
+    ProjectM,
+}
+
+/// Size of the picture and of the mesh, and whose drawing.
 #[derive(Debug, Clone, Copy)]
 pub struct Options {
     /// The frame's pixels (of the texture the frames are drawn in).
@@ -302,6 +317,7 @@ pub struct Options {
     /// Cells of the warp mesh across and down.
     pub mesh_x: usize,
     pub mesh_y: usize,
+    pub profile: Profile,
 }
 
 impl Default for Options {
@@ -311,6 +327,7 @@ impl Default for Options {
             height: 512,
             mesh_x: 48,
             mesh_y: 48,
+            profile: Profile::MilkDrop,
         }
     }
 }
@@ -584,6 +601,7 @@ impl Engine {
             md2: md2::State::new(seed),
             out: Frame::default(),
         };
+        e.env.signed_mod = opts.profile == Profile::ProjectM;
         // the init programs run once, with the values of the first frame: the sound of the
         // frame before (MilkDrop runs them at the load, before the frame's sound comes)
         e.env.budget = FRAME_BUDGET;
@@ -810,7 +828,9 @@ impl Engine {
     /// `right` the last samples of the sound (−1..1, up to 576).
     pub fn render(&mut self, time: f64, fps: f64, left: &[f32], right: &[f32]) -> &Frame {
         let fps = fps.max(1.0);
-        self.sound.update(left, right, self.frame_no, fps as f32);
+        let projectm = self.projectm();
+        self.sound
+            .update(left, right, self.frame_no, fps as f32, projectm);
 
         // the main wave's samples: scaled and smoothed
         let scale = self.fixed.wave_scale / 128.0;
@@ -880,6 +900,28 @@ impl Engine {
         self.pf.vals[k.at()]
     }
 
+    fn projectm(&self) -> bool {
+        self.opts.profile == Profile::ProjectM
+    }
+
+    /// A per-frame value as the preset file sets it (before the equations).
+    fn file(&self, k: Pf) -> f64 {
+        self.base
+            .iter()
+            .find(|(b, _)| b.at() == k.at())
+            .map_or(0.0, |&(_, x)| x)
+    }
+
+    /// A per-frame value the main wave and the composite take: the equations' (MilkDrop),
+    /// or the file's (projectM).
+    fn drawn(&self, k: Pf) -> f64 {
+        if self.projectm() {
+            self.file(k)
+        } else {
+            self.pf(k)
+        }
+    }
+
     fn warp_mesh(&mut self, time: f64) {
         let t = time as f32 * self.fixed.warp_anim_speed;
         let scale_inv = 1.0 / self.fixed.warp_scale;
@@ -945,6 +987,8 @@ impl Engine {
         self.out.mesh.clear();
         self.uv.clear();
         let (ax, ay) = (self.aspect_x, self.aspect_y);
+        // projectM's frame stands the other way up, its warp waves' y not turned with it
+        let wy = if self.projectm() { -1.0 } else { 1.0 };
         for p in &self.mesh_points {
             let m: [f32; 10] = if has_pp {
                 let v = &mut self.pv.vals;
@@ -970,10 +1014,11 @@ impl Engine {
             u = (u - cx) / sx + cx;
             v = (v - cy) / sy + cy;
             let w = warp * 0.0035;
-            u += w * (t * 0.333 + scale_inv * (p.x * f[0] - p.y * f[3])).sin();
-            v += w * (t * 0.375 - scale_inv * (p.x * f[2] + p.y * f[1])).cos();
-            u += w * (t * 0.753 - scale_inv * (p.x * f[1] - p.y * f[2])).cos();
-            v += w * (t * 0.825 + scale_inv * (p.x * f[0] + p.y * f[3])).sin();
+            let py = p.y * wy;
+            u += w * (t * 0.333 + scale_inv * (p.x * f[0] - py * f[3])).sin();
+            v += w * (t * 0.375 - scale_inv * (p.x * f[2] + py * f[1])).cos();
+            u += w * (t * 0.753 - scale_inv * (p.x * f[1] - py * f[2])).cos();
+            v += w * (t * 0.825 + scale_inv * (p.x * f[0] + py * f[3])).sin();
             let (u2, v2) = (u - cx, v - cy);
             let (s, c) = rot.sin_cos();
             u = u2 * c - v2 * s + cx;
@@ -1079,7 +1124,14 @@ impl Engine {
         let dx2 = self.pf(Pf::mv_dx) as f32;
         let dy2 = self.pf(Pf::mv_dy) as f32;
         let len_mult = self.pf(Pf::mv_l) as f32;
-        let min_len = 1.0 / self.opts.width as f32;
+        let projectm = self.projectm();
+        // MilkDrop: a texel; projectM: a texel's diagonal
+        let min_len = if projectm {
+            (1.0 / (self.opts.width as f32).powi(2) + 1.0 / (self.opts.height as f32).powi(2))
+                .sqrt()
+        } else {
+            1.0 / self.opts.width as f32
+        };
         let color = [
             byte01(self.pf(Pf::mv_r) as f32),
             byte01(self.pf(Pf::mv_g) as f32),
@@ -1097,7 +1149,13 @@ impl Engine {
                 if !(fx > 0.0001 && fx < 0.9999) {
                     continue;
                 }
-                let Some((fx2, fy2)) = self.source_of(fx, fy) else {
+                // projectM reads the warp at the mirrored point and turns its v back
+                let found = if projectm {
+                    self.source_of(fx, 1.0 - fy).map(|(u, v)| (u, 1.0 - v))
+                } else {
+                    self.source_of(fx, fy)
+                };
+                let Some((fx2, fy2)) = found else {
                     continue;
                 };
                 let (mut ddx, mut ddy) = ((fx2 - fx) * len_mult, (fy2 - fy) * len_mult);
@@ -1367,7 +1425,7 @@ impl Engine {
         let pos_x = self.pf(Pf::wave_x) as f32 * 2.0 - 1.0;
         let pos_y = self.pf(Pf::wave_y) as f32 * 2.0 - 1.0;
         let param = self.pf(Pf::wave_mystery) as f32;
-        let mode = (self.pf(Pf::wave_mode) as i64) % WAVE_MODES;
+        let mode = (self.drawn(Pf::wave_mode) as i64) % WAVE_MODES;
         let (fl, fr) = (&self.wave[0], &self.wave[1]);
         let l = |i: usize| fl.get(i).copied().unwrap_or(0.0);
         let r = |i: usize| fr.get(i).copied().unwrap_or(0.0);
@@ -1546,9 +1604,9 @@ impl Engine {
             Some(b) => vec![smooth(&pts[..b]), smooth(&pts[b..])],
             None => vec![smooth(&pts)],
         };
-        let dots = self.pf(Pf::wave_usedots) != 0.0;
-        let fat = (self.pf(Pf::wave_thick) != 0.0 || dots) && tex >= 512;
-        let flags = if self.pf(Pf::wave_additive) != 0.0 {
+        let dots = self.drawn(Pf::wave_usedots) != 0.0;
+        let fat = (self.drawn(Pf::wave_thick) != 0.0 || dots) && tex >= 512;
+        let flags = if self.drawn(Pf::wave_additive) != 0.0 {
             ADDITIVE
         } else {
             0
@@ -1623,7 +1681,9 @@ impl Engine {
     fn composite(&mut self, time: f32) {
         let mut shade = [[1.0f32; 3]; 4];
         let amount = self.fixed.hue_shader;
-        if amount > 0.001 {
+        // projectM tints every preset, not mixing the hue in by fShader
+        let projectm = self.projectm();
+        if amount > 0.001 || projectm {
             let rs = self.rand_start;
             for (i, s) in shade.iter_mut().enumerate() {
                 let i_ = i as f32;
@@ -1635,22 +1695,30 @@ impl Engine {
                 let max = s[0].max(s[1]).max(s[2]);
                 for c in s.iter_mut() {
                     *c = 0.5 + 0.5 * (*c / max);
-                    *c = *c * amount + (1.0 - amount);
+                    if !projectm {
+                        *c = *c * amount + (1.0 - amount);
+                    }
                 }
             }
         }
         let decay = self.pf(Pf::decay) as f32;
+        let d = |k: Pf| self.drawn(k);
         self.out.comp = Comp {
-            decay: byte01(decay),
+            // a vertex colour in MilkDrop, so a byte; projectM passes the float on
+            decay: if projectm {
+                decay.min(1.0)
+            } else {
+                byte01(decay)
+            },
             wrap: self.pf(Pf::wrap) > 0.5,
-            gamma: self.pf(Pf::gamma) as f32,
-            echo_zoom: self.pf(Pf::echo_zoom) as f32,
-            echo_alpha: self.pf(Pf::echo_alpha) as f32,
-            echo_orient: (self.pf(Pf::echo_orient) as i64).rem_euclid(4) as u32,
-            brighten: self.pf(Pf::brighten) != 0.0,
-            darken: self.pf(Pf::darken) != 0.0,
-            solarize: self.pf(Pf::solarize) != 0.0,
-            invert: self.pf(Pf::invert) != 0.0,
+            gamma: d(Pf::gamma).clamp(0.0, 8.0) as f32,
+            echo_zoom: d(Pf::echo_zoom).clamp(0.001, 1000.0) as f32,
+            echo_alpha: d(Pf::echo_alpha) as f32,
+            echo_orient: (d(Pf::echo_orient) as i64).rem_euclid(4) as u32,
+            brighten: d(Pf::brighten) != 0.0,
+            darken: d(Pf::darken) != 0.0,
+            solarize: d(Pf::solarize) != 0.0,
+            invert: d(Pf::invert) != 0.0,
             shade,
         };
     }

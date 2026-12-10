@@ -11,9 +11,13 @@
 //     then open http://127.0.0.1:8097/ — the list of presets; a preset plays at
 //       /#<preset path in the folder>, ← → the previous and next one, Esc the list
 //       (#…&frames=300: stop after 300 frames; without it, plays on, a frame per refresh)
+//     http://127.0.0.1:8097/plugin — the whole plugin (MilkViz.attach): presets of a list
+//       (--starter <file>, by default milkviz/presets/starter.txt) in turn, its settings
+//       and their menu (M, or a click on the picture), the sound read as it plays
 //   node utils/milkviz-test.mjs <presets folder> <sound file> --shots <out-dir>
-//       [--list <file of preset paths>] [--frames 300]
-//     a picture of the last frame of each preset (headless Chromium, $CHROMIUM).
+//       [--list <file of preset paths>] [--frames 300] [--profile projectm]
+//     a picture of the last frame of each preset (headless Chromium, $CHROMIUM); with
+//     --profile, drawn as that profile draws it (milkdrop by default).
 
 import http from "node:http";
 import fs from "node:fs";
@@ -33,6 +37,8 @@ const shots = opt("--shots", null);
 const list = opt("--list", null);
 const textures = opt("--textures", null);
 const frames = Number(opt("--frames", 300));
+const profile = opt("--profile", "milkdrop");
+const starter = path.resolve(opt("--starter", path.join(root, "milkviz/presets/starter.txt")));
 const [presets, sound] = args.map((a) => path.resolve(a));
 if (!presets || !sound || !fs.existsSync(presets) || !fs.existsSync(sound)) {
   console.error("использование: milkviz-test.mjs <папка пресетов> <звуковой файл> [--port N] [--shots папка]");
@@ -87,7 +93,8 @@ input{margin:8px;width:480px;background:#111;color:#ddd;border:1px solid #444;fo
       if (e.key === "ArrowLeft") go(names[(at - 1 + names.length) % names.length]);
       if (e.key === "Escape") go("");
     });
-    const viz = await MilkViz.create(document.getElementById("c"), { wasm: "/milkviz.wasm", seed: 1, textures: ${textures ? '"/textures/"' : "null"} });
+    const viz = await MilkViz.create(document.getElementById("c"), { wasm: "/milkviz.wasm", seed: 1,
+      textures: ${textures ? '"/textures/"' : "null"}, profile: ${JSON.stringify(profile)} });
     const got = await fetch("/preset/" + encodeURIComponent(preset));
     if (!got.ok) throw new Error("пресет не найден: " + preset);
     const text = await got.arrayBuffer();
@@ -119,6 +126,34 @@ input{margin:8px;width:480px;background:#111;color:#ddd;border:1px solid #444;fo
 })();
 </script></body></html>`;
 
+// the plugin as a page shows it: presets of the starter list, the sound read as it plays
+const plugin = `<!DOCTYPE html>
+<html lang="ru"><head><meta charset="utf-8"><title>milkviz plugin</title>
+<style>body{margin:0;background:#000;color:#aaa;font:12px monospace}
+canvas{display:block;width:512px;height:512px;outline:none}</style>
+</head><body><canvas id="c"></canvas>
+<script src="/milkviz.js"></script>
+<script>
+(async () => {
+  const canvas = document.getElementById("c");
+  const viz = await MilkViz.attach(canvas, { wasm: "/milkviz.wasm", presets: "/preset/", list: "/starter",
+    textures: ${textures ? '"/textures/"' : "null"}, lang: "ru", storage: "milkviz-test", seed: 1 });
+  const ctx = new OfflineAudioContext(2, 1, 44100);
+  const audio = await ctx.decodeAudioData(await (await fetch("/sound")).arrayBuffer());
+  const L = audio.getChannelData(0), R = audio.getChannelData(audio.numberOfChannels > 1 ? 1 : 0);
+  const rate = audio.sampleRate;
+  window.viz = viz;
+  const tick = (ms) => {
+    const t = ms / 1000;
+    const end = Math.max(576, Math.round(t * rate) % L.length);
+    viz.frame(t, L.subarray(end - 576, end), R.subarray(end - 576, end));
+    requestAnimationFrame(tick);
+  };
+  requestAnimationFrame(tick);
+  canvas.focus();
+})();
+</script></body></html>`;
+
 // every preset in the folder, as paths in it
 const all = () => {
   const out = [];
@@ -138,6 +173,8 @@ const server = http.createServer((req, res) => {
   const url = decodeURIComponent(new URL(req.url, "http://x").pathname);
   const send = (type, body) => { res.writeHead(200, { "Content-Type": type }); res.end(body); };
   if (url === "/") return send("text/html; charset=utf-8", page);
+  if (url === "/plugin") return send("text/html; charset=utf-8", plugin);
+  if (url === "/starter") return send("text/plain; charset=utf-8", fs.readFileSync(starter));
   if (url === "/milkviz.js") return send("text/javascript", fs.readFileSync(path.join(root, "web/milkviz/milkviz.js")));
   if (url === "/milkviz.wasm") return send("application/wasm", fs.readFileSync(wasm));
   if (url === "/list") return send("application/json", JSON.stringify(all()));

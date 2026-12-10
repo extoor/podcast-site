@@ -14,6 +14,10 @@
 #   utils/milkviz-ref.sh compare <presets folder> <list> <sound> <frames> <out folder> [textures]
 #       frame <frames> of each preset of the list (paths in the folder, a line each) in both,
 #       PSNR and SSIM a line each, pictures side by side (ours on the left) in <out>/pairs
+#   MILKVIZ_PROFILE=projectm utils/milkviz-ref.sh build | compare …
+#       the same for milkviz's projectM profile: projectM as it is (only what the tool needs
+#       patched — the frame time, the logs, the start on black, the hue's random start),
+#       built apart (…-asis), against our frames drawn with --profile projectm
 #
 # Needs: git, cmake, a C/C++ compiler, EGL and GL headers (libegl-dev, libgl-dev), glm,
 # ffmpeg, ImageMagick, node and Chromium (utils/milkviz-test.mjs). A development tool.
@@ -26,11 +30,22 @@ step=0.016666666666666666
 # milkviz's random start of the hue for seed 1 (utils/milkviz-test.mjs; Engine::new):
 # xorshift64 from 1, eight steps, then (x >> 33) % 64841, 53751, 42661, 31571, times 0.01
 rand_start=541.41,62.47,210.40,231.07
-# gently (a long run once hung the machine): presets a batch, the least free memory (MB) a
-# step may leave, two threads for the software GL of the reference (llvmpipe) and ImageMagick
-batch=${MILKVIZ_BATCH:-20}
-min_free=${MILKVIZ_MIN_FREE_MB:-1500}
+# gently (a long run once hung a 4-core machine with 11 GB), sized to the machine: heavy steps
+# take half of its cores at most — jobs side by side (a quarter of the cores, at least one),
+# two threads each for the software GL of the reference (llvmpipe) and ImageMagick; a step is
+# stopped when free memory falls below an eighth of it (1500 MB at least); presets a batch —
+# 20, 40 from 32 GB
+cores=$(nproc)
+mem=$(awk '/^MemTotal:/ { print int($2 / 1024) }' /proc/meminfo)
+jobs=${MILKVIZ_JOBS:-$(( cores >= 8 ? cores / 4 : 1 ))}
+batch=${MILKVIZ_BATCH:-$(( mem >= 32000 ? 40 : 20 ))}
+min_free=${MILKVIZ_MIN_FREE_MB:-$(( mem / 8 > 1500 ? mem / 8 : 1500 ))}
 export LP_NUM_THREADS=2 MAGICK_THREAD_LIMIT=2
+
+# projectM as it is (the projectM profile) or as MILKVIZ's MilkDrop: built apart
+profile=${MILKVIZ_PROFILE:-milkdrop}
+asis=$([[ $profile == projectm ]] && echo -asis || true)
+export MILKVIZ_PROFILE=$profile
 
 build() {
   mkdir -p "$dir"
@@ -86,6 +101,33 @@ s = s.replace(old, old + """    if (const char* names = std::getenv("PM_VALUES_L
     }
 """)
 open(p, "w").write("#include <cstdio>\n#include <cstdlib>\n#include <string>\n" + s)
+# the random start of the hue (MilkDrop's m_fRandStart) from PM_RAND_START, the four values
+# milkviz takes for the test page's seed: presets with fShader can be compared
+p = "src/libprojectM/MilkdropPreset/PresetState.cpp"
+s = open(p).read()
+old = "    hueRandomOffsets[3] = static_cast<float>(distrib(randomGenerator) % 31571L) * 0.01f;\n"
+assert s.count(old) == 1
+s = s.replace(old, old + """    if (const char* fixed = std::getenv("PM_RAND_START"))
+    {
+        std::sscanf(fixed, "%f,%f,%f,%f", &hueRandomOffsets[0], &hueRandomOffsets[1],
+                    &hueRandomOffsets[2], &hueRandomOffsets[3]);
+    }
+""")
+open(p, "w").write("#include <cstdio>\n#include <cstdlib>\n" + s)
+# a preset starts on the last frame of the one before; the one before ours is projectM's idle
+# preset, with its logo: a reference run starts on black, as MilkDrop's first preset does
+p = "src/libprojectM/ProjectM.cpp"
+s = open(p).read()
+old = "    if (m_activePreset)\n    {\n        preset->DrawInitialImage("
+assert s.count(old) == 1
+s = s.replace(old, "    if (m_activePreset && !std::getenv(\"PM_FRAME_STEP\"))\n    {\n        preset->DrawInitialImage(")
+open(p, "w").write("#include <cstdlib>\n" + s)
+# what only the tool needs ends here; the rest makes projectM draw as MilkDrop's code does,
+# and the "as is" build (MILKVIZ_PROFILE=projectm) leaves it out: projectM's own drawing, to check
+# milkviz's projectM profile against
+import os, sys
+if os.environ.get("MILKVIZ_PROFILE") == "projectm":
+    sys.exit(0)
 # projectM's frame stands the other way up from MilkDrop's, and its warp shader flips v for it
 # but not the y of the four warp waves: MilkDrop's code has m_verts[n].y there (milkdropfs.cpp,
 # "warping:"), which is -pos.y in projectM's frame
@@ -119,19 +161,6 @@ s = open(p).read()
 old = "    color = fragment_color * texture(texture_sampler, fragment_texture.st);"
 assert s.count(old) == 1
 open(p, "w").write(s.replace(old, "    color = vec4(fragment_color.rgb * texture(texture_sampler, fragment_texture.st).rgb, fragment_color.a);"))
-# the random start of the hue (MilkDrop's m_fRandStart) from PM_RAND_START, the four values
-# milkviz takes for the test page's seed: presets with fShader can be compared
-p = "src/libprojectM/MilkdropPreset/PresetState.cpp"
-s = open(p).read()
-old = "    hueRandomOffsets[3] = static_cast<float>(distrib(randomGenerator) % 31571L) * 0.01f;\n"
-assert s.count(old) == 1
-s = s.replace(old, old + """    if (const char* fixed = std::getenv("PM_RAND_START"))
-    {
-        std::sscanf(fixed, "%f,%f,%f,%f", &hueRandomOffsets[0], &hueRandomOffsets[1],
-                    &hueRandomOffsets[2], &hueRandomOffsets[3]);
-    }
-""")
-open(p, "w").write("#include <cstdio>\n#include <cstdlib>\n" + s)
 # the composite without a shader takes echo, gamma and the four filters from the frame's
 # equations (MilkDrop: var_pf_echo_zoom, var_pf_gamma, var_pf_invert …); projectM reads them
 # from the preset file only, and builds the filters only if the file turns one on
@@ -237,23 +266,15 @@ for left in ["(PRJM_EVAL_I) *val1_ptr", "(PRJM_EVAL_I)(**ret_val)"]:
     assert s.count(old) == 1
     s = s.replace(old, "((" + left + " < 0 ? -(" + left + ") : (" + left + ")) % divisor)")
 open(p, "w").write(s)
-# a preset starts on the last frame of the one before; the one before ours is projectM's idle
-# preset, with its logo: a reference run starts on black, as MilkDrop's first preset does
-p = "src/libprojectM/ProjectM.cpp"
-s = open(p).read()
-old = "    if (m_activePreset)\n    {\n        preset->DrawInitialImage("
-assert s.count(old) == 1
-s = s.replace(old, "    if (m_activePreset && !std::getenv(\"PM_FRAME_STEP\"))\n    {\n        preset->DrawInitialImage(")
-open(p, "w").write("#include <cstdlib>\n" + s)
 EOF
   )
-  cmake -S "$dir/projectm" -B "$dir/pm-build" -DCMAKE_BUILD_TYPE=Release -DENABLE_PLAYLIST=OFF \
-    -DENABLE_SYSTEM_PROJECTM_EVAL=OFF -DBUILD_TESTING=OFF -DCMAKE_INSTALL_PREFIX="$dir/pm-install" > "$dir/cmake.log"
-  nice -n 19 cmake --build "$dir/pm-build" -j2 > "$dir/build.log"
-  cmake --install "$dir/pm-build" >> "$dir/build.log"
-  gcc -O2 -Wall -o "$dir/milkviz-ref" "$root/utils/milkviz-ref.c" -I"$dir/pm-install/include" \
-    -L"$dir/pm-install/lib" -lprojectM-4 -lEGL -lGL -Wl,-rpath,"$dir/pm-install/lib"
-  echo "собрано: $dir/milkviz-ref"
+  cmake -S "$dir/projectm" -B "$dir/pm-build$asis" -DCMAKE_BUILD_TYPE=Release -DENABLE_PLAYLIST=OFF \
+    -DENABLE_SYSTEM_PROJECTM_EVAL=OFF -DBUILD_TESTING=OFF -DCMAKE_INSTALL_PREFIX="$dir/pm-install$asis" > "$dir/cmake$asis.log"
+  nice -n 19 cmake --build "$dir/pm-build$asis" -j"$(( cores / 2 > 1 ? cores / 2 : 1 ))" > "$dir/build$asis.log"
+  cmake --install "$dir/pm-build$asis" >> "$dir/build$asis.log"
+  gcc -O2 -Wall -o "$dir/milkviz-ref$asis" "$root/utils/milkviz-ref.c" -I"$dir/pm-install$asis/include" \
+    -L"$dir/pm-install$asis/lib" -lprojectM-4 -lEGL -lGL -Wl,-rpath,"$dir/pm-install$asis/lib"
+  echo "собрано: $dir/milkviz-ref$asis"
 }
 
 # a heavy step, gently: its own process group at the lowest priority, killed with all its
@@ -284,7 +305,7 @@ compare() {
   frames=$4
   out=$5
   textures=${6:-}
-  [[ -x "$dir/milkviz-ref" ]] || { echo "нет эталона: utils/milkviz-ref.sh build"; exit 1; }
+  [[ -x "$dir/milkviz-ref$asis" ]] || { echo "нет эталона: MILKVIZ_PROFILE=$profile utils/milkviz-ref.sh build"; exit 1; }
   mkdir -p "$out/ref" "$out/pairs" "$out/batches"
   out=$(cd "$out" && pwd)
   # the raw samples of the same sound (Chromium decodes MP3 with FFmpeg too)
@@ -295,36 +316,51 @@ compare() {
   : > "$out/ours.log"
   grep -v '^[[:space:]]*$' "$list" | split -l "$batch" - "$out/batches/"
   printf "%-8s %-8s %s\n" PSNR SSIM preset
-  local part p b o r ps ss
+  local part p b
   for part in "$out/batches/"*; do
-    while IFS= read -r p; do
-      b=${p%.milk}
-      b=${b//\//__}
-      PM_FRAME_STEP=$step PM_RAND_START=$rand_start guarded 120 "$dir/milkviz-ref" "$presets/$p" "$raw" \
-        "$frames" "$out/ref/$b-" ${textures:+"$textures"} 2>/dev/null || echo "! $p: эталон не нарисован"
-    done < "$part"
+    # the reference frames, $jobs side by side (one guarded group, so the watchdog stops all)
+    PM_FRAME_STEP=$step PM_RAND_START=$rand_start guarded 1800 xargs -a "$part" -d '\n' -P "$jobs" -I{} \
+      "$0" one "$presets" {} "$raw" "$frames" "$out" "$textures"
     (cd "$root" && guarded 900 node utils/milkviz-test.mjs "$presets" "$sound" --shots "$out/ours" \
-      --list "$part" --frames "$frames" --port 8191 ${textures:+--textures "$textures"} >> "$out/ours.log" 2>&1) ||
+      --list "$part" --frames "$frames" --port 8191 --profile "$profile" ${textures:+--textures "$textures"} >> "$out/ours.log" 2>&1) ||
       { echo "наши кадры не сняты: $out/ours.log"; exit 1; }
+    # PSNR and SSIM side by side too, printed in the list's order
+    guarded 900 xargs -a "$part" -d '\n' -P "$jobs" -I{} "$0" measure {} "$frames" "$out"
     while IFS= read -r p; do
       b=${p%.milk}
-      b=${b//\//__}
-      o="$out/ours/$b.png"
-      r="$out/ref/$b-$frames.ppm"
-      if [[ ! -s "$o" || ! -s "$r" ]]; then
-        echo "-        -        $p"
-        continue
-      fi
-      ps=$(magick compare -metric PSNR "$o" "$r" null: 2>&1 | cut -d' ' -f1 || true)
-      ss=$(magick compare -metric SSIM "$o" "$r" null: 2>&1 | cut -d' ' -f1 || true)
-      printf "%-8.2f %-8.3f %s\n" "$ps" "$ss" "$p"
-      magick "$o" "$r" +append "$out/pairs/$b.png"
+      cat "$out/pairs/${b//\//__}.txt" 2>/dev/null || printf "%-8s %-8s %s\n" - - "$p"
     done < "$part"
   done
+}
+
+# one preset's reference frame (a step of compare, run by xargs)
+one() {
+  local presets=$1 p=$2 raw=$3 frames=$4 out=$5 textures=$6 b
+  b=${p%.milk}
+  b=${b//\//__}
+  timeout 120 "$dir/milkviz-ref$asis" "$presets/$p" "$raw" "$frames" "$out/ref/$b-" ${textures:+"$textures"} \
+    2>/dev/null || echo "! $p: эталон не нарисован"
+}
+
+# one preset's PSNR and SSIM, and the pair of pictures (a step of compare, run by xargs)
+measure() {
+  local p=$1 frames=$2 out=$3 b o r ps ss
+  b=${p%.milk}
+  b=${b//\//__}
+  o="$out/ours/$b.png"
+  r="$out/ref/$b-$frames.ppm"
+  rm -f "$out/pairs/$b.txt"
+  [[ -s "$o" && -s "$r" ]] || return 0
+  ps=$(magick compare -metric PSNR "$o" "$r" null: 2>&1 | cut -d' ' -f1 || true)
+  ss=$(magick compare -metric SSIM "$o" "$r" null: 2>&1 | cut -d' ' -f1 || true)
+  magick "$o" "$r" +append "$out/pairs/$b.png"
+  printf "%-8.2f %-8.3f %s\n" "$ps" "$ss" "$p" > "$out/pairs/$b.txt"
 }
 
 case "${1:-}" in
   build) build ;;
   compare) shift; compare "$@" ;;
+  one) shift; one "$@" ;;
+  measure) shift; measure "$@" ;;
   *) echo "использование: utils/milkviz-ref.sh build | compare <пресеты> <список> <звук> <кадр> <папка> [текстуры]"; exit 2 ;;
 esac

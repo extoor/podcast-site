@@ -3,7 +3,7 @@
 **English** | [Українська](README.uk.md) | [Русский](README.ru.md)
 
 A visualizer that plays MilkDrop presets (`.milk`), in Rust built to WebAssembly, for a
-square panel of the [text player](../web/textplayer/) (where its help opens); the page
+panel of the [text player](../web/textplayer/) in the analyzer's place; the page
 draws with WebGL2 ([`web/milkviz`](../web/milkviz/)). The engine and the sound analysis
 follow MilkDrop 2's own source, which Nullsoft opened under BSD-3-Clause (its notice is in
 `src/engine.rs` and `src/sound.rs`); the expression language is written from its
@@ -52,7 +52,7 @@ it does with media and SoundFonts.
   q1…q32, random vectors, 24 rotation matrices), the default and fallback shaders, the
   blur passes, the composite grid and the six noise textures — from MilkDrop 2's source.
 - `wasm` and [`web/milkviz`](../web/milkviz/): the frame as a mesh, vertices and draw
-  calls, the shaders as GLSL and their values; two 512×512 frames drawn into in turn,
+  calls, the shaders as GLSL and their values; two frames drawn into in turn (the panel's own pixels, any shape; 512×512 on the test page),
   with MilkDrop 2 the warp shader, up to six blur passes and the composite shader.
 
 Checked on 10,347 presets (the projectM "Cream of the Crop" pack and MilkDrop's own):
@@ -138,9 +138,30 @@ randomness: 12 the same, 56 at 30 dB or more, 61 at 20–30, 7 at 15–20, 4 bel
 38, 53, 17 and 20). Tripmaker, Marphet's Shrine, multisphere, Xtal, Demonology, Temporal
 singularities and oldschool tree are still to be looked into.
 
+## Profiles and the plugin
+
+Two profiles, MilkDrop and projectM (`engine::Profile`): the MilkDrop profile follows
+MilkDrop's code; the projectM profile draws as projectM 4 does where it departs from it —
+the sound's levels (samples not cut to 8 bits, the bands on the damped spectrum), `%` with
+the left side's sign, the warp waves' y, the main wave's mode and flags and the
+composite's echo, gamma and filters from the preset file only, the hue on every preset
+without shader, decay not cut to a byte, the motion vectors, a textured shape's alpha.
+Checked against projectM as it is (`MILKVIZ_PROFILE=projectm utils/milkviz-ref.sh`): the
+projectM profile comes 6–12 dB closer to it than the MilkDrop one on 8 of 10 presets.
+
+`MilkViz.attach` ([`web/milkviz`](../web/milkviz/milkviz.js)) is the plugin on its own: it
+plays the presets of a list in turn and keeps its settings in `localStorage`; a profile
+brings its program's defaults (MilkDrop 2: 16 s and up to 10 more, a random order, hard
+cuts off at 2.5, a 48×36 mesh, 30 frames a second; projectM 4: 30 ± 1 s, hard cuts off at
+2.0 and not before 20 s, 32×24, 35), each can be changed: preset time, random extra,
+order, hard cuts on loud beats and their loudness, mesh, resolution (the canvas's own
+pixels or fewer of the same shape), frames a second, the preset's name. Its menu is drawn
+into the picture (WebGL); while the canvas has the focus `M` opens it, `N` / `B` next /
+previous preset, `L` lock. The player only picks and shows it.
+
 ## Next
 
 Comparison with a reference: the presets that still differ (several effects at once),
 per-frame values (zoom, q1…q32, the mesh), MilkDrop 2 shaders; the archives on
 the server (the chart's Job, as for SoundFonts) and the credits linked from the player;
-blending of two presets; the player's panel and presets from the server.
+blending of two presets; presets from the server.

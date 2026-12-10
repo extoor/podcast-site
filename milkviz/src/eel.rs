@@ -101,6 +101,9 @@ pub struct Env {
     rng: u64,
     /// Loop steps left; the caller sets it again (the engine: before each frame).
     pub budget: u32,
+    /// `%` keeps the sign of its left side, as in projectM's expression library; MilkDrop's
+    /// ns-eel never gives a negative (the engine's profile sets it).
+    pub signed_mod: bool,
 }
 
 impl Default for Env {
@@ -118,6 +121,7 @@ impl Env {
             regs: [0.0; REGS],
             rng: seed | 1,
             budget: BUDGET,
+            signed_mod: false,
         }
     }
 
@@ -868,7 +872,7 @@ fn whole(v: f64) -> i64 {
     if v.is_finite() { v as i64 } else { 0 }
 }
 
-fn bin(op: Bin, x: f64, y: f64) -> f64 {
+fn bin(op: Bin, x: f64, y: f64, signed_mod: bool) -> f64 {
     match op {
         Bin::Add => x + y,
         Bin::Sub => x - y,
@@ -882,10 +886,13 @@ fn bin(op: Bin, x: f64, y: f64) -> f64 {
         }
         // ns-eel: fabs both, fistp (truncating: the code runs in _RC_CHOP), unsigned div —
         // never negative
+        // projectM: the divisor's sign dropped, the left side's kept
         Bin::Mod => {
             let d = whole(y).unsigned_abs();
             if d == 0 {
                 0.0
+            } else if signed_mod && whole(x) < 0 {
+                -((whole(x).unsigned_abs() % d) as f64)
             } else {
                 (whole(x).unsigned_abs() % d) as f64
             }
@@ -972,7 +979,7 @@ fn eval(n: &Node, v: &mut [f64], env: &mut Env) -> f64 {
                 Target::Var(s) => {
                     let Some(cell) = v.get_mut(*s) else { return x };
                     let r = match op {
-                        Some(op) => bin(*op, *cell, x),
+                        Some(op) => bin(*op, *cell, x, env.signed_mod),
                         None => x,
                     };
                     *cell = r;
@@ -980,7 +987,7 @@ fn eval(n: &Node, v: &mut [f64], env: &mut Env) -> f64 {
                 }
                 Target::Reg(n) => {
                     let r = match op {
-                        Some(op) => bin(*op, env.regs[*n], x),
+                        Some(op) => bin(*op, env.regs[*n], x, env.signed_mod),
                         None => x,
                     };
                     env.regs[*n] = r;
@@ -989,7 +996,10 @@ fn eval(n: &Node, v: &mut [f64], env: &mut Env) -> f64 {
                 Target::Mega(g, i) => {
                     let i = eval(i, v, env);
                     let r = match op {
-                        Some(op) => bin(*op, env.load(*g, i), x),
+                        Some(op) => {
+                            let old = env.load(*g, i);
+                            bin(*op, old, x, env.signed_mod)
+                        }
                         None => x,
                     };
                     env.store(*g, i, r);
@@ -999,7 +1009,8 @@ fn eval(n: &Node, v: &mut [f64], env: &mut Env) -> f64 {
         }
         Node::Bin(op, x, y) => {
             let x = eval(x, v, env);
-            bin(*op, x, eval(y, v, env))
+            let y = eval(y, v, env);
+            bin(*op, x, y, env.signed_mod)
         }
         Node::Neg(x) => -eval(x, v, env),
         Node::Not(x) => flag(!truth(eval(x, v, env))),
@@ -1090,6 +1101,19 @@ mod tests {
         // ns-eel takes both sides without their sign
         assert_eq!(val("-7%3"), 1.0);
         assert_eq!(val("7%-3"), 1.0);
+        // projectM's library keeps the left side's sign
+        let signed = |src: &str| {
+            let mut scope = Scope::new();
+            let p = compile(src, &mut scope).unwrap();
+            let mut env = Env {
+                signed_mod: true,
+                ..Env::default()
+            };
+            p.run(&mut vec![0.0; scope.len()], &mut env)
+        };
+        assert_eq!(signed("-7%3"), -1.0);
+        assert_eq!(signed("7%-3"), 1.0);
+        assert_eq!(signed("-7.9%-3"), -1.0);
         assert_eq!(val("1/0"), 0.0);
         assert_eq!(val("5%0"), 0.0);
         assert_eq!(val("6|1"), 7.0);

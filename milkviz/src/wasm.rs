@@ -27,7 +27,7 @@
 // Exports need #[unsafe(no_mangle)]; nothing else here is unsafe.
 #![allow(unsafe_code)]
 
-use crate::engine::{Engine, Frame, Options};
+use crate::engine::{Engine, Frame, Options, Profile};
 use crate::hlsl::{Glsl, Texture};
 use crate::md2::{self, Uniforms};
 use crate::preset::Preset;
@@ -45,6 +45,7 @@ struct State {
     audio: Vec<f32>,
     draws: Vec<u32>,
     comp: [f32; COMP],
+    levels: [f32; 6],
     uniforms: Vec<f32>,
     out: Vec<u8>,
     index: Vec<u16>,
@@ -56,6 +57,7 @@ static STATE: Mutex<State> = Mutex::new(State {
     audio: Vec::new(),
     draws: Vec::new(),
     comp: [0.0; COMP],
+    levels: [0.0; 6],
     uniforms: Vec::new(),
     out: Vec::new(),
     index: Vec::new(),
@@ -170,9 +172,10 @@ pub extern "C" fn mv_text(len: u32) -> *mut u8 {
 }
 
 /// Starts the preset put at `mv_text` (`len` bytes): a picture of `w`×`h` pixels, a warp
-/// mesh of `mx`×`my` cells. Never fails: a broken preset plays what it can.
+/// mesh of `mx`×`my` cells, drawn as MilkDrop draws it (`profile` 0) or as projectM does
+/// (1, [`Profile`]). Never fails: a broken preset plays what it can.
 #[unsafe(no_mangle)]
-pub extern "C" fn mv_load(len: u32, w: u32, h: u32, mx: u32, my: u32, seed: u32) {
+pub extern "C" fn mv_load(len: u32, w: u32, h: u32, mx: u32, my: u32, seed: u32, profile: u32) {
     with(|st| {
         let len = (len as usize).min(st.text.len());
         let preset = Preset::parse(&st.text[..len]);
@@ -181,6 +184,11 @@ pub extern "C" fn mv_load(len: u32, w: u32, h: u32, mx: u32, my: u32, seed: u32)
             height: h.clamp(16, 4096),
             mesh_x: (mx as usize).clamp(8, 192),
             mesh_y: (my as usize).clamp(8, 144),
+            profile: if profile == 1 {
+                Profile::ProjectM
+            } else {
+                Profile::MilkDrop
+            },
         };
         // the sound and the frame count go on from the preset before (MilkDrop's are the
         // plugin's)
@@ -210,6 +218,7 @@ pub extern "C" fn mv_render(time: f64, fps: f64, progress: f64) -> u32 {
             audio,
             draws,
             comp: c,
+            levels,
             uniforms: un,
             ..
         } = st;
@@ -231,8 +240,19 @@ pub extern "C" fn mv_render(time: f64, fps: f64, progress: f64) -> u32 {
         if let Some(u) = &f.uniforms {
             uniforms(u, un);
         }
-        f.draws.len() as u32
+        let n = f.draws.len() as u32;
+        let s = e.sound();
+        levels[..3].copy_from_slice(&s.imm_rel);
+        levels[3..].copy_from_slice(&s.avg_rel);
+        n
     })
+}
+
+/// The last frame's sound levels: bass, mid, treb, bass_att, mid_att, treb_att (the page
+/// cuts to another preset on a loud beat).
+#[unsafe(no_mangle)]
+pub extern "C" fn mv_levels() -> *const f32 {
+    with(|st| st.levels.as_ptr())
 }
 
 fn frame<R>(default: R, f: impl FnOnce(&Frame) -> R) -> R {
