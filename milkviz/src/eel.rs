@@ -3,9 +3,13 @@
 //!
 //! - every value is a number (`f64`); true is anything not zero, comparisons give 1 or 0;
 //! - variables need no declaration, start at 0 and ignore case (`Zoom` is `zoom`);
-//! - operators, loosest first: `=` and `+= -= *= /= %= ^=`; `? :`; `&& ||`;
-//!   `== != < > <= >=` (equal within 0.00001); `| &` (on whole numbers); `+ -`;
-//!   `* /` (a division by 0 is 0); `%` (whole numbers, by 0 is 0); unary `- + !`; `^` (power);
+//! - operators, loosest first, as MilkDrop's ns-eel groups them: `=` and
+//!   `+= -= *= /= %= ^=`; `? :`; `&& ||`; `== != < > <= >=` (equal within 0.00001; from
+//!   the right: `a<b<c` is `a<(b<c)`); `|`, then `&` (on whole numbers); `+ -`;
+//!   `* /` (a division by 0 is 0); signs `- +`; `%` (whole numbers, by 0 is 0) and `^`
+//!   (power), from the left, each taking only the operand next to it (with its signs on the
+//!   right: `-7%3` is `-(7%3)`, `2^-1` is 0.5); `!` on one operand. projectM groups them as
+//!   C does ([`Dialect::ProjectM`], [`compile_with`]);
 //! - `( … ; … )` is a block: its value is that of its last statement;
 //! - functions: `sin cos tan asin acos atan atan2 sqr sqrt pow exp log log10 abs min max
 //!   sign floor ceil int invsqrt sigmoid rand above below equal bnot band bor if exec2 exec3
@@ -26,6 +30,9 @@ use std::fmt;
 const CLOSE: f64 = 0.00001;
 /// The deepest a program may nest (its tree, after parsing).
 const MAX_DEPTH: usize = 400;
+/// The deepest the reading may go: two for each `(`, one for each comparison of a chain and
+/// each sign or `!` in a row (a debug build's stack holds ~190 parentheses).
+const MAX_NEST: usize = 240;
 /// The longest program, in bytes.
 const MAX_LEN: usize = 256 * 1024;
 /// Cells of each of the two arrays.
@@ -295,17 +302,32 @@ impl Program {
     }
 }
 
-/// Reads a program, its variables put in `scope`.
+/// Whose reading of the operators a program gets: MilkDrop's ns-eel and projectM's own
+/// parser group some of them differently (`a>b&c<=d`, `-7%3`, `2^3^2`, `-2^2`).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum Dialect {
+    #[default]
+    MilkDrop,
+    ProjectM,
+}
+
+/// Reads a program as MilkDrop does, its variables put in `scope`.
 pub fn compile(src: &str, scope: &mut Scope) -> Result<Program, Error> {
+    compile_with(src, scope, Dialect::MilkDrop)
+}
+
+/// Reads a program as `dialect` does, its variables put in `scope`.
+pub fn compile_with(src: &str, scope: &mut Scope, dialect: Dialect) -> Result<Program, Error> {
     if src.len() > MAX_LEN {
         return err(0, format!("программа длиннее {MAX_LEN} байт"));
     }
-    let toks = lex(src)?;
+    let toks = lex(src, dialect)?;
     let mut p = Parser {
         toks,
         at: 0,
         scope,
         depth: 0,
+        dialect,
     };
     let body = p.block(Tok::End)?;
     if depth(&body) > MAX_DEPTH {
@@ -359,7 +381,7 @@ fn strip(src: &str) -> (String, Vec<usize>) {
     (String::from_utf8_lossy(&text).into_owned(), at)
 }
 
-fn lex(src: &str) -> Result<Vec<(Tok, usize)>, Error> {
+fn lex(src: &str, dialect: Dialect) -> Result<Vec<(Tok, usize)>, Error> {
     let (text, at) = strip(src);
     let src = text.as_str();
     let pos = |i: usize| at[i.min(at.len() - 1)];
@@ -403,7 +425,14 @@ fn lex(src: &str) -> Result<Vec<(Tok, usize)>, Error> {
             let number = &number[..cut];
             // a lone "." (`.-.4`) is 0, as atof() reads it
             let number = if number == "." { "0" } else { number };
+            // projectM reads digits alone with atoi: strtol's long (saturating), then its
+            // low 32 bits (0983624912364 is 77401580); ns-eel reads every number as a double
+            let int = dialect == Dialect::ProjectM && number.bytes().all(|d| d.is_ascii_digit());
             match number.parse::<f64>() {
+                Ok(_) if int => {
+                    let v = number.parse::<i64>().unwrap_or(i64::MAX);
+                    out.push((Tok::Num(v as i32 as f64), pos(start)))
+                }
                 Ok(v) => out.push((Tok::Num(v), pos(start))),
                 Err(_) => return err(pos(start), format!("не число: {number}")),
             }
@@ -452,6 +481,7 @@ struct Parser<'a> {
     at: usize,
     scope: &'a mut Scope,
     depth: usize,
+    dialect: Dialect,
 }
 
 impl Parser<'_> {
@@ -512,11 +542,16 @@ impl Parser<'_> {
     }
 
     fn expr(&mut self) -> Result<Node, Error> {
+        self.nest(Self::assign)
+    }
+
+    /// `f` a level deeper: a program nested too deep is an error, not a stack overflow.
+    fn nest(&mut self, f: impl FnOnce(&mut Self) -> Result<Node, Error>) -> Result<Node, Error> {
         self.depth += 1;
-        if self.depth > MAX_DEPTH {
+        if self.depth > MAX_NEST {
             return err(self.pos(), "программа слишком глубокая");
         }
-        let r = self.assign();
+        let r = f(self);
         self.depth -= 1;
         r
     }
@@ -559,7 +594,16 @@ impl Parser<'_> {
         Ok(Node::If(Box::new(c), Box::new(a), Box::new(b)))
     }
 
+    /// `&&` and `||`: MilkDrop gives them one level, left to right; projectM puts `&&` over
+    /// `||`.
     fn logic(&mut self) -> Result<Node, Error> {
+        if self.dialect == Dialect::ProjectM {
+            let mut l = self.and()?;
+            while self.eat("||") {
+                l = Node::Or(Box::new(l), Box::new(self.and()?));
+            }
+            return Ok(l);
+        }
         let mut l = self.compare()?;
         loop {
             if self.eat("&&") {
@@ -572,34 +616,86 @@ impl Parser<'_> {
         }
     }
 
+    fn and(&mut self) -> Result<Node, Error> {
+        let mut l = self.bor()?;
+        while self.eat("&&") {
+            l = Node::And(Box::new(l), Box::new(self.bor()?));
+        }
+        Ok(l)
+    }
+
+    fn compare_op(&self, ops: &[&str]) -> Option<Bin> {
+        let op = match self.peek() {
+            Tok::Op(o) if ops.contains(o) => *o,
+            _ => return None,
+        };
+        Some(match op {
+            "==" => Bin::Eq,
+            "!=" => Bin::Ne,
+            "<" => Bin::Lt,
+            ">" => Bin::Gt,
+            "<=" => Bin::Le,
+            _ => Bin::Ge,
+        })
+    }
+
+    /// MilkDrop's comparisons, all six on one level under `|` and `&`, from the right:
+    /// ns-eel rewrites `a > b` into `_above(a, b)` as text before it parses, the right
+    /// side running on to the next `, ) : ? ;`, `&&` or `||` — so
+    /// `treb>1.1&mid<=1&bass<=1` is `_above(treb, _beleq(1.1&mid, _beleq(1&bass, 1)))`.
     fn compare(&mut self) -> Result<Node, Error> {
-        let mut l = self.bits()?;
-        loop {
-            let op = match self.peek() {
-                Tok::Op("==") => Bin::Eq,
-                Tok::Op("!=") => Bin::Ne,
-                Tok::Op("<") => Bin::Lt,
-                Tok::Op(">") => Bin::Gt,
-                Tok::Op("<=") => Bin::Le,
-                Tok::Op(">=") => Bin::Ge,
-                _ => return Ok(l),
-            };
-            self.next();
-            l = Node::Bin(op, Box::new(l), Box::new(self.bits()?));
+        let l = self.bor()?;
+        match self.compare_op(&["==", "!=", "<", ">", "<=", ">="]) {
+            Some(op) => {
+                self.next();
+                let r = self.nest(Self::compare)?;
+                Ok(Node::Bin(op, Box::new(l), Box::new(r)))
+            }
+            None => Ok(l),
         }
     }
 
-    fn bits(&mut self) -> Result<Node, Error> {
-        let mut l = self.sum()?;
-        loop {
-            let op = match self.peek() {
-                Tok::Op("|") => Bin::BitOr,
-                Tok::Op("&") => Bin::BitAnd,
-                _ => return Ok(l),
-            };
-            self.next();
-            l = Node::Bin(op, Box::new(l), Box::new(self.sum()?));
+    fn bor(&mut self) -> Result<Node, Error> {
+        let mut l = self.band()?;
+        while self.eat("|") {
+            l = Node::Bin(Bin::BitOr, Box::new(l), Box::new(self.band()?));
         }
+        Ok(l)
+    }
+
+    /// `&` over `|`; under it MilkDrop has `+ -`, projectM its comparisons.
+    fn band(&mut self) -> Result<Node, Error> {
+        let next = |p: &mut Self| {
+            if p.dialect == Dialect::ProjectM {
+                p.levels(0)
+            } else {
+                p.sum()
+            }
+        };
+        let mut l = next(self)?;
+        while self.eat("&") {
+            l = Node::Bin(Bin::BitAnd, Box::new(l), Box::new(next(self)?));
+        }
+        Ok(l)
+    }
+
+    /// projectM's comparisons, three levels from the loosest: `== !=`, `> >=`, `< <=`, each
+    /// from the left.
+    fn levels(&mut self, level: usize) -> Result<Node, Error> {
+        const LEVELS: [&[&str]; 3] = [&["==", "!="], &[">", ">="], &["<", "<="]];
+        let next = |p: &mut Self| {
+            if level + 1 < LEVELS.len() {
+                p.levels(level + 1)
+            } else {
+                p.sum()
+            }
+        };
+        let mut l = next(self)?;
+        while let Some(op) = self.compare_op(LEVELS[level]) {
+            self.next();
+            l = Node::Bin(op, Box::new(l), Box::new(next(self)?));
+        }
+        Ok(l)
     }
 
     fn sum(&mut self) -> Result<Node, Error> {
@@ -616,7 +712,14 @@ impl Parser<'_> {
     }
 
     fn product(&mut self) -> Result<Node, Error> {
-        let mut l = self.modulo()?;
+        let next = |p: &mut Self| {
+            if p.dialect == Dialect::ProjectM {
+                p.modulo()
+            } else {
+                p.unary()
+            }
+        };
+        let mut l = next(self)?;
         loop {
             let op = match self.peek() {
                 Tok::Op("*") => Bin::Mul,
@@ -624,39 +727,88 @@ impl Parser<'_> {
                 _ => return Ok(l),
             };
             self.next();
-            l = Node::Bin(op, Box::new(l), Box::new(self.modulo()?));
+            l = Node::Bin(op, Box::new(l), Box::new(next(self)?));
         }
     }
 
+    /// MilkDrop: a sign over `%` and `^` — `-7%3` is `-(7%3)`, `-2^2` is -4.
+    fn unary(&mut self) -> Result<Node, Error> {
+        if self.eat("-") {
+            return Ok(Node::Neg(Box::new(self.nest(Self::unary)?)));
+        }
+        if self.eat("+") {
+            return self.nest(Self::unary);
+        }
+        let mut l = self.not()?;
+        // ns-eel rewrites `%` and `^` as text too, each taking only the operand next to it
+        // on either side: one level, from the left (`2^3^2` is 64), the right one with its
+        // signs (`2^-1`)
+        loop {
+            let op = match self.peek() {
+                Tok::Op("%") => Bin::Mod,
+                Tok::Op("^") => Bin::Pow,
+                _ => return Ok(l),
+            };
+            self.next();
+            l = Node::Bin(op, Box::new(l), Box::new(self.operand()?));
+        }
+    }
+
+    /// MilkDrop: what `%`, `^` and `!` take on their right — signs and one operand.
+    fn operand(&mut self) -> Result<Node, Error> {
+        if self.eat("-") {
+            return Ok(Node::Neg(Box::new(self.nest(Self::operand)?)));
+        }
+        if self.eat("+") {
+            return self.nest(Self::operand);
+        }
+        self.not()
+    }
+
+    fn not(&mut self) -> Result<Node, Error> {
+        if self.eat("!") {
+            return Ok(Node::Not(Box::new(self.nest(Self::operand)?)));
+        }
+        self.primary()
+    }
+
+    /// projectM: `%` over `* /`, from the left.
     fn modulo(&mut self) -> Result<Node, Error> {
-        let mut l = self.unary()?;
+        let mut l = self.pm_not()?;
         while self.eat("%") {
-            l = Node::Bin(Bin::Mod, Box::new(l), Box::new(self.unary()?));
+            l = Node::Bin(Bin::Mod, Box::new(l), Box::new(self.pm_not()?));
         }
         Ok(l)
     }
 
-    fn unary(&mut self) -> Result<Node, Error> {
-        if self.eat("-") {
-            return Ok(Node::Neg(Box::new(self.unary()?)));
-        }
-        if self.eat("+") {
-            return self.unary();
-        }
+    /// projectM: `!` over `%`, under `^`: `!a^b` is `!(a^b)`.
+    fn pm_not(&mut self) -> Result<Node, Error> {
         if self.eat("!") {
-            return Ok(Node::Not(Box::new(self.unary()?)));
+            return Ok(Node::Not(Box::new(self.nest(Self::pm_not)?)));
         }
         self.power()
     }
 
+    /// projectM: `^` from the left (`2^3^2` is 64), over it only the signs: `-2^2` is 4.
     fn power(&mut self) -> Result<Node, Error> {
-        let base = self.primary()?;
-        if self.eat("^") {
-            // right to left: 2^3^2 is 2^(3^2)
-            let exp = self.unary()?;
-            return Ok(Node::Bin(Bin::Pow, Box::new(base), Box::new(exp)));
+        let mut l = self.sign()?;
+        while self.eat("^") {
+            l = Node::Bin(Bin::Pow, Box::new(l), Box::new(self.sign()?));
         }
-        Ok(base)
+        Ok(l)
+    }
+
+    fn sign(&mut self) -> Result<Node, Error> {
+        if self.eat("-") {
+            return Ok(Node::Neg(Box::new(self.nest(Self::sign)?)));
+        }
+        if self.eat("+") {
+            return self.nest(Self::sign);
+        }
+        if self.eat("!") {
+            return Ok(Node::Not(Box::new(self.nest(Self::pm_not)?)));
+        }
+        self.primary()
     }
 
     fn primary(&mut self) -> Result<Node, Error> {
@@ -664,12 +816,7 @@ impl Parser<'_> {
         match self.next() {
             Tok::Num(v) => Ok(Node::Num(v)),
             Tok::Op("(") => {
-                self.depth += 1;
-                if self.depth > MAX_DEPTH {
-                    return err(at, "программа слишком глубокая");
-                }
-                let inner = self.block(Tok::Op(")"))?;
-                self.depth -= 1;
+                let inner = self.nest(|p| p.block(Tok::Op(")")))?;
                 self.expect(")")?;
                 Ok(inner)
             }
@@ -872,34 +1019,78 @@ fn whole(v: f64) -> i64 {
     if v.is_finite() { v as i64 } else { 0 }
 }
 
+/// x87's `fistp dword` under `_RC_CHOP` of a value made positive (ns-eel's `%`): out of
+/// range, or NaN, it stores the "integer indefinite" 0x80000000, read back unsigned.
+fn fistp32(v: f64) -> u32 {
+    let a = v.abs();
+    if a < 2_147_483_648.0 {
+        a as u32
+    } else {
+        0x8000_0000
+    }
+}
+
+/// x87's `fistp qword` under `_RC_CHOP` (ns-eel's `|` and `&`): out of range, or NaN, the
+/// "integer indefinite" 0x8000000000000000.
+fn fistp64(v: f64) -> i64 {
+    if v.abs() < 9_223_372_036_854_775_808.0 {
+        v as i64
+    } else {
+        i64::MIN
+    }
+}
+
+/// A result of MilkDrop's x87 arithmetic: its code runs truncating (`_RC_CHOP`, set by
+/// ns-eel around each run) at single precision (`_PC_24`: Direct3D 9 sets it, without
+/// `D3DCREATE_FPU_PRESERVE`, and MilkDrop's `MungeFPCW`), and every operation is stored to a
+/// double at once — the mantissa cut to 24 bits, toward zero.
+fn x87(v: f64) -> f64 {
+    if v.is_finite() {
+        f64::from_bits(v.to_bits() & !((1u64 << 29) - 1))
+    } else {
+        v
+    }
+}
+
 fn bin(op: Bin, x: f64, y: f64, signed_mod: bool) -> f64 {
-    match op {
-        Bin::Add => x + y,
-        Bin::Sub => x - y,
-        Bin::Mul => x * y,
-        Bin::Div => {
-            if y == 0.0 {
-                0.0
-            } else {
-                x / y
-            }
+    // projectM's library: plain doubles, a divisor within 0.00001 of 0 gives 0
+    if signed_mod {
+        match op {
+            Bin::Add => return x + y,
+            Bin::Sub => return x - y,
+            Bin::Mul => return x * y,
+            Bin::Div => return if y.abs() < CLOSE { 0.0 } else { x / y },
+            _ => {}
         }
-        // ns-eel: fabs both, fistp (truncating: the code runs in _RC_CHOP), unsigned div —
-        // never negative
-        // projectM: the divisor's sign dropped, the left side's kept
-        Bin::Mod => {
+    }
+    match op {
+        Bin::Add => x87(x + y),
+        Bin::Sub => x87(x - y),
+        Bin::Mul => x87(x * y),
+        // a plain fdiv with the exception masked: x / 0 is infinite, 0 / 0 not a number
+        Bin::Div => x87(x / y),
+        // ns-eel: fabs both, fistp to 32 bits (truncating: the code runs in _RC_CHOP; past
+        // 2^31 the integer indefinite, 2^31 unsigned), unsigned div — never negative
+        // projectM: 64 bits, the divisor's sign dropped, the left side's kept
+        Bin::Mod if signed_mod => {
             let d = whole(y).unsigned_abs();
             if d == 0 {
                 0.0
-            } else if signed_mod && whole(x) < 0 {
+            } else if whole(x) < 0 {
                 -((whole(x).unsigned_abs() % d) as f64)
             } else {
                 (whole(x).unsigned_abs() % d) as f64
             }
         }
+        Bin::Mod => {
+            let d = fistp32(y);
+            if d == 0 { 0.0 } else { (fistp32(x) % d) as f64 }
+        }
         Bin::Pow => x.powf(y),
-        Bin::BitOr => (whole(x) | whole(y)) as f64,
-        Bin::BitAnd => (whole(x) & whole(y)) as f64,
+        Bin::BitOr if signed_mod => (whole(x) | whole(y)) as f64,
+        Bin::BitAnd if signed_mod => (whole(x) & whole(y)) as f64,
+        Bin::BitOr => (fistp64(x) | fistp64(y)) as f64,
+        Bin::BitAnd => (fistp64(x) & fistp64(y)) as f64,
         Bin::Eq => flag((x - y).abs() < CLOSE),
         Bin::Ne => flag((x - y).abs() >= CLOSE),
         Bin::Lt => flag(x < y),
@@ -917,9 +1108,11 @@ fn f1(f: F1, x: f64, env: &mut Env) -> f64 {
         F1::Asin => x.asin(),
         F1::Acos => x.acos(),
         F1::Atan => x.atan(),
-        F1::Sqr => x * x,
+        F1::Sqr if env.signed_mod => x * x,
+        F1::Sqr => x87(x * x),
         // of the magnitude: a negative number has no square root, and presets count on that
-        F1::Sqrt => x.abs().sqrt(),
+        F1::Sqrt if env.signed_mod => x.abs().sqrt(),
+        F1::Sqrt => x87(x.abs().sqrt()),
         F1::Exp => x.exp(),
         F1::Log => x.ln(),
         F1::Log10 => x.log10(),
@@ -1094,12 +1287,18 @@ mod tests {
     fn arithmetic_and_precedence() {
         assert_eq!(val("1+2*3"), 7.0);
         assert_eq!(val("(1+2)*3"), 9.0);
-        assert_eq!(val("2^3^2"), 512.0);
+        // ns-eel: `^` and `%` from the left, the sign before them over them
+        assert_eq!(val("2^3^2"), 64.0);
         assert_eq!(val("-2^2"), -4.0);
+        assert_eq!(val("2^-1"), 0.5);
         assert_eq!(val("7%3"), 1.0);
         assert_eq!(val("7.9%3.2"), 1.0);
+        assert_eq!(val("-7%3"), -1.0);
+        assert_eq!(val("2*7%3"), 2.0);
+        assert_eq!(val("7%3^2"), 1.0);
+        assert_eq!(val("!1^0"), 1.0);
         // ns-eel takes both sides without their sign
-        assert_eq!(val("-7%3"), 1.0);
+        assert_eq!(val("(-7)%3"), 1.0);
         assert_eq!(val("7%-3"), 1.0);
         // projectM's library keeps the left side's sign
         let signed = |src: &str| {
@@ -1111,13 +1310,36 @@ mod tests {
             };
             p.run(&mut vec![0.0; scope.len()], &mut env)
         };
-        assert_eq!(signed("-7%3"), -1.0);
+        assert_eq!(signed("(-7)%3"), -1.0);
         assert_eq!(signed("7%-3"), 1.0);
-        assert_eq!(signed("-7.9%-3"), -1.0);
-        assert_eq!(val("1/0"), 0.0);
+        assert_eq!(signed("(-7.9)%-3"), -1.0);
+        // a plain fdiv in ns-eel; projectM's library gives 0 for a divisor near 0
+        assert_eq!(val("1/0"), f64::INFINITY);
+        assert!(val("0/0").is_nan());
+        assert_eq!(signed("1/0"), 0.0);
+        assert_eq!(signed("1/0.000001"), 0.0);
         assert_eq!(val("5%0"), 0.0);
+        // x87 at single precision, truncating: each result's mantissa cut to 24 bits
+        let chop = |v: f64| f64::from_bits(v.to_bits() & !((1 << 29) - 1));
+        assert_eq!(val("1/3"), chop(1.0 / 3.0));
+        assert!(val("1/3") < (1.0f32 / 3.0) as f64);
+        assert_eq!(val("0.1+0.2"), chop(0.1 + 0.2));
+        assert_eq!(val("-1/3"), -chop(1.0 / 3.0));
+        assert_eq!(signed("1/3"), 1.0 / 3.0);
+        assert_eq!(val("sqr(1/3)"), val("(1/3)*(1/3)"));
+        // `%` in 32 bits: past 2^31 x87 stores the integer indefinite, 2^31 unsigned
+        // ("braggadocio": (sample*0983624912364)%10000000 — one value for all samples)
+        assert_eq!(val("3000000000%10000000"), 7483648.0);
+        assert_eq!(val("(0.5*0983624912364)%10000000"), 7483648.0);
+        assert_eq!(val("2147483647.9%10"), 7.0);
+        assert_eq!(val("7%3000000000"), 7.0);
+        assert_eq!(signed("3000000000%10000000"), 0.0);
+        // `|` and `&` in 64 bits
+        assert_eq!(val("3000000000|1"), 3000000001.0);
         assert_eq!(val("6|1"), 7.0);
         assert_eq!(val("6&3"), 2.0);
+        // `&` over `|`, as in ns-eel's grammar
+        assert_eq!(val("1|2&4"), 1.0);
         assert_eq!(val(".5+1e1"), 10.5);
         assert_eq!(val("$pi"), std::f64::consts::PI);
     }
@@ -1132,6 +1354,38 @@ mod tests {
         assert_eq!(val("0 ? 5 : 6"), 6.0);
         assert_eq!(val("above(2,1)+below(2,1)+equal(3,3)"), 2.0);
         assert_eq!(val("bnot(0)+band(1,0)+bor(0,2)"), 2.0);
+        // ns-eel: the comparisons from the right, `&` and `|` over them
+        assert_eq!(val("3>2>1"), 1.0);
+        assert_eq!(val("2>1&1"), 1.0);
+        let (treb, mid, bass) = ("treb=1;mid=1;bass=1;", "", "");
+        let src = format!("{treb}{mid}{bass}treb>1.1&mid<=1&bass<=1");
+        assert_eq!(val(&src), 0.0);
+    }
+
+    #[test]
+    fn projectm_groups_operators_as_c() {
+        let pm = |src: &str| {
+            let mut scope = Scope::new();
+            let p = compile_with(src, &mut scope, Dialect::ProjectM).unwrap();
+            p.run(&mut vec![0.0; scope.len()], &mut Env::default())
+        };
+        assert_eq!(pm("2^3^2"), 64.0);
+        assert_eq!(pm("-2^2"), 4.0);
+        assert_eq!(pm("2^-1"), 0.5);
+        assert_eq!(pm("2*7%3"), 2.0);
+        // whole numbers with atoi: 32 bits, wrapping
+        assert_eq!(pm("0983624912364"), 77401580.0);
+        assert_eq!(pm("3000000000"), -1294967296.0);
+        assert_eq!(pm("3000000000.0"), 3e9);
+        assert_eq!(val("0983624912364"), 983624912364.0);
+        assert_eq!(pm("!1^0"), 0.0);
+        assert_eq!(pm("3>2>1"), 0.0);
+        assert_eq!(pm("1==2<3"), 1.0);
+        assert_eq!(pm("1|2&4"), 1.0);
+        assert_eq!(pm("1||0&&0"), 1.0);
+        assert_eq!(pm("2>1&1<2"), 1.0);
+        assert_eq!(pm("treb=1.2;mid=1;bass=1;treb>1.1&mid<=1&bass<=1"), 1.0);
+        assert_eq!(pm("x = 1 ? 2 : 3"), 2.0);
     }
 
     #[test]
@@ -1245,5 +1499,13 @@ mod tests {
         assert!(compile(&deep, &mut Scope::new()).is_err());
         let long = format!("a = {}1", "1+".repeat(2000));
         assert!(compile(&long, &mut Scope::new()).is_err());
+        for chain in ["1<", "-", "!", "2^-"] {
+            let deep = format!("{}1", chain.repeat(5000));
+            assert!(compile(&deep, &mut Scope::new()).is_err(), "{chain}");
+            let deep = format!("{}1", chain.repeat(5000));
+            assert!(compile_with(&deep, &mut Scope::new(), Dialect::ProjectM).is_err());
+        }
+        let deep = format!("{}1{}", "(".repeat(119), ")".repeat(119));
+        assert!(compile(&deep, &mut Scope::new()).is_ok());
     }
 }

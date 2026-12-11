@@ -6,6 +6,87 @@ to the exported WebAssembly functions (`web/milkviz` depends on them), MINOR for
 features, PATCH for fixes. The version is the one in `Cargo.toml`; CI checks that this file
 starts with it and that a change to the crate raises it.
 
+## 0.2.1
+
+- Starter set: "EoS - glowsticks v2 05 … madhatter_v4 abdomen claw" left out (its picture
+  is mostly the texture pictures it mixes in, ours not MilkDrop's: grey blotches);
+  "EoS - matrix cube F" from the same subcategory instead.
+- Example `shader_randoms`: what is random in a preset's shaders as the test page draws it
+  (the noise textures; rand_frame, rand_preset and the rotations of each frame), for the
+  reference to take in place of its own.
+- Border, motion-vector and decay colours wrap around past 0..1, as MilkDrop's
+  `D3DCOLOR_RGBA_01` does (a rainbow of `ob_r = ib_r - 0.5` below 0 comes out bright); they
+  were clamped. The projectM profile still clamps them, as projectM does.
+- Shader versions as MilkDrop reads them: none before preset version 200, `PSVERSION` at
+  200, `PSVERSION_WARP` and `PSVERSION_COMP` after it; a version 2 file that doesn't say
+  gets 2 (and the shaders MilkDrop writes for it), not 0.
+- No motion vectors on the very first frame: MilkDrop clears the frame they are drawn into
+  on the first frame since a resize, projectM skips them.
+- A custom shape's border is blended as its fill: added for an additive shape (MilkDrop and
+  projectM leave the blend as it is); it was always blended by alpha.
+- `eel`: operators grouped as MilkDrop's ns-eel groups them — it rewrites comparisons,
+  `%` and `^` into calls as text before parsing: comparisons from the right, under `&` and
+  `|` (`treb>1.1&mid<=1&bass<=1` is `_above(treb, _beleq(1.1&mid, _beleq(1&bass, 1)))`,
+  it was `((treb > 1.1&mid) <= 1&bass) <= 1`), `%` and `^` one level from the left, each
+  taking only the operand next to it (`-7%3` is -1, `2^3^2` is 64), `&` over `|`. The
+  projectM profile reads them as projectM's own parser does (`eel::Dialect`,
+  `compile_with`): as C, `-2^2` is 4. Nesting too deep for the stack is an error.
+- A motion vector whose length comes out NaN (a warp gone NaN) is the shortest trail, as in
+  MilkDrop's order of tests; it kept the NaN.
+- Motion vectors read the last frame's warp mesh, as in MilkDrop (`DrawMotionVectors` comes
+  before `ComputeGridAlphaValues`); they read this frame's. The mesh goes on to the next
+  preset with the sound and the frame count (MilkDrop's belongs to the plugin); a preset's
+  first frame without one draws none.
+- What is drawn into the frame (waves, shapes, borders, motion vectors, darken center) lands
+  half a pixel right and down, where MilkDrop's lands on Direct3D 9, whose pixel centres are
+  on whole numbers (GL's are half a pixel off them); the warp and the composite keep their
+  place, as MilkDrop shifts their texture coordinates by half a texel to match. A row of dots
+  on the frame's top edge (Temporal singularities) is drawn now, as in MilkDrop. The projectM
+  profile draws as GL does.
+- Thick lines and dots (custom waves and shapes, the main wave) take their copies right,
+  then down, then left, as MilkDrop does: it adds to the vertices' y, but its projection
+  (`D3DXMatrixOrthoLH(2, -2)`) turns y over; the copies went up.
+- `hlsl`: `atan2(0, 0)` is 0, as on Direct3D 9 (its `atan2` is min/max times a reciprocal,
+  and 0 times infinity is 0): `_atan2`. GL leaves `atan(0, 0)` undefined, and drivers differ
+  ("Royal - Mashup (30)" masks its warp by it).
+- `eel`: `%` in 32 bits, as ns-eel's `fistp dword`: past 2^31, or NaN, the x87 "integer
+  indefinite" 2^31 (braggadocio's `(sample*0983624912364)%10000000` is one value for all
+  samples, not a scatter of stars); `|` and `&` in 64 bits, as its `fistp qword`. They were
+  64 bits, saturating. The projectM profile reads whole numbers in the code as projectM
+  does, with `atoi` (32 bits, wrapping: `0983624912364` is 77401580).
+- `sound`: the waveform aligned with the last frame's, as MilkDrop's `AlignWaves` does it
+  (projectM too): of the 576 samples, the 480 drawn (`DRAWN`) start where they best match
+  the last frame's, so a steady tone stands still; they jumped from frame to frame. The
+  spectra are taken before, as in MilkDrop.
+- A custom wave reads past a channel's samples what MilkDrop reads there, the next thing in
+  its sound (left wave, right wave, left spectrum, right spectrum): a wave of 512 samples
+  starts 16 before the 480 drawn, the right one in the left's tail. That was 0.
+- `preset`: a name given twice counts as first given, as MilkDrop finds a line by its name
+  from the top of the file (projectM keeps the first too); the last counted. 12 files of the
+  two sets carry a shape's block twice, enabled, then disabled ("BrainStain-re entry": its
+  shapes drawn now).
+- `preset`: names as MilkDrop spells them — it finds a line with `strcmp`, so a value it
+  knows in another case (`fwarpScale`, `PSVERSION_comp`, `ZOOM`) is not read, nor a program's
+  line in capitals; and a program's lines from 1 on up to the first number missing, as its
+  `ReadCode` asks for them one by one ("Illusion & Rovastar - Clouded Bottle" skips 12: its
+  lines 13 to 17 were run, and the equations went further than MilkDrop's).
+- The projectM profile takes its spectra of the first 480 samples, as projectM's FFT is
+  made (`MilkdropFFT{WaveformSamples, …}`; MilkDrop's takes all 576): its levels now agree
+  with projectM's to the sixth digit; and stretches the 480 samples over a custom wave from
+  the start, leaving `sep` out, as projectM does.
+- Example `sound_frames`: the sound of each frame (levels, aligned waveform, spectrum), for
+  the reference to draw with in place of its own analysis (`PM_SOUND_FRAMES`).
+- `time`, `fps` and `progress` as floats, as MilkDrop (and projectM) hand them to the
+  equations: a preset that compares or wraps the time no longer drifts from MilkDrop's
+  after minutes.
+- `eel`: arithmetic as the x87 does it under MilkDrop: Direct3D 9 sets it to 24-bit
+  precision and ns-eel to truncation, and every result is stored, so `+ - * /`, their
+  assignments, `sqr` and `sqrt` come out with a 24-bit mantissa cut toward zero (`1/3` is
+  a little under the float `1/3`); `sin`, `pow` and the other library functions keep full
+  precision, as they do there. Division is a plain `fdiv` with the exception masked: `x/0`
+  is infinity, `0/0` NaN; it was 0. The projectM profile divides as projectm-eval does:
+  0 for a divisor under 0.00001, full precision.
+
 ## 0.2.0
 
 - `mv_translate(len)`: the shaders of the preset at `mv_text`, translated without starting

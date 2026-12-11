@@ -27,3 +27,6 @@ cream/Waveform/Wire Flat Double/Bmelgren&Rovastar-Jester'sAwakening(R.milk
 cream/Waveform/Wire Flat/Rovastar and idiot24-7 - Abstract Psychaos (dot wave).milk
 cream/Fractal/Core Mirror/AdamFX 2 Geiss - Mash-Up - Angelic Spike Living Stained Glass Chapters.milk
 cream/Fractal/Core Mirror/AdamFX 2 Geiss - Mash-Up - Angelic Spike Protonz .milk
+
+# Mostly the texture pictures it mixes in (ours, not MilkDrop's): grey blotches and noise.
+cream/Geometric/Wire Grid/EoS - glowsticks v2 05 and proton lights (+Krash's beat code) _Phat_remix03 madhatter_v4 abdomen claw.milk

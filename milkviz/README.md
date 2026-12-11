@@ -30,7 +30,9 @@ it does with media and SoundFonts.
 - `eel`: the expression language — numbers only, variables ignoring case, operators and
   functions of the presets, `megabuf` (one per context: per frame, per vertex, each wave,
   each shape) and `gmegabuf`, the shared registers `reg00`…`reg99`, whitespace ignored even
-  inside names (presets count on that). Loops share one budget of steps a frame, all
+  inside names (presets count on that). Whole numbers as the x87 makes them: `%` in 32 bits,
+  `|` and `&` in 64, past that the "integer indefinite" (presets count on that too: a
+  scatter of stars from `%` with huge numbers is one point in MilkDrop). Arithmetic as the x87 does it under MilkDrop: 24-bit precision (Direct3D 9) and truncation (ns-eel), so `+ - * /`, `sqr` and `sqrt` come out with a 24-bit mantissa cut toward zero; `x/0` is infinity, `0/0` NaN. `time`, `fps` and `progress` are floats, as MilkDrop hands them over. Loops share one budget of steps a frame, all
   programs together: the per-vertex program runs 2,401 times a frame, a budget per run
   would let a preset take seconds a frame. A program that can't be read is skipped; the
   rest of the preset plays.
@@ -50,7 +52,8 @@ it does with media and SoundFonts.
   Direct3D; the pictures are kept as GL keeps them. Floats multiply and divide as on
   Direct3D 9, the hardware MilkDrop was made for: 0 times anything, infinity too, is 0, so
   0 / 0 is 0. Presets rely on it (a q never set divided by another, a 1 / 0 times a q of
-  0): in GL that is NaN, and the whole frame is black.
+  0): in GL that is NaN, and the whole frame is black. `atan2(0, 0)` is 0, as Direct3D 9's
+  `atan2` gives it; GL leaves it undefined, and drivers differ.
 - `md2`: what the shaders read each frame (time, sound, blur ranges, roaming values,
   q1…q32, random vectors, 24 rotation matrices), the default and fallback shaders, the
   blur passes, the composite grid and the six noise textures — from MilkDrop 2's source.
@@ -144,13 +147,29 @@ that way so far (09.12.2026):
   main wave's mode and its additive, thick and dots flags taken from the preset file, not
   from the frame's equations; decay as a float, not a byte; motion vectors smoothed, at
   least 1.25 pixels long, the warp read at the mirrored point; a textured shape's alpha
-  times the previous frame's; `%` keeping the sign; some presets it cannot load and shows
-  its idle logo instead;
+  times the previous frame's; `%` keeping the sign; arithmetic in full double precision
+  (MilkDrop's x87 keeps 24 bits) and a divisor under 0.00001 giving 0 (MilkDrop's: infinity); a custom wave of dots smoothed (twice the
+  dots; MilkDrop smooths only lines); its dots 1 pixel on desktop GL whatever the thickness
+  (`gl_PointSize` without `GL_PROGRAM_POINT_SIZE`); pixel centres where GL has them, half a
+  pixel off Direct3D 9's (MilkDrop's drawing lands half a pixel right of and below GL's);
+  textured shapes reading the frame by its nearest texel and always wrapping (MilkDrop's
+  read it bilinear, wrapping by `bTexWrap` after a warp without shader, always after a warp
+  shader, clamped after blur — as the warp and blur leave the sampler); the copies of thick
+  lines half a pixel apart for custom waves and shapes, and up for the main wave (MilkDrop's:
+  a whole pixel, down); the main wave's modes 4, 6 and 7 with a third of 288 points
+  (MilkDrop's: a third of the width, 170 at 512 — its dots came out as dashes); a blurring
+  preset's first frame of shapes and waves drawn to the screen, not into the frame (the blur
+  textures, made then, leave it bound), so its second frame black; some
+  presets it cannot load and shows its idle logo instead;
 - here: textured shapes read the previous frame upside down; motion vectors were never
   drawn (a feedback loop WebGL refuses) and counted y from the top; the hue's random start
   too narrow; the sound and the frame count started over with each preset (the init code
-  saw levels of 1, not the sound playing or, before any, 0); `%` kept the sign; the test
-  page drew frames past the one asked for — all fixed.
+  saw levels of 1, not the sound playing or, before any, 0); `%` kept the sign; motion
+  vectors read this frame's warp mesh, not the last one's; everything drawn half a pixel off
+  Direct3D 9's pixel centres; the copies of thick lines went up (MilkDrop's projection turns
+  y over); the test page drew frames past the one asked for; the waveform was not aligned with
+  the last frame's (`AlignWaves`: MilkDrop and projectM both do it); arithmetic in full double precision, `x/0`
+  0 and the time a double — all fixed.
 
 On silence (the sound levels of both exactly 1) 27 presets of one feature each — zoom,
 rotation, warp, centre, stretch, decay, echo, gamma, the filters, motion vectors, shapes,
@@ -160,19 +179,73 @@ at 22–38 dB. Of the 28 MilkDrop 1 presets that differed most, 18 now agree at 
 (Sugar Spun Sister 8.4 → 32.2, PeopleWhoEatAcid 5.6 → 29.2, Unified Drag 2 13.9 → 29.5);
 Demonology (Vampire Soul Mix) 9.3 → 23.3. Over 140 of the 204 MilkDrop 1 presets without
 randomness: 12 the same, 56 at 30 dB or more, 61 at 20–30, 7 at 15–20, 4 below 15 (before:
-38, 53, 17 and 20). Tripmaker, Marphet's Shrine, multisphere, Xtal, Demonology, Temporal
-singularities and oldschool tree are still to be looked into.
+38, 53, 17 and 20). With the dots fixed in the reference (11.12.2026; silence, frame 60): of
+201 MilkDrop 1 presets 15 the same, 77 at 30 dB or more, 104 at 15–30, 5 below 15; of 117
+MilkDrop 2 presets 3 the same, 43, 54 and 17 (multisphere 11.9 → 26.6, hey suse 3.4 → 31.5).
+With what is drawn half a pixel right and down, as on Direct3D 9, the composite on its quad
+a pixel past the window, and textured shapes bilinear, wrapping as MilkDrop's warp and blur
+leave the sampler, thick lines a whole pixel right and down (both): MilkDrop 1 — 15, 132, 51
+and 3, then, with the reference's main wave of MilkDrop's points and its motion vectors far
+past the screen cut short (llvmpipe filled wedges for them), 15, 133, 51 and 2 (The Lurker 35 → 64, Hard Science 26 → 50, oldschool tree 13.2 → 40.1, Temporal
+singularities 13.1 → 49.0, Tripmaker (Space Trip Mix) 9.5 → 24.9); MilkDrop 2 — 3, 47, 49 and
+18 (night in the forest 28.3 → 42.4, a Trees preset 20.9 → 58.2). Of the 19 MilkDrop 2
+presets below 15 dB 14 call `rand()` in their equations, so theirs and the reference's
+pictures part by chance. The presets that got worse (Sub-Spinal Daemon 19.8 → 6.3, hey
+suse 31.5 → 9.5) agree on their first frames (borders alone bit for bit) and part slowly,
+blown up by their feedback — a `zoomexp` of 100 and a gamma of 2, motion vectors over a
+`ret*ret/rad` warp. Xtal's negative zoom (about −0.11, ninefold) blows up
+its first frame's rasterization the same way. Of the MilkDrop 2 presets without `rand()`,
+Comic Book Curves 2 is feedback too (its warp adds the crisp image's difference from the
+blurred one, ×1.3 a frame); Angels Of Glory parts by one column of its border, whose edge
+falls 0.024 of a pixel past a pixel's centre (the test page's rasteriser snaps vertices to
+1/16 of a pixel, llvmpipe to 1/256), blown up by a `zoomexp` of 100; Royal - Mashup (30)
+masks its warp by `atan2(0, 0)` (11.7 → 38.0 dB, MilkDrop 2 — 3, 49, 47 and 18). Marphet's
+Shrine was the reference's: its motion vectors read the u/v from a frame the warp's
+triangles drew, not the mesh's vertices — a column of vectors on a column of vertices whose
+`rot` is 0 took in its neighbours (13.5 → 27.3 dB; Jester's Surreal Tornado 26.6 → 43.6, Fog
+Of Time 18.7 → 30.1, Alpha Conflict 32.4 → 43.3; MilkDrop 1 — 15, 136, 49 and 1, MilkDrop 2 —
+3, 49, 48 and 17, none worse). Flexi's braggadocio scatters its stars by `%` of numbers past
+2^31, one point in MilkDrop (x87, 32 bits): ours took 64 bits, the reference read whole
+numbers in 32 bits wrapping (22.5 → 49.2 dB; MilkDrop 1 — 15, 137, 48 and 1). The reference loaded texture files without
+their mip levels, which MilkDrop makes and samples (Planet escher 24.5 → 30.1, shelter in
+infinity 35.1 → 40.4; MilkDrop 2 — 3, 50, 47 and 17). Demonology agrees at 38–48 dB on its first frames and parts in
+fine detail only.
+
+With sound (11.12.2026; the test sound, frame 60) the reference draws with ours — the levels,
+the aligned waveform and the spectrum of each frame (example `sound_frames`), as projectM's
+analysis is not MilkDrop's — and takes a custom wave's samples as MilkDrop does (from
+(480 − n) / 2 on, the channels `sep / 2` apart, all 576 samples kept; projectM stretched 480
+over the wave). Ours did not align the waveform with the last frame's, and read 0 past a
+channel's samples where MilkDrop reads the next one's. MilkDrop 1: 2 the same, 127 at 30 dB or
+more, 70 at 15–30, 2 below 15, 32.7 dB on average (before: 2, 12, 118 and 69, 17.8); MilkDrop 2:
+3, 34, 56 and 24, 24.1 dB (on silence 28.2). The worst without `rand()` agree on their first frames
+(41–65 dB on frame 2) and part by their feedback, as the sound keeps moving the warp. A name
+given twice in a file counted as last given, MilkDrop takes the first: 12 files carry a shape's
+block twice, enabled, then disabled (BrainStain-re entry 16.3 → 29.0 dB). Names are read as MilkDrop
+spells them (it finds a line with `strcmp`), and a program's lines up to the first number missing
+(Clouded Bottle skips 12: 22.2 → 43.6 dB). BrainStain-Blackwidow
+agrees bit for bit up to frame 12, then its shapes magnifying the frame 80 times show the
+rasterisers' steps of bilinear filtering (5 at most on frame 13), and its feedback blows them up.
+With the x87's arithmetic and the time as a float (on both sides; the per-frame values of 98 of
+117 MilkDrop 2 presets now the same for 61 frames, the rest `rand()` and the like): MilkDrop 1 —
+2, 129, 68 and 3; MilkDrop 2 — 7, 37, 52 and 21, four more of them bit for bit.
 
 ## Profiles and the plugin
 
 Two profiles, MilkDrop and projectM (`engine::Profile`): the MilkDrop profile follows
 MilkDrop's code; the projectM profile draws as projectM 4 does where it departs from it —
-the sound's levels (samples not cut to 8 bits, the bands on the damped spectrum), `%` with
-the left side's sign, the warp waves' y, the main wave's mode and flags and the
+the sound's levels (samples not cut to 8 bits, the spectra of the first 480 samples, the bands
+on the damped spectrum), custom waves stretching the 480 samples over themselves (`sep` left
+out), `%` with
+the left side's sign, arithmetic in full double precision with a divisor under 0.00001
+giving 0, the warp waves' y, the main wave's mode and flags and the
 composite's echo, gamma and filters from the preset file only, the hue on every preset
 without shader, decay not cut to a byte, the motion vectors, a textured shape's alpha.
 Checked against projectM as it is (`MILKVIZ_PROFILE=projectm utils/milkviz-ref.sh`): the
-projectM profile comes 6–12 dB closer to it than the MilkDrop one on 8 of 10 presets.
+projectM profile comes 6–12 dB closer to it than the MilkDrop one on 8 of 10 presets. With
+sound (11.12.2026) its levels agree with projectM's to the sixth digit; a preset whose zoom
+goes negative (Brakefreak) parts, as projectM takes the zoom's power in GLSL, undefined
+below 0 (Mesa's is NaN).
 
 `MilkViz.attach` ([`web/milkviz`](../web/milkviz/milkviz.js)) is the plugin on its own: it
 plays the presets of a list in turn and keeps its settings in `localStorage`; a profile
@@ -184,7 +257,8 @@ pixels or fewer of the same shape), frames a second, the preset's name;
 and, outside the profiles, «Presets» (all, MilkDrop 1 or MilkDrop 2 only — by the
 version in the list), «Show FPS»: at the bottom left, no strip — frames drawn / the
 browser's own frames a second (the second falls when the page can't keep up). Its menu is drawn
-into the picture (WebGL); while the canvas has the focus `M` opens it, `N` / `B` next /
+into the picture (WebGL), the version on its title's line (`milkviz 0.2.1`; the engine's after
+a slash if a cached one is another); while the canvas has the focus `M` opens it, `N` / `B` next /
 previous preset, `L` lock; «Reset to defaults» brings back the MilkDrop profile and everything else.
 The mouse in it: a click on a row's text changes it, elsewhere in its box nothing, out of the
 box closes it; `Shift+M` is left to the page. The player only picks and shows it (in its

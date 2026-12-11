@@ -15,7 +15,7 @@
 
   // Semantic version of this module, its only copy: the title and TextPlayer.version
   // show it. Bump it with every change and add a CHANGELOG.md entry (CI checks).
-  const VERSION = "0.23.0";
+  const VERSION = "0.23.1";
 
   const DEFAULTS = {
     links: "a[data-tp]",                 // CSS selector or an array of <a> elements
@@ -153,36 +153,39 @@
   const ABOUT = {
     en: {
       title: "About",
-      lines: (engine, browser) => [
+      lines: (engine, browser, viz) => [
         `Browser Player ${VERSION}: a text-mode (DOS-style) audio player for web pages, with no dependencies.`,
         engine
           ? `Engine: audiocore ${engine} (Rust, WebAssembly): MP3 (gapless), FLAC, WAV, DSD (DSF, DFF), Ogg Vorbis, AAC (LC, HE-AAC v1 and v2; ADTS, M4A), tracker modules MOD, XM, S3M, IT, ZX Spectrum AY music PT3 (TurboSound too), PT2, PT1, STC, ST3, STP, SQT, ASC, TurboFM music TFC (two YM2203), SAM Coupé E-Tracker music (SAA1099), VGM of the OPL chips (OPL3, OPL2, OPL), MIDI on a SoundFont.`
           : `Engine: the browser's own <audio> (${browser}).`,
         "Inside: nanomp3 (minimp3), xmrs and xmrsplayer, claxon, lewton (Vorbis), psg (Ayumi by Peter Sovietov), the PT3 player after Sergey Bulba (Volutar's C version), the ASC player after Sergey Bulba's Ay_Emul, the AAC code tables from PacketVideo's decoder (Apache-2.0), ymfm by Aaron Giles (the FM chips, BSD-3-Clause), SAASound by Dave Hooper and Simon Owen (the SAA1099, BSD-3-Clause), rustysynth by Nobuaki Tanaka (MIDI). SoundFonts: GeneralUser GS by S. Christian Collins, FluidR3 GM by Frank Wen (MIT).",
+        ...(viz == null ? [] : [`Visualizer (M): milkviz${viz ? ` ${viz}` : ""} (Rust, WebAssembly, WebGL2), MilkDrop 1 and 2 presets after MilkDrop 2's code by Nullsoft (BSD-3-Clause); the textures' authors: milkviz/textures/sources.tsv.`]),
         `License: MIT. Source: ${HOME}`,
         "Ctrl+A or a click on the title opens and closes this; Esc closes it.",
       ],
     },
     ru: {
       title: "О плеере",
-      lines: (engine, browser) => [
+      lines: (engine, browser, viz) => [
         `Browser Player ${VERSION}: текстовый аудиоплеер в стиле DOS для веб-страниц, без зависимостей.`,
         engine
           ? `Движок: audiocore ${engine} (Rust, WebAssembly): MP3 (бесшовно), FLAC, WAV, DSD (DSF, DFF), Ogg Vorbis, AAC (LC, HE-AAC v1 и v2; ADTS, M4A), трекерные модули MOD, XM, S3M, IT, AY-музыка ZX Spectrum PT3 (в том числе TurboSound), PT2, PT1, STC, ST3, STP, SQT, ASC, музыка TurboFM TFC (два YM2203), музыка E-Tracker для SAM Coupé (SAA1099), VGM для чипов OPL (OPL3, OPL2, OPL), MIDI на SoundFont.`
           : `Движок: встроенный <audio> браузера (${browser}).`,
         "Внутри: nanomp3 (minimp3), xmrs и xmrsplayer, claxon, lewton (Vorbis), psg (Ayumi Петра Советова), плеер PT3 по Сергею Бульбе (C-версия Volutar), плеер ASC по Ay_Emul Сергея Бульбы, кодовые таблицы AAC из декодера PacketVideo (Apache-2.0), ymfm Аарона Джайлса (FM-чипы, BSD-3-Clause), SAASound Дейва Хупера и Саймона Оуэна (SAA1099, BSD-3-Clause), rustysynth Нобуаки Танаки (MIDI). SoundFont: GeneralUser GS С. Кристиана Коллинза, FluidR3 GM Фрэнка Вена (MIT).",
+        ...(viz == null ? [] : [`Визуализатор (M): milkviz${viz ? ` ${viz}` : ""} (Rust, WebAssembly, WebGL2), пресеты MilkDrop 1 и 2 по коду MilkDrop 2 от Nullsoft (BSD-3-Clause); авторы текстур — milkviz/textures/sources.tsv.`]),
         `Лицензия: MIT. Исходники: ${HOME}`,
         "Ctrl+A или клик по заголовку открывают и закрывают это окно; Esc закрывает.",
       ],
     },
     uk: {
       title: "Про плеєр",
-      lines: (engine, browser) => [
+      lines: (engine, browser, viz) => [
         `Browser Player ${VERSION}: текстовий аудіоплеєр у стилі DOS для вебсторінок, без залежностей.`,
         engine
           ? `Рушій: audiocore ${engine} (Rust, WebAssembly): MP3 (безшовно), FLAC, WAV, DSD (DSF, DFF), Ogg Vorbis, AAC (LC, HE-AAC v1 і v2; ADTS, M4A), трекерні модулі MOD, XM, S3M, IT, AY-музика ZX Spectrum PT3 (зокрема TurboSound), PT2, PT1, STC, ST3, STP, SQT, ASC, музика TurboFM TFC (два YM2203), музика E-Tracker для SAM Coupé (SAA1099), VGM для чипів OPL (OPL3, OPL2, OPL), MIDI на SoundFont.`
           : `Рушій: вбудований <audio> браузера (${browser}).`,
         "Усередині: nanomp3 (minimp3), xmrs і xmrsplayer, claxon, lewton (Vorbis), psg (Ayumi Петра Совєтова), плеєр PT3 за Сергієм Бульбою (C-версія Volutar), плеєр ASC за Ay_Emul Сергія Бульби, кодові таблиці AAC із декодера PacketVideo (Apache-2.0), ymfm Аарона Джайлса (FM-чипи, BSD-3-Clause), SAASound Дейва Гупера і Саймона Оуена (SAA1099, BSD-3-Clause), rustysynth Нобуакі Танаки (MIDI). SoundFont: GeneralUser GS С. Крістіана Коллінза, FluidR3 GM Френка Вена (MIT).",
+        ...(viz == null ? [] : [`Візуалізатор (M): milkviz${viz ? ` ${viz}` : ""} (Rust, WebAssembly, WebGL2), пресети MilkDrop 1 і 2 за кодом MilkDrop 2 від Nullsoft (BSD-3-Clause); автори текстур — milkviz/textures/sources.tsv.`]),
         `Ліцензія: MIT. Сирці: ${HOME}`,
         "Ctrl+A або клік по заголовку відкривають і закривають це вікно; Esc закриває.",
       ],
@@ -3560,7 +3563,9 @@ html.tp-plugback-page body > :not(.tp-overlay):not(.tp-plughost) {
       if (helpShown === "viz") return wrap(vizHelp[spec.viz.id] || "", W - 2).map((t) => row(seg(t, "tp-help")));
       // Ctrl+A: about the player, a paragraph a line or more
       if (helpShown === "about") {
-        return about.lines(audio.engineVersion || "", BROWSER).flatMap((p) => wrap(p, W - 2)).map((t) => row(seg(t, "tp-help")));
+        // the visualizer: not there — null; its version once its script is loaded
+        const viz = plugIds.length ? (global.MilkViz && global.MilkViz.version) || "" : null;
+        return about.lines(audio.engineVersion || "", BROWSER, viz).flatMap((p) => wrap(p, W - 2)).map((t) => row(seg(t, "tp-help")));
       }
       const kw = 12, tw = W - 2 - kw;
       const lines = [];                                       // the title is in the separator
