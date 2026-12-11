@@ -49,6 +49,11 @@ starts with it and that a change to the crate raises it.
 - `hlsl`: `atan2(0, 0)` is 0, as on Direct3D 9 (its `atan2` is min/max times a reciprocal,
   and 0 times infinity is 0): `_atan2`. GL leaves `atan(0, 0)` undefined, and drivers differ
   ("Royal - Mashup (30)" masks its warp by it).
+- `eel`: `%` in 32 bits, as ns-eel's `fistp dword`: past 2^31, or NaN, the x87 "integer
+  indefinite" 2^31 (braggadocio's `(sample*0983624912364)%10000000` is one value for all
+  samples, not a scatter of stars); `|` and `&` in 64 bits, as its `fistp qword`. They were
+  64 bits, saturating. The projectM profile reads whole numbers in the code as projectM
+  does, with `atoi` (32 bits, wrapping: `0983624912364` is 77401580).
 
 ## 0.2.0
 

@@ -321,7 +321,7 @@ pub fn compile_with(src: &str, scope: &mut Scope, dialect: Dialect) -> Result<Pr
     if src.len() > MAX_LEN {
         return err(0, format!("программа длиннее {MAX_LEN} байт"));
     }
-    let toks = lex(src)?;
+    let toks = lex(src, dialect)?;
     let mut p = Parser {
         toks,
         at: 0,
@@ -381,7 +381,7 @@ fn strip(src: &str) -> (String, Vec<usize>) {
     (String::from_utf8_lossy(&text).into_owned(), at)
 }
 
-fn lex(src: &str) -> Result<Vec<(Tok, usize)>, Error> {
+fn lex(src: &str, dialect: Dialect) -> Result<Vec<(Tok, usize)>, Error> {
     let (text, at) = strip(src);
     let src = text.as_str();
     let pos = |i: usize| at[i.min(at.len() - 1)];
@@ -425,7 +425,14 @@ fn lex(src: &str) -> Result<Vec<(Tok, usize)>, Error> {
             let number = &number[..cut];
             // a lone "." (`.-.4`) is 0, as atof() reads it
             let number = if number == "." { "0" } else { number };
+            // projectM reads digits alone with atoi: strtol's long (saturating), then its
+            // low 32 bits (0983624912364 is 77401580); ns-eel reads every number as a double
+            let int = dialect == Dialect::ProjectM && number.bytes().all(|d| d.is_ascii_digit());
             match number.parse::<f64>() {
+                Ok(_) if int => {
+                    let v = number.parse::<i64>().unwrap_or(i64::MAX);
+                    out.push((Tok::Num(v as i32 as f64), pos(start)))
+                }
                 Ok(v) => out.push((Tok::Num(v), pos(start))),
                 Err(_) => return err(pos(start), format!("не число: {number}")),
             }
@@ -1012,6 +1019,27 @@ fn whole(v: f64) -> i64 {
     if v.is_finite() { v as i64 } else { 0 }
 }
 
+/// x87's `fistp dword` under `_RC_CHOP` of a value made positive (ns-eel's `%`): out of
+/// range, or NaN, it stores the "integer indefinite" 0x80000000, read back unsigned.
+fn fistp32(v: f64) -> u32 {
+    let a = v.abs();
+    if a < 2_147_483_648.0 {
+        a as u32
+    } else {
+        0x8000_0000
+    }
+}
+
+/// x87's `fistp qword` under `_RC_CHOP` (ns-eel's `|` and `&`): out of range, or NaN, the
+/// "integer indefinite" 0x8000000000000000.
+fn fistp64(v: f64) -> i64 {
+    if v.abs() < 9_223_372_036_854_775_808.0 {
+        v as i64
+    } else {
+        i64::MIN
+    }
+}
+
 fn bin(op: Bin, x: f64, y: f64, signed_mod: bool) -> f64 {
     match op {
         Bin::Add => x + y,
@@ -1024,22 +1052,28 @@ fn bin(op: Bin, x: f64, y: f64, signed_mod: bool) -> f64 {
                 x / y
             }
         }
-        // ns-eel: fabs both, fistp (truncating: the code runs in _RC_CHOP), unsigned div —
-        // never negative
-        // projectM: the divisor's sign dropped, the left side's kept
-        Bin::Mod => {
+        // ns-eel: fabs both, fistp to 32 bits (truncating: the code runs in _RC_CHOP; past
+        // 2^31 the integer indefinite, 2^31 unsigned), unsigned div — never negative
+        // projectM: 64 bits, the divisor's sign dropped, the left side's kept
+        Bin::Mod if signed_mod => {
             let d = whole(y).unsigned_abs();
             if d == 0 {
                 0.0
-            } else if signed_mod && whole(x) < 0 {
+            } else if whole(x) < 0 {
                 -((whole(x).unsigned_abs() % d) as f64)
             } else {
                 (whole(x).unsigned_abs() % d) as f64
             }
         }
+        Bin::Mod => {
+            let d = fistp32(y);
+            if d == 0 { 0.0 } else { (fistp32(x) % d) as f64 }
+        }
         Bin::Pow => x.powf(y),
-        Bin::BitOr => (whole(x) | whole(y)) as f64,
-        Bin::BitAnd => (whole(x) & whole(y)) as f64,
+        Bin::BitOr if signed_mod => (whole(x) | whole(y)) as f64,
+        Bin::BitAnd if signed_mod => (whole(x) & whole(y)) as f64,
+        Bin::BitOr => (fistp64(x) | fistp64(y)) as f64,
+        Bin::BitAnd => (fistp64(x) & fistp64(y)) as f64,
         Bin::Eq => flag((x - y).abs() < CLOSE),
         Bin::Ne => flag((x - y).abs() >= CLOSE),
         Bin::Lt => flag(x < y),
@@ -1262,6 +1296,15 @@ mod tests {
         assert_eq!(signed("(-7.9)%-3"), -1.0);
         assert_eq!(val("1/0"), 0.0);
         assert_eq!(val("5%0"), 0.0);
+        // `%` in 32 bits: past 2^31 x87 stores the integer indefinite, 2^31 unsigned
+        // ("braggadocio": (sample*0983624912364)%10000000 — one value for all samples)
+        assert_eq!(val("3000000000%10000000"), 7483648.0);
+        assert_eq!(val("(0.5*0983624912364)%10000000"), 7483648.0);
+        assert_eq!(val("2147483647.9%10"), 7.0);
+        assert_eq!(val("7%3000000000"), 7.0);
+        assert_eq!(signed("3000000000%10000000"), 0.0);
+        // `|` and `&` in 64 bits
+        assert_eq!(val("3000000000|1"), 3000000001.0);
         assert_eq!(val("6|1"), 7.0);
         assert_eq!(val("6&3"), 2.0);
         // `&` over `|`, as in ns-eel's grammar
@@ -1299,6 +1342,11 @@ mod tests {
         assert_eq!(pm("-2^2"), 4.0);
         assert_eq!(pm("2^-1"), 0.5);
         assert_eq!(pm("2*7%3"), 2.0);
+        // whole numbers with atoi: 32 bits, wrapping
+        assert_eq!(pm("0983624912364"), 77401580.0);
+        assert_eq!(pm("3000000000"), -1294967296.0);
+        assert_eq!(pm("3000000000.0"), 3e9);
+        assert_eq!(val("0983624912364"), 983624912364.0);
         assert_eq!(pm("!1^0"), 0.0);
         assert_eq!(pm("3>2>1"), 0.0);
         assert_eq!(pm("1==2<3"), 1.0);

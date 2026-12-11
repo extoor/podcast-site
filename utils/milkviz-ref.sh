@@ -20,6 +20,7 @@
 #       as in MilkDrop's code; a blurring preset's first frame drawn into the frame (projectM's
 #       blur textures, made then, left the screen bound); atan2(0, 0) as 0 (Direct3D 9's);
 #       motion vectors' trails bilinearly from the mesh's vertices (ReversePropagatePoint);
+#       `%` in 32 bits and `|`, `&` in 64 as the x87 converts, whole numbers read as doubles;
 #       milkviz's random values and pictures (PM_NOISE_DIR, PM_SHADER_RANDOMS, PM_RAND_TEXTURES);
 #       a start on black (not on the frame of projectM's idle preset with its logo) —
 #       builds it and the harness
@@ -425,7 +426,39 @@ for left in ["(PRJM_EVAL_I) *val1_ptr", "(PRJM_EVAL_I)(**ret_val)"]:
     old = "(" + left + " % divisor)"
     assert s.count(old) == 1
     s = s.replace(old, "((" + left + " < 0 ? -(" + left + ") : (" + left + ")) % divisor)")
+# and as x87 converts (fistp, truncating): `%` to 32 bits, `|` and `&` to 64; out of range the
+# "integer indefinite" (0x80000000, unsigned for `%`): "braggadocio"'s
+# (sample*0983624912364)%10000000 is one value for all samples, not a scatter of stars
+old = "typedef int64_t PRJM_EVAL_I;\n#endif\n"
+assert s.count(old) == 1
+s = s.replace(old, old + """static uint32_t pm_fistp32(PRJM_EVAL_F v)
+{
+    double a = fabs((double) v);
+    return a < 2147483648.0 ? (uint32_t) a : 0x80000000u;
+}
+static int64_t pm_fistp64(PRJM_EVAL_F v)
+{
+    return fabs((double) v) < 9223372036854775808.0 ? (int64_t) v : INT64_MIN;
+}
+""")
+for left in ["(PRJM_EVAL_I) *val1_ptr", "(PRJM_EVAL_I)(**ret_val)"]:
+    old = "((" + left + " < 0 ? -(" + left + ") : (" + left + ")) % divisor)"
+    assert s.count(old) == 1
+    arg = left.replace("(PRJM_EVAL_I)", "").strip()
+    s = s.replace(old, "(pm_fistp32(" + arg + ") % pm_fistp32(*val2_ptr))")
+for a, op in [("(PRJM_EVAL_I)(**ret_val)", "|"), ("(PRJM_EVAL_I)(*val1_ptr)", "|"),
+              ("(PRJM_EVAL_I)(**ret_val)", "&"), ("(PRJM_EVAL_I)(*val1_ptr)", "&")]:
+    old = "(" + a + " " + op + " (PRJM_EVAL_I)(*val2_ptr))"
+    assert s.count(old) == 1, old
+    s = s.replace(old, "(pm_fistp64(" + a.replace("(PRJM_EVAL_I)", "") + ") " + op + " pm_fistp64(*val2_ptr))")
 open(p, "w").write(s)
+# a whole number in the code is a double in ns-eel; projectm-eval reads it with atoi, 32 bits
+# wrapping (0983624912364 came out 77401580)
+for p in ["vendor/projectm-eval/projectm-eval/Scanner.l", "vendor/projectm-eval/projectm-eval/Scanner.c"]:
+    s = open(p).read()
+    old = "yylval->NUM = (PRJM_EVAL_F)atoi(yytext);"
+    assert s.count(old) == 1, p
+    open(p, "w").write(s.replace(old, "yylval->NUM = (PRJM_EVAL_F)atof(yytext);"))
 # the main wave's mode 3 (centered spiro, alpha by volume): MilkDrop sets the alpha by the
 # texture's size, not times wave_a, and squares the treble's own level (its "treble_rel" is
 # mysound.imm[2]: 0 on silence, nothing drawn), not the level relative to the last seconds

@@ -201,7 +201,8 @@ of the chart's `milkdrop.archives` for that tag; so the sums these scripts print
   power, the hue without a composite shader, echo, gamma and the four filters from the
   frame's equations, the main wave's mode, additive, thick and dots flags from them too,
   decay and the colours of borders and motion vectors as bytes that wrap past 1, motion vectors (plain lines, one texel at least, the warp read at the
-  vector's own point), a textured shape's alpha, `%` without sign, a composite shader reading the frame
+  vector's own point), a textured shape's alpha, `%` without sign and in 32 bits, `|` and `&` in 64 (as the x87
+  converts), whole numbers in the code read as doubles (projectm-eval took them with `atoi`), a composite shader reading the frame
   before the warp, a warp shader's samplers reading past the edge by their names (not by
   `bTexWrap`), a custom wave of dots not smoothed, everything drawn half a pixel right and down (Direct3D 9's
   pixel centres; video echo and gamma too, on their quad a pixel past the window), textured

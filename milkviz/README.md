@@ -30,7 +30,9 @@ it does with media and SoundFonts.
 - `eel`: the expression language — numbers only, variables ignoring case, operators and
   functions of the presets, `megabuf` (one per context: per frame, per vertex, each wave,
   each shape) and `gmegabuf`, the shared registers `reg00`…`reg99`, whitespace ignored even
-  inside names (presets count on that). Loops share one budget of steps a frame, all
+  inside names (presets count on that). Whole numbers as the x87 makes them: `%` in 32 bits,
+  `|` and `&` in 64, past that the "integer indefinite" (presets count on that too: a
+  scatter of stars from `%` with huge numbers is one point in MilkDrop). Loops share one budget of steps a frame, all
   programs together: the per-vertex program runs 2,401 times a frame, a budget per run
   would let a preset take seconds a frame. A program that can't be read is skipped; the
   rest of the preset plays.
@@ -199,7 +201,9 @@ Shrine was the reference's: its motion vectors read the u/v from a frame the war
 triangles drew, not the mesh's vertices — a column of vectors on a column of vertices whose
 `rot` is 0 took in its neighbours (13.5 → 27.3 dB; Jester's Surreal Tornado 26.6 → 43.6, Fog
 Of Time 18.7 → 30.1, Alpha Conflict 32.4 → 43.3; MilkDrop 1 — 15, 136, 49 and 1, MilkDrop 2 —
-3, 49, 48 and 17, none worse). Demonology agrees at 38–48 dB on its first frames and parts in
+3, 49, 48 and 17, none worse). Flexi's braggadocio scatters its stars by `%` of numbers past
+2^31, one point in MilkDrop (x87, 32 bits): ours took 64 bits, the reference read whole
+numbers in 32 bits wrapping (22.5 → 49.2 dB; MilkDrop 1 — 15, 137, 48 and 1). Demonology agrees at 38–48 dB on its first frames and parts in
 fine detail only.
 
 ## Profiles and the plugin
