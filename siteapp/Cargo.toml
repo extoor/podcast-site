@@ -11,7 +11,7 @@ anyhow = "1.0.105"
 # passkey signatures (ES256, Ed25519, RS256): the crypto rustls already brings
 aws-lc-rs = { version = "1.19", default-features = false, features = ["aws-lc-sys"] }
 axum = { version = "0.8.9", default-features = false, features = ["http1", "tokio", "query", "form", "json"] }
-base64 = "0.22"
+base64 = "0.23"
 # Audius's tracks streamed on (already in the tree through axum)
 bytes = "1"
 futures-core = "0.3"
