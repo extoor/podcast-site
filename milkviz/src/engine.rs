@@ -421,22 +421,37 @@ impl Engine {
     /// Gets a preset ready; `seed` makes its random numbers (`rand`, the hue). Starts as
     /// MilkDrop's first preset does: no sound yet (its levels 0 in the init code), frame 0.
     pub fn new(preset: &Preset, opts: Options, seed: u64) -> Engine {
-        Engine::start(preset, opts, seed, Sound::default(), 0)
+        Engine::start(preset, opts, seed, Sound::default(), 0, Vec::new())
     }
 
     /// Gets the next preset ready after `prev`: the sound and the frame count go on, as in
     /// MilkDrop, where they belong to the plugin, not to a preset — the init code sees the
-    /// levels of the sound playing, `frame` keeps counting.
+    /// levels of the sound playing, `frame` keeps counting; so does the mesh the motion
+    /// vectors read (the last frame's u/v).
     pub fn next(preset: &Preset, opts: Options, seed: u64, prev: Engine) -> Engine {
-        Engine::start(preset, opts, seed, prev.sound, prev.frame_no)
+        Engine::start(preset, opts, seed, prev.sound, prev.frame_no, prev.uv)
     }
 
     /// As [`Engine::next`], `prev` playing on beside it (a soft change, [`crate::blend`]).
     pub fn after(preset: &Preset, opts: Options, seed: u64, prev: &Engine) -> Engine {
-        Engine::start(preset, opts, seed, prev.sound.clone(), prev.frame_no)
+        Engine::start(
+            preset,
+            opts,
+            seed,
+            prev.sound.clone(),
+            prev.frame_no,
+            prev.uv.clone(),
+        )
     }
 
-    fn start(preset: &Preset, opts: Options, seed: u64, sound: Sound, frame_no: u64) -> Engine {
+    fn start(
+        preset: &Preset,
+        opts: Options,
+        seed: u64,
+        sound: Sound,
+        frame_no: u64,
+        mut uv: Vec<(f32, f32)>,
+    ) -> Engine {
         let (w, h) = (opts.width.max(1) as f32, opts.height.max(1) as f32);
         let aspect_x = if h > w { w / h } else { 1.0 };
         let aspect_y = if w > h { h / w } else { 1.0 };
@@ -604,7 +619,13 @@ impl Engine {
             env: Env::new(seed),
             sound,
             wave: [[0.0; SAMPLES]; 2],
-            uv: Vec::with_capacity(mesh_points.len()),
+            uv: {
+                // another mesh size: none of it fits
+                if uv.len() != mesh_points.len() {
+                    uv.clear();
+                }
+                uv
+            },
             mesh_points,
             frame_no,
             progress: 0.0,
@@ -869,8 +890,10 @@ impl Engine {
 
         self.out.verts.clear();
         self.out.draws.clear();
-        self.warp_mesh(time);
+        // the vectors first: MilkDrop draws them (DrawMotionVectors) before it works out
+        // this frame's mesh (ComputeGridAlphaValues), from the last frame's u/v
         self.motion_vectors();
+        self.warp_mesh(time);
         self.custom_shapes();
         self.custom_waves();
         self.main_wave(time as f32);
@@ -1105,6 +1128,10 @@ impl Engine {
         let (x0, y0) = ((fx * gx as f32) as usize, (fy * gy as f32) as usize);
         let (dx, dy) = (fx * gx as f32 - x0 as f32, fy * gy as f32 - y0 as f32);
         if fx < 0.0 || fy < 0.0 || x0 + 1 > gx || y0 + 1 > gy {
+            return None;
+        }
+        // no last frame's mesh yet (a preset's first frame): nothing to read
+        if self.uv.len() != (gx + 1) * (gy + 1) {
             return None;
         }
         let at = |x: usize, y: usize| self.uv[y * (gx + 1) + x];

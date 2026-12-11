@@ -144,13 +144,16 @@ that way so far (09.12.2026):
   main wave's mode and its additive, thick and dots flags taken from the preset file, not
   from the frame's equations; decay as a float, not a byte; motion vectors smoothed, at
   least 1.25 pixels long, the warp read at the mirrored point; a textured shape's alpha
-  times the previous frame's; `%` keeping the sign; some presets it cannot load and shows
+  times the previous frame's; `%` keeping the sign; a custom wave of dots smoothed (twice the
+  dots; MilkDrop smooths only lines); its dots 1 pixel on desktop GL whatever the thickness
+  (`gl_PointSize` without `GL_PROGRAM_POINT_SIZE`); some presets it cannot load and shows
   its idle logo instead;
 - here: textured shapes read the previous frame upside down; motion vectors were never
   drawn (a feedback loop WebGL refuses) and counted y from the top; the hue's random start
   too narrow; the sound and the frame count started over with each preset (the init code
-  saw levels of 1, not the sound playing or, before any, 0); `%` kept the sign; the test
-  page drew frames past the one asked for — all fixed.
+  saw levels of 1, not the sound playing or, before any, 0); `%` kept the sign; motion
+  vectors read this frame's warp mesh, not the last one's; the test page drew frames past
+  the one asked for — all fixed.
 
 On silence (the sound levels of both exactly 1) 27 presets of one feature each — zoom,
 rotation, warp, centre, stretch, decay, echo, gamma, the filters, motion vectors, shapes,
@@ -160,8 +163,13 @@ at 22–38 dB. Of the 28 MilkDrop 1 presets that differed most, 18 now agree at 
 (Sugar Spun Sister 8.4 → 32.2, PeopleWhoEatAcid 5.6 → 29.2, Unified Drag 2 13.9 → 29.5);
 Demonology (Vampire Soul Mix) 9.3 → 23.3. Over 140 of the 204 MilkDrop 1 presets without
 randomness: 12 the same, 56 at 30 dB or more, 61 at 20–30, 7 at 15–20, 4 below 15 (before:
-38, 53, 17 and 20). Tripmaker, Marphet's Shrine, multisphere, Xtal, Demonology, Temporal
-singularities and oldschool tree are still to be looked into.
+38, 53, 17 and 20). With the dots fixed in the reference (11.12.2026; silence, frame 60): of
+201 MilkDrop 1 presets 15 the same, 77 at 30 dB or more, 104 at 15–30, 5 below 15; of 117
+MilkDrop 2 presets 3 the same, 43, 54 and 17 (multisphere 11.9 → 26.6, hey suse 3.4 → 31.5).
+Tripmaker and Marphet's Shrine differ by how a line one texel long or on a pixel border is
+rasterized (Mesa against SwiftShader; MilkDrop's D3D9 puts pixel centres on whole numbers),
+blown up by their feedback. Xtal, Demonology, Temporal singularities and oldschool tree are
+still to be looked into.
 
 ## Profiles and the plugin
 

@@ -33,6 +33,10 @@ starts with it and that a change to the crate raises it.
   `compile_with`): as C, `-2^2` is 4. Nesting too deep for the stack is an error.
 - A motion vector whose length comes out NaN (a warp gone NaN) is the shortest trail, as in
   MilkDrop's order of tests; it kept the NaN.
+- Motion vectors read the last frame's warp mesh, as in MilkDrop (`DrawMotionVectors` comes
+  before `ComputeGridAlphaValues`); they read this frame's. The mesh goes on to the next
+  preset with the sound and the frame count (MilkDrop's belongs to the plugin); a preset's
+  first frame without one draws none.
 
 ## 0.2.0
 

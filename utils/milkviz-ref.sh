@@ -11,7 +11,8 @@
 #       (PM_AUDIO_LOG); the y of the warp waves, the hue mix by fShader, a textured
 #       shape's alpha, the main wave's mode 3 and its alpha by volume, colours of the decay,
 #       borders and motion vectors wrapping past 1, a composite shader reading the frame before
-#       the warp, a warp shader's samplers past the edge by their names, as in MilkDrop's code;
+#       the warp, a warp shader's samplers past the edge by their names, a custom wave of dots
+#       not smoothed, as in MilkDrop's code;
 #       milkviz's random values and pictures (PM_NOISE_DIR, PM_SHADER_RANDOMS, PM_RAND_TEXTURES);
 #       a start on black (not on the frame of projectM's idle preset with its logo) —
 #       builds it and the harness
@@ -451,6 +452,23 @@ s = s[:at] + """{
     (void)presetPerFrameContext;
     m_tempAlpha *= (m_presetState.audioData.vol - m_presetState.modWaveAlphaStart) /
                    (m_presetState.modWaveAlphaEnd - m_presetState.modWaveAlphaStart);""" + s[end:]
+open(p, "w").write(s)
+# a custom wave of dots is not smoothed in MilkDrop (DrawCustomWaves: SmoothWave only when not
+# bUseDots); projectM smooths every wave, twice the dots
+p = "src/libprojectM/MilkdropPreset/CustomWaveform.cpp"
+s = open(p).read()
+old = "    auto smoothedVertexCount = SmoothWave(pointsTransformed.data(), sampleCount, pointsSmoothed.data());\n"
+assert s.count(old) == 1
+s = s.replace(old, """    auto smoothedVertexCount = sampleCount;
+    if (m_useDots)
+    {
+        std::copy(pointsTransformed.begin(), pointsTransformed.end(), pointsSmoothed.begin());
+    }
+    else
+    {
+        smoothedVertexCount = SmoothWave(pointsTransformed.data(), sampleCount, pointsSmoothed.data());
+    }
+""")
 open(p, "w").write(s)
 EOF
   )

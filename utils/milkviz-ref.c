@@ -83,6 +83,9 @@ int main(int argc, char** argv) {
   EGLContext ctx = eglCreateContext(dpy, cfg, EGL_NO_CONTEXT, ctx_attr);
   if (surf == EGL_NO_SURFACE || ctx == EGL_NO_CONTEXT || !eglMakeCurrent(dpy, surf, surf, ctx))
     return fail("нет контекста OpenGL 3.3");
+  // projectM sizes its dots in the shader (gl_PointSize: thick waves 2 px, as MilkDrop's
+  // D3DRS_POINTSIZE), which desktop GL ignores unless asked; GLES and WebGL always use it
+  glEnable(GL_PROGRAM_POINT_SIZE);
 
   projectm_handle pm = projectm_create();
   if (!pm) return fail("projectM не создан");

@@ -203,8 +203,9 @@ of the chart's `milkdrop.archives` for that tag; so the sums these scripts print
   decay and the colours of borders and motion vectors as bytes that wrap past 1, motion vectors (plain lines, one texel at least, the warp read at the
   vector's own point), a textured shape's alpha, `%` without sign, a composite shader reading the frame
   before the warp, a warp shader's samplers reading past the edge by their names (not by
-  `bTexWrap`), the start on its idle
-  preset. And the harness `milkviz-ref.c` (draws a preset without a window, EGL; projectM's
+  `bTexWrap`), a custom wave of dots not smoothed, the start on its idle
+  preset. And the harness `milkviz-ref.c` (draws a preset without a window, EGL, with the dot
+  sizes projectM's shaders set — `GL_PROGRAM_POINT_SIZE`, thick waves' dots 2 px; projectM's
   code is not taken into the project). The reference takes what is random in a preset from
   milkviz (`compare` hands it over): the noise textures (`PM_NOISE_DIR`), `rand_frame`,
   `rand_preset` and the rotations of each frame (`PM_SHADER_RANDOMS`, from the example
