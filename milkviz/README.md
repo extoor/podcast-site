@@ -152,7 +152,8 @@ that way so far (09.12.2026):
   read it bilinear, wrapping by `bTexWrap` after a warp without shader, always after a warp
   shader, clamped after blur — as the warp and blur leave the sampler); the copies of thick
   lines half a pixel apart for custom waves and shapes, and up for the main wave (MilkDrop's:
-  a whole pixel, down); some
+  a whole pixel, down); the main wave's modes 4, 6 and 7 with a third of 288 points
+  (MilkDrop's: a third of the width, 170 at 512 — its dots came out as dashes); some
   presets it cannot load and shows its idle logo instead;
 - here: textured shapes read the previous frame upside down; motion vectors were never
   drawn (a feedback loop WebGL refuses) and counted y from the top; the hue's random start
@@ -176,7 +177,8 @@ MilkDrop 2 presets 3 the same, 43, 54 and 17 (multisphere 11.9 → 26.6, hey sus
 With what is drawn half a pixel right and down, as on Direct3D 9, the composite on its quad
 a pixel past the window, and textured shapes bilinear, wrapping as MilkDrop's warp and blur
 leave the sampler, thick lines a whole pixel right and down (both): MilkDrop 1 — 15, 132, 51
-and 3 (The Lurker 35 → 64, Hard Science 26 → 50, oldschool tree 13.2 → 40.1, Temporal
+and 3, then, with the reference's main wave of MilkDrop's points and its motion vectors far
+past the screen cut short (llvmpipe filled wedges for them), 15, 133, 51 and 2 (The Lurker 35 → 64, Hard Science 26 → 50, oldschool tree 13.2 → 40.1, Temporal
 singularities 13.1 → 49.0, Tripmaker (Space Trip Mix) 9.5 → 24.9); MilkDrop 2 — 3, 47, 49 and
 18 (night in the forest 28.3 → 42.4, a Trees preset 20.9 → 58.2). Of the 19 MilkDrop 2
 presets below 15 dB 14 call `rand()` in their equations, so theirs and the reference's

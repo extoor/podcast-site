@@ -15,7 +15,9 @@
 #       not smoothed, everything drawn half a pixel right and down (Direct3D 9's pixel
 #       centres; video echo and gamma too, on their quad a pixel past the window), textured
 #       shapes read bilinearly, wrapping as MilkDrop's warp and blur leave the sampler, thick
-#       lines a whole pixel right and down, as in MilkDrop's code;
+#       lines a whole pixel right and down, motion vectors far past the screen cut short (as
+#       Direct3D 9 clips them), the main wave's modes 4, 6, 7 a third of the width in points,
+#       as in MilkDrop's code;
 #       milkviz's random values and pictures (PM_NOISE_DIR, PM_SHADER_RANDOMS, PM_RAND_TEXTURES);
 #       a start on black (not on the frame of projectM's idle preset with its logo) —
 #       builds it and the harness
@@ -571,6 +573,32 @@ s = open(p).read()
 old = "smoothedWave[j].y += incrementY;"
 assert s.count(old) == 1
 open(p, "w").write(s.replace(old, "smoothedWave[j].y -= incrementY;"))
+# a motion vector thousands of frames long (mv_l = 10000) drawn as it is: llvmpipe's line
+# setup loses its precision that far out and fills wedges; Direct3D 9 clips such a line to
+# the screen. Cut short along its own direction at a box a frame wider all round: on the
+# screen the same line
+p = "src/libprojectM/MilkdropPreset/Shaders/PresetMotionVectorsVertexShaderGlsl330.vert"
+s = open(p).read()
+old = "        pos += dist;\n"
+assert s.count(old) == 1
+s = s.replace(old, """        float t = 1.0;
+        for (int i = 0; i < 2; i++)
+        {
+            if (dist[i] > 0.0) t = min(t, (2.0 - pos[i]) / dist[i]);
+            else if (dist[i] < 0.0) t = min(t, (-1.0 - pos[i]) / dist[i]);
+        }
+        pos += dist * max(t, 0.0);
+""")
+open(p, "w").write(s)
+# the main wave's modes 4, 6 and 7: MilkDrop takes at most a third of the width in points
+# (nVerts = m_nTexSizeX/3, 170 at 512), projectM a third of what it had (96): its dots
+# came out as dashes
+for f in ["DerivativeLine", "Line", "DoubleLine"]:
+    p = "src/libprojectM/MilkdropPreset/Waveforms/%s.cpp" % f
+    s = open(p).read()
+    old = "        m_samples /= 3;\n"
+    assert s.count(old) == 1, f
+    open(p, "w").write(s.replace(old, "        m_samples = presetState.renderContext.viewportSizeX / 3;\n"))
 EOF
   )
   cmake -S "$dir/projectm" -B "$dir/pm-build$asis" -DCMAKE_BUILD_TYPE=Release -DENABLE_PLAYLIST=OFF \
