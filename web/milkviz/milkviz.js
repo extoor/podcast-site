@@ -66,10 +66,16 @@ void main() {
   color = textured ? vec4(t.rgb * vColor.rgb, vColor.a * (texAlpha ? t.a : 1.0)) : vColor;
 }`;
 
+  // MilkDrop 1 shows the frame on a quad a pixel larger than the window all round, its uv 0
+  // to 1 (ShowToUser_NoShaders), so with Direct3D 9's pixel centres pixel x of a width w
+  // reads the frame at (x + 0.5) / (w + 1) from the left, y the same from the top: the
+  // picture a little smaller, read between texels. squeeze: that uv as a scale and offset
+  // of the window's own.
   const COMP_VS = `#version 300 es
 in vec2 pos;
+uniform vec4 squeeze;
 out vec2 vUv;
-void main() { vUv = pos * 0.5 + 0.5; gl_Position = vec4(pos, 0.0, 1.0); }`;
+void main() { vUv = (pos * 0.5 + 0.5) * squeeze.xy + squeeze.zw; gl_Position = vec4(pos, 0.0, 1.0); }`;
 
   // the frame shown: echo, hue of the corners, gamma, then brighten, darken, solarize, invert
   const COMP_FS = `#version 300 es
@@ -687,11 +693,16 @@ void main() {
     // the draws of the engine with the given flag (BEFORE_WARP or not); before the warp they
     // go into the previous frame itself, which then can't be bound to read from: WebGL
     // refuses such a draw (a feedback loop) even if the shader never reads it
-    function draws(list, before, prev) {
+    // textured shapes read the frame as the stage the warp and blur left in MilkDrop:
+    // bilinear, wrapping by bTexWrap after the warp without shader (WarpedBlit_NoShaders),
+    // always after a warp shader (RestoreShaderParams), clamped after blur (BlurPasses);
+    // projectM's: wrapping, by the nearest texel
+    function draws(list, before, prev, wrap) {
       gl.useProgram(draw.p);
       gl.bindVertexArray(drawVao);
       gl.activeTexture(gl.TEXTURE0);
       gl.bindTexture(gl.TEXTURE_2D, before ? blank2.tex : prev.tex);
+      gl.bindSampler(0, o.profile === "projectm" ? samplers.truefalse : samplers[`${!!wrap}true`]);
       gl.uniform1i(draw.u.prev, 0);
       gl.enable(gl.BLEND);
       for (let i = 0; i < list.length; i += 5) {
@@ -704,6 +715,7 @@ void main() {
         gl.drawArrays(list[i], list[i + 2], list[i + 3]);
       }
       gl.disable(gl.BLEND);
+      gl.bindSampler(0, null);
     }
 
     // the composite grid's alphas in a change: the warp mesh's at the same place
@@ -809,7 +821,7 @@ void main() {
       }
 
       // shapes, waves, borders
-      draws(list, false, prev);
+      draws(list, false, prev, !(passes && (u || ou)) && (shaders.warp ? true : !!c[1]));
 
       // shown on the canvas; in a change as MilkDrop: both composite shaders — the old
       // one's, the new one's over it by the vertices' alpha; only the new preset has one —
@@ -840,6 +852,12 @@ void main() {
           gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE);
           gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
           gl.uniform1i(comp.u.frame, 0);
+          {
+            const w = canvas.width, h = canvas.height, kx = w / (w + 1), ky = h / (h + 1);
+            // projectM: the same quad with GL's pixel centres, half a pixel in on each side
+            if (o.profile === "projectm") gl.uniform4f(comp.u.squeeze, kx, ky, 0.5 / (w + 1), 0.5 / (h + 1));
+            else gl.uniform4f(comp.u.squeeze, kx, ky, 0, 1 / (h + 1));
+          }
           gl.uniform1f(comp.u.gamma, c[2]);
           gl.uniform1f(comp.u.echoZoom, c[3]);
           gl.uniform1f(comp.u.echoAlpha, c[4]);

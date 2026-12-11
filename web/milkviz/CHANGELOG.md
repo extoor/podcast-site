@@ -12,6 +12,14 @@ the file raises it and that this file starts with it.
   take the same (utils/milkviz-ref.sh).
 - The projectM profile: a composite shader reads the frame just drawn, as projectM's does
   (MilkDrop's — the frame before the warp, as before).
+- The composite without shader shows the frame as MilkDrop 1 does on Direct3D 9: on a quad
+  a pixel past the window all round, uv 0 to 1, so the picture comes out a little smaller and
+  read between texels (anchored at the left and the top); the projectM profile on the same
+  quad with GL's pixel centres.
+- Textured shapes read the frame bilinear, wrapping as MilkDrop's warp and blur leave the
+  sampler: by `bTexWrap` after a warp without shader, always after a warp shader, clamped
+  after blur; they took whatever the frame's texture was left with. The projectM profile:
+  always wrapping, by the nearest texel.
 
 ## 0.2.0
 

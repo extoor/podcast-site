@@ -13,8 +13,9 @@
 #       borders and motion vectors wrapping past 1, a composite shader reading the frame before
 #       the warp, a warp shader's samplers past the edge by their names, a custom wave of dots
 #       not smoothed, everything drawn half a pixel right and down (Direct3D 9's pixel
-#       centres), video echo and gamma the frame's size, textured shapes read bilinearly, as
-#       in MilkDrop's code;
+#       centres; video echo and gamma too, on their quad a pixel past the window), textured
+#       shapes read bilinearly, wrapping as MilkDrop's warp and blur leave the sampler, as in
+#       MilkDrop's code;
 #       milkviz's random values and pictures (PM_NOISE_DIR, PM_SHADER_RANDOMS, PM_RAND_TEXTURES);
 #       a start on black (not on the frame of projectM's idle preset with its logo) —
 #       builds it and the harness
@@ -474,8 +475,12 @@ s = s.replace(old, """    auto smoothedVertexCount = sampleCount;
 open(p, "w").write(s)
 # what is drawn (waves, shapes, borders, motion vectors, the darkened centre) lands half a
 # pixel right of and below GL's place in MilkDrop: Direct3D 9 puts pixel centres on whole
-# screen coordinates; its warp and composite make up for that with a half-texel u/v, so they
-# stay (as milkviz's engine does it, Engine::push): in clip space +1 / width, -1 / height
+# screen coordinates; its warp makes up for that with a half-texel u/v, so it stays (as
+# milkviz's engine does it, Engine::push): in clip space +1 / width, -1 / height. The
+# composite without a shader too: MilkDrop draws its quad a pixel past the window all round
+# (ShowToUser_NoShaders: 1 + 1 / width, uv 0 to 1), and there the frame comes out a little
+# smaller and read between texels (milkviz.js: squeeze); projectM's frame on the screen is
+# upside down (the harness turns it), so there the half pixel is up: +1 / height
 p = "src/libprojectM/MilkdropPreset/PresetState.hpp"
 s = open(p).read()
 old = "#include <Renderer/RenderContext.hpp>\n"
@@ -500,30 +505,53 @@ for f, n in [("Border", 1), ("DarkenCenter", 1), ("MotionVectors", 1), ("Wavefor
         s = s.replace(old, new)
     assert s.count("AsDirect3D9") == n, f
     open(p, "w").write(s)
-# the composite without a shader: MilkDrop draws its quad a pixel past the window
-# (ShowToUser_NoShaders: 1 + 1 / width), against wrapping on Direct3D 9 as it scales the
-# frame to the screen; on the picture of the frame's own size that resamples it off by up to
-# half a pixel (sharp dots and lines smeared over two). The frame as it is is compared
 p = "src/libprojectM/MilkdropPreset/VideoEcho.cpp"
 s = open(p).read()
-for k, d in [("Width", "X"), ("Height", "Y")]:
-    old = "    float const fOnePlusInv%s = 1.0f + 1.0f / static_cast<float>(m_presetState.renderContext.viewportSize%s);\n" % (k, d)
-    assert s.count(old) == 1, old
-    s = s.replace(old, "    float const fOnePlusInv%s = 1.0f;\n" % k)
+old = '"vertex_transformation", PresetState::orthogonalProjection)'
+assert s.count(old) == 1
+s = s.replace(old, '"vertex_transformation", glm::translate(glm::mat4(1.0f), glm::vec3(1.0f / static_cast<float>(m_presetState.renderContext.viewportSizeX), 1.0f / static_cast<float>(m_presetState.renderContext.viewportSizeY), 0.0f)) * PresetState::orthogonalProjection)')
 open(p, "w").write(s)
-# a textured shape reads the frame bilinear in MilkDrop (stages 0 and 1 always bilinear);
-# projectM binds no sampler for it, and the frame's texture is nearest by default
+# a textured shape reads the frame as MilkDrop's stage 0 is left by the warp and blur:
+# bilinear (stages 0 and 1 always are), wrapping by bTexWrap after a warp without shader
+# (WarpedBlit_NoShaders), always after a warp shader (RestoreShaderParams), clamped after
+# blur (BlurPasses); projectM binds no sampler for it, the frame's texture nearest and
+# wrapping
+p = "src/libprojectM/MilkdropPreset/PresetState.hpp"
+s = open(p).read()
+old = "    bool texWrap{true};\n"
+assert s.count(old) == 1
+s = s.replace(old, old + "    bool shapeWrap{true};\n")
+open(p, "w").write(s)
+p = "src/libprojectM/MilkdropPreset/BlurTexture.hpp"
+s = open(p).read()
+old = "    void SetRequiredBlurLevel(BlurLevel level);\n"
+assert s.count(old) == 1
+s = s.replace(old, old + "    auto RequiredBlurLevel() const -> BlurLevel { return m_blurLevel; }\n")
+open(p, "w").write(s)
+p = "src/libprojectM/MilkdropPreset/MilkdropPreset.cpp"
+s = open(p).read()
+old = "    // Draw audio-data-related stuff\n    for (auto& shape : m_customShapes)\n"
+assert s.count(old) == 1
+s = s.replace(old, "    m_state.shapeWrap = m_state.warpShaderVersion > 0\n"
+              "        ? m_state.blurTexture.RequiredBlurLevel() == BlurTexture::BlurLevel::None\n"
+              "        : *m_perFrameContext.wrap > 0.5;\n" + old)
+open(p, "w").write(s)
 p = "src/libprojectM/MilkdropPreset/CustomShape.cpp"
 s = open(p).read()
-old = "            glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, GL_REPEAT);\n"
+old = ("            glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, GL_REPEAT);\n"
+       "            glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, GL_REPEAT);\n")
 assert s.count(old) == 1
 s = s.replace(old, "            glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_LINEAR);\n"
-              "            glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_LINEAR);\n" + old)
+              "            glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_LINEAR);\n"
+              "            glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, m_presetState.shapeWrap ? GL_REPEAT : GL_CLAMP_TO_EDGE);\n"
+              "            glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, m_presetState.shapeWrap ? GL_REPEAT : GL_CLAMP_TO_EDGE);\n")
 old = "            glDrawArrays(GL_TRIANGLE_FAN, 0, sides + 2);\n            glBindVertexArray(0);\n\n            glBindTexture(GL_TEXTURE_2D, 0);\n"
 assert s.count(old) == 1
 s = s.replace(old, "            glDrawArrays(GL_TRIANGLE_FAN, 0, sides + 2);\n            glBindVertexArray(0);\n\n"
               "            glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_NEAREST);\n"
               "            glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_NEAREST);\n"
+              "            glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, GL_REPEAT);\n"
+              "            glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, GL_REPEAT);\n"
               "            glBindTexture(GL_TEXTURE_2D, 0);\n")
 open(p, "w").write(s)
 EOF

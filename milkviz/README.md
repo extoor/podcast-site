@@ -148,8 +148,9 @@ that way so far (09.12.2026):
   dots; MilkDrop smooths only lines); its dots 1 pixel on desktop GL whatever the thickness
   (`gl_PointSize` without `GL_PROGRAM_POINT_SIZE`); pixel centres where GL has them, half a
   pixel off Direct3D 9's (MilkDrop's drawing lands half a pixel right of and below GL's);
-  video echo and gamma drawn a pixel larger than the frame (resampling the whole picture);
-  textured shapes reading the frame by its nearest texel (MilkDrop's are bilinear); some
+  textured shapes reading the frame by its nearest texel and always wrapping (MilkDrop's
+  read it bilinear, wrapping by `bTexWrap` after a warp without shader, always after a warp
+  shader, clamped after blur — as the warp and blur leave the sampler); some
   presets it cannot load and shows its idle logo instead;
 - here: textured shapes read the previous frame upside down; motion vectors were never
   drawn (a feedback loop WebGL refuses) and counted y from the top; the hue's random start
@@ -169,14 +170,15 @@ randomness: 12 the same, 56 at 30 dB or more, 61 at 20–30, 7 at 15–20, 4 bel
 38, 53, 17 and 20). With the dots fixed in the reference (11.12.2026; silence, frame 60): of
 201 MilkDrop 1 presets 15 the same, 77 at 30 dB or more, 104 at 15–30, 5 below 15; of 117
 MilkDrop 2 presets 3 the same, 43, 54 and 17 (multisphere 11.9 → 26.6, hey suse 3.4 → 31.5).
-With what is drawn half a pixel right and down, as on Direct3D 9 (both), and the reference's
-echo without its extra pixel and its textured shapes bilinear: MilkDrop 1 — 15, 114, 68 and
-4 (The Lurker 35 → 65, Hard Science 26 → 48, Tripmaker (Space Trip Mix) 9.5 → 23.6);
-MilkDrop 2 — 3, 43, 52 and 19. The presets that got worse (Sub-Spinal Daemon 19.8 → 6.3, hey
+With what is drawn half a pixel right and down, as on Direct3D 9, the composite on its quad
+a pixel past the window, and textured shapes bilinear, wrapping as MilkDrop's warp and blur
+leave the sampler (both): MilkDrop 1 — 15, 126, 57 and 3 (The Lurker 35 → 65, Hard Science
+26 → 50, oldschool tree 13.2 → 42.2, Tripmaker (Space Trip Mix) 9.5 → 23.6); MilkDrop 2 — 3,
+44, 51 and 19 (night in the forest 28.3 → 42.4). The presets that got worse (Sub-Spinal Daemon 19.8 → 6.3, hey
 suse 31.5 → 9.5) agree on their first frames (borders alone bit for bit) and part slowly,
 blown up by their feedback — a `zoomexp` of 100 and a gamma of 2, motion vectors over a
-`ret*ret/rad` warp. Xtal, Demonology, Temporal singularities, oldschool tree and Marphet's
-Shrine are still to be looked into.
+`ret*ret/rad` warp. Xtal, Demonology, Temporal singularities, Marphet's Shrine and A Million
+Miles From Earth are still to be looked into.
 
 ## Profiles and the plugin
 
