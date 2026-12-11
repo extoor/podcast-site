@@ -301,7 +301,7 @@ shaders = lines("warp_", "\n".join("`" + l for l in warp.split("\n")))
 shaders += lines("comp_", "\n".join("`" + l for l in comp.split("\n")))
 
 here = os.path.dirname(os.path.abspath(__file__))
-for name, top, rest in (("extoor + Claude - spectrum cubes.milk", ["PSVERSION=0"], md1_shapes),
+for name, top, rest in (("extoor + Claude - spectrum cubes.milk", ["PSVERSION=0", "PSVERSION_WARP=0", "PSVERSION_COMP=0"], md1_shapes),
                         ("extoor + Claude - spectrum cubes glow.milk",
                          ["PSVERSION=4", "PSVERSION_WARP=4", "PSVERSION_COMP=4"], md2_shapes + shaders)):
     text = ["MILKDROP_PRESET_VERSION=201"] + top + head + wave + frame + rest

@@ -19,6 +19,15 @@ starts with it and that a change to the crate raises it.
   epilepsy); the list is `presets/flashing.txt`, `examples/pick_presets.rs` reads it, the
   plugin shows them only when asked for (`web/milkviz` 0.3.0). Found by
   `utils/milkviz-flicker.mjs` on what `utils/milkviz-test.mjs --flicker` measured.
+- "spectrum cubes" (MilkDrop 1) says `PSVERSION_WARP=0` and `PSVERSION_COMP=0`: a version
+  201 file that doesn't say gets 2, and real MilkDrop 2 drew it with its own warp shader — which
+  doesn't compile without wrapping (`sampler__main`, a slip in `GenWarpPShaderText`), so with
+  its fallback, trails over the picture.
+- What the engine draws moves half a pixel less a sixteenth right and down (it was half): an
+  edge right on a pixel centre lets the pixel in at the top and left and out at the bottom and
+  right, Direct3D 9's top-left rule, whatever GL does with the tie. A border at the top edge
+  covered one row of two, and presets that zoom out from the edges spread it inward
+  ("Airhandler (Last Breath …)" against real MilkDrop 2: 8.3 → 29.8 dB at frame 60).
 
 ## 0.2.1
 

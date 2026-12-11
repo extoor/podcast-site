@@ -113,3 +113,33 @@ edit("vis_milk2/plugin.cpp", "        m_dwShaderFlags = (1<<16);",
 # stderr instead ("[shader] …"), the picture stays MilkDrop's own (its fallback shader)
 edit("vis_milk2/plugin.cpp", "\t\t\telse {\n\t\t\t\tAddError(temp, 8.0f, ERR_PRESET, true);\n\t\t\t}\n\t\t\treturn false;",
      "\t\t\telse {\n\t\t\t\tfwprintf(stderr, L\"[shader] %ls\\n\", temp); fflush(stderr);\n\t\t\t}\n\t\t\treturn false;")
+# milkviz's random values and pictures when asked for (stubs.cpp: MDW_NOISE_DIR,
+# MDW_SHADER_RANDOMS, MDW_RAND_TEXTURES) — a comparison draws both on the same ones
+edit("vis_milk2/plugin.cpp", "    pNoiseTex->UnlockRect(0);",
+     "    { extern bool mdw_noise(const char *, int, int, void *, int, int); mdw_noise(\"2d\", size, zoom_factor, r.pBits, r.Pitch, 0); }\n    pNoiseTex->UnlockRect(0);")
+edit("vis_milk2/plugin.cpp", "    pNoiseTex->UnlockBox(0);",
+     "    { extern bool mdw_noise(const char *, int, int, void *, int, int); mdw_noise(\"3d\", size, zoom_factor, r.pBits, r.RowPitch, r.SlicePitch); }\n    pNoiseTex->UnlockBox(0);")
+edit("vis_milk2/plugin.cpp", "                        if (!PickRandomTexture(prefix, szRootName))",
+     "                        extern bool mdw_rand_texture(int, wchar_t *);\n                        if (!mdw_rand_texture(rand_slot, szRootName) && !PickRandomTexture(prefix, szRootName))")
+p = os.path.join(root, "vis_milk2/milkdropfs.cpp")
+s = open(p, encoding="latin-1").read()
+old = "    // bind float4's\n    if (p->rand_frame ) pCT->SetVector( lpDevice, p->rand_frame , &m_rand_frame );\n    if (p->rand_preset) pCT->SetVector( lpDevice, p->rand_preset, &pState->m_rand_preset );\n"
+if s.count(old) != 1: sys.exit("milkdropfs: rand_frame")
+s = s.replace(old, """    // bind float4's
+    extern bool mdw_randoms(int, float *);
+    extern void mdw_matrix(D3DMATRIX *, const float *);
+    float mdw_v[8 + 24 * 12];
+    bool mdw_have = mdw_randoms(GetFrame(), mdw_v);
+    D3DXVECTOR4 mdw_rf = mdw_have ? D3DXVECTOR4(mdw_v[0], mdw_v[1], mdw_v[2], mdw_v[3]) : m_rand_frame;
+    D3DXVECTOR4 mdw_rp = mdw_have ? D3DXVECTOR4(mdw_v[4], mdw_v[5], mdw_v[6], mdw_v[7]) : pState->m_rand_preset;
+    if (p->rand_frame ) pCT->SetVector( lpDevice, p->rand_frame , &mdw_rf );
+    if (p->rand_preset) pCT->SetVector( lpDevice, p->rand_preset, &mdw_rp );
+""")
+old = "            pCT->SetMatrix(lpDevice, p->rot_mat[i], &temp);\n"
+if s.count(old) != 2: sys.exit("milkdropfs: rot_mat")
+s = s.replace(old, "            if (mdw_have) mdw_matrix(&temp, mdw_v + 8 + i * 12);\n" + old)
+open(p, "w", encoding="latin-1").write(s)
+# every other message MilkDrop shows over the picture (a preset's code that won't compile …):
+# to stderr too ("[error] …"), not drawn
+edit("vis_milk2/plugin.cpp", "void CPlugin::AddError(wchar_t* szMsg, float fDuration, int category, bool bBold)\n{\n",
+     "void CPlugin::AddError(wchar_t* szMsg, float fDuration, int category, bool bBold)\n{\n    fwprintf(stderr, L\"[error] %ls\\n\", szMsg); fflush(stderr);\n    if (category != ERR_NOTIFY) return;\n")

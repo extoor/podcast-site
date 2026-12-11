@@ -56,6 +56,9 @@ use crate::sound::DRAWN as WAVE_SAMPLES;
 const FRAME_BUDGET: u32 = 1 << 21;
 /// The main wave's modes.
 const WAVE_MODES: i64 = 8;
+/// How far what the engine draws moves right and down, in clip units per pixel (two = a whole
+/// pixel): half a pixel less a sixteenth (`Engine::push`)
+const D3D9_SHIFT: f32 = 1.0 - 1.0 / 8.0;
 
 /// A preset's variables, by name; each list is registered first in its scope, so a name's
 /// slot is its place in the list.
@@ -1092,11 +1095,18 @@ impl Engine {
         // MilkDrop draws on Direct3D 9, whose pixel centres sit on whole screen coordinates:
         // a point or line lands half a pixel right of and below where GL puts it. The warp
         // and the composite make up for it themselves (a half-texel offset in their u/v), so
-        // only what is drawn here moves; projectM draws on GL as it is
+        // only what is drawn here moves; projectM draws on GL as it is. A sixteenth of a pixel
+        // short of half: an edge right on a pixel centre then lets the pixel in at the top and
+        // left and out at the bottom and right — Direct3D 9's top-left rule, whatever the GL
+        // rasterizer does with a tie (a border at y = 1 covered the top row only so); a
+        // sixteenth, as rasterizers snap vertices to that much at the coarsest
         let (sx, sy) = if self.projectm() {
             (0.0, 0.0)
         } else {
-            (1.0 / self.opts.width as f32, -1.0 / self.opts.height as f32)
+            (
+                D3D9_SHIFT / self.opts.width as f32,
+                -D3D9_SHIFT / self.opts.height as f32,
+            )
         };
         for v in verts {
             self.out.verts.extend_from_slice(&[
@@ -1912,7 +1922,7 @@ mod tests {
             .unwrap();
         let c = &f.verts[d.first as usize * 8..][..8];
         // half a pixel right, as on Direct3D 9 (Engine::push)
-        assert_eq!(c[0], 1.0 + 1.0 / e.opts.width as f32);
+        assert_eq!(c[0], 1.0 + D3D9_SHIFT / e.opts.width as f32);
         let edge = &f.verts[(d.first as usize + 1) * 8..][..8];
         let r = ((edge[0] - c[0]).powi(2) + (edge[1] - c[1]).powi(2)).sqrt();
         assert!((r - 0.5).abs() < 1e-5, "{r}");

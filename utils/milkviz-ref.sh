@@ -701,8 +701,9 @@ assert s.count(old) == 1
 s = s.replace(old, old + """
     static glm::mat4 AsDirect3D9(const glm::mat4& projection, const Renderer::RenderContext& context)
     {
-        return glm::translate(glm::mat4(1.0f), glm::vec3(1.0f / static_cast<float>(context.viewportSizeX),
-                                                         -1.0f / static_cast<float>(context.viewportSizeY), 0.0f)) *
+        // half a pixel less a sixteenth: Direct3D 9's top-left rule on edges right on a pixel centre
+        return glm::translate(glm::mat4(1.0f), glm::vec3(0.875f / static_cast<float>(context.viewportSizeX),
+                                                         -0.875f / static_cast<float>(context.viewportSizeY), 0.0f)) *
                projection;
     }""")
 open(p, "w").write(s)

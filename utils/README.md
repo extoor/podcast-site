@@ -262,7 +262,8 @@ to `build/milkdrop-wine/`.
   `ps_2_0` and no effect syntax), a Wine prefix, the sound as raw float32, then `build.sh`.
 - `build.sh` — a fresh copy of the sources, `patches.py`, `fixcase.py` (include spellings on a
   case-sensitive disk), `forscope.py` (MSVC 6's `for` scope), compiled; `stubs.cpp`,
-  `compat.h`, `mdw_lang.h` stand in for what Winamp gave.
+  `compat.h`, `mdw_lang.h` stand in for what Winamp gave. Files compile side by side on half the
+  cores (about 2 min).
 - `run.sh <preset.milk> <out> <frames> [fps]` — one preset from frame 0, time = frame / fps
   (60), Winamp's 576 samples a frame (8 bits, the 16-bit sample's high byte, as Winamp gives
   them) from the sound (`MDW_SOUND`: another one, e.g. `stage/silence.f32`), the frames asked
@@ -270,7 +271,18 @@ to `build/milkdrop-wine/`.
   About 3 s a preset. Two runs give the same pictures bit for bit: `patches.py` takes the
   clock out of the noise textures (MilkDrop seeded and shuffled them by
   `QueryPerformanceCounter`), clears the blur textures before their first use and draws every
-  frame given; the host's random numbers are a fixed sequence.
+  frame given; the host's random numbers are a fixed sequence. Each run gets a folder of its
+  own (MilkDrop keeps `milk2.ini` next to the plugin), so runs go side by side. What is random
+  in the shaders can be milkviz's instead (absolute paths): `MDW_NOISE_DIR` — the noise
+  textures, `MDW_SHADER_RANDOMS` — rand_frame, rand_preset and the rotations of each frame (both
+  from the example `shader_randoms`), `MDW_RAND_TEXTURES` — the pictures for `sampler_randNN`
+  (the `.rand` the test page writes).
+- `compare.sh <presets> <list> <sound> <frames> <out>` — milkviz against MilkDrop: one frame
+  of each preset of the list on the same sound, time and random values (ours from
+  `utils/milkviz-test.mjs` with the stand's textures), PSNR and SSIM, the pictures side by side
+  in `<out>/pairs/` (ours on the left); `!` — MilkDrop couldn't compile a shader
+  (`<out>/ref/<name>.log`). Half the cores for MilkDrop (`MDW_JOBS`), two Chromiums for ours
+  (`MDW_VIEWS`), under `nice`; the 863 presets of the starter set — about an hour.
 - Not quite MilkDrop on Windows: shaders are compiled by `d3dcompiler_47` through Wine's
   `d3dx9`, not by the legacy compiler MilkDrop asked for (`D3DXSHADER_USE_LEGACY_D3DX9_31_DLL`,
   gone with the DirectX redistributable of June 2010), and drawn by Wine's Direct3D 9 on

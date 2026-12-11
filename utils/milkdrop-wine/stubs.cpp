@@ -96,3 +96,68 @@ extern "C" int WINAPI mdw_msgboxa(HWND, LPCSTR text, LPCSTR caption, UINT) {
   fflush(stderr);
   return IDOK;
 }
+
+// --- milkviz's random values and pictures, for a comparison (utils/milkviz-ref.sh gives
+// projectM the same): unset — MilkDrop's own. Paths as they are: "/…" is the root of Z:. ---
+#include <vector>
+#include <string.h>
+// MDW_NOISE_DIR: the noise textures, <dir>/2d-<size>-<zoom>.bgra and 3d-…, as milkviz's
+// example shader_randoms writes them (A8R8G8B8 words, rows as MilkDrop fills them)
+bool mdw_noise(const char *kind, int size, int zoom, void *bits, int row, int slice) {
+  const char *dir = getenv("MDW_NOISE_DIR");
+  if (!dir) return false;
+  char name[1024]; snprintf(name, sizeof name, "%s/%s-%d-%d.bgra", dir, kind, size, zoom);
+  FILE *f = fopen(name, "rb");
+  if (!f) return false;
+  int depth = strcmp(kind, "3d") ? 1 : size;
+  bool ok = true;
+  for (int z = 0; z < depth && ok; z++)
+    for (int y = 0; y < size && ok; y++)
+      ok = fread((char *)bits + z * slice + y * row, 4, size, f) == (size_t)size;
+  fclose(f);
+  return ok;
+}
+// MDW_SHADER_RANDOMS: a line a frame (from the preset's first) — rand_frame (4), rand_preset
+// (4), the 24 rotations (an HLSL float4x3 row by row, 12 each); false: none for this frame
+bool mdw_randoms(int frame, float *v) {
+  static std::vector<std::vector<float>> rows;
+  static bool read = false;
+  const char *file = getenv("MDW_SHADER_RANDOMS");
+  if (!file) return false;
+  if (!read) {
+    read = true;
+    FILE *f = fopen(file, "r");
+    if (f) {
+      static char line[1 << 16];
+      while (fgets(line, sizeof line, f)) {
+        std::vector<float> r;
+        char *p = line, *e;
+        for (;;) { float x = strtof(p, &e); if (e == p) break; r.push_back(x); p = e; }
+        rows.push_back(r);
+      }
+      fclose(f);
+    }
+  }
+  if (frame < 0 || frame >= (int)rows.size() || rows[frame].size() != 8 + 24 * 12) return false;
+  memcpy(v, rows[frame].data(), (8 + 24 * 12) * sizeof(float));
+  return true;
+}
+void mdw_matrix(D3DMATRIX *m, const float *v) {
+  for (int r = 0; r < 4; r++) for (int c = 0; c < 4; c++) m->m[r][c] = c < 3 ? v[r * 3 + c] : (r == 3);
+}
+// MDW_RAND_TEXTURES: "randNN <name>" a line (utils/milkviz-test.mjs writes it next to our
+// shot): the picture of that random sampler; given with a dummy extension MilkDrop chops off
+bool mdw_rand_texture(int slot, wchar_t *name) {
+  const char *file = getenv("MDW_RAND_TEXTURES");
+  if (!file || !*file) return false;
+  FILE *f = fopen(file, "r");
+  if (!f) return false;
+  char s[64], n[512]; bool hit = false;
+  char want[16]; snprintf(want, sizeof want, "rand%02d", slot);
+  while (fscanf(f, "%63s %511s", s, n) == 2) if (!strcmp(s, want)) { hit = true; break; }
+  fclose(f);
+  if (!hit) return false;
+  MultiByteToWideChar(CP_UTF8, 0, n, -1, name, 256);
+  wcscat(name, L".x");
+  return true;
+}
