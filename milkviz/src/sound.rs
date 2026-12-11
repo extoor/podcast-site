@@ -57,6 +57,9 @@ pub struct Sound {
     pub imm_rel: [f32; 3],
     pub avg_rel: [f32; 3],
     fft: Fft,
+    /// projectM's: on the first 480 samples (`MilkdropFFT{WaveformSamples, …}`), MilkDrop's
+    /// on all 576.
+    fft_projectm: Fft,
     /// The last frame's aligned waveform, its levels halved again and again.
     old: [[[f32; SAMPLES]; OCTAVES]; 2],
 }
@@ -75,6 +78,7 @@ impl Default for Sound {
             imm_rel: [0.0; 3],
             avg_rel: [0.0; 3],
             fft: Fft::new(SAMPLES, FREQS),
+            fft_projectm: Fft::new(DRAWN, FREQS),
             old: [[[0.0; SAMPLES]; OCTAVES]; 2],
         }
     }
@@ -89,7 +93,8 @@ impl Sound {
     /// Takes a new frame: `left` and `right` are the last [`SAMPLES`] samples (or fewer: the
     /// rest is silence), in −1..1; `frame` counts frames from the start, `fps` is the rate.
     /// `projectm`: measured as projectM measures it — the samples not cut to 8 bits, the
-    /// bands on the damped spectrum of the left channel, not on its plain one.
+    /// spectra of the first 480 samples, the bands on the damped spectrum of the left
+    /// channel, not on its plain one.
     pub fn update(&mut self, left: &[f32], right: &[f32], frame: u64, fps: f32, projectm: bool) {
         for (ch, src) in [left, right].into_iter().enumerate() {
             for (i, w) in self.wave[ch].iter_mut().enumerate() {
@@ -111,7 +116,12 @@ impl Sound {
                 damped[i] = 0.5 * (w[i] + w[old]);
                 old = i;
             }
-            self.fft.run(&damped, &mut self.spectrum[ch]);
+            let fft = if projectm {
+                &mut self.fft_projectm
+            } else {
+                &mut self.fft
+            };
+            fft.run(&damped, &mut self.spectrum[ch]);
         }
         // the bands: the lower half of the left channel's spectrum in three
         if projectm {

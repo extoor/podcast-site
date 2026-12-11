@@ -70,6 +70,10 @@ starts with it and that a change to the crate raises it.
   line in capitals; and a program's lines from 1 on up to the first number missing, as its
   `ReadCode` asks for them one by one ("Illusion & Rovastar - Clouded Bottle" skips 12: its
   lines 13 to 17 were run, and the equations went further than MilkDrop's).
+- The projectM profile takes its spectra of the first 480 samples, as projectM's FFT is
+  made (`MilkdropFFT{WaveformSamples, …}`; MilkDrop's takes all 576): its levels now agree
+  with projectM's to the sixth digit; and stretches the 480 samples over a custom wave from
+  the start, leaving `sep` out, as projectM does.
 - Example `sound_frames`: the sound of each frame (levels, aligned waveform, spectrum), for
   the reference to draw with in place of its own analysis (`PM_SOUND_FRAMES`).
 

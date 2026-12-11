@@ -229,12 +229,17 @@ rasterisers' steps of bilinear filtering (5 at most on frame 13), and its feedba
 
 Two profiles, MilkDrop and projectM (`engine::Profile`): the MilkDrop profile follows
 MilkDrop's code; the projectM profile draws as projectM 4 does where it departs from it —
-the sound's levels (samples not cut to 8 bits, the bands on the damped spectrum), `%` with
+the sound's levels (samples not cut to 8 bits, the spectra of the first 480 samples, the bands
+on the damped spectrum), custom waves stretching the 480 samples over themselves (`sep` left
+out), `%` with
 the left side's sign, the warp waves' y, the main wave's mode and flags and the
 composite's echo, gamma and filters from the preset file only, the hue on every preset
 without shader, decay not cut to a byte, the motion vectors, a textured shape's alpha.
 Checked against projectM as it is (`MILKVIZ_PROFILE=projectm utils/milkviz-ref.sh`): the
-projectM profile comes 6–12 dB closer to it than the MilkDrop one on 8 of 10 presets.
+projectM profile comes 6–12 dB closer to it than the MilkDrop one on 8 of 10 presets. With
+sound (11.12.2026) its levels agree with projectM's to the sixth digit; a preset whose zoom
+goes negative (Brakefreak) parts, as projectM takes the zoom's power in GLSL, undefined
+below 0 (Mesa's is NaN).
 
 `MilkViz.attach` ([`web/milkviz`](../web/milkviz/milkviz.js)) is the plugin on its own: it
 plays the presets of a list in turn and keeps its settings in `localStorage`; a profile

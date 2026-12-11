@@ -1346,6 +1346,7 @@ impl Engine {
         let wave_scale = self.fixed.wave_scale;
         let (iax, iay) = (1.0 / self.aspect_x, 1.0 / self.aspect_y);
         let big = self.opts.width >= 1024;
+        let projectm = self.projectm();
         for i in 0..self.waves.len() {
             if !self.waves[i].enabled {
                 continue;
@@ -1386,16 +1387,23 @@ impl Engine {
             let max = if w.spectrum { 512 } else { WAVE_SAMPLES } as i64;
             let mult = if w.spectrum { 0.15 } else { 0.004 } * w.scaling * wave_scale;
             let sound = &self.sound;
-            let (j0, j1) = if w.spectrum {
-                (0, 0)
+            let (j0, j1, step) = if projectm {
+                // projectM stretches its 480 samples (or the spectrum less sep) over the
+                // wave from the start, and leaves sep out of a waveform
+                let sep = w.sep.clamp(0, n as i64 - 1);
+                let step = if w.spectrum {
+                    (max - sep) as f32 / n as f32
+                } else if n as i64 > max {
+                    max as f32 / n as f32
+                } else {
+                    1.0
+                };
+                (0, 0, step)
+            } else if w.spectrum {
+                (0, 0, (max - w.sep) as f32 / n as f32)
             } else {
                 let mid = (max - n as i64) / 2;
-                (mid - w.sep / 2, mid + w.sep / 2)
-            };
-            let step = if w.spectrum {
-                (max - w.sep) as f32 / n as f32
-            } else {
-                1.0
+                (mid - w.sep / 2, mid + w.sep / 2, 1.0)
             };
             // MilkDrop reads past a channel's samples into what lies next to them in its sound
             // (left wave, right wave, left spectrum, right spectrum, one after the other): a
