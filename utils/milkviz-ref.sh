@@ -21,6 +21,7 @@
 #       blur textures, made then, left the screen bound); atan2(0, 0) as 0 (Direct3D 9's);
 #       motion vectors' trails bilinearly from the mesh's vertices (ReversePropagatePoint);
 #       `%` in 32 bits and `|`, `&` in 64 as the x87 converts, whole numbers read as doubles;
+#       texture files with their mip levels, sampled through them;
 #       milkviz's random values and pictures (PM_NOISE_DIR, PM_SHADER_RANDOMS, PM_RAND_TEXTURES);
 #       a start on black (not on the frame of projectM's idle preset with its logo) —
 #       builds it and the harness
@@ -454,6 +455,33 @@ for a, op in [("(PRJM_EVAL_I)(**ret_val)", "|"), ("(PRJM_EVAL_I)(*val1_ptr)", "|
 open(p, "w").write(s)
 # a whole number in the code is a double in ns-eel; projectm-eval reads it with atoi, 32 bits
 # wrapping (0983624912364 came out 77401580)
+# texture files: MilkDrop loads them with all their mip levels (D3DX_DEFAULT) and samples them
+# with MIPFILTER as MINFILTER (linear or point); projectM loads level 0 only. Mipmaps for
+# files, and samplers *_MIPMAP_* for them (the frame, blur and noise textures have one level)
+p = "src/libprojectM/Renderer/TextureManager.cpp"
+s = open(p).read()
+old = "        SOIL_LOAD_RGBA,\n        SOIL_CREATE_NEW_ID,\n        SOIL_FLAG_MULTIPLY_ALPHA, &width, &height);"
+assert s.count(old) == 1
+s = s.replace(old, old.replace("SOIL_FLAG_MULTIPLY_ALPHA,", "SOIL_FLAG_MULTIPLY_ALPHA | SOIL_FLAG_MIPMAPS,"))
+old = "    m_samplers.emplace(std::pair<GLint, GLint>(GL_REPEAT, GL_NEAREST), std::make_shared<Sampler>(GL_REPEAT, GL_NEAREST));\n"
+assert s.count(old) == 1
+s = s.replace(old, old + "".join(
+    "    m_samplers.emplace(std::pair<GLint, GLint>(%s, %s), std::make_shared<Sampler>(%s, %s));\n" % (w, f, w, f)
+    for w in ["GL_CLAMP_TO_EDGE", "GL_REPEAT"] for f in ["GL_LINEAR_MIPMAP_LINEAR", "GL_NEAREST_MIPMAP_NEAREST"]))
+mip = "(filterMode == GL_LINEAR ? GL_LINEAR_MIPMAP_LINEAR : GL_NEAREST_MIPMAP_NEAREST)"
+old = "    return {m_textures[unqualifiedName], m_samplers.at({wrapMode, filterMode}), fullName, unqualifiedName};"
+assert s.count(old) == 1
+s = s.replace(old, "    return {m_textures[unqualifiedName], m_samplers.at({wrapMode, m_textures[unqualifiedName]->IsUserTexture() ? %s : filterMode}), fullName, unqualifiedName};" % mip)
+old = "            return {texture, m_samplers.at({wrapMode, filterMode}), name, unqualifiedName};;"
+assert s.count(old) == 1
+s = s.replace(old, "            return {texture, m_samplers.at({wrapMode, %s}), name, unqualifiedName};" % mip)
+open(p, "w").write(s)
+p = "src/libprojectM/Renderer/Sampler.cpp"
+s = open(p).read()
+old = "    glSamplerParameteri(m_samplerId, GL_TEXTURE_MAG_FILTER, filterMode);"
+assert s.count(old) == 2
+s = s.replace(old, "    glSamplerParameteri(m_samplerId, GL_TEXTURE_MAG_FILTER, filterMode == GL_LINEAR_MIPMAP_LINEAR ? GL_LINEAR : filterMode == GL_NEAREST_MIPMAP_NEAREST ? GL_NEAREST : filterMode);")
+open(p, "w").write(s)
 for p in ["vendor/projectm-eval/projectm-eval/Scanner.l", "vendor/projectm-eval/projectm-eval/Scanner.c"]:
     s = open(p).read()
     old = "yylval->NUM = (PRJM_EVAL_F)atoi(yytext);"

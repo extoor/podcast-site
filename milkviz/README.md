@@ -203,7 +203,9 @@ triangles drew, not the mesh's vertices — a column of vectors on a column of v
 Of Time 18.7 → 30.1, Alpha Conflict 32.4 → 43.3; MilkDrop 1 — 15, 136, 49 and 1, MilkDrop 2 —
 3, 49, 48 and 17, none worse). Flexi's braggadocio scatters its stars by `%` of numbers past
 2^31, one point in MilkDrop (x87, 32 bits): ours took 64 bits, the reference read whole
-numbers in 32 bits wrapping (22.5 → 49.2 dB; MilkDrop 1 — 15, 137, 48 and 1). Demonology agrees at 38–48 dB on its first frames and parts in
+numbers in 32 bits wrapping (22.5 → 49.2 dB; MilkDrop 1 — 15, 137, 48 and 1). The reference loaded texture files without
+their mip levels, which MilkDrop makes and samples (Planet escher 24.5 → 30.1, shelter in
+infinity 35.1 → 40.4; MilkDrop 2 — 3, 50, 47 and 17). Demonology agrees at 38–48 dB on its first frames and parts in
 fine detail only.
 
 ## Profiles and the plugin
