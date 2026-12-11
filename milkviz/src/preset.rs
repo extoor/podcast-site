@@ -119,6 +119,9 @@ impl Preset {
         let mut p = Preset::default();
         // (program, number) → line; joined in number order at the end
         let mut lines: BTreeMap<(Prog, u32), String> = BTreeMap::new();
+        // a name given twice: the first counts, as MilkDrop finds a line by its name from the
+        // top of the file (unless the line after the last one read has it) — some files
+        // carry a shape's block twice, enabled, then disabled
         for raw in text.lines() {
             let line = raw;
             let Some((key, value)) = line.split_once('=') else {
@@ -134,16 +137,18 @@ impl Preset {
                     Prog::Warp | Prog::Comp => value.strip_prefix('`').unwrap_or(value),
                     _ => value,
                 };
-                lines.insert((prog, n), value.trim_end_matches('\r').to_owned());
+                lines
+                    .entry((prog, n))
+                    .or_insert_with(|| value.trim_end_matches('\r').to_owned());
                 continue;
             }
             let Some(v) = number(value) else { continue };
             if let Some((k, name)) = custom_value(&key, "wavecode_") {
-                p.waves[k].values.insert(name, v);
+                p.waves[k].values.entry(name).or_insert(v);
             } else if let Some((k, name)) = custom_value(&key, "shapecode_") {
-                p.shapes[k].values.insert(name, v);
+                p.shapes[k].values.entry(name).or_insert(v);
             } else {
-                p.values.insert(key, v);
+                p.values.entry(key).or_insert(v);
             }
         }
         for ((prog, _), line) in lines {
@@ -289,6 +294,18 @@ mod tests {
         assert!(!p.branded());
         p.warp = "sampler sampler_fw_Winamp_woofer;\nshader_body { ret = 0; }".into();
         assert!(p.branded());
+    }
+
+    #[test]
+    fn a_name_given_twice_counts_once_as_first() {
+        let p = Preset::parse(
+            b"fDecay=0.9\nshapecode_3_enabled=1\nshapecode_3_sides=3\nshape_1_per_frame1=x=1;\n\
+              shape_1_per_frame1=x=2;\nshapecode_3_enabled=0\nshapecode_3_sides=4\nfDecay=1\n",
+        );
+        assert_eq!(p.value("fdecay", 0.0), 0.9);
+        assert!(p.shapes[3].enabled());
+        assert_eq!(p.shapes[3].values["sides"], 3.0);
+        assert_eq!(p.shapes[1].per_frame, "x=1;");
     }
 
     #[test]

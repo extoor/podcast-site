@@ -61,6 +61,10 @@ starts with it and that a change to the crate raises it.
 - A custom wave reads past a channel's samples what MilkDrop reads there, the next thing in
   its sound (left wave, right wave, left spectrum, right spectrum): a wave of 512 samples
   starts 16 before the 480 drawn, the right one in the left's tail. That was 0.
+- `preset`: a name given twice counts as first given, as MilkDrop finds a line by its name
+  from the top of the file (projectM keeps the first too); the last counted. 12 files of the
+  two sets carry a shape's block twice, enabled, then disabled ("BrainStain-re entry": its
+  shapes drawn now).
 - Example `sound_frames`: the sound of each frame (levels, aligned waveform, spectrum), for
   the reference to draw with in place of its own analysis (`PM_SOUND_FRAMES`).
 
