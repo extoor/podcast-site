@@ -34,6 +34,11 @@
 pub const SAMPLES: usize = 576;
 /// Frequencies of the spectrum (0 to half the sample rate).
 pub const FREQS: usize = 512;
+/// Waveform samples a frame draws: the first of [`SAMPLES`] after the alignment
+/// (MilkDrop's `NUM_WAVEFORM_SAMPLES`).
+pub const DRAWN: usize = 480;
+/// Levels of the alignment's search: log2 of the room to shift in (576 − 480).
+const OCTAVES: usize = 6;
 
 /// A frame's sound.
 #[derive(Clone)]
@@ -52,6 +57,8 @@ pub struct Sound {
     pub imm_rel: [f32; 3],
     pub avg_rel: [f32; 3],
     fft: Fft,
+    /// The last frame's aligned waveform, its levels halved again and again.
+    old: [[[f32; SAMPLES]; OCTAVES]; 2],
 }
 
 impl Default for Sound {
@@ -68,6 +75,7 @@ impl Default for Sound {
             imm_rel: [0.0; 3],
             avg_rel: [0.0; 3],
             fft: Fft::new(SAMPLES, FREQS),
+            old: [[[0.0; SAMPLES]; OCTAVES]; 2],
         }
     }
 }
@@ -134,7 +142,84 @@ impl Sound {
                 self.avg[i] / self.long_avg[i]
             };
         }
+        // last, the waveform is aligned with the last frame's (the spectra are taken before)
+        for ch in 0..2 {
+            align(&mut self.wave[ch], &mut self.old[ch]);
+        }
     }
+}
+
+/// The weights of the alignment's comparison at each level: a pyramid, its middle
+/// steepened, so the middle third counts.
+fn weights() -> &'static [[f32; SAMPLES]; OCTAVES] {
+    static W: std::sync::OnceLock<[[f32; SAMPLES]; OCTAVES]> = std::sync::OnceLock::new();
+    W.get_or_init(|| {
+        let mut w = [[0.0; SAMPLES]; OCTAVES];
+        for (o, w) in w.iter_mut().enumerate() {
+            let compare = (SAMPLES >> o) - ((SAMPLES - DRAWN) >> o);
+            for (n, w) in w.iter_mut().enumerate().take(compare) {
+                let x = if n < compare / 2 {
+                    (n * 2) as f32 / compare as f32
+                } else {
+                    ((compare - 1 - n) * 2) as f32 / compare as f32
+                };
+                *w = ((x - 0.8) * 5.0 + 0.8).clamp(0.0, 1.0);
+            }
+        }
+        w
+    })
+}
+
+/// Halves `mips[0]` into the levels above it.
+fn halve(mips: &mut [[f32; SAMPLES]; OCTAVES]) {
+    for o in 1..OCTAVES {
+        for n in 0..SAMPLES >> o {
+            mips[o][n] = 0.5 * (mips[o - 1][n * 2] + mips[o - 1][n * 2 + 1]);
+        }
+    }
+}
+
+/// MilkDrop's `AlignWaves`: finds the shift (0 to 96 samples) at which the waveform's
+/// first [`DRAWN`] samples best match the last frame's, coarse to fine over the halved
+/// levels, and moves them to the start (the rest then 0), so a steady tone stands still.
+fn align(wave: &mut [f32; SAMPLES], old: &mut [[f32; SAMPLES]; OCTAVES]) {
+    let w = weights();
+    let mut new = [[0.0; SAMPLES]; OCTAVES];
+    new[0] = *wave;
+    halve(&mut new);
+    let mut offset = 0;
+    let (mut n1, mut n2) = (0usize, (SAMPLES - DRAWN) >> (OCTAVES - 1));
+    for o in (0..OCTAVES).rev() {
+        let compare = (SAMPLES >> o) - ((SAMPLES - DRAWN) >> o);
+        let first = w[o][..compare]
+            .iter()
+            .position(|&x| x != 0.0)
+            .unwrap_or(compare);
+        let last = w[o][..compare].iter().rposition(|&x| x != 0.0).unwrap_or(0);
+        let mut best: Option<(usize, f32)> = None;
+        for n in n1..n2 {
+            let mut err = 0.0f32;
+            for i in first..=last {
+                err += ((new[o][i + n] - old[o][i]) * w[o][i]).abs();
+            }
+            if best.is_none_or(|(_, e)| err < e) {
+                best = Some((n, err));
+            }
+        }
+        let found = best.map_or(0, |(n, _)| n);
+        if o > 0 {
+            n1 = (found * 2).saturating_sub(1);
+            n2 = (found * 2 + 3).min((SAMPLES - DRAWN) >> (o - 1));
+        } else {
+            offset = found;
+        }
+    }
+    if offset > 0 {
+        wave.copy_within(offset..offset + DRAWN, 0);
+        wave[DRAWN..].fill(0.0);
+    }
+    old[0] = *wave;
+    halve(old);
 }
 
 /// MilkDrop's FFT: `samples_in` samples with a sine envelope, zero-padded to twice the
@@ -275,5 +360,28 @@ mod tests {
         let mut q = Sound::default();
         q.update(&[], &[], 0, 60.0, false);
         assert_eq!(q.imm_rel, [1.0; 3]);
+    }
+
+    #[test]
+    fn a_steady_tone_stands_still() {
+        // a tone of 64 samples a period; each frame's window starts 735 samples on (60 fps
+        // at 44.1 kHz), a phase of 31 samples further each time
+        let tone: Vec<f32> = (0..20000)
+            .map(|i| 0.5 * (std::f32::consts::TAU * i as f32 / 64.0).sin())
+            .collect();
+        let mut s = Sound::default();
+        let mut last = [0.0f32; DRAWN];
+        for frame in 0..10 {
+            let w = &tone[frame * 735..frame * 735 + SAMPLES];
+            s.update(w, w, frame as u64, 60.0, false);
+            if frame > 1 {
+                let diff = (0..DRAWN)
+                    .map(|i| (s.wave[0][i] - last[i]).abs())
+                    .fold(0.0, f32::max);
+                assert!(diff <= 1.0, "frame {frame}: {diff}");
+                assert_eq!(s.wave[0][DRAWN..], [0.0; SAMPLES - DRAWN]);
+            }
+            last.copy_from_slice(&s.wave[0][..DRAWN]);
+        }
     }
 }

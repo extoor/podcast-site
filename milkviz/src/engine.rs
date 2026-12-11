@@ -50,7 +50,7 @@ const Q: usize = 32;
 /// The t1…t8 variables of each custom wave and shape.
 const T: usize = 8;
 /// Waveform samples the waves use (of the 576).
-const WAVE_SAMPLES: usize = 480;
+use crate::sound::DRAWN as WAVE_SAMPLES;
 /// Loop steps of a whole frame, all programs together (the per-vertex ones run thousands of
 /// times a frame: a budget per run would let one preset take seconds a frame).
 const FRAME_BUDGET: u32 = 1 << 21;
@@ -1385,11 +1385,7 @@ impl Engine {
             let n = n as usize;
             let max = if w.spectrum { 512 } else { WAVE_SAMPLES } as i64;
             let mult = if w.spectrum { 0.15 } else { 0.004 } * w.scaling * wave_scale;
-            let data = if w.spectrum {
-                [&self.sound.spectrum[0][..], &self.sound.spectrum[1][..]]
-            } else {
-                [&self.sound.wave[0][..], &self.sound.wave[1][..]]
-            };
+            let sound = &self.sound;
             let (j0, j1) = if w.spectrum {
                 (0, 0)
             } else {
@@ -1401,12 +1397,27 @@ impl Engine {
             } else {
                 1.0
             };
+            // MilkDrop reads past a channel's samples into what lies next to them in its sound
+            // (left wave, right wave, left spectrum, right spectrum, one after the other): a
+            // wave of 512 samples starts 16 before the 480 drawn, the right one in the left's
+            // tail; before the left wave lie the shell's levels, taken as 0 here
             let at = |ch: usize, j: i64| -> f32 {
-                usize::try_from(j)
-                    .ok()
-                    .and_then(|j| data[ch].get(j))
-                    .copied()
-                    .unwrap_or(0.0)
+                let base = if w.spectrum {
+                    2 * SAMPLES + ch * 512
+                } else {
+                    ch * SAMPLES
+                };
+                let Ok(k) = usize::try_from(base as i64 + j) else {
+                    return 0.0;
+                };
+                match k {
+                    k if k < 2 * SAMPLES => sound.wave[k / SAMPLES][k % SAMPLES],
+                    k if k < 2 * SAMPLES + 1024 => {
+                        let k = k - 2 * SAMPLES;
+                        sound.spectrum[k / 512][k % 512]
+                    }
+                    _ => 0.0,
+                }
             };
             let mix1 = (w.smoothing * 0.98).powf(0.5);
             let mix2 = 1.0 - mix1;

@@ -227,7 +227,9 @@ of the chart's `milkdrop.archives` for that tag; so the sums these scripts print
   and SSIM, the pictures side by side (ours on the left). projectM is not MilkDrop itself
   (its bass, mid and treble are measured differently): a difference is judged by
   MilkDrop's source; on silence the sound levels of both are 1 and only the drawing is
-  compared. Gently, sized to the machine: presets in batches (`MILKVIZ_BATCH`; 20, 40 from 32 GB of
+  compared, and with sound the reference draws with milkviz's sound of each frame — levels,
+  aligned waveform (all 576 samples), spectrum (`PM_SOUND_FRAMES`, from the example
+  `sound_frames`), custom waves sampled as in MilkDrop's `DrawCustomWaves`. Gently, sized to the machine: presets in batches (`MILKVIZ_BATCH`; 20, 40 from 32 GB of
   memory) with a fresh Chromium each; the reference frames and PSNR/SSIM side by side
   (`MILKVIZ_JOBS`, a quarter of the cores), two threads each for the software GL and
   ImageMagick, and at the same time our frames of the batch (`MILKVIZ_VIEWS` Chromiums, two

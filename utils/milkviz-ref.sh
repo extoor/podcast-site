@@ -21,7 +21,9 @@
 #       blur textures, made then, left the screen bound); atan2(0, 0) as 0 (Direct3D 9's);
 #       motion vectors' trails bilinearly from the mesh's vertices (ReversePropagatePoint);
 #       `%` in 32 bits and `|`, `&` in 64 as the x87 converts, whole numbers read as doubles;
-#       texture files with their mip levels, sampled through them;
+#       texture files with their mip levels, sampled through them; the waveform all 576
+#       samples, a custom wave's samples taken as in MilkDrop's DrawCustomWaves; milkviz's
+#       sound of each frame (PM_SOUND_FRAMES: levels, aligned waveform, spectrum);
 #       milkviz's random values and pictures (PM_NOISE_DIR, PM_SHADER_RANDOMS, PM_RAND_TEXTURES);
 #       a start on black (not on the frame of projectM's idle preset with its logo) —
 #       builds it and the harness
@@ -225,6 +227,43 @@ s = s.replace(old, """    if (const char* file = std::getenv("PM_RAND_TEXTURES")
     }
 """ + old)
 open(p, "w").write("#include <cstdlib>\n#include <fstream>\n#include <string>\n" + s)
+# the sound of each frame from milkviz (PM_SOUND_FRAMES, its example sound_frames: the levels,
+# the aligned waveform — all 576 samples, projectM's own build takes the first 480 —, the
+# spectrum), in place of projectM's own analysis: the drawing
+# compared on the same sound
+p = "src/libprojectM/ProjectM.cpp"
+s = open(p).read()
+old = "    auto audioData = m_audioStorage.GetFrameAudioData();\n"
+assert s.count(old) == 1
+s = s.replace(old, old + """    if (const char* soundFrames = std::getenv("PM_SOUND_FRAMES"))
+    {
+        static std::FILE* file = std::fopen(soundFrames, "rb");
+        constexpr long count = 7 + 2 * Audio::AudioBufferSamples + 2 * Audio::SpectrumSamples;
+        float record[count];
+        if (file && std::fseek(file, static_cast<long>(m_frameCount) * count * 4, SEEK_SET) == 0 &&
+            std::fread(record, 4, count, file) == static_cast<size_t>(count))
+        {
+            const float* r = record;
+            audioData.bass = r[0];
+            audioData.mid = r[1];
+            audioData.treb = r[2];
+            audioData.bassAtt = r[3];
+            audioData.midAtt = r[4];
+            audioData.trebAtt = r[5];
+            audioData.vol = (r[0] + r[1] + r[2]) * 0.333f;
+            audioData.volAtt = (r[3] + r[4] + r[5]) * 0.333f;
+            r += 7;
+            std::copy(r, r + audioData.waveformLeft.size(), audioData.waveformLeft.begin());
+            r += Audio::AudioBufferSamples;
+            std::copy(r, r + audioData.waveformRight.size(), audioData.waveformRight.begin());
+            r += Audio::AudioBufferSamples;
+            std::copy(r, r + Audio::SpectrumSamples, audioData.spectrumLeft.begin());
+            r += Audio::SpectrumSamples;
+            std::copy(r, r + Audio::SpectrumSamples, audioData.spectrumRight.begin());
+        }
+    }
+""")
+open(p, "w").write("#include <cstdio>\n#include <cstdlib>\n#include <algorithm>\n" + s)
 # what only the tool needs ends here; the rest makes projectM draw as MilkDrop's code does,
 # and the "as is" build (MILKVIZ_PROFILE=projectm) leaves it out: projectM's own drawing, to check
 # milkviz's projectM profile against
@@ -487,6 +526,69 @@ for p in ["vendor/projectm-eval/projectm-eval/Scanner.l", "vendor/projectm-eval/
     old = "yylval->NUM = (PRJM_EVAL_F)atoi(yytext);"
     assert s.count(old) == 1, p
     open(p, "w").write(s.replace(old, "yylval->NUM = (PRJM_EVAL_F)atof(yytext);"))
+# the waveform as MilkDrop keeps it: all 576 samples after the alignment (the 480 drawn, then
+# the rest — 0 once shifted), smoothed all through for the main wave, which reads past 480
+# (fL[i+32], fR[i+25+offset]); projectM passes 480 on, into a buffer of 512 whose tail it
+# smooths on from frame to frame
+for p, old, new, n in [
+    ("src/libprojectM/Audio/FrameAudioData.hpp", "std::array<float, WaveformSamples> waveform",
+     "std::array<float, AudioBufferSamples> waveform", 2),
+    ("src/libprojectM/Audio/PCM.cpp", "begin() + WaveformSamples, data.waveform", "end(), data.waveform", 2),
+    ("src/libprojectM/MilkdropPreset/Waveforms/WaveformMath.hpp", "std::array<float, WaveformMaxPoints> m_pcmData",
+     "std::array<float, 576> m_pcmData", 2),
+    ("src/libprojectM/MilkdropPreset/Waveforms/WaveformMath.cpp",
+     "    // Get the correct audio sample type for the current waveform mode.\n",
+     "    m_pcmDataL.fill(0.0f);\n    m_pcmDataR.fill(0.0f);\n    // Get the correct audio sample type for the current waveform mode.\n", 1),
+    ("src/libprojectM/MilkdropPreset/Waveforms/WaveformMath.cpp",
+     "begin(presetState.audioData.waveformLeft) + Audio::WaveformSamples", "end(presetState.audioData.waveformLeft)", 1),
+    ("src/libprojectM/MilkdropPreset/Waveforms/WaveformMath.cpp",
+     "begin(presetState.audioData.waveformRight) + Audio::WaveformSamples", "end(presetState.audioData.waveformRight)", 1),
+]:
+    s = open(p).read()
+    assert s.count(old) == n, p
+    open(p, "w").write(s.replace(old, new))
+# a custom wave's samples as MilkDrop takes them (DrawCustomWaves): a wave of n samples from
+# (480 - n) / 2 on, the channels sep / 2 to either side, a spectrum stretched over 512 - sep;
+# what it reads past a channel's samples is what lies next to them in its sound — left wave,
+# right wave (576 each), left spectrum, right spectrum (512 each); before the left wave lie the
+# shell's levels, taken as 0. projectM stretches the 480 samples over the wave, sep left out
+p = "src/libprojectM/MilkdropPreset/CustomWaveform.cpp"
+s = open(p).read()
+at = s.index("    // PCM data smoothing\n")
+end = s.index("    // Smooth backwards")
+s = s[:at] + """    const float mix1 = std::pow(m_smoothing * 0.98f, 0.5f);
+    const float mix2 = 1.0f - mix1;
+    static float sound[2 * 576 + 2 * 512];
+    std::copy(m_presetState.audioData.waveformLeft.begin(), m_presetState.audioData.waveformLeft.end(), sound);
+    std::copy(m_presetState.audioData.waveformRight.begin(), m_presetState.audioData.waveformRight.end(), sound + 576);
+    std::copy(m_presetState.audioData.spectrumLeft.begin(), m_presetState.audioData.spectrumLeft.end(), sound + 2 * 576);
+    std::copy(m_presetState.audioData.spectrumRight.begin(), m_presetState.audioData.spectrumRight.end(), sound + 2 * 576 + 512);
+    const int maxSamples = m_spectrum ? 512 : 480;
+    const int j0 = m_spectrum ? 0 : (maxSamples - sampleCount) / 2 - m_sep / 2;
+    const int j1 = m_spectrum ? 0 : (maxSamples - sampleCount) / 2 + m_sep / 2;
+    const float step = m_spectrum ? static_cast<float>(maxSamples - m_sep) / static_cast<float>(sampleCount) : 1.0f;
+    const auto at = [&](int ch, int j) -> float {
+        const int k = (m_spectrum ? 2 * 576 + ch * 512 : ch * 576) + j;
+        return k >= 0 && k < 2 * 576 + 2 * 512 ? sound[k] : 0.0f;
+    };
+    (void)pcmL;
+    (void)pcmR;
+
+    std::array<float, CustomWaveformMaxSamples> sampleDataL{};
+    std::array<float, CustomWaveformMaxSamples> sampleDataR{};
+
+    sampleDataL[0] = at(0, j0);
+    sampleDataR[0] = at(1, j1);
+
+    // Smooth forward
+    for (int sample = 1; sample < sampleCount; sample++)
+    {
+        sampleDataL[sample] = at(0, static_cast<int>(static_cast<float>(sample) * step) + j0) * mix2 + sampleDataL[sample - 1] * mix1;
+        sampleDataR[sample] = at(1, static_cast<int>(static_cast<float>(sample) * step) + j1) * mix2 + sampleDataR[sample - 1] * mix1;
+    }
+
+""" + s[end:]
+open(p, "w").write(s)
 # the main wave's mode 3 (centered spiro, alpha by volume): MilkDrop sets the alpha by the
 # texture's size, not times wave_a, and squares the treble's own level (its "treble_rel" is
 # mysound.imm[2]: 0 on silence, nothing drawn), not the level relative to the last seconds
@@ -498,6 +600,8 @@ for p, old, new in [
      "    data.trebAtt = m_treble.AverageRelative();\n    data.trebImm = m_treble.Current();\n"),
     ("src/libprojectM/MilkdropPreset/Waveform.cpp", "        m_tempAlpha *= std::pow(m_presetState.audioData.treb, 2.0f);\n",
      "        m_tempAlpha *= std::pow(m_presetState.audioData.trebImm, 2.0f);\n"),
+    ("src/libprojectM/ProjectM.cpp", "            audioData.trebAtt = r[5];\n",
+     "            audioData.trebAtt = r[5];\n            audioData.trebImm = r[6];\n"),
 ]:
     s = open(p).read()
     assert s.count(old) == 1, p
@@ -908,6 +1012,16 @@ compare() {
     { echo "пример shader_randoms не собран"; exit 1; }
   mkdir -p "$out/noise" "$out/randoms"
   "$root/target/release/examples/shader_randoms" --noise "$out/noise" || { echo "шум не записан"; exit 1; }
+  # the reference draws with our sound of each frame (levels, aligned waveform, spectrum):
+  # projectM's analysis is not MilkDrop's; the projectM profile keeps projectM's own
+  local sound_frames=
+  if [[ $profile != projectm ]]; then
+    (cd "$root" && cargo build -q --release -p milkviz --example sound_frames) ||
+      { echo "пример sound_frames не собран"; exit 1; }
+    sound_frames="$out/sound.frames"
+    "$root/target/release/examples/sound_frames" "$raw" "$((frames + 1))" "$sound_frames" ||
+      { echo "звук кадров не записан"; exit 1; }
+  fi
   # the list in batches: a fresh Chromium for each, nothing piles up over a long run
   rm -f "$out/batches/"* "$out/ours/"*.rand
   : > "$out/ours.log"
@@ -925,7 +1039,7 @@ compare() {
   for part in "$out/batches/"*; do
     # the reference frames, $jobs side by side (one guarded group, so the watchdog stops
     # all), and ours at the same time: $views Chromiums, every $views-th preset each
-    (PM_FRAME_STEP=$step PM_RAND_START=$rand_start guarded 1800 xargs -a "$part" -d '\n' -P "$jobs" -I{} \
+    (PM_FRAME_STEP=$step PM_RAND_START=$rand_start PM_SOUND_FRAMES=$sound_frames guarded 1800 xargs -a "$part" -d '\n' -P "$jobs" -I{} \
       "$0" one "$presets" {} "$raw" "$frames" "$out" "$textures") &
     ref_pid=$!
     pids=()

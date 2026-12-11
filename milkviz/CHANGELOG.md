@@ -54,6 +54,15 @@ starts with it and that a change to the crate raises it.
   samples, not a scatter of stars); `|` and `&` in 64 bits, as its `fistp qword`. They were
   64 bits, saturating. The projectM profile reads whole numbers in the code as projectM
   does, with `atoi` (32 bits, wrapping: `0983624912364` is 77401580).
+- `sound`: the waveform aligned with the last frame's, as MilkDrop's `AlignWaves` does it
+  (projectM too): of the 576 samples, the 480 drawn (`DRAWN`) start where they best match
+  the last frame's, so a steady tone stands still; they jumped from frame to frame. The
+  spectra are taken before, as in MilkDrop.
+- A custom wave reads past a channel's samples what MilkDrop reads there, the next thing in
+  its sound (left wave, right wave, left spectrum, right spectrum): a wave of 512 samples
+  starts 16 before the 480 drawn, the right one in the left's tail. That was 0.
+- Example `sound_frames`: the sound of each frame (levels, aligned waveform, spectrum), for
+  the reference to draw with in place of its own analysis (`PM_SOUND_FRAMES`).
 
 ## 0.2.0
 

@@ -166,7 +166,8 @@ that way so far (09.12.2026):
   saw levels of 1, not the sound playing or, before any, 0); `%` kept the sign; motion
   vectors read this frame's warp mesh, not the last one's; everything drawn half a pixel off
   Direct3D 9's pixel centres; the copies of thick lines went up (MilkDrop's projection turns
-  y over); the test page drew frames past the one asked for — all fixed.
+  y over); the test page drew frames past the one asked for; the waveform was not aligned with
+  the last frame's (`AlignWaves`: MilkDrop and projectM both do it) — all fixed.
 
 On silence (the sound levels of both exactly 1) 27 presets of one feature each — zoom,
 rotation, warp, centre, stretch, decay, echo, gamma, the filters, motion vectors, shapes,
@@ -207,6 +208,15 @@ numbers in 32 bits wrapping (22.5 → 49.2 dB; MilkDrop 1 — 15, 137, 48 and 1)
 their mip levels, which MilkDrop makes and samples (Planet escher 24.5 → 30.1, shelter in
 infinity 35.1 → 40.4; MilkDrop 2 — 3, 50, 47 and 17). Demonology agrees at 38–48 dB on its first frames and parts in
 fine detail only.
+
+With sound (11.12.2026; the test sound, frame 60) the reference draws with ours — the levels,
+the aligned waveform and the spectrum of each frame (example `sound_frames`), as projectM's
+analysis is not MilkDrop's — and takes a custom wave's samples as MilkDrop does (from
+(480 − n) / 2 on, the channels `sep / 2` apart, all 576 samples kept; projectM stretched 480
+over the wave). Ours did not align the waveform with the last frame's, and read 0 past a
+channel's samples where MilkDrop reads the next one's. MilkDrop 1: 2 the same, 127 at 30 dB or
+more, 70 at 15–30, 2 below 15, 32.7 dB on average (before: 2, 12, 118 and 69, 17.8); MilkDrop 2:
+3, 34, 56 and 24, 24.1 dB (on silence 28.2).
 
 ## Profiles and the plugin
 
