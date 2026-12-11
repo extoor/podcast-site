@@ -12,7 +12,9 @@
 #       shape's alpha, the main wave's mode 3 and its alpha by volume, colours of the decay,
 #       borders and motion vectors wrapping past 1, a composite shader reading the frame before
 #       the warp, a warp shader's samplers past the edge by their names, a custom wave of dots
-#       not smoothed, as in MilkDrop's code;
+#       not smoothed, everything drawn half a pixel right and down (Direct3D 9's pixel
+#       centres), video echo and gamma the frame's size, textured shapes read bilinearly, as
+#       in MilkDrop's code;
 #       milkviz's random values and pictures (PM_NOISE_DIR, PM_SHADER_RANDOMS, PM_RAND_TEXTURES);
 #       a start on black (not on the frame of projectM's idle preset with its logo) —
 #       builds it and the harness
@@ -469,6 +471,60 @@ s = s.replace(old, """    auto smoothedVertexCount = sampleCount;
         smoothedVertexCount = SmoothWave(pointsTransformed.data(), sampleCount, pointsSmoothed.data());
     }
 """)
+open(p, "w").write(s)
+# what is drawn (waves, shapes, borders, motion vectors, the darkened centre) lands half a
+# pixel right of and below GL's place in MilkDrop: Direct3D 9 puts pixel centres on whole
+# screen coordinates; its warp and composite make up for that with a half-texel u/v, so they
+# stay (as milkviz's engine does it, Engine::push): in clip space +1 / width, -1 / height
+p = "src/libprojectM/MilkdropPreset/PresetState.hpp"
+s = open(p).read()
+old = "#include <Renderer/RenderContext.hpp>\n"
+assert s.count(old) == 1
+s = s.replace(old, old + "#include <glm/gtc/matrix_transform.hpp>\n")
+old = "    static const glm::mat4 orthogonalProjectionFlipped;"
+assert s.count(old) == 1
+s = s.replace(old, old + """
+    static glm::mat4 AsDirect3D9(const glm::mat4& projection, const Renderer::RenderContext& context)
+    {
+        return glm::translate(glm::mat4(1.0f), glm::vec3(1.0f / static_cast<float>(context.viewportSizeX),
+                                                         -1.0f / static_cast<float>(context.viewportSizeY), 0.0f)) *
+               projection;
+    }""")
+open(p, "w").write(s)
+for f, n in [("Border", 1), ("DarkenCenter", 1), ("MotionVectors", 1), ("Waveform", 1), ("CustomWaveform", 1), ("CustomShape", 3)]:
+    p = "src/libprojectM/MilkdropPreset/%s.cpp" % f
+    s = open(p).read()
+    for m in ["orthogonalProjectionFlipped", "orthogonalProjection"]:
+        old = '"vertex_transformation", PresetState::%s)' % m
+        new = '"vertex_transformation", PresetState::AsDirect3D9(PresetState::%s, m_presetState.renderContext))' % m
+        s = s.replace(old, new)
+    assert s.count("AsDirect3D9") == n, f
+    open(p, "w").write(s)
+# the composite without a shader: MilkDrop draws its quad a pixel past the window
+# (ShowToUser_NoShaders: 1 + 1 / width), against wrapping on Direct3D 9 as it scales the
+# frame to the screen; on the picture of the frame's own size that resamples it off by up to
+# half a pixel (sharp dots and lines smeared over two). The frame as it is is compared
+p = "src/libprojectM/MilkdropPreset/VideoEcho.cpp"
+s = open(p).read()
+for k, d in [("Width", "X"), ("Height", "Y")]:
+    old = "    float const fOnePlusInv%s = 1.0f + 1.0f / static_cast<float>(m_presetState.renderContext.viewportSize%s);\n" % (k, d)
+    assert s.count(old) == 1, old
+    s = s.replace(old, "    float const fOnePlusInv%s = 1.0f;\n" % k)
+open(p, "w").write(s)
+# a textured shape reads the frame bilinear in MilkDrop (stages 0 and 1 always bilinear);
+# projectM binds no sampler for it, and the frame's texture is nearest by default
+p = "src/libprojectM/MilkdropPreset/CustomShape.cpp"
+s = open(p).read()
+old = "            glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, GL_REPEAT);\n"
+assert s.count(old) == 1
+s = s.replace(old, "            glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_LINEAR);\n"
+              "            glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_LINEAR);\n" + old)
+old = "            glDrawArrays(GL_TRIANGLE_FAN, 0, sides + 2);\n            glBindVertexArray(0);\n\n            glBindTexture(GL_TEXTURE_2D, 0);\n"
+assert s.count(old) == 1
+s = s.replace(old, "            glDrawArrays(GL_TRIANGLE_FAN, 0, sides + 2);\n            glBindVertexArray(0);\n\n"
+              "            glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_NEAREST);\n"
+              "            glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_NEAREST);\n"
+              "            glBindTexture(GL_TEXTURE_2D, 0);\n")
 open(p, "w").write(s)
 EOF
   )

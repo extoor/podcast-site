@@ -37,6 +37,12 @@ starts with it and that a change to the crate raises it.
   before `ComputeGridAlphaValues`); they read this frame's. The mesh goes on to the next
   preset with the sound and the frame count (MilkDrop's belongs to the plugin); a preset's
   first frame without one draws none.
+- What is drawn into the frame (waves, shapes, borders, motion vectors, darken center) lands
+  half a pixel right and down, where MilkDrop's lands on Direct3D 9, whose pixel centres are
+  on whole numbers (GL's are half a pixel off them); the warp and the composite keep their
+  place, as MilkDrop shifts their texture coordinates by half a texel to match. A row of dots
+  on the frame's top edge (Temporal singularities) is drawn now, as in MilkDrop. The projectM
+  profile draws as GL does.
 
 ## 0.2.0
 

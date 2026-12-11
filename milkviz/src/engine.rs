@@ -1085,8 +1085,26 @@ impl Engine {
             return;
         }
         let first = (self.out.verts.len() / 8) as u32;
+        // MilkDrop draws on Direct3D 9, whose pixel centres sit on whole screen coordinates:
+        // a point or line lands half a pixel right of and below where GL puts it. The warp
+        // and the composite make up for it themselves (a half-texel offset in their u/v), so
+        // only what is drawn here moves; projectM draws on GL as it is
+        let (sx, sy) = if self.projectm() {
+            (0.0, 0.0)
+        } else {
+            (1.0 / self.opts.width as f32, -1.0 / self.opts.height as f32)
+        };
         for v in verts {
-            self.out.verts.extend_from_slice(v);
+            self.out.verts.extend_from_slice(&[
+                v[0] + sx,
+                v[1] + sy,
+                v[2],
+                v[3],
+                v[4],
+                v[5],
+                v[6],
+                v[7],
+            ]);
         }
         self.out.draws.push(Draw {
             mode,
@@ -1868,7 +1886,8 @@ mod tests {
             .find(|d| d.mode == Mode::TriangleFan)
             .unwrap();
         let c = &f.verts[d.first as usize * 8..][..8];
-        assert_eq!(c[0], 1.0);
+        // half a pixel right, as on Direct3D 9 (Engine::push)
+        assert_eq!(c[0], 1.0 + 1.0 / e.opts.width as f32);
         let edge = &f.verts[(d.first as usize + 1) * 8..][..8];
         let r = ((edge[0] - c[0]).powi(2) + (edge[1] - c[1]).powi(2)).sqrt();
         assert!((r - 0.5).abs() < 1e-5, "{r}");
