@@ -5,6 +5,12 @@ MAJOR for incompatible changes to options, the API or the CSS variables, MINOR f
 features, PATCH for fixes. The version lives in one place, `VERSION` in `textplayer.js`;
 CI checks that every change to the file bumps it and that this file has an entry for it.
 
+## 0.23.1
+
+- About (Ctrl+A): a line on the visualizer where there is one — milkviz, its version once
+  loaded, where its code comes from (MilkDrop 2 by Nullsoft, BSD-3-Clause) and where the
+  textures' authors are listed.
+
 ## 0.23.0
 
 - The plugin full screen: the mouse pointer hides after 2 s without a move; a move, a click

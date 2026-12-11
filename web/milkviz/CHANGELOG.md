@@ -7,6 +7,8 @@ the file raises it and that this file starts with it.
 
 ## 0.2.1
 
+- The menu shows the version on its title's line, on the right: `milkviz 0.2.1`, and the
+  engine's after a slash if a cached `milkviz.wasm` is another.
 - `picked()` of the driver (`MilkViz.create`): the pictures the last preset loaded took for
   its random samplers (`sampler_randNN`), `{ "00": file, … }` — for a reference renderer to
   take the same (utils/milkviz-ref.sh).

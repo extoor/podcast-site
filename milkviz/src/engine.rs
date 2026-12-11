@@ -735,13 +735,17 @@ impl Engine {
 
     /// The sound values every program sees, in the order time, fps, frame, progress, bass,
     /// mid, treb, bass_att, mid_att, treb_att.
+    /// What every program reads of the frame. Time, fps and progress are floats in MilkDrop
+    /// (`(double)(GetTime() - m_fStartTime)`), and so in projectM: a test on the edge
+    /// (`above(time, t0 + .2)` on frame 12 at 60 fps) goes as it goes there.
     fn common(&self, time: f64, fps: f64) -> [f64; 10] {
         let s = &self.sound;
+        let float = |x: f64| x as f32 as f64;
         [
-            time,
-            fps,
+            float(time),
+            float(fps),
             self.frame_no as f64,
-            self.progress,
+            float(self.progress),
             s.imm_rel[0] as f64,
             s.imm_rel[1] as f64,
             s.imm_rel[2] as f64,

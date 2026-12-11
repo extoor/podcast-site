@@ -21,6 +21,7 @@
 #       blur textures, made then, left the screen bound); atan2(0, 0) as 0 (Direct3D 9's);
 #       motion vectors' trails bilinearly from the mesh's vertices (ReversePropagatePoint);
 #       `%` in 32 bits and `|`, `&` in 64 as the x87 converts, whole numbers read as doubles;
+#       + - * / sqr sqrt cut to 24 bits toward zero and x / 0 not 0, as MilkDrop's x87 runs;
 #       texture files with their mip levels, sampled through them; the waveform all 576
 #       samples, a custom wave's samples taken as in MilkDrop's DrawCustomWaves; milkviz's
 #       sound of each frame (PM_SOUND_FRAMES: levels, aligned waveform, spectrum);
@@ -491,6 +492,46 @@ for a, op in [("(PRJM_EVAL_I)(**ret_val)", "|"), ("(PRJM_EVAL_I)(*val1_ptr)", "|
     old = "(" + a + " " + op + " (PRJM_EVAL_I)(*val2_ptr))"
     assert s.count(old) == 1, old
     s = s.replace(old, "(pm_fistp64(" + a.replace("(PRJM_EVAL_I)", "") + ") " + op + " pm_fistp64(*val2_ptr))")
+open(p, "w").write(s)
+# x87 as MilkDrop runs its code: truncating (_RC_CHOP, ns-eel around each run) at single
+# precision (_PC_24: Direct3D 9 sets it, and MilkDrop's MungeFPCW), every result stored to a
+# double at once — + - * / and their assignments, sqr, sqrt cut to a 24-bit mantissa toward
+# zero; a plain fdiv, the exception masked (x / 0 infinite, 0 / 0 not a number), where
+# projectm-eval gives 0 for a divisor within 0.00001 of 0
+p = "vendor/projectm-eval/projectm-eval/TreeFunctions.c"
+s = open(p).read()
+old = "static int64_t pm_fistp64(PRJM_EVAL_F v)\n"
+assert s.count(old) == 1
+s = s.replace(old, """static PRJM_EVAL_F pm_x87(double v)
+{
+    union { double d; uint64_t u; } x;
+    x.d = v;
+    if (isfinite(v)) x.u &= ~((UINT64_C(1) << 29) - 1);
+    return (PRJM_EVAL_F) x.d;
+}
+""" + old)
+for fn, old, new in [
+    ("add", "assign_ret_val(*val1_ptr + *val2_ptr);", "assign_ret_val(pm_x87(*val1_ptr + *val2_ptr));"),
+    ("sub", "assign_ret_val(*val1_ptr - *val2_ptr);", "assign_ret_val(pm_x87(*val1_ptr - *val2_ptr));"),
+    ("mul", "assign_ret_val(*val1_ptr * *val2_ptr);", "assign_ret_val(pm_x87(*val1_ptr * *val2_ptr));"),
+    ("div", "assign_ret_val(*val1_ptr / *val2_ptr);", "assign_ret_val(pm_x87(*val1_ptr / *val2_ptr));"),
+    ("add_op", "assign_ret_val(**ret_val + *val2_ptr);", "assign_ret_val(pm_x87(**ret_val + *val2_ptr));"),
+    ("sub_op", "assign_ret_val(**ret_val - *val2_ptr);", "assign_ret_val(pm_x87(**ret_val - *val2_ptr));"),
+    ("mul_op", "assign_ret_val(**ret_val * *val2_ptr);", "assign_ret_val(pm_x87(**ret_val * *val2_ptr));"),
+    ("div_op", "assign_ret_val(**ret_val / *val2_ptr);", "assign_ret_val(pm_x87(**ret_val / *val2_ptr));"),
+    ("sqr", "assign_ret_val((*value_ptr) * (*value_ptr));", "assign_ret_val(pm_x87((*value_ptr) * (*value_ptr)));"),
+    ("sqrt", "assign_ret_val(sqrt(fabs(*math_arg_ptr)));", "assign_ret_val(pm_x87(sqrt(fabs(*math_arg_ptr))));"),
+]:
+    at = s.index("prjm_eval_function_decl(" + fn + ")\n")
+    end = s.index("\n}\n", at)
+    body = s[at:end]
+    assert body.count(old) == 1, fn
+    body = body.replace(old, new)
+    if fn in ("div", "div_op"):
+        guard = body[body.index("    if(fabs(*val2_ptr) < COMPARE_CLOSEFACTOR)"):]
+        guard = guard[:guard.index("    }\n") + 6]
+        body = body.replace(guard, "")
+    s = s[:at] + body + s[end:]
 open(p, "w").write(s)
 # a whole number in the code is a double in ns-eel; projectm-eval reads it with atoi, 32 bits
 # wrapping (0983624912364 came out 77401580)

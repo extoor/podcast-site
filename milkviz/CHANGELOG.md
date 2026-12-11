@@ -76,6 +76,16 @@ starts with it and that a change to the crate raises it.
   the start, leaving `sep` out, as projectM does.
 - Example `sound_frames`: the sound of each frame (levels, aligned waveform, spectrum), for
   the reference to draw with in place of its own analysis (`PM_SOUND_FRAMES`).
+- `time`, `fps` and `progress` as floats, as MilkDrop (and projectM) hand them to the
+  equations: a preset that compares or wraps the time no longer drifts from MilkDrop's
+  after minutes.
+- `eel`: arithmetic as the x87 does it under MilkDrop: Direct3D 9 sets it to 24-bit
+  precision and ns-eel to truncation, and every result is stored, so `+ - * /`, their
+  assignments, `sqr` and `sqrt` come out with a 24-bit mantissa cut toward zero (`1/3` is
+  a little under the float `1/3`); `sin`, `pow` and the other library functions keep full
+  precision, as they do there. Division is a plain `fdiv` with the exception masked: `x/0`
+  is infinity, `0/0` NaN; it was 0. The projectM profile divides as projectm-eval does:
+  0 for a divisor under 0.00001, full precision.
 
 ## 0.2.0
 

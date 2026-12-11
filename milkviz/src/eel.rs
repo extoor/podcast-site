@@ -1040,18 +1040,35 @@ fn fistp64(v: f64) -> i64 {
     }
 }
 
+/// A result of MilkDrop's x87 arithmetic: its code runs truncating (`_RC_CHOP`, set by
+/// ns-eel around each run) at single precision (`_PC_24`: Direct3D 9 sets it, without
+/// `D3DCREATE_FPU_PRESERVE`, and MilkDrop's `MungeFPCW`), and every operation is stored to a
+/// double at once — the mantissa cut to 24 bits, toward zero.
+fn x87(v: f64) -> f64 {
+    if v.is_finite() {
+        f64::from_bits(v.to_bits() & !((1u64 << 29) - 1))
+    } else {
+        v
+    }
+}
+
 fn bin(op: Bin, x: f64, y: f64, signed_mod: bool) -> f64 {
-    match op {
-        Bin::Add => x + y,
-        Bin::Sub => x - y,
-        Bin::Mul => x * y,
-        Bin::Div => {
-            if y == 0.0 {
-                0.0
-            } else {
-                x / y
-            }
+    // projectM's library: plain doubles, a divisor within 0.00001 of 0 gives 0
+    if signed_mod {
+        match op {
+            Bin::Add => return x + y,
+            Bin::Sub => return x - y,
+            Bin::Mul => return x * y,
+            Bin::Div => return if y.abs() < CLOSE { 0.0 } else { x / y },
+            _ => {}
         }
+    }
+    match op {
+        Bin::Add => x87(x + y),
+        Bin::Sub => x87(x - y),
+        Bin::Mul => x87(x * y),
+        // a plain fdiv with the exception masked: x / 0 is infinite, 0 / 0 not a number
+        Bin::Div => x87(x / y),
         // ns-eel: fabs both, fistp to 32 bits (truncating: the code runs in _RC_CHOP; past
         // 2^31 the integer indefinite, 2^31 unsigned), unsigned div — never negative
         // projectM: 64 bits, the divisor's sign dropped, the left side's kept
@@ -1091,9 +1108,11 @@ fn f1(f: F1, x: f64, env: &mut Env) -> f64 {
         F1::Asin => x.asin(),
         F1::Acos => x.acos(),
         F1::Atan => x.atan(),
-        F1::Sqr => x * x,
+        F1::Sqr if env.signed_mod => x * x,
+        F1::Sqr => x87(x * x),
         // of the magnitude: a negative number has no square root, and presets count on that
-        F1::Sqrt => x.abs().sqrt(),
+        F1::Sqrt if env.signed_mod => x.abs().sqrt(),
+        F1::Sqrt => x87(x.abs().sqrt()),
         F1::Exp => x.exp(),
         F1::Log => x.ln(),
         F1::Log10 => x.log10(),
@@ -1294,8 +1313,20 @@ mod tests {
         assert_eq!(signed("(-7)%3"), -1.0);
         assert_eq!(signed("7%-3"), 1.0);
         assert_eq!(signed("(-7.9)%-3"), -1.0);
-        assert_eq!(val("1/0"), 0.0);
+        // a plain fdiv in ns-eel; projectM's library gives 0 for a divisor near 0
+        assert_eq!(val("1/0"), f64::INFINITY);
+        assert!(val("0/0").is_nan());
+        assert_eq!(signed("1/0"), 0.0);
+        assert_eq!(signed("1/0.000001"), 0.0);
         assert_eq!(val("5%0"), 0.0);
+        // x87 at single precision, truncating: each result's mantissa cut to 24 bits
+        let chop = |v: f64| f64::from_bits(v.to_bits() & !((1 << 29) - 1));
+        assert_eq!(val("1/3"), chop(1.0 / 3.0));
+        assert!(val("1/3") < (1.0f32 / 3.0) as f64);
+        assert_eq!(val("0.1+0.2"), chop(0.1 + 0.2));
+        assert_eq!(val("-1/3"), -chop(1.0 / 3.0));
+        assert_eq!(signed("1/3"), 1.0 / 3.0);
+        assert_eq!(val("sqr(1/3)"), val("(1/3)*(1/3)"));
         // `%` in 32 bits: past 2^31 x87 stores the integer indefinite, 2^31 unsigned
         // ("braggadocio": (sample*0983624912364)%10000000 — one value for all samples)
         assert_eq!(val("3000000000%10000000"), 7483648.0);

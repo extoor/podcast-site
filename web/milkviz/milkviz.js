@@ -1262,12 +1262,18 @@ void main() { color = texture(text, vUv); }`;
         const lw = Math.max(...items.map((i) => pen.measureText(i.label).width));
         const vw = Math.max(...items.map((i) => pen.measureText(`‹ ${i.value} ›`).width));
         const kw = pen.measureText(T.keys).width;
-        const bw = Math.min(w - 2 * m, Math.max(lw + px * 3 + vw, kw) + 2 * m), bh = (items.length + 3) * lh + 2 * m;
+        // the version on the title's line, on the right: the script's, and the module's if
+        // it isn't the same (a cached one)
+        const wv = viz.version(), wasmV = `${Math.floor(wv / 10000)}.${Math.floor(wv / 100) % 100}.${wv % 100}`;
+        const ver = `milkviz ${VERSION}${wasmV === VERSION ? "" : ` / ${wasmV}`}`;
+        const tw = pen.measureText(T.title).width + px * 3 + pen.measureText(ver).width;
+        const bw = Math.min(w - 2 * m, Math.max(lw + px * 3 + vw, kw, tw) + 2 * m), bh = (items.length + 3) * lh + 2 * m;
         pen.fillStyle = "rgba(0,0,0,0.6)";
         pen.fillRect(m, m, bw, bh);
         box = { x: m, y: m, w: bw, h: bh };
         let y = 2 * m;
         shadowed(T.title, 2 * m, y, "#8ab4ff");
+        shadowed(ver, bw - pen.measureText(ver).width, y, "#9aa0aa");
         y += lh * 1.5;
         items.forEach((it, i) => {
           const on = i === sel, color = on ? "#ffd23f" : "#ffffff";

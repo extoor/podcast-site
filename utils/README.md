@@ -203,6 +203,8 @@ of the chart's `milkdrop.archives` for that tag; so the sums these scripts print
   decay and the colours of borders and motion vectors as bytes that wrap past 1, motion vectors (plain lines, one texel at least, the warp read at the
   vector's own point), a textured shape's alpha, `%` without sign and in 32 bits, `|` and `&` in 64 (as the x87
   converts), whole numbers in the code read as doubles (projectm-eval took them with `atoi`),
+  arithmetic with a 24-bit mantissa cut toward zero and `x/0` infinity (MilkDrop's x87; projectm-eval
+  gave 0 for a divisor under 0.00001),
   texture files with all their mip levels, sampled through them (MilkDrop's MIPFILTER), a composite shader reading the frame
   before the warp, a warp shader's samplers reading past the edge by their names (not by
   `bTexWrap`), a custom wave of dots not smoothed, everything drawn half a pixel right and down (Direct3D 9's

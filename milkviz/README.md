@@ -32,7 +32,7 @@ it does with media and SoundFonts.
   each shape) and `gmegabuf`, the shared registers `reg00`…`reg99`, whitespace ignored even
   inside names (presets count on that). Whole numbers as the x87 makes them: `%` in 32 bits,
   `|` and `&` in 64, past that the "integer indefinite" (presets count on that too: a
-  scatter of stars from `%` with huge numbers is one point in MilkDrop). Loops share one budget of steps a frame, all
+  scatter of stars from `%` with huge numbers is one point in MilkDrop). Arithmetic as the x87 does it under MilkDrop: 24-bit precision (Direct3D 9) and truncation (ns-eel), so `+ - * /`, `sqr` and `sqrt` come out with a 24-bit mantissa cut toward zero; `x/0` is infinity, `0/0` NaN. `time`, `fps` and `progress` are floats, as MilkDrop hands them over. Loops share one budget of steps a frame, all
   programs together: the per-vertex program runs 2,401 times a frame, a budget per run
   would let a preset take seconds a frame. A program that can't be read is skipped; the
   rest of the preset plays.
@@ -147,7 +147,8 @@ that way so far (09.12.2026):
   main wave's mode and its additive, thick and dots flags taken from the preset file, not
   from the frame's equations; decay as a float, not a byte; motion vectors smoothed, at
   least 1.25 pixels long, the warp read at the mirrored point; a textured shape's alpha
-  times the previous frame's; `%` keeping the sign; a custom wave of dots smoothed (twice the
+  times the previous frame's; `%` keeping the sign; arithmetic in full double precision
+  (MilkDrop's x87 keeps 24 bits) and a divisor under 0.00001 giving 0 (MilkDrop's: infinity); a custom wave of dots smoothed (twice the
   dots; MilkDrop smooths only lines); its dots 1 pixel on desktop GL whatever the thickness
   (`gl_PointSize` without `GL_PROGRAM_POINT_SIZE`); pixel centres where GL has them, half a
   pixel off Direct3D 9's (MilkDrop's drawing lands half a pixel right of and below GL's);
@@ -167,7 +168,8 @@ that way so far (09.12.2026):
   vectors read this frame's warp mesh, not the last one's; everything drawn half a pixel off
   Direct3D 9's pixel centres; the copies of thick lines went up (MilkDrop's projection turns
   y over); the test page drew frames past the one asked for; the waveform was not aligned with
-  the last frame's (`AlignWaves`: MilkDrop and projectM both do it) — all fixed.
+  the last frame's (`AlignWaves`: MilkDrop and projectM both do it); arithmetic in full double precision, `x/0`
+  0 and the time a double — all fixed.
 
 On silence (the sound levels of both exactly 1) 27 presets of one feature each — zoom,
 rotation, warp, centre, stretch, decay, echo, gamma, the filters, motion vectors, shapes,
@@ -224,6 +226,9 @@ spells them (it finds a line with `strcmp`), and a program's lines up to the fir
 (Clouded Bottle skips 12: 22.2 → 43.6 dB). BrainStain-Blackwidow
 agrees bit for bit up to frame 12, then its shapes magnifying the frame 80 times show the
 rasterisers' steps of bilinear filtering (5 at most on frame 13), and its feedback blows them up.
+With the x87's arithmetic and the time as a float (on both sides; the per-frame values of 98 of
+117 MilkDrop 2 presets now the same for 61 frames, the rest `rand()` and the like): MilkDrop 1 —
+2, 129, 68 and 3; MilkDrop 2 — 7, 37, 52 and 21, four more of them bit for bit.
 
 ## Profiles and the plugin
 
@@ -232,7 +237,8 @@ MilkDrop's code; the projectM profile draws as projectM 4 does where it departs 
 the sound's levels (samples not cut to 8 bits, the spectra of the first 480 samples, the bands
 on the damped spectrum), custom waves stretching the 480 samples over themselves (`sep` left
 out), `%` with
-the left side's sign, the warp waves' y, the main wave's mode and flags and the
+the left side's sign, arithmetic in full double precision with a divisor under 0.00001
+giving 0, the warp waves' y, the main wave's mode and flags and the
 composite's echo, gamma and filters from the preset file only, the hue on every preset
 without shader, decay not cut to a byte, the motion vectors, a textured shape's alpha.
 Checked against projectM as it is (`MILKVIZ_PROFILE=projectm utils/milkviz-ref.sh`): the
@@ -251,7 +257,8 @@ pixels or fewer of the same shape), frames a second, the preset's name;
 and, outside the profiles, «Presets» (all, MilkDrop 1 or MilkDrop 2 only — by the
 version in the list), «Show FPS»: at the bottom left, no strip — frames drawn / the
 browser's own frames a second (the second falls when the page can't keep up). Its menu is drawn
-into the picture (WebGL); while the canvas has the focus `M` opens it, `N` / `B` next /
+into the picture (WebGL), the version on its title's line (`milkviz 0.2.1`; the engine's after
+a slash if a cached one is another); while the canvas has the focus `M` opens it, `N` / `B` next /
 previous preset, `L` lock; «Reset to defaults» brings back the MilkDrop profile and everything else.
 The mouse in it: a click on a row's text changes it, elsewhere in its box nothing, out of the
 box closes it; `Shift+M` is left to the page. The player only picks and shows it (in its
