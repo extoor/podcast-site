@@ -50,7 +50,8 @@ it does with media and SoundFonts.
   Direct3D; the pictures are kept as GL keeps them. Floats multiply and divide as on
   Direct3D 9, the hardware MilkDrop was made for: 0 times anything, infinity too, is 0, so
   0 / 0 is 0. Presets rely on it (a q never set divided by another, a 1 / 0 times a q of
-  0): in GL that is NaN, and the whole frame is black.
+  0): in GL that is NaN, and the whole frame is black. `atan2(0, 0)` is 0, as Direct3D 9's
+  `atan2` gives it; GL leaves it undefined, and drivers differ.
 - `md2`: what the shaders read each frame (time, sound, blur ranges, roaming values,
   q1…q32, random vectors, 24 rotation matrices), the default and fallback shaders, the
   blur passes, the composite grid and the six noise textures — from MilkDrop 2's source.
@@ -188,8 +189,13 @@ pictures part by chance. The presets that got worse (Sub-Spinal Daemon 19.8 → 
 suse 31.5 → 9.5) agree on their first frames (borders alone bit for bit) and part slowly,
 blown up by their feedback — a `zoomexp` of 100 and a gamma of 2, motion vectors over a
 `ret*ret/rad` warp. Xtal's negative zoom (about −0.11, ninefold) blows up
-its first frame's rasterization the same way. Demonology and Marphet's Shrine are still to be
-looked into.
+its first frame's rasterization the same way. Of the MilkDrop 2 presets without `rand()`,
+Comic Book Curves 2 is feedback too (its warp adds the crisp image's difference from the
+blurred one, ×1.3 a frame); Angels Of Glory parts by one column of its border, whose edge
+falls 0.024 of a pixel past a pixel's centre (the test page's rasteriser snaps vertices to
+1/16 of a pixel, llvmpipe to 1/256), blown up by a `zoomexp` of 100; Royal - Mashup (30)
+masks its warp by `atan2(0, 0)` (11.7 → 38.0 dB, MilkDrop 2 — 3, 49, 47 and 18). Demonology
+and Marphet's Shrine are still to be looked into.
 
 ## Profiles and the plugin
 

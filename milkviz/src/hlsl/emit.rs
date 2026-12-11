@@ -931,7 +931,12 @@ impl Em {
                 argc(2)?;
                 let (t, s) = self.same_float(vals)?;
                 let g = match name {
-                    "atan2" => "atan",
+                    "atan2" | "atan" => {
+                        // GL leaves atan(0, 0) undefined (NaN, or ±pi/2 on some drivers);
+                        // Direct3D 9's atan2 is min/max times a reciprocal, 0 * inf = 0: 0
+                        self.helpers.insert("atan2");
+                        "_atan2"
+                    }
                     "fmod" => {
                         self.helpers.insert("fmod");
                         "_fmod"
@@ -1564,6 +1569,10 @@ impl Em {
                            vec2 _fmod(vec2 a, vec2 b) { return a - b * trunc(a / b); }\n\
                            vec3 _fmod(vec3 a, vec3 b) { return a - b * trunc(a / b); }\n\
                            vec4 _fmod(vec4 a, vec4 b) { return a - b * trunc(a / b); }\n",
+                "atan2" => "float _atan2(float y, float x) { return y == 0.0 && x == 0.0 ? 0.0 : atan(y, x); }\n\
+                            vec2 _atan2(vec2 y, vec2 x) { return mix(atan(y, x), vec2(0.0), bvec2(vec2(equal(y, vec2(0.0))) * vec2(equal(x, vec2(0.0))))); }\n\
+                            vec3 _atan2(vec3 y, vec3 x) { return mix(atan(y, x), vec3(0.0), bvec3(vec3(equal(y, vec3(0.0))) * vec3(equal(x, vec3(0.0))))); }\n\
+                            vec4 _atan2(vec4 y, vec4 x) { return mix(atan(y, x), vec4(0.0), bvec4(vec4(equal(y, vec4(0.0))) * vec4(equal(x, vec4(0.0))))); }\n",
                 "mul" => "float _mul(float a, float b) { return a == 0.0 || b == 0.0 ? 0.0 : a * b; }\n\
                           vec2 _mul(vec2 a, vec2 b) { return mix(a * b, vec2(0.0), bvec2(vec2(equal(a, vec2(0.0))) + vec2(equal(b, vec2(0.0))))); }\n\
                           vec3 _mul(vec3 a, vec3 b) { return mix(a * b, vec3(0.0), bvec3(vec3(equal(a, vec3(0.0))) + vec3(equal(b, vec3(0.0))))); }\n\

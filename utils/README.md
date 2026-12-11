@@ -209,7 +209,8 @@ of the chart's `milkdrop.archives` for that tag; so the sums these scripts print
   down, motion vectors far past the screen cut short at a box a frame wider (as Direct3D 9
   clips them; llvmpipe filled wedges), the main wave's modes 4, 6 and 7 a third of the width
   in points, a blurring preset's first frame drawn into the frame (projectM's blur textures,
-  made then, left the screen bound), the start on its idle
+  made then, left the screen bound), `atan2(0, 0)` as 0 (Direct3D 9's; GL leaves it
+  undefined, Mesa's is not 0), the start on its idle
   preset. And the harness `milkviz-ref.c` (draws a preset without a window, EGL, with the dot
   sizes projectM's shaders set — `GL_PROGRAM_POINT_SIZE`, thick waves' dots 2 px; projectM's
   code is not taken into the project). The reference takes what is random in a preset from

@@ -616,6 +616,25 @@ s = s.replace(old, """    GLint keptRead;
     glBindFramebuffer(GL_DRAW_FRAMEBUFFER, keptDraw);
 """)
 open(p, "w").write(s)
+# atan2(0, 0): GL leaves atan(0, 0) undefined (Mesa's is not 0), Direct3D 9's atan2 is min/max
+# times a reciprocal with 0 * inf = 0, so 0 ("Royal - Mashup (30)" masks its warp by it)
+p = "vendor/hlslparser/src/GLSLGenerator.cpp"
+s = open(p).read()
+old = """    else if (String_Equal(name, "atan2"))
+    {
+        name = "atan";
+    }"""
+assert s.count(old) == 1
+s = s.replace(old, old.replace('"atan"', '"_pm_atan2"'))
+old = "\tm_writer.WriteLine( 0, \"vec4 %s(bvec4 cond, vec4 trueExpr"
+assert s.count(old) == 1
+helpers = "".join(
+    "\tm_writer.WriteLine( 0, \"%s _pm_atan2(%s y, %s x) { %s r; %s return r; }\" );\n"
+    % (t, t, t, t, " ".join("r%s = y%s == 0.0 && x%s == 0.0 ? 0.0 : atan(y%s, x%s);" % ((c,) * 5) for c in cs))
+    for t, cs in [("float", [""]), ("vec2", [".x", ".y"]), ("vec3", [".x", ".y", ".z"]),
+                  ("vec4", [".x", ".y", ".z", ".w"])])
+s = s.replace(old, helpers + old)
+open(p, "w").write(s)
 EOF
   )
   cmake -S "$dir/projectm" -B "$dir/pm-build$asis" -DCMAKE_BUILD_TYPE=Release -DENABLE_PLAYLIST=OFF \

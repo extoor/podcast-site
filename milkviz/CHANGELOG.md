@@ -46,6 +46,9 @@ starts with it and that a change to the crate raises it.
 - Thick lines and dots (custom waves and shapes, the main wave) take their copies right,
   then down, then left, as MilkDrop does: it adds to the vertices' y, but its projection
   (`D3DXMatrixOrthoLH(2, -2)`) turns y over; the copies went up.
+- `hlsl`: `atan2(0, 0)` is 0, as on Direct3D 9 (its `atan2` is min/max times a reciprocal,
+  and 0 times infinity is 0): `_atan2`. GL leaves `atan(0, 0)` undefined, and drivers differ
+  ("Royal - Mashup (30)" masks its warp by it).
 
 ## 0.2.0
 
