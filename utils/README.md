@@ -200,21 +200,44 @@ of the chart's `milkdrop.archives` for that tag; so the sums these scripts print
   MilkDrop's own code, as MilkDrop does it — the y of the warp waves, a negative zoom's
   power, the hue without a composite shader, echo, gamma and the four filters from the
   frame's equations, the main wave's mode, additive, thick and dots flags from them too,
-  decay as a byte, motion vectors (plain lines, one texel at least, the warp read at the
-  vector's own point), a textured shape's alpha, `%` without sign, the start on its idle
-  preset. And the harness `milkviz-ref.c` (draws a preset without a window, EGL; projectM's
-  code is not taken into the project).
+  decay and the colours of borders and motion vectors as bytes that wrap past 1, motion vectors (plain lines, one texel at least, the warp read at the
+  vector's own point), a textured shape's alpha, `%` without sign and in 32 bits, `|` and `&` in 64 (as the x87
+  converts), whole numbers in the code read as doubles (projectm-eval took them with `atoi`),
+  arithmetic with a 24-bit mantissa cut toward zero and `x/0` infinity (MilkDrop's x87; projectm-eval
+  gave 0 for a divisor under 0.00001),
+  texture files with all their mip levels, sampled through them (MilkDrop's MIPFILTER), a composite shader reading the frame
+  before the warp, a warp shader's samplers reading past the edge by their names (not by
+  `bTexWrap`), a custom wave of dots not smoothed, everything drawn half a pixel right and down (Direct3D 9's
+  pixel centres; video echo and gamma too, on their quad a pixel past the window), textured
+  shapes read bilinearly, wrapping as the warp and blur leave MilkDrop's sampler, thick lines a whole pixel right and
+  down, motion vectors far past the screen cut short at a box a frame wider (as Direct3D 9
+  clips them; llvmpipe filled wedges), the main wave's modes 4, 6 and 7 a third of the width
+  in points, a blurring preset's first frame drawn into the frame (projectM's blur textures,
+  made then, left the screen bound), `atan2(0, 0)` as 0 (Direct3D 9's; GL leaves it
+  undefined, Mesa's is not 0), a motion vector's trail from the last frame's u/v of the four
+  mesh vertices round its point, bilinearly, as MilkDrop's `ReversePropagatePoint` (projectM
+  read a half-float frame of u/v the warp's triangles drew), the start on its idle
+  preset. And the harness `milkviz-ref.c` (draws a preset without a window, EGL, with the dot
+  sizes projectM's shaders set — `GL_PROGRAM_POINT_SIZE`, thick waves' dots 2 px; projectM's
+  code is not taken into the project). The reference takes what is random in a preset from
+  milkviz (`compare` hands it over): the noise textures (`PM_NOISE_DIR`), `rand_frame`,
+  `rand_preset` and the rotations of each frame (`PM_SHADER_RANDOMS`, from the example
+  `shader_randoms`) and the pictures of the random samplers (`PM_RAND_TEXTURES`, written by
+  `milkviz-test.mjs` next to our frame).
 - `milkviz-ref.sh compare <presets> <list> <sound> <frame> <out> [textures]` — that frame of
   each preset of the list in both, on the same sound and time as `milkviz-test.mjs`: PSNR
   and SSIM, the pictures side by side (ours on the left). projectM is not MilkDrop itself
   (its bass, mid and treble are measured differently): a difference is judged by
   MilkDrop's source; on silence the sound levels of both are 1 and only the drawing is
-  compared. Gently, sized to the machine: presets in batches (`MILKVIZ_BATCH`; 20, 40 from 32 GB of
+  compared, and with sound the reference draws with milkviz's sound of each frame — levels,
+  aligned waveform (all 576 samples), spectrum (`PM_SOUND_FRAMES`, from the example
+  `sound_frames`), custom waves sampled as in MilkDrop's `DrawCustomWaves`. Gently, sized to the machine: presets in batches (`MILKVIZ_BATCH`; 20, 40 from 32 GB of
   memory) with a fresh Chromium each; the reference frames and PSNR/SSIM side by side
   (`MILKVIZ_JOBS`, a quarter of the cores), two threads each for the software GL and
-  ImageMagick — half the cores at most; each step at the lowest priority with a time limit,
+  ImageMagick, and at the same time our frames of the batch (`MILKVIZ_VIEWS` Chromiums, two
+  from 16 cores, on free ports); each step at the lowest priority with a time limit,
   and stopped when free memory falls below `MILKVIZ_MIN_FREE_MB` (an eighth of the memory,
   1500 at least): a long run once hung a smaller machine. The result does not depend on
-  `MILKVIZ_JOBS`. With `MILKVIZ_PROFILE=projectm` (`build`, then `compare`) the reference is
+  `MILKVIZ_JOBS` or `MILKVIZ_VIEWS`. With `MILKVIZ_PROFILE=projectm` (`build`, then `compare`) the reference is
   projectM as it is — only what the tool needs patched, built apart (`milkviz-ref-asis`) —
   against our frames in the projectM profile. Needs cmake, the EGL and GL headers, glm, ffmpeg.

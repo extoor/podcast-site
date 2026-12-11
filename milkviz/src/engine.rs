@@ -39,7 +39,7 @@
 //! TORT (INCLUDING NEGLIGENCE OR OTHERWISE) ARISING IN ANY WAY OUT OF THE USE OF THIS
 //! SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 
-use crate::eel::{self, Env, Program, Scope};
+use crate::eel::{self, Dialect, Env, Program, Scope};
 use crate::md2::{self, Shaders, Uniforms};
 use crate::preset::{CUSTOM, Custom, Preset};
 use crate::sound::{SAMPLES, Sound};
@@ -50,7 +50,7 @@ const Q: usize = 32;
 /// The t1…t8 variables of each custom wave and shape.
 const T: usize = 8;
 /// Waveform samples the waves use (of the 576).
-const WAVE_SAMPLES: usize = 480;
+use crate::sound::DRAWN as WAVE_SAMPLES;
 /// Loop steps of a whole frame, all programs together (the per-vertex ones run thousands of
 /// times a frame: a budget per run would let one preset take seconds a frame).
 const FRAME_BUDGET: u32 = 1 << 21;
@@ -132,10 +132,12 @@ struct Ctx {
     id: usize,
     /// Where q1 (and t1 after the 32 q) are.
     q: usize,
+    /// How its programs read their operators (the profile's).
+    dialect: Dialect,
 }
 
 impl Ctx {
-    fn new(id: usize, names: &[&str], ts: bool) -> Ctx {
+    fn new(id: usize, names: &[&str], ts: bool, dialect: Dialect) -> Ctx {
         let mut scope = Scope::new();
         for (i, n) in names.iter().enumerate() {
             let s = scope.slot(n);
@@ -155,12 +157,13 @@ impl Ctx {
             vals: Vec::new(),
             id,
             q,
+            dialect,
         }
     }
 
     /// Compiles a program here; one that can't be read is skipped (the rest plays).
     fn compile(&mut self, src: &str) -> Program {
-        eel::compile(src, &mut self.scope).unwrap_or_else(|_| Program::empty())
+        eel::compile_with(src, &mut self.scope, self.dialect).unwrap_or_else(|_| Program::empty())
     }
 
     /// Makes room for the variables of the programs compiled; call after the last one.
@@ -418,22 +421,37 @@ impl Engine {
     /// Gets a preset ready; `seed` makes its random numbers (`rand`, the hue). Starts as
     /// MilkDrop's first preset does: no sound yet (its levels 0 in the init code), frame 0.
     pub fn new(preset: &Preset, opts: Options, seed: u64) -> Engine {
-        Engine::start(preset, opts, seed, Sound::default(), 0)
+        Engine::start(preset, opts, seed, Sound::default(), 0, Vec::new())
     }
 
     /// Gets the next preset ready after `prev`: the sound and the frame count go on, as in
     /// MilkDrop, where they belong to the plugin, not to a preset — the init code sees the
-    /// levels of the sound playing, `frame` keeps counting.
+    /// levels of the sound playing, `frame` keeps counting; so does the mesh the motion
+    /// vectors read (the last frame's u/v).
     pub fn next(preset: &Preset, opts: Options, seed: u64, prev: Engine) -> Engine {
-        Engine::start(preset, opts, seed, prev.sound, prev.frame_no)
+        Engine::start(preset, opts, seed, prev.sound, prev.frame_no, prev.uv)
     }
 
     /// As [`Engine::next`], `prev` playing on beside it (a soft change, [`crate::blend`]).
     pub fn after(preset: &Preset, opts: Options, seed: u64, prev: &Engine) -> Engine {
-        Engine::start(preset, opts, seed, prev.sound.clone(), prev.frame_no)
+        Engine::start(
+            preset,
+            opts,
+            seed,
+            prev.sound.clone(),
+            prev.frame_no,
+            prev.uv.clone(),
+        )
     }
 
-    fn start(preset: &Preset, opts: Options, seed: u64, sound: Sound, frame_no: u64) -> Engine {
+    fn start(
+        preset: &Preset,
+        opts: Options,
+        seed: u64,
+        sound: Sound,
+        frame_no: u64,
+        mut uv: Vec<(f32, f32)>,
+    ) -> Engine {
         let (w, h) = (opts.width.max(1) as f32, opts.height.max(1) as f32);
         let aspect_x = if h > w { w / h } else { 1.0 };
         let aspect_y = if w > h { h / w } else { 1.0 };
@@ -521,8 +539,12 @@ impl Engine {
         ];
 
         // contexts: 0 per frame (and its init), 1 per vertex, then two per wave, one per shape
-        let mut pf = Ctx::new(0, Pf::NAMES, false);
-        let mut pv = Ctx::new(1, Pv::NAMES, false);
+        let dialect = match opts.profile {
+            Profile::MilkDrop => Dialect::MilkDrop,
+            Profile::ProjectM => Dialect::ProjectM,
+        };
+        let mut pf = Ctx::new(0, Pf::NAMES, false, dialect);
+        let mut pv = Ctx::new(1, Pv::NAMES, false, dialect);
         let init = pf.compile(&preset.per_frame_init);
         let per_frame = pf.compile(&preset.per_frame);
         let per_pixel = pv.compile(&preset.per_pixel);
@@ -533,13 +555,13 @@ impl Engine {
             .waves
             .iter()
             .enumerate()
-            .map(|(i, c)| Self::wave(c, 2 + i * 2))
+            .map(|(i, c)| Self::wave(c, 2 + i * 2, dialect))
             .collect();
         let shapes = preset
             .shapes
             .iter()
             .enumerate()
-            .map(|(i, c)| Self::shape(c, 2 + CUSTOM * 2 + i))
+            .map(|(i, c)| Self::shape(c, 2 + CUSTOM * 2 + i, dialect))
             .collect();
 
         // MilkDrop's m_fRandStart: (rand() % 64841) * 0.01 and so on — phases of hundreds of
@@ -597,7 +619,13 @@ impl Engine {
             env: Env::new(seed),
             sound,
             wave: [[0.0; SAMPLES]; 2],
-            uv: Vec::with_capacity(mesh_points.len()),
+            uv: {
+                // another mesh size: none of it fits
+                if uv.len() != mesh_points.len() {
+                    uv.clear();
+                }
+                uv
+            },
             mesh_points,
             frame_no,
             progress: 0.0,
@@ -637,11 +665,11 @@ impl Engine {
         e
     }
 
-    fn wave(c: &Custom, id: usize) -> Wave {
+    fn wave(c: &Custom, id: usize, dialect: Dialect) -> Wave {
         let v = |k: &str, d: f64| c.values.get(k).copied().unwrap_or(d);
         let flag = |k: &str| v(k, 0.0).trunc() != 0.0;
-        let mut pf = Ctx::new(id, Wf::NAMES, true);
-        let mut pp = Ctx::new(id + 1, Wp::NAMES, true);
+        let mut pf = Ctx::new(id, Wf::NAMES, true, dialect);
+        let mut pp = Ctx::new(id + 1, Wp::NAMES, true, dialect);
         let per_frame = pf.compile(&c.per_frame);
         let per_point = pp.compile(&c.per_point);
         pf.ready();
@@ -665,7 +693,7 @@ impl Engine {
         }
     }
 
-    fn shape(c: &Custom, id: usize) -> Shape {
+    fn shape(c: &Custom, id: usize, dialect: Dialect) -> Shape {
         let v = |k: &str, d: f64| c.values.get(k).copied().unwrap_or(d);
         let int = |k: &str, d: f64| v(k, d).trunc();
         let start = vec![
@@ -693,7 +721,7 @@ impl Engine {
             (Sf::border_b, v("border_b", 1.0)),
             (Sf::border_a, v("border_a", 0.1)),
         ];
-        let mut pf = Ctx::new(id, Sf::NAMES, true);
+        let mut pf = Ctx::new(id, Sf::NAMES, true, dialect);
         let per_frame = pf.compile(&c.per_frame);
         pf.ready();
         Shape {
@@ -707,13 +735,17 @@ impl Engine {
 
     /// The sound values every program sees, in the order time, fps, frame, progress, bass,
     /// mid, treb, bass_att, mid_att, treb_att.
+    /// What every program reads of the frame. Time, fps and progress are floats in MilkDrop
+    /// (`(double)(GetTime() - m_fStartTime)`), and so in projectM: a test on the edge
+    /// (`above(time, t0 + .2)` on frame 12 at 60 fps) goes as it goes there.
     fn common(&self, time: f64, fps: f64) -> [f64; 10] {
         let s = &self.sound;
+        let float = |x: f64| x as f32 as f64;
         [
-            time,
-            fps,
+            float(time),
+            float(fps),
             self.frame_no as f64,
-            self.progress,
+            float(self.progress),
             s.imm_rel[0] as f64,
             s.imm_rel[1] as f64,
             s.imm_rel[2] as f64,
@@ -862,8 +894,10 @@ impl Engine {
 
         self.out.verts.clear();
         self.out.draws.clear();
-        self.warp_mesh(time);
+        // the vectors first: MilkDrop draws them (DrawMotionVectors) before it works out
+        // this frame's mesh (ComputeGridAlphaValues), from the last frame's u/v
         self.motion_vectors();
+        self.warp_mesh(time);
         self.custom_shapes();
         self.custom_waves();
         self.main_wave(time as f32);
@@ -903,6 +937,17 @@ impl Engine {
 
     fn pf(&self, k: Pf) -> f64 {
         self.pf.vals[k.at()]
+    }
+
+    /// A per-frame colour channel (borders, motion vectors) as the profile's program puts it
+    /// in a vertex: MilkDrop's D3DCOLOR_RGBA_01 — a byte that wraps, not clamped (a rainbow
+    /// of `ob_r = sin(…)` goes below 0 and comes out bright); projectM's float is clamped.
+    fn color(&self, v: f64) -> f32 {
+        if self.projectm() {
+            v.clamp(0.0, 1.0) as f32
+        } else {
+            byte(v)
+        }
     }
 
     fn projectm(&self) -> bool {
@@ -1044,8 +1089,26 @@ impl Engine {
             return;
         }
         let first = (self.out.verts.len() / 8) as u32;
+        // MilkDrop draws on Direct3D 9, whose pixel centres sit on whole screen coordinates:
+        // a point or line lands half a pixel right of and below where GL puts it. The warp
+        // and the composite make up for it themselves (a half-texel offset in their u/v), so
+        // only what is drawn here moves; projectM draws on GL as it is
+        let (sx, sy) = if self.projectm() {
+            (0.0, 0.0)
+        } else {
+            (1.0 / self.opts.width as f32, -1.0 / self.opts.height as f32)
+        };
         for v in verts {
-            self.out.verts.extend_from_slice(v);
+            self.out.verts.extend_from_slice(&[
+                v[0] + sx,
+                v[1] + sy,
+                v[2],
+                v[3],
+                v[4],
+                v[5],
+                v[6],
+                v[7],
+            ]);
         }
         self.out.draws.push(Draw {
             mode,
@@ -1056,9 +1119,11 @@ impl Engine {
         });
     }
 
-    /// Lines or points, four times one texel apart when thick.
+    /// Lines or points, four times one texel apart when thick: right, then down, then left,
+    /// as MilkDrop adds `x_inc` and `y_inc` — its y up in the vertices, but its projection
+    /// (`D3DXMatrixOrthoLH(2, -2)`) turns them over, so the copies go down the screen.
     fn push_lines(&mut self, mode: Mode, flags: u32, size: f32, verts: &[[f32; 8]], fat: bool) {
-        let (xi, yi) = (2.0 / self.opts.width as f32, 2.0 / self.opts.height as f32);
+        let (xi, yi) = (2.0 / self.opts.width as f32, -2.0 / self.opts.height as f32);
         let offsets: &[(f32, f32)] = if fat {
             &[(0.0, 0.0), (xi, 0.0), (xi, yi), (0.0, yi)]
         } else {
@@ -1089,6 +1154,10 @@ impl Engine {
         if fx < 0.0 || fy < 0.0 || x0 + 1 > gx || y0 + 1 > gy {
             return None;
         }
+        // no last frame's mesh yet (a preset's first frame): nothing to read
+        if self.uv.len() != (gx + 1) * (gy + 1) {
+            return None;
+        }
         let at = |x: usize, y: usize| self.uv[y * (gx + 1) + x];
         let mut u = 0.0;
         let mut v = 0.0;
@@ -1107,7 +1176,10 @@ impl Engine {
 
     fn motion_vectors(&mut self) {
         let a = self.pf(Pf::mv_a) as f32;
-        if a < 0.001 {
+        // the very first frame has none: MilkDrop draws them into the frame before and then,
+        // on the first frame since a resize, clears that frame (m_nFramesSinceResize == 0);
+        // projectM skips them then (m_isFirstFrame)
+        if a < 0.001 || self.frame_no == 0 {
             return;
         }
         let mvx = self.pf(Pf::mv_x) as f32;
@@ -1137,12 +1209,7 @@ impl Engine {
         } else {
             1.0 / self.opts.width as f32
         };
-        let color = [
-            byte01(self.pf(Pf::mv_r) as f32),
-            byte01(self.pf(Pf::mv_g) as f32),
-            byte01(self.pf(Pf::mv_b) as f32),
-            byte01(a),
-        ];
+        let color = [Pf::mv_r, Pf::mv_g, Pf::mv_b, Pf::mv_a].map(|k| self.color(self.pf(k)));
         let mut verts = Vec::new();
         for y in 0..ny {
             let fy = (y as f32 + 0.25) / (ny as f32 + dy + 0.25 - 1.0) - dy2;
@@ -1165,13 +1232,14 @@ impl Engine {
                 };
                 let (mut ddx, mut ddy) = ((fx2 - fx) * len_mult, (fy2 - fy) * len_mult);
                 let len = (ddx * ddx + ddy * ddy).sqrt();
-                if len <= min_len {
-                    if len > 1e-8 {
-                        ddx *= min_len / len;
-                        ddy *= min_len / len;
-                    } else {
-                        (ddx, ddy) = (min_len, min_len);
-                    }
+                // MilkDrop's order of tests: a NaN length (a warp gone NaN, as pow of a
+                // negative zoomexp) fails both and takes the shortest trail
+                if len > min_len {
+                } else if len > 1e-8 {
+                    ddx *= min_len / len;
+                    ddy *= min_len / len;
+                } else {
+                    (ddx, ddy) = (min_len, min_len);
                 }
                 // MilkDrop counts these y from the bottom (DrawMotionVectors: fy * 2 - 1),
                 // the other way from shapes and waves
@@ -1265,7 +1333,14 @@ impl Engine {
                             ]
                         })
                         .collect();
-                    self.push_lines(Mode::LineStrip, 0, 1.0, &line, thick);
+                    // blended as the fill: MilkDrop (and projectM) leave the blend as it is
+                    self.push_lines(
+                        Mode::LineStrip,
+                        if additive { ADDITIVE } else { 0 },
+                        1.0,
+                        &line,
+                        thick,
+                    );
                 }
             }
         }
@@ -1275,6 +1350,7 @@ impl Engine {
         let wave_scale = self.fixed.wave_scale;
         let (iax, iay) = (1.0 / self.aspect_x, 1.0 / self.aspect_y);
         let big = self.opts.width >= 1024;
+        let projectm = self.projectm();
         for i in 0..self.waves.len() {
             if !self.waves[i].enabled {
                 continue;
@@ -1314,28 +1390,46 @@ impl Engine {
             let n = n as usize;
             let max = if w.spectrum { 512 } else { WAVE_SAMPLES } as i64;
             let mult = if w.spectrum { 0.15 } else { 0.004 } * w.scaling * wave_scale;
-            let data = if w.spectrum {
-                [&self.sound.spectrum[0][..], &self.sound.spectrum[1][..]]
-            } else {
-                [&self.sound.wave[0][..], &self.sound.wave[1][..]]
-            };
-            let (j0, j1) = if w.spectrum {
-                (0, 0)
+            let sound = &self.sound;
+            let (j0, j1, step) = if projectm {
+                // projectM stretches its 480 samples (or the spectrum less sep) over the
+                // wave from the start, and leaves sep out of a waveform
+                let sep = w.sep.clamp(0, n as i64 - 1);
+                let step = if w.spectrum {
+                    (max - sep) as f32 / n as f32
+                } else if n as i64 > max {
+                    max as f32 / n as f32
+                } else {
+                    1.0
+                };
+                (0, 0, step)
+            } else if w.spectrum {
+                (0, 0, (max - w.sep) as f32 / n as f32)
             } else {
                 let mid = (max - n as i64) / 2;
-                (mid - w.sep / 2, mid + w.sep / 2)
+                (mid - w.sep / 2, mid + w.sep / 2, 1.0)
             };
-            let step = if w.spectrum {
-                (max - w.sep) as f32 / n as f32
-            } else {
-                1.0
-            };
+            // MilkDrop reads past a channel's samples into what lies next to them in its sound
+            // (left wave, right wave, left spectrum, right spectrum, one after the other): a
+            // wave of 512 samples starts 16 before the 480 drawn, the right one in the left's
+            // tail; before the left wave lie the shell's levels, taken as 0 here
             let at = |ch: usize, j: i64| -> f32 {
-                usize::try_from(j)
-                    .ok()
-                    .and_then(|j| data[ch].get(j))
-                    .copied()
-                    .unwrap_or(0.0)
+                let base = if w.spectrum {
+                    2 * SAMPLES + ch * 512
+                } else {
+                    ch * SAMPLES
+                };
+                let Ok(k) = usize::try_from(base as i64 + j) else {
+                    return 0.0;
+                };
+                match k {
+                    k if k < 2 * SAMPLES => sound.wave[k / SAMPLES][k % SAMPLES],
+                    k if k < 2 * SAMPLES + 1024 => {
+                        let k = k - 2 * SAMPLES;
+                        sound.spectrum[k / 512][k % 512]
+                    }
+                    _ => 0.0,
+                }
             };
             let mix1 = (w.smoothing * 0.98).powf(0.5);
             let mix2 = 1.0 - mix1;
@@ -1652,11 +1746,10 @@ impl Engine {
             } else {
                 [Pf::ib_r, Pf::ib_g, Pf::ib_b, Pf::ib_a]
             };
-            let [r, g, b, a] = k.map(|k| self.pf(k) as f32);
-            if a <= 0.001 {
+            if self.pf(k[3]) as f32 <= 0.001 {
                 continue;
             }
-            let c = [byte01(r), byte01(g), byte01(b), byte01(a)];
+            let c = k.map(|k| self.color(self.pf(k)));
             let (inner, outer) = if it == 0 {
                 (1.0 - ob, 1.0)
             } else {
@@ -1709,11 +1802,12 @@ impl Engine {
         let decay = self.pf(Pf::decay) as f32;
         let d = |k: Pf| self.drawn(k);
         self.out.comp = Comp {
-            // a vertex colour in MilkDrop, so a byte; projectM passes the float on
+            // a vertex colour in MilkDrop, so a byte that wraps (D3DCOLOR_RGBA_01); projectM
+            // passes the float on
             decay: if projectm {
                 decay.min(1.0)
             } else {
-                byte01(decay)
+                byte(decay as f64)
             },
             wrap: self.pf(Pf::wrap) > 0.5,
             gamma: d(Pf::gamma).clamp(0.0, 8.0) as f32,
@@ -1817,7 +1911,8 @@ mod tests {
             .find(|d| d.mode == Mode::TriangleFan)
             .unwrap();
         let c = &f.verts[d.first as usize * 8..][..8];
-        assert_eq!(c[0], 1.0);
+        // half a pixel right, as on Direct3D 9 (Engine::push)
+        assert_eq!(c[0], 1.0 + 1.0 / e.opts.width as f32);
         let edge = &f.verts[(d.first as usize + 1) * 8..][..8];
         let r = ((edge[0] - c[0]).powi(2) + (edge[1] - c[1]).powi(2)).sqrt();
         assert!((r - 0.5).abs() < 1e-5, "{r}");

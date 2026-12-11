@@ -99,6 +99,7 @@ input{margin:8px;width:480px;background:#111;color:#ddd;border:1px solid #444;fo
     if (!got.ok) throw new Error("пресет не найден: " + preset);
     const text = await got.arrayBuffer();
     await viz.load(text);
+    window.picked = viz.picked();
     const ctx = new OfflineAudioContext(2, 1, 44100);
     const audio = await ctx.decodeAudioData(await (await fetch("/sound")).arrayBuffer());
     const L = audio.getChannelData(0), R = audio.getChannelData(audio.numberOfChannels > 1 ? 1 : 0);
@@ -208,10 +209,11 @@ if (shots) {
   const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
   // a fresh browser: at the start, and after a preset that hung it
   async function browser() {
-    const dbg = 9300 + Math.floor(Math.random() * 500);
+    // its own debugging port and profile: several runs side by side (utils/milkviz-ref.sh)
+    const dbg = 10000 + (port % 1000) * 10 + Math.floor(Math.random() * 10);
     const chrome = spawn(process.env.CHROMIUM || "chromium", ["--headless=new", "--no-sandbox", "--use-angle=swiftshader",
       "--enable-unsafe-swiftshader", `--remote-debugging-port=${dbg}`, "--remote-allow-origins=*",
-      "--window-size=520,560", `--user-data-dir=${path.join(out, ".profile")}`,
+      "--window-size=520,560", `--user-data-dir=${path.join(out, `.profile-${port}`)}`,
       // gently: one renderer, one raster thread, a small JS heap (a long run once hung the machine)
       "--renderer-process-limit=1", "--num-raster-threads=1", "--js-flags=--max-old-space-size=512",
       "about:blank"], { stdio: "ignore", env });
@@ -246,14 +248,31 @@ if (shots) {
     return { chrome, ws, call };
   }
   let b = await browser();
+  // the pictures the preset took for its random samplers, as soon as it has loaded, next to
+  // the shot: "<file>.rand", a line "randNN <name>" each (name: lower case, no extension) —
+  // utils/milkviz-ref.sh gives the reference the same ones; written whole (a rename)
+  const tell = async (file, anyway = false) => {
+    const got = (await b.call("Runtime.evaluate", { expression: "window.picked", returnByValue: true })).result.value;
+    if (!got && !anyway) return false;
+    const lines = Object.entries(got || {}).map(([k, v]) => `rand${k} ${v.replace(/\.[^.]+$/, "").toLowerCase()}\n`);
+    const to = file.replace(/\.png$/, ".rand");
+    fs.writeFileSync(to + ".part", lines.join(""));
+    fs.renameSync(to + ".part", to);
+    return true;
+  };
   const title = async () => (await b.call("Runtime.evaluate", { expression: "document.title", returnByValue: true })).result.value;
   for (const name of names) {
     const file = path.join(out, name.replace(/[\\/]/g, "__").replace(/\.milk$/i, "") + ".png");
     try {
       await b.call("Page.navigate", { url: "about:blank" });
       await b.call("Page.navigate", { url: `http://127.0.0.1:${port}/#${encodeURIComponent(name)}&frames=${frames}` });
-      let t = "";
-      for (let i = 0; i < 600 && !/^(done|error)/.test(t); i++) { await sleep(100); t = await title(); }
+      let t = "", told = false;
+      for (let i = 0; i < 600 && !/^(done|error)/.test(t); i++) {
+        await sleep(100);
+        t = await title();
+        if (!told) told = await tell(file);
+      }
+      if (!told) await tell(file, true);
       const { data } = await b.call("Page.captureScreenshot", { format: "png", clip: { x: 0, y: 0, width: 512, height: 512, scale: 1 } });
       fs.writeFileSync(file, Buffer.from(data, "base64"));
       console.log(`${t === "done" ? "  " : "! "}${file}${t === "done" ? "" : "  " + t}`);

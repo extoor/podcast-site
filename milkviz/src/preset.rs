@@ -78,12 +78,28 @@ impl Preset {
         self.value("milkdrop_preset_version", 100.0) as u32
     }
 
+    /// The shader models of the warp and the composite pass (0: none, MilkDrop 1), as
+    /// `CState::Import` reads them: none before version 200, `PSVERSION` for both at 200,
+    /// then `PSVERSION_WARP` and `PSVERSION_COMP`; a version 2 file that doesn't say — 2
+    /// (it runs the shaders MilkDrop writes for it, even without shader text).
+    pub fn shader_versions(&self) -> (u32, u32) {
+        match self.version() {
+            ..200 => (0, 0),
+            200 => {
+                let v = self.value("psversion", 2.0) as u32;
+                (v, v)
+            }
+            _ => (
+                self.value("psversion_warp", 2.0) as u32,
+                self.value("psversion_comp", 2.0) as u32,
+            ),
+        }
+    }
+
     /// The shader model the preset wants for its shaders (0: none, MilkDrop 1).
     pub fn shader_version(&self) -> u32 {
-        let general = self.value("psversion", 0.0);
-        let warp = self.value("psversion_warp", general);
-        let comp = self.value("psversion_comp", general);
-        warp.max(comp) as u32
+        let (warp, comp) = self.shader_versions();
+        warp.max(comp)
     }
 
     /// Whether it needs the shaders of MilkDrop 2 to look as meant.
@@ -103,13 +119,17 @@ impl Preset {
         let mut p = Preset::default();
         // (program, number) → line; joined in number order at the end
         let mut lines: BTreeMap<(Prog, u32), String> = BTreeMap::new();
+        // a name given twice: the first counts, as MilkDrop finds a line by its name from the
+        // top of the file (unless the line after the last one read has it) — some files
+        // carry a shape's block twice, enabled, then disabled
         for raw in text.lines() {
             let line = raw;
             let Some((key, value)) = line.split_once('=') else {
                 continue;
             };
-            let key = key.trim().to_ascii_lowercase();
-            if key.is_empty() {
+            let raw = key.trim();
+            let key = raw.to_ascii_lowercase();
+            if key.is_empty() || !as_milkdrop_spells(raw, &key) {
                 continue;
             }
             if let Some((prog, n)) = program(&key) {
@@ -118,18 +138,30 @@ impl Preset {
                     Prog::Warp | Prog::Comp => value.strip_prefix('`').unwrap_or(value),
                     _ => value,
                 };
-                lines.insert((prog, n), value.trim_end_matches('\r').to_owned());
+                lines
+                    .entry((prog, n))
+                    .or_insert_with(|| value.trim_end_matches('\r').to_owned());
                 continue;
             }
             let Some(v) = number(value) else { continue };
             if let Some((k, name)) = custom_value(&key, "wavecode_") {
-                p.waves[k].values.insert(name, v);
+                p.waves[k].values.entry(name).or_insert(v);
             } else if let Some((k, name)) = custom_value(&key, "shapecode_") {
-                p.shapes[k].values.insert(name, v);
+                p.shapes[k].values.entry(name).or_insert(v);
             } else {
-                p.values.insert(key, v);
+                p.values.entry(key).or_insert(v);
             }
         }
+        // a program's lines from 1 on, up to the first number missing: MilkDrop asks for
+        // them one by one (ReadCode)
+        let mut next: Option<(Prog, u32)> = None;
+        lines.retain(|&(prog, n), _| {
+            let take = n == 1 || next == Some((prog, n));
+            if take {
+                next = Some((prog, n + 1));
+            }
+            take
+        });
         for ((prog, _), line) in lines {
             let (target, sep) = match prog {
                 Prog::FrameInit => (&mut p.per_frame_init, ' '),
@@ -220,6 +252,128 @@ fn custom_value(key: &str, prefix: &str) -> Option<(usize, String)> {
     Some((k, name.to_owned()))
 }
 
+/// The names MilkDrop reads as it writes them (`state.cpp`): it finds a line by its name
+/// with `strcmp`, so another spelling of one (`fwarpScale`) is not read.
+const SPELLINGS: [&str; 78] = [
+    "MILKDROP_PRESET_VERSION",
+    "PSVERSION",
+    "PSVERSION_COMP",
+    "PSVERSION_WARP",
+    "fRating",
+    "fGammaAdj",
+    "fDecay",
+    "fVideoEchoZoom",
+    "fVideoEchoAlpha",
+    "nVideoEchoOrientation",
+    "nWaveMode",
+    "bAdditiveWaves",
+    "bWaveDots",
+    "bWaveThick",
+    "bModWaveAlphaByVolume",
+    "bMaximizeWaveColor",
+    "bTexWrap",
+    "bDarkenCenter",
+    "bRedBlueStereo",
+    "bBrighten",
+    "bDarken",
+    "bSolarize",
+    "bInvert",
+    "fWaveAlpha",
+    "fWaveScale",
+    "fWaveSmoothing",
+    "fWaveParam",
+    "fModWaveAlphaStart",
+    "fModWaveAlphaEnd",
+    "fWarpAnimSpeed",
+    "fWarpScale",
+    "fZoomExponent",
+    "fShader",
+    "zoom",
+    "rot",
+    "cx",
+    "cy",
+    "dx",
+    "dy",
+    "warp",
+    "sx",
+    "sy",
+    "wave_r",
+    "wave_g",
+    "wave_b",
+    "wave_x",
+    "wave_y",
+    "ob_size",
+    "ob_r",
+    "ob_g",
+    "ob_b",
+    "ob_a",
+    "ib_size",
+    "ib_r",
+    "ib_g",
+    "ib_b",
+    "ib_a",
+    "nMotionVectorsX",
+    "nMotionVectorsY",
+    "mv_dx",
+    "mv_dy",
+    "mv_l",
+    "mv_r",
+    "mv_g",
+    "mv_b",
+    "mv_a",
+    "b1n",
+    "b2n",
+    "b3n",
+    "b1x",
+    "b2x",
+    "b3x",
+    "b1ed",
+    "bMotionVectorsOn",
+    "bAdditive",
+    "bSpectrum",
+    "bUseDots",
+    "bDrawThick",
+];
+/// The names of a custom wave's or shape's values after `wavecode_<n>_`, `shapecode_<n>_`.
+const CUSTOM_SPELLINGS: [&str; 6] = [
+    "bSpectrum",
+    "bUseDots",
+    "bDrawThick",
+    "bAdditive",
+    "thickOutline",
+    "num_inst",
+];
+
+/// Whether `raw` (`key` lowercased) is spelled as MilkDrop asks for it: a name it knows only
+/// in its spelling, a program's lines only in lower case.
+fn as_milkdrop_spells(raw: &str, key: &str) -> bool {
+    if program(key).is_some() {
+        return raw == key;
+    }
+    let known = |name: &str, list: &[&str]| -> bool {
+        list.iter()
+            .find(|s| s.eq_ignore_ascii_case(name))
+            .is_none_or(|s| *s == name)
+    };
+    for prefix in ["wavecode_", "shapecode_"] {
+        if key.starts_with(prefix) {
+            let Some((_, name)) = raw[prefix.len()..].split_once('_') else {
+                return false;
+            };
+            return raw.starts_with(prefix)
+                && if CUSTOM_SPELLINGS
+                    .iter()
+                    .any(|s| s.eq_ignore_ascii_case(name))
+                {
+                    known(name, &CUSTOM_SPELLINGS)
+                } else {
+                    name == name.to_ascii_lowercase()
+                };
+        }
+    }
+    known(raw, &SPELLINGS)
+}
+
 /// A value as the files write it: a number, maybe with junk after it (`1.000000 `).
 fn number(s: &str) -> Option<f64> {
     let s = s.trim();
@@ -276,6 +430,41 @@ mod tests {
     }
 
     #[test]
+    fn a_name_given_twice_counts_once_as_first() {
+        let p = Preset::parse(
+            b"fDecay=0.9\nshapecode_3_enabled=1\nshapecode_3_sides=3\nshape_1_per_frame1=x=1;\n\
+              shape_1_per_frame1=x=2;\nshapecode_3_enabled=0\nshapecode_3_sides=4\nfDecay=1\n",
+        );
+        assert_eq!(p.value("fdecay", 0.0), 0.9);
+        assert!(p.shapes[3].enabled());
+        assert_eq!(p.shapes[3].values["sides"], 3.0);
+        assert_eq!(p.shapes[1].per_frame, "x=1;");
+    }
+
+    #[test]
+    fn names_are_read_as_milkdrop_spells_them() {
+        let p = Preset::parse(
+            b"fwarpScale=2\nfWarpAnimSpeed=0.5\nwavecode_0_bspectrum=1\nwavecode_1_bSpectrum=1\n\
+              shapecode_0_Sides=7\nPer_Frame_1=x=1;\nper_frame_1=x=2;\n",
+        );
+        assert_eq!(p.value("fwarpscale", 1.0), 1.0);
+        assert_eq!(p.value("fwarpanimspeed", 1.0), 0.5);
+        assert!(!p.waves[0].values.contains_key("bspectrum"));
+        assert_eq!(p.waves[1].values["bspectrum"], 1.0);
+        assert!(!p.shapes[0].values.contains_key("sides"));
+        assert_eq!(p.per_frame, "x=2;");
+    }
+
+    #[test]
+    fn a_program_ends_at_its_first_missing_line() {
+        let p = Preset::parse(
+            b"per_frame_1=a=1;\nper_frame_2=b=2;\nper_frame_4=c=3;\nper_pixel_2=d=4;\n",
+        );
+        assert_eq!(p.per_frame, "a=1; b=2;");
+        assert_eq!(p.per_pixel, "");
+    }
+
+    #[test]
     fn reads_values_and_joins_programs_in_order() {
         let p = Preset::parse(MD1.as_bytes());
         assert_eq!(p.value("fdecay", 0.0), 0.98);
@@ -295,6 +484,20 @@ mod tests {
         assert_eq!(p.shapes[1].per_frame, "ang = time;");
         assert_eq!(p.version(), 100);
         assert!(!p.has_shaders());
+    }
+
+    #[test]
+    fn shader_versions_as_milkdrop_reads_them() {
+        let of = |t: &str| Preset::parse(t.as_bytes()).shader_versions();
+        assert_eq!(of("PSVERSION=3\n"), (0, 0));
+        assert_eq!(of("MILKDROP_PRESET_VERSION=200\nPSVERSION=3\n"), (3, 3));
+        assert_eq!(of("MILKDROP_PRESET_VERSION=200\n"), (2, 2));
+        assert_eq!(of("MILKDROP_PRESET_VERSION=201\n"), (2, 2));
+        assert_eq!(of("MILKDROP_PRESET_VERSION=201\nPSVERSION=3\n"), (2, 2));
+        assert_eq!(
+            of("MILKDROP_PRESET_VERSION=201\nPSVERSION_COMP=0\n"),
+            (2, 0)
+        );
     }
 
     #[test]
@@ -332,9 +535,9 @@ mod tests {
         let p = Preset::parse(b"not a preset at all\n=\nzoom=abc\nzoom2=1.5junk\n");
         assert_eq!(p.values.len(), 1);
         assert_eq!(p.value("zoom2", 0.0), 1.5);
-        // Windows-1252, a BOM, keys in any case
-        let p = Preset::parse(b"\xef\xbb\xbfZOOM=2\nper_frame_1=a = 1; // caf\xe9\n");
-        assert_eq!(p.value("zoom", 0.0), 2.0);
+        // Windows-1252, a BOM; a name in another case is not MilkDrop's
+        let p = Preset::parse(b"\xef\xbb\xbfZOOM=2\nzoom=3\nper_frame_1=a = 1; // caf\xe9\n");
+        assert_eq!(p.value("zoom", 0.0), 3.0);
         assert!(p.per_frame.contains("café"));
         // a wave or shape past the four is not one
         let p = Preset::parse(b"wavecode_7_enabled=1\nwave_9_per_frame1=r=1;\n");

@@ -5,6 +5,24 @@ All notable changes to milkviz.js, which draws MilkDrop presets with WebGL2 (the
 The version lives in one place, `VERSION` in `milkviz.js`; CI checks that every change to
 the file raises it and that this file starts with it.
 
+## 0.2.1
+
+- The menu shows the version on its title's line, on the right: `milkviz 0.2.1`, and the
+  engine's after a slash if a cached `milkviz.wasm` is another.
+- `picked()` of the driver (`MilkViz.create`): the pictures the last preset loaded took for
+  its random samplers (`sampler_randNN`), `{ "00": file, … }` — for a reference renderer to
+  take the same (utils/milkviz-ref.sh).
+- The projectM profile: a composite shader reads the frame just drawn, as projectM's does
+  (MilkDrop's — the frame before the warp, as before).
+- The composite without shader shows the frame as MilkDrop 1 does on Direct3D 9: on a quad
+  a pixel past the window all round, uv 0 to 1, so the picture comes out a little smaller and
+  read between texels (anchored at the left and the top); the projectM profile on the same
+  quad with GL's pixel centres.
+- Textured shapes read the frame bilinear, wrapping as MilkDrop's warp and blur leave the
+  sampler: by `bTexWrap` after a warp without shader, always after a warp shader, clamped
+  after blur; they took whatever the frame's texture was left with. The projectM profile:
+  always wrapping, by the nearest texel.
+
 ## 0.2.0
 
 - The menu and the mouse: a click on a row's text (its label or value) changes it, a click

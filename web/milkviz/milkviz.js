@@ -26,7 +26,7 @@
   "use strict";
 
   // the module's version (semver); every change raises it, see CHANGELOG.md
-  const VERSION = "0.2.0";
+  const VERSION = "0.2.1";
 
   // the frame drawn into is this many pixels a side (the canvas shows it scaled), and the
   // cells of the warp mesh across and down, unless the options say otherwise
@@ -66,10 +66,16 @@ void main() {
   color = textured ? vec4(t.rgb * vColor.rgb, vColor.a * (texAlpha ? t.a : 1.0)) : vColor;
 }`;
 
+  // MilkDrop 1 shows the frame on a quad a pixel larger than the window all round, its uv 0
+  // to 1 (ShowToUser_NoShaders), so with Direct3D 9's pixel centres pixel x of a width w
+  // reads the frame at (x + 0.5) / (w + 1) from the left, y the same from the top: the
+  // picture a little smaller, read between texels. squeeze: that uv as a scale and offset
+  // of the window's own.
   const COMP_VS = `#version 300 es
 in vec2 pos;
+uniform vec4 squeeze;
 out vec2 vUv;
-void main() { vUv = pos * 0.5 + 0.5; gl_Position = vec4(pos, 0.0, 1.0); }`;
+void main() { vUv = (pos * 0.5 + 0.5) * squeeze.xy + squeeze.zw; gl_Position = vec4(pos, 0.0, 1.0); }`;
 
   // the frame shown: echo, hue of the corners, gamma, then brighten, darken, solarize, invert
   const COMP_FS = `#version 300 es
@@ -409,7 +415,9 @@ void main() {
     }
 
     // which file each sampler of the preset reads: sampler_<name> its own; randNN a random
-    // one (whose name starts with the prefix, if any), the same for a slot in both shaders
+    // one (whose name starts with the prefix, if any), the same for a slot in both shaders;
+    // the random ones of the last preset loaded — `picked()`, { "00": file, … }
+    let picked = {};
     function pickFiles(set) {
       let r = (o.seed ^ Math.imul(++loads, 0x9e3779b1)) >>> 0;
       const rand = () => ((r = (Math.imul(r ^ (r >>> 15), 0x2c1b3c6d) + 0x6d2b79f5) >>> 0) / 2 ** 32);
@@ -429,6 +437,7 @@ void main() {
           }
         }
       }
+      picked = Object.fromEntries([...slots].filter(([, v]) => v));
     }
 
     let loaded = false;
@@ -684,11 +693,16 @@ void main() {
     // the draws of the engine with the given flag (BEFORE_WARP or not); before the warp they
     // go into the previous frame itself, which then can't be bound to read from: WebGL
     // refuses such a draw (a feedback loop) even if the shader never reads it
-    function draws(list, before, prev) {
+    // textured shapes read the frame as the stage the warp and blur left in MilkDrop:
+    // bilinear, wrapping by bTexWrap after the warp without shader (WarpedBlit_NoShaders),
+    // always after a warp shader (RestoreShaderParams), clamped after blur (BlurPasses);
+    // projectM's: wrapping, by the nearest texel
+    function draws(list, before, prev, wrap) {
       gl.useProgram(draw.p);
       gl.bindVertexArray(drawVao);
       gl.activeTexture(gl.TEXTURE0);
       gl.bindTexture(gl.TEXTURE_2D, before ? blank2.tex : prev.tex);
+      gl.bindSampler(0, o.profile === "projectm" ? samplers.truefalse : samplers[`${!!wrap}true`]);
       gl.uniform1i(draw.u.prev, 0);
       gl.enable(gl.BLEND);
       for (let i = 0; i < list.length; i += 5) {
@@ -701,6 +715,7 @@ void main() {
         gl.drawArrays(list[i], list[i + 2], list[i + 3]);
       }
       gl.disable(gl.BLEND);
+      gl.bindSampler(0, null);
     }
 
     // the composite grid's alphas in a change: the warp mesh's at the same place
@@ -806,7 +821,7 @@ void main() {
       }
 
       // shapes, waves, borders
-      draws(list, false, prev);
+      draws(list, false, prev, !(passes && (u || ou)) && (shaders.warp ? true : !!c[1]));
 
       // shown on the canvas; in a change as MilkDrop: both composite shaders — the old
       // one's, the new one's over it by the vertices' alpha; only the new preset has one —
@@ -823,8 +838,9 @@ void main() {
       }
       const compPass = (sh, uu) => {
         if (sh) {
-          // MilkDrop 2's composite reads the frame before this one's warp (m_lpVS[0])
-          apply(sh, uu, prev);
+          // MilkDrop 2's composite reads the frame before this one's warp (m_lpVS[0]), with
+          // this frame's motion vectors in it; projectM's reads the frame just drawn
+          apply(sh, uu, o.profile === "projectm" ? next : prev);
           gl.bindVertexArray(gridVao);
           gl.drawElements(gl.TRIANGLES, gridIdx.length, gl.UNSIGNED_SHORT, 0);
           release(sh);
@@ -836,6 +852,12 @@ void main() {
           gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE);
           gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
           gl.uniform1i(comp.u.frame, 0);
+          {
+            const w = canvas.width, h = canvas.height, kx = w / (w + 1), ky = h / (h + 1);
+            // projectM: the same quad with GL's pixel centres, half a pixel in on each side
+            if (o.profile === "projectm") gl.uniform4f(comp.u.squeeze, kx, ky, 0.5 / (w + 1), 0.5 / (h + 1));
+            else gl.uniform4f(comp.u.squeeze, kx, ky, 0, 1 / (h + 1));
+          }
           gl.uniform1f(comp.u.gamma, c[2]);
           gl.uniform1f(comp.u.echoZoom, c[3]);
           gl.uniform1f(comp.u.echoAlpha, c[4]);
@@ -875,7 +897,7 @@ void main() {
     // the last frame's sound levels: [bass, mid, treb, bass_att, mid_att, treb_att]
     const levels = () => Array.from(f32(x.mv_levels(), 6));
 
-    return { load, render, destroy, setup, levels, gl, version: () => x.mv_version() };
+    return { load, render, destroy, setup, levels, gl, picked: () => ({ ...picked }), version: () => x.mv_version() };
   }
 
   // --- the plugin: presets in turn, settings and their menu over the picture --------------
@@ -1240,12 +1262,18 @@ void main() { color = texture(text, vUv); }`;
         const lw = Math.max(...items.map((i) => pen.measureText(i.label).width));
         const vw = Math.max(...items.map((i) => pen.measureText(`‹ ${i.value} ›`).width));
         const kw = pen.measureText(T.keys).width;
-        const bw = Math.min(w - 2 * m, Math.max(lw + px * 3 + vw, kw) + 2 * m), bh = (items.length + 3) * lh + 2 * m;
+        // the version on the title's line, on the right: the script's, and the module's if
+        // it isn't the same (a cached one)
+        const wv = viz.version(), wasmV = `${Math.floor(wv / 10000)}.${Math.floor(wv / 100) % 100}.${wv % 100}`;
+        const ver = `milkviz ${VERSION}${wasmV === VERSION ? "" : ` / ${wasmV}`}`;
+        const tw = pen.measureText(T.title).width + px * 3 + pen.measureText(ver).width;
+        const bw = Math.min(w - 2 * m, Math.max(lw + px * 3 + vw, kw, tw) + 2 * m), bh = (items.length + 3) * lh + 2 * m;
         pen.fillStyle = "rgba(0,0,0,0.6)";
         pen.fillRect(m, m, bw, bh);
         box = { x: m, y: m, w: bw, h: bh };
         let y = 2 * m;
         shadowed(T.title, 2 * m, y, "#8ab4ff");
+        shadowed(ver, bw - pen.measureText(ver).width, y, "#9aa0aa");
         y += lh * 1.5;
         items.forEach((it, i) => {
           const on = i === sel, color = on ? "#ffd23f" : "#ffffff";

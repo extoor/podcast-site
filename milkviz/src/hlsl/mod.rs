@@ -253,6 +253,18 @@ mod tests {
     }
 
     #[test]
+    fn atan2_of_zeros_is_zero() {
+        // as Direct3D 9's atan2 (min/max times a reciprocal, 0 * inf = 0); GL leaves it undefined
+        let src = "shader_body {\n float a = atan2(q1, q2);\n float2 b = atan2(uv, uv_orig);\n\
+            ret = float3(a, b);\n}";
+        let g = translate(src, Stage::Comp).unwrap_or_else(|e| panic!("{e}"));
+        let t = &g.text;
+        assert!(t.contains("float _atan2(float y, float x)"), "{t}");
+        assert!(t.contains("vec2 _atan2(vec2 y, vec2 x)"), "{t}");
+        assert_eq!(t.matches("_atan2(").count(), 4 + 2, "{t}");
+    }
+
+    #[test]
     fn zero_times_anything_is_zero() {
         // as Direct3D 9: 0 * inf is 0; a literal factor other than 0 stays a plain product
         let src = "shader_body {\n float r = 8*q13;\n float3 x = .4/r * GetBlur1(uv)*q22;\n\
