@@ -17,7 +17,8 @@
 #       shapes read bilinearly, wrapping as MilkDrop's warp and blur leave the sampler, thick
 #       lines a whole pixel right and down, motion vectors far past the screen cut short (as
 #       Direct3D 9 clips them), the main wave's modes 4, 6, 7 a third of the width in points,
-#       as in MilkDrop's code;
+#       as in MilkDrop's code; a blurring preset's first frame drawn into the frame (projectM's
+#       blur textures, made then, left the screen bound);
 #       milkviz's random values and pictures (PM_NOISE_DIR, PM_SHADER_RANDOMS, PM_RAND_TEXTURES);
 #       a start on black (not on the frame of projectM's idle preset with its logo) —
 #       builds it and the harness
@@ -599,6 +600,22 @@ for f in ["DerivativeLine", "Line", "DoubleLine"]:
     old = "        m_samples /= 3;\n"
     assert s.count(old) == 1, f
     open(p, "w").write(s.replace(old, "        m_samples = presetState.renderContext.viewportSizeX / 3;\n"))
+# the blur textures made on the first frame (AllocateTextures) leave framebuffer 0 bound, and
+# Update takes that for the one to go back to: the shapes and waves of a blurring preset's
+# first frame went to the screen, not into the frame (its second frame came out black)
+p = "src/libprojectM/MilkdropPreset/BlurTexture.cpp"
+s = open(p).read()
+old = "    AllocateTextures(sourceTexture);\n"
+assert s.count(old) == 1
+s = s.replace(old, """    GLint keptRead;
+    GLint keptDraw;
+    glGetIntegerv(GL_READ_FRAMEBUFFER_BINDING, &keptRead);
+    glGetIntegerv(GL_DRAW_FRAMEBUFFER_BINDING, &keptDraw);
+    AllocateTextures(sourceTexture);
+    glBindFramebuffer(GL_READ_FRAMEBUFFER, keptRead);
+    glBindFramebuffer(GL_DRAW_FRAMEBUFFER, keptDraw);
+""")
+open(p, "w").write(s)
 EOF
   )
   cmake -S "$dir/projectm" -B "$dir/pm-build$asis" -DCMAKE_BUILD_TYPE=Release -DENABLE_PLAYLIST=OFF \

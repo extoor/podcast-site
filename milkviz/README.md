@@ -153,7 +153,9 @@ that way so far (09.12.2026):
   shader, clamped after blur — as the warp and blur leave the sampler); the copies of thick
   lines half a pixel apart for custom waves and shapes, and up for the main wave (MilkDrop's:
   a whole pixel, down); the main wave's modes 4, 6 and 7 with a third of 288 points
-  (MilkDrop's: a third of the width, 170 at 512 — its dots came out as dashes); some
+  (MilkDrop's: a third of the width, 170 at 512 — its dots came out as dashes); a blurring
+  preset's first frame of shapes and waves drawn to the screen, not into the frame (the blur
+  textures, made then, leave it bound), so its second frame black; some
   presets it cannot load and shows its idle logo instead;
 - here: textured shapes read the previous frame upside down; motion vectors were never
   drawn (a feedback loop WebGL refuses) and counted y from the top; the hue's random start
@@ -185,8 +187,9 @@ presets below 15 dB 14 call `rand()` in their equations, so theirs and the refer
 pictures part by chance. The presets that got worse (Sub-Spinal Daemon 19.8 → 6.3, hey
 suse 31.5 → 9.5) agree on their first frames (borders alone bit for bit) and part slowly,
 blown up by their feedback — a `zoomexp` of 100 and a gamma of 2, motion vectors over a
-`ret*ret/rad` warp. Xtal, Demonology, Marphet's Shrine and A Million Miles From Earth are still
-to be looked into.
+`ret*ret/rad` warp. Xtal's negative zoom (about −0.11, ninefold) blows up
+its first frame's rasterization the same way. Demonology and Marphet's Shrine are still to be
+looked into.
 
 ## Profiles and the plugin
 
