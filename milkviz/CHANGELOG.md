@@ -31,6 +31,8 @@ starts with it and that a change to the crate raises it.
   taking only the operand next to it (`-7%3` is -1, `2^3^2` is 64), `&` over `|`. The
   projectM profile reads them as projectM's own parser does (`eel::Dialect`,
   `compile_with`): as C, `-2^2` is 4. Nesting too deep for the stack is an error.
+- A motion vector whose length comes out NaN (a warp gone NaN) is the shortest trail, as in
+  MilkDrop's order of tests; it kept the NaN.
 
 ## 0.2.0
 

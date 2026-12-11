@@ -1181,13 +1181,14 @@ impl Engine {
                 };
                 let (mut ddx, mut ddy) = ((fx2 - fx) * len_mult, (fy2 - fy) * len_mult);
                 let len = (ddx * ddx + ddy * ddy).sqrt();
-                if len <= min_len {
-                    if len > 1e-8 {
-                        ddx *= min_len / len;
-                        ddy *= min_len / len;
-                    } else {
-                        (ddx, ddy) = (min_len, min_len);
-                    }
+                // MilkDrop's order of tests: a NaN length (a warp gone NaN, as pow of a
+                // negative zoomexp) fails both and takes the shortest trail
+                if len > min_len {
+                } else if len > 1e-8 {
+                    ddx *= min_len / len;
+                    ddy *= min_len / len;
+                } else {
+                    (ddx, ddy) = (min_len, min_len);
                 }
                 // MilkDrop counts these y from the bottom (DrawMotionVectors: fy * 2 - 1),
                 // the other way from shapes and waves
