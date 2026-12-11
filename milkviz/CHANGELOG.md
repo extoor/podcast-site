@@ -8,6 +8,11 @@ starts with it and that a change to the crate raises it.
 
 ## 0.3.0
 
+- "spectrum cubes glow" asks for `ps_3_0` (`PSVERSION=4`) and reads the heights with
+  `tex2Dlod`: as `ps_2_0` neither shader compiled with Microsoft's compiler (the warp
+  shader's trace is a loop that breaks, the composite 73 instructions of 64), and MilkDrop 2
+  drew it with its default shaders; now real MilkDrop 2 draws the preset as milkviz does. Found with the stand of real MilkDrop 2
+  under Wine, `utils/milkdrop-wine`.
 - Starter set: a third column `flash` marks the 145 presets that flash — more than three
   times in some second over a quarter of the picture or more, the light turns or the picture
   goes to saturated red and back (WCAG 2.3.1, a danger to people with photosensitive

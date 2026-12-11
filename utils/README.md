@@ -247,3 +247,35 @@ of the chart's `milkdrop.archives` for that tag; so the sums these scripts print
   `MILKVIZ_JOBS` or `MILKVIZ_VIEWS`. With `MILKVIZ_PROFILE=projectm` (`build`, then `compare`) the reference is
   projectM as it is — only what the tool needs patched, built apart (`milkviz-ref-asis`) —
   against our frames in the projectM profile. Needs cmake, the EGL and GL headers, glm, ffmpeg.
+
+## milkdrop-wine/: real MilkDrop 2 under Wine
+
+A second reference for the visualizer, beside projectM: MilkDrop 2 itself (`vis_milk2.dll`
+from Nullsoft's sources, BSD-3-Clause) built with mingw-w64 and run under Wine on a virtual X
+screen by a small Winamp stand-in (`mdhost.c`). Not for production; everything it makes goes
+to `build/milkdrop-wine/`.
+
+- `setup.sh [sound]` — from nothing, again after the dev container is rebuilt: the packages
+  (Wine with i386, mingw-w64, Xvfb, i386 Mesa), MilkDrop 2's sources and its `data/*.fx` (from
+  MilkDrop3's copy; both at a pinned commit), Microsoft's HLSL compiler `d3dcompiler_47.dll`
+  (32-bit, from Electron's release, sha256 checked: Wine's own compiler has no `if` in
+  `ps_2_0` and no effect syntax), a Wine prefix, the sound as raw float32, then `build.sh`.
+- `build.sh` — a fresh copy of the sources, `patches.py`, `fixcase.py` (include spellings on a
+  case-sensitive disk), `forscope.py` (MSVC 6's `for` scope), compiled; `stubs.cpp`,
+  `compat.h`, `mdw_lang.h` stand in for what Winamp gave.
+- `run.sh <preset.milk> <out> <frames> [fps]` — one preset from frame 0, time = frame / fps
+  (60), Winamp's 576 samples a frame (8 bits, the 16-bit sample's high byte, as Winamp gives
+  them) from the sound (`MDW_SOUND`: another one, e.g. `stage/silence.f32`), the frames asked
+  for as `<out>/<frame>.ppm`; MilkDrop's messages (a shader that won't compile) to stderr.
+  About 3 s a preset. Two runs give the same pictures bit for bit: `patches.py` takes the
+  clock out of the noise textures (MilkDrop seeded and shuffled them by
+  `QueryPerformanceCounter`), clears the blur textures before their first use and draws every
+  frame given; the host's random numbers are a fixed sequence.
+- Not quite MilkDrop on Windows: shaders are compiled by `d3dcompiler_47` through Wine's
+  `d3dx9`, not by the legacy compiler MilkDrop asked for (`D3DXSHADER_USE_LEGACY_D3DX9_31_DLL`,
+  gone with the DirectX redistributable of June 2010), and drawn by Wine's Direct3D 9 on
+  Mesa's software GL. The newer compiler is stricter: 47 of the 703 MilkDrop 2 presets of the
+  starter set don't compile on the stand (32 over the instruction limit of `ps_2_0`/`ps_2_a`,
+  others a variable used before it is set, `pow` as a name, `double`) and are drawn with the
+  default shaders — those can't be compared here. `MDW_SHADER_FLAGS` hands the compiler
+  `D3DCOMPILE_*` flags (none by default; optimisation levels change none of the 47).

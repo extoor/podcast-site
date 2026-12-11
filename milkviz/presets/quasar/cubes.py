@@ -244,7 +244,8 @@ warp = f"""shader_body {{
     float h = 0;
     float bot = 0;   // the columns stand on the floor
     for (int n = 0; n < {A+B+2}; n++) {{
-      h = tex2D(sampler_pc_main, float2((ix + .5)*du, 1 - ({B-1} - iz + .5)*dv)).x*8;
+      // tex2Dlod: a loop that breaks is dynamic flow, no derivatives in it (ps_3_0)
+      h = tex2Dlod(sampler_pc_main, float4((ix + .5)*du, 1 - ({B-1} - iz + .5)*dv, 0, 0)).x*8;
       // the new back row grows from the floor, the front one sinks into it
       float top = h*((iz > {B-1.5}) ? saturate(q13*3) : ((iz < .5) ? 1 - q13 : 1));
       float te = min(min(nx, nz), t1);
@@ -302,7 +303,7 @@ shaders += lines("comp_", "\n".join("`" + l for l in comp.split("\n")))
 here = os.path.dirname(os.path.abspath(__file__))
 for name, top, rest in (("extoor + Claude - spectrum cubes.milk", ["PSVERSION=0"], md1_shapes),
                         ("extoor + Claude - spectrum cubes glow.milk",
-                         ["PSVERSION=2", "PSVERSION_WARP=2", "PSVERSION_COMP=2"], md2_shapes + shaders)):
+                         ["PSVERSION=4", "PSVERSION_WARP=4", "PSVERSION_COMP=4"], md2_shapes + shaders)):
     text = ["MILKDROP_PRESET_VERSION=201"] + top + head + wave + frame + rest
     with open(os.path.join(here, name), "w", newline="") as f:
         f.write("\r\n".join(text) + "\r\n")

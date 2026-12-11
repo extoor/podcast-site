@@ -109,7 +109,8 @@ analyzer: 12 bands by 11 rows of cubes sliding forward, the last 1.6 s of the mu
 back row live. It comes in two versions: MilkDrop 1 (custom shapes, the view sways and
 drifts) and "glow", MilkDrop 2 (the warp shader traces the field with a camera turning
 round it, glowing smoke over the peaks; the composite adds a glow on the bass, stars and
-scan lines). Both are written by [`cubes.py`](presets/quasar/cubes.py), which describes how
+scan lines; its shaders are `ps_3_0` — the trace is a loop that breaks, more than `ps_2_0`
+allows with Microsoft's compiler — and real MilkDrop 2 draws it as we do, checked with `utils/milkdrop-wine`). Both are written by [`cubes.py`](presets/quasar/cubes.py), which describes how
 they work; change the script, not the files:
 
 ```sh
