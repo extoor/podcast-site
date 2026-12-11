@@ -194,8 +194,13 @@ Comic Book Curves 2 is feedback too (its warp adds the crisp image's difference 
 blurred one, ×1.3 a frame); Angels Of Glory parts by one column of its border, whose edge
 falls 0.024 of a pixel past a pixel's centre (the test page's rasteriser snaps vertices to
 1/16 of a pixel, llvmpipe to 1/256), blown up by a `zoomexp` of 100; Royal - Mashup (30)
-masks its warp by `atan2(0, 0)` (11.7 → 38.0 dB, MilkDrop 2 — 3, 49, 47 and 18). Demonology
-and Marphet's Shrine are still to be looked into.
+masks its warp by `atan2(0, 0)` (11.7 → 38.0 dB, MilkDrop 2 — 3, 49, 47 and 18). Marphet's
+Shrine was the reference's: its motion vectors read the u/v from a frame the warp's
+triangles drew, not the mesh's vertices — a column of vectors on a column of vertices whose
+`rot` is 0 took in its neighbours (13.5 → 27.3 dB; Jester's Surreal Tornado 26.6 → 43.6, Fog
+Of Time 18.7 → 30.1, Alpha Conflict 32.4 → 43.3; MilkDrop 1 — 15, 136, 49 and 1, MilkDrop 2 —
+3, 49, 48 and 17, none worse). Demonology agrees at 38–48 dB on its first frames and parts in
+fine detail only.
 
 ## Profiles and the plugin
 

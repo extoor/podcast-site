@@ -18,7 +18,8 @@
 #       lines a whole pixel right and down, motion vectors far past the screen cut short (as
 #       Direct3D 9 clips them), the main wave's modes 4, 6, 7 a third of the width in points,
 #       as in MilkDrop's code; a blurring preset's first frame drawn into the frame (projectM's
-#       blur textures, made then, left the screen bound);
+#       blur textures, made then, left the screen bound); atan2(0, 0) as 0 (Direct3D 9's);
+#       motion vectors' trails bilinearly from the mesh's vertices (ReversePropagatePoint);
 #       milkviz's random values and pictures (PM_NOISE_DIR, PM_SHADER_RANDOMS, PM_RAND_TEXTURES);
 #       a start on black (not on the frame of projectM's idle preset with its logo) —
 #       builds it and the harness
@@ -635,6 +636,166 @@ helpers = "".join(
                   ("vec4", [".x", ".y", ".z", ".w"])])
 s = s.replace(old, helpers + old)
 open(p, "w").write(s)
+# a motion vector's trail: MilkDrop's ReversePropagatePoint takes the last frame's u/v of the
+# four mesh vertices round the vector's point, bilinearly; projectM reads them from a frame of
+# u/v the warp drew (RG16F, the mesh's triangles interpolated at texel centres): a column of
+# vectors on a column of vertices took in its neighbours ("Marphet's Shrine": rot 0 on the
+# column, not beside it). The u/v of each vertex as the warp's vertex shader has them, on the CPU
+p = "src/libprojectM/MilkdropPreset/PerPixelMesh.hpp"
+s = open(p).read()
+old = "private:\n    /**\n     * Warp mesh vertex with all required attributes."
+assert s.count(old) == 1
+s = s.replace(old, """    /**
+     * The last frame's u/v at a point of the frame (0..1, the motion vectors' own), as
+     * MilkDrop's ReversePropagatePoint has it; false off the mesh or before it was drawn.
+     */
+    bool ReversePropagatePoint(float fx, float fy, float& u, float& v) const;
+
+""" + old)
+old = "    VertexList m_vertices; //!< The calculated mesh vertices.\n"
+assert s.count(old) == 1
+s = s.replace(old, old + """    bool m_meshDrawn{false};
+    float m_lastAspect[4]{};
+    float m_lastWarpTime{};
+    float m_lastWarpScaleInverse{};
+    float m_lastWarpFactors[4]{};
+""")
+open(p, "w").write(s)
+p = "src/libprojectM/MilkdropPreset/PerPixelMesh.cpp"
+s = open(p).read()
+old = "    // Decay\n"
+assert s.count(old) == 1
+s = s.replace(old, """    m_meshDrawn = true;
+    m_lastAspect[0] = presetState.renderContext.aspectX;
+    m_lastAspect[1] = presetState.renderContext.aspectY;
+    m_lastAspect[2] = presetState.renderContext.invAspectX;
+    m_lastAspect[3] = presetState.renderContext.invAspectY;
+    m_lastWarpTime = warpTime;
+    m_lastWarpScaleInverse = warpScaleInverse;
+    for (int i = 0; i < 4; i++)
+    {
+        m_lastWarpFactors[i] = warpFactors[i];
+    }
+
+""" + old)
+s += """
+namespace libprojectM {
+namespace MilkdropPreset {
+
+bool PerPixelMesh::ReversePropagatePoint(float fx, float fy, float& u, float& v) const
+{
+    if (!m_meshDrawn || m_vertices.empty())
+    {
+        return false;
+    }
+    // MilkDrop's rows count from fy = 0; projectM's warp draws vertex y = 1 - 2 fy there
+    int const y0 = static_cast<int>(fy * static_cast<float>(m_gridSizeY));
+    float const dy = fy * static_cast<float>(m_gridSizeY) - static_cast<float>(y0);
+    int const x0 = static_cast<int>(fx * static_cast<float>(m_gridSizeX));
+    float const dx = fx * static_cast<float>(m_gridSizeX) - static_cast<float>(x0);
+    if (x0 < 0 || y0 < 0 || x0 + 1 > m_gridSizeX || y0 + 1 > m_gridSizeY)
+    {
+        return false;
+    }
+    float const* const f = m_lastWarpFactors;
+    float const wt = m_lastWarpTime;
+    float const ws = m_lastWarpScaleInverse;
+    // PresetWarpVertexShaderGlsl330.vert, in float
+    auto const uvOf = [&](int gx, int gy, float& outU, float& outV) {
+        auto const& m = m_vertices.at(static_cast<size_t>((m_gridSizeY - gy) * (m_gridSizeX + 1) + gx));
+        float const zoomPower = powf(m.zoomExp, m.radius * 2.0f - 1.0f);
+        float const zoom2 = m.zoom >= 0.0f ? powf(m.zoom, zoomPower)
+                                           : (zoomPower == floorf(zoomPower)
+                                                  ? (fmodf(zoomPower, 2.0f) == 0.0f ? 1.0f : -1.0f) * powf(-m.zoom, zoomPower)
+                                                  : NAN);
+        float const zoom2Inverse = 1.0f / zoom2;
+        float uu = m.x * m_lastAspect[0] * 0.5f * zoom2Inverse + 0.5f;
+        float vv = m.y * m_lastAspect[1] * 0.5f * zoom2Inverse + 0.5f;
+        uu = (uu - m.centerX) / m.stretchX + m.centerX;
+        vv = (vv - m.centerY) / m.stretchY + m.centerY;
+        uu += m.warp * 0.0035f * sinf(wt * 0.333f + ws * (m.x * f[0] - (-m.y) * f[3]));
+        vv += m.warp * 0.0035f * cosf(wt * 0.375f - ws * (m.x * f[2] + (-m.y) * f[1]));
+        uu += m.warp * 0.0035f * cosf(wt * 0.753f - ws * (m.x * f[1] - (-m.y) * f[2]));
+        vv += m.warp * 0.0035f * sinf(wt * 0.825f + ws * (m.x * f[0] + (-m.y) * f[3]));
+        float const u2 = uu - m.centerX;
+        float const v2 = vv - m.centerY;
+        float const c = cosf(m.rot);
+        float const s = sinf(m.rot);
+        uu = u2 * c - v2 * s + m.centerX;
+        vv = u2 * s + v2 * c + m.centerY;
+        uu -= m.distanceX;
+        vv -= m.distanceY;
+        outU = (uu - 0.5f) * m_lastAspect[2] + 0.5f;
+        outV = (vv - 0.5f) * m_lastAspect[3] + 0.5f;
+    };
+    float cu;
+    float cv;
+    u = 0.0f;
+    v = 0.0f;
+    uvOf(x0, y0, cu, cv);
+    u += cu * (1 - dx) * (1 - dy);
+    v += cv * (1 - dx) * (1 - dy);
+    uvOf(x0 + 1, y0, cu, cv);
+    u += cu * dx * (1 - dy);
+    v += cv * dx * (1 - dy);
+    uvOf(x0, y0 + 1, cu, cv);
+    u += cu * (1 - dx) * dy;
+    v += cv * (1 - dx) * dy;
+    uvOf(x0 + 1, y0 + 1, cu, cv);
+    u += cu * dx * dy;
+    v += cv * dx * dy;
+    return true;
+}
+
+} // namespace MilkdropPreset
+} // namespace libprojectM
+"""
+open(p, "w").write("#include <cmath>\n" + s)
+p = "src/libprojectM/MilkdropPreset/MotionVectors.hpp"
+s = open(p).read()
+old = "class MotionVectors : public Renderer::RenderItem\n"
+assert s.count(old) == 1
+s = s.replace(old, "class PerPixelMesh;\n\n" + old)
+old = "    void Draw(const PerFrameContext& presetPerFrameContext, std::shared_ptr<Renderer::Texture> motionTexture);"
+assert s.count(old) == 1
+s = s.replace(old, old.replace("motionTexture)", "motionTexture, const PerPixelMesh& mesh)"))
+old = "        int32_t index{};\n"
+assert s.count(old) == 1
+s = s.replace(old, old + "        float u{};\n        float v{};\n")
+open(p, "w").write(s)
+p = "src/libprojectM/MilkdropPreset/MotionVectors.cpp"
+s = open(p).read()
+old = "void MotionVectors::Draw(const PerFrameContext& presetPerFrameContext, std::shared_ptr<Renderer::Texture> motionTexture)"
+assert s.count(old) == 1
+s = s.replace(old, old.replace("motionTexture)", "motionTexture, const PerPixelMesh& mesh)"))
+old = "    glVertexAttribIPointer(2, 1, GL_INT, sizeof(MotionVectorVertex), reinterpret_cast<void*>(offsetof(MotionVectorVertex, index)));\n"
+assert s.count(old) == 1
+s = s.replace(old, old + "    glEnableVertexAttribArray(3);\n    glVertexAttribPointer(3, 2, GL_FLOAT, GL_FALSE, sizeof(MotionVectorVertex), reinterpret_cast<void*>(offsetof(MotionVectorVertex, u)));\n")
+old = "                    lineVertices[vertex].x = posX;\n"
+assert s.count(old) == 1
+s = s.replace(old, """                    float oldU;
+                    float oldV;
+                    if (!mesh.ReversePropagatePoint(posX, posY, oldU, oldV))
+                    {
+                        continue;
+                    }
+                    lineVertices[vertex].u = oldU;
+                    lineVertices[vertex].v = oldV;
+""" + old)
+open(p, "w").write('#include "PerPixelMesh.hpp"\n' + s)
+p = "src/libprojectM/MilkdropPreset/MilkdropPreset.cpp"
+s = open(p).read()
+old = "m_motionVectors.Draw(m_perFrameContext, m_motionVectorUVMap->Texture());"
+assert s.count(old) == 1
+open(p, "w").write(s.replace(old, "m_motionVectors.Draw(m_perFrameContext, m_motionVectorUVMap->Texture(), m_perPixelMesh);"))
+p = "src/libprojectM/MilkdropPreset/Shaders/PresetMotionVectorsVertexShaderGlsl330.vert"
+s = open(p).read()
+old = "layout(location = 2) in int vertex_index;\n"
+assert s.count(old) == 1
+s = s.replace(old, old + "layout(location = 3) in vec2 vertex_old_uv;\n")
+old = "texture(warp_coordinates, pos).xy"
+assert s.count(old) == 1
+open(p, "w").write(s.replace(old, "vertex_old_uv"))
 EOF
   )
   cmake -S "$dir/projectm" -B "$dir/pm-build$asis" -DCMAKE_BUILD_TYPE=Release -DENABLE_PLAYLIST=OFF \

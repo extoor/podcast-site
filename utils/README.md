@@ -210,7 +210,9 @@ of the chart's `milkdrop.archives` for that tag; so the sums these scripts print
   clips them; llvmpipe filled wedges), the main wave's modes 4, 6 and 7 a third of the width
   in points, a blurring preset's first frame drawn into the frame (projectM's blur textures,
   made then, left the screen bound), `atan2(0, 0)` as 0 (Direct3D 9's; GL leaves it
-  undefined, Mesa's is not 0), the start on its idle
+  undefined, Mesa's is not 0), a motion vector's trail from the last frame's u/v of the four
+  mesh vertices round its point, bilinearly, as MilkDrop's `ReversePropagatePoint` (projectM
+  read a half-float frame of u/v the warp's triangles drew), the start on its idle
   preset. And the harness `milkviz-ref.c` (draws a preset without a window, EGL, with the dot
   sizes projectM's shaders set — `GL_PROGRAM_POINT_SIZE`, thick waves' dots 2 px; projectM's
   code is not taken into the project). The reference takes what is random in a preset from
