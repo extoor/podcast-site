@@ -162,14 +162,20 @@ utils/player-svg.py --help
 `--check` и иначе падает. Чтобы изменить то, что показывает окно (поля, значения), правьте
 `player.txt` и перерисуйте.
 
-## milkviz-test.mjs, milkviz-textures.sh, milkviz-presets.sh, milkviz-ref.sh: визуализатор MilkDrop
+## milkviz-test.mjs, milkviz-flicker.mjs, milkviz-textures.sh, milkviz-presets.sh, milkviz-ref.sh: визуализатор MilkDrop
 
 - `milkviz-test.mjs` — тестовая страница визуализатора: пресеты из папки играют на
   звуковом файле, кадр n — на 576 отсчётах до n/60 с (каждый раз те же картинки); с
   `--shots` — снимок каждого пресета (headless Chromium), с `--textures <папка>` — картинки
   для шейдеров, с `--profile projectm` — так, как рисует этот профиль; `/plugin` — плагин
   целиком (`MilkViz.attach`: стартовый список по очереди, его настройки и меню). См.
-  [`milkviz`](../milkviz/README.ru.md).
+  [`milkviz`](../milkviz/README.ru.md). `--fps 30` — время идёт, как у плагина с 30 кадрами
+  в секунду, `--size 128` — рисует на меньшем холсте (быстрее), `--flicker` — рядом со
+  снимком сетка 8×8 яркости и насыщенного красного каждого кадра (`<имя>.flick`).
+- `milkviz-flicker.mjs <папка>` — мигающие пресеты среди этих `.flick`: больше 3 вспышек в
+  секунду на четверти картинки или больше (пороги общих и красных вспышек WCAG 2.3.1 —
+  опасно людям с фотосенситивной эпилепсией). Список — в `milkviz/presets/flashing.txt`;
+  плагин показывает их, только когда выбраны все пресеты.
 - `milkviz-textures.sh <папка>` — набор картинок одним архивом для релиза,
   `milkdrop-textures.tar.gz`: картинки, нарисованные программой
   (`milkviz/examples/make_textures.rs`), и фотографии и карты из

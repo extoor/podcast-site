@@ -1,0 +1,152 @@
+# Presets that flash: more than three times in some second, over a quarter of the picture or
+# more, the light turns (or the picture goes to saturated red and back) — the flash thresholds
+# of WCAG 2.3.1, a danger to people with photosensitive epilepsy. They stay in the starter set
+# marked `flash` (examples/pick_presets.rs), and the plugin shows them only when asked for all
+# presets, flashing ones too. Found by utils/milkviz-flicker.mjs (30 frames a second, 7 s with
+# sound after the first second), a line each, as in excluded.txt.
+
+cream/Dancer/Blobby Mirror/Waltra - Blurry Balls.milk
+cream/Dancer/Blobby/suksma - bounce shape exp 4 2 - thelemaetic ghoest algae mental demoduadulate.milk
+cream/Dancer/Comet Mirror/EoS + Phat - chasers 17 sentinels ghoul - nz+ painted with your bowels, juices, scraps.milk
+cream/Dancer/Glowsticks Fast/Rovastar - Hyperspace nossa.milk
+cream/Dancer/Glowsticks Mirror/EoS - repeater 08 - rave on a lot of acid and some K hog rot.milk
+cream/Dancer/Glowsticks/LuXXX - DopeSticks II.milk
+cream/Dancer/Hatches/suksma - biotoxins on strings - quantizied bacteria line alien bioluminescent intestine + flx per vtx equ(1).milk
+cream/Dancer/Hatches/suksma - biotoxins on strings - walk on it(1).milk
+cream/Dancer/Infect/LuxXx - Flame Dance Ii.milk
+cream/Dancer/Infect/LuxXx - Reacflamafish Ii.milk
+cream/Dancer/Lasers/NeW Adam Master Mashup FX 2 Geiss - Reaction Diffusion 34 + Swelling Spiral  + Liquid Fire  + Geiss an38.milk
+cream/Dancer/Murky Mirror/martin - elusive impressions mix1.milk
+cream/Dancer/Murky Mirror/martin - elusive impressions mix2 - flacc mess mirror.milk
+cream/Dancer/Murky Mirror/martin - elusive impressions mix2 - flacc mess roam3.milk
+cream/Dancer/Murky Mirror/martin - elusive impressions mix2 - flacc mess.milk
+cream/Dancer/Nexus Mirror/EoS - ascopic e fast b.milk
+cream/Dancer/Serpent/amandio c - knot - dead hogs.milk
+cream/Dancer/Shapes/suksma - dash head 'gainst elemetaries aemborael aeurael 'xpectre nz+ pstrobqroptiq2 seclewd.milk
+cream/Dancer/Tree Branch/shifter - robotopia v2 molding chaos - little miss scale oven vs scala nz+.milk
+cream/Dancer/Wake Mirror/EoS + Phat - chasers 03 daemon spiral nz+4.milk
+cream/Dancer/Whirl Mirror/$$$ Royal - Mashup (153).milk
+cream/Dancer/Whirl Mirror/ORB - Comic Book Curves 2 fetid glam dicord jointed dispathy.milk
+cream/Dancer/Whirl Mirror/ORB - Comic Book Curves 2 thine pain chasm yehog rot.milk
+cream/Drawing/Dunes Mirror/shifter + Flexi - liquid circuitry from the neon grafitti hive nz+ agony lovesickle` invalid swizzle ormus muffin correlate.milk
+cream/Drawing/Dunes/shifter + Flexi - liquid circuitry from the hive nz+ metasigiliser decompiler translator.milk
+cream/Drawing/Explosions Mirror/eye disease ngornggniq say what you think on pcp.milk
+cream/Drawing/Explosions Mirror/i am only here to die slowly in pain stupid girl.milk
+cream/Drawing/Explosions/EVET + Flexi - Dreamsicles.milk
+cream/Drawing/Explosions/propre poao qrunsch cynic gorguts atheist.milk
+cream/Drawing/Explosions/stbenge - dripping_piles_B gained outside of mistranslation (dare rid vs tour ying) fixatives scathing hate.milk
+cream/Drawing/Feedback/suksma - satanic teleprompter - meds.milk
+cream/Drawing/Fractal Mirror/An AdamFX Ultimate Twist inFX 2  flexi - crank prototype ft Martin - N AdamFX Devil at the Bottom  psitwait fuck all things satanus r.milk
+cream/Drawing/Fractal Mirror/oslo.milk
+cream/Drawing/Fractal/Xpand, FiShbRraiN and suksma  - DRAFT Illusions (1-4)  .milk
+cream/Drawing/Fractal/sorry, you're never going to get everyone to agree (to me).milk
+cream/Drawing/Growth Mirror/Phat+EoS_Mandala_Chasers_remix_Targeting_mix shf what too much activity.milk
+cream/Drawing/Growth/shifter + Flexi - liquid circuitry from the hive nz+ phuqre contracted to topologies.milk
+cream/Drawing/Growth/shifter + Flexi - liquid circuitry from the oblivion hive rw4 nz+.milk
+cream/Drawing/Lasers/suksma - hey suse, won't you fucking whistle, mo mer.milk
+cream/Drawing/Liquid Mirror/never suggest things roam glance at sun for galactic upgrade nz+ 55 black hole merkabah upgrades only, sorry.milk
+cream/Drawing/Liquid/390 threx no more warningsce Rumbo Pal Recodo calmer less agile better sorcery abbertrapse.milk
+cream/Drawing/Rorschach Mirror/Hexcollie - Julian Shader Wars3 - atom ephexwhore choosy moms choose JIF.milk
+cream/Drawing/Rorschach/do not fear me, but eat me braqre briq awakened to infinite disappointment my believers follow me to a land.milk
+cream/Drawing/Rorschach/repressed americans - more martin movement4 - bizzare japanese electrogasm yummy bubble gum m.milk
+cream/Drawing/Trails/is it possible, then, that i would be the space in between humans.milk
+cream/Drawing/Viscera/red and white2 blowhorde ws2 imbplausible undeniabowel.milk
+cream/Drawing/Whirlpools Mirror/Stahlregen & Flexi + Geiss + ORB - Spotted Blob_2 - usheriah colobot - should-scape nz+ behringer.milk
+cream/Drawing/Whirlpools Mirror/Stahlregen & Flexi + Geiss + ORB - Spotted Blob_2 - usheriah colobot - should-scape.milk
+cream/Fractal/Blobby/306 nz+ ain no hoehoe.milk
+cream/Fractal/Blobby/suksma - wombat marburg host beverage.milk
+cream/Fractal/Core Mirror/Cope - domains (this apparatus must be unearthed).milk
+cream/Fractal/Core/Rovastar + Loadus + Geiss - FractalDrop (Spinning Mix).milk
+cream/Fractal/Core/sukma - flexi - fractrip (bccn Jelly V4) - burning bush (nerds unite).milk
+cream/Fractal/Horizon Mirror/suksma - my health fades and the universe laughs - panocorpia.milk
+cream/Fractal/Lattice Mirror/EoS - Phat - randombox - mantra 5 response lullquestent vlasphume love discipline chastity nz+.milk
+cream/Fractal/Lattice Mirror/Reflecto FX - Stahlregen & flexi + Geiss + Rovastar + Shifter - Even More Fractals for Hexcollie With Martin and AdamFX (AtiFix).milk
+cream/Fractal/Loops/Hexcollie, Martin, Flexi n AdamFX - Seizure Salad.milk
+cream/Fractal/Nested Ellipse/suksma - arrange-a-tang.milk
+cream/Fractal/Nested Ellipse/suksma - frustratingly incomplete wasteland.milk
+cream/Fractal/Nested Hexagon/BEST OF ADAMFX 2 Flexi + Geiss - Bipolar vs reaction diffusion + Deamon Lord + EOS 29.milk
+cream/Fractal/Nested Spiral/BEST OF ADAMFX 2 Flexi + Geiss - Bipolar vs reaction diffusion + Deamon Lord + EOS 23.milk
+cream/Fractal/Pointy/Hexcollie, Krash, bdrv, EoS n aderassi - Fractal rebirth - from hell roams.milk
+cream/Fractal/Sierpinski/Flexi - explore space not drugs - like there's a fucking difference nz+.milk
+cream/Fractal/Sierpinski/Flexi - fractal descent gnesse.milk
+cream/Fractal/Wings/cope - soar (v2-0) - who-r mrt.milk
+cream/Geometric/Cube/suksma - excerptise sweepia bindfoul outresloth.milk
+cream/Geometric/Gears/martin - open machinery hazard.milk
+cream/Geometric/Honeycomb/suksma - yin - 360 - Organic circuits - each elongated verticle split of my body twists.milk
+cream/Geometric/Honeycomb/suksma - yin - 360 - Organic circuits - via ion-acoustic modes.milk
+cream/Geometric/Honeycomb/yin - 363 - Organic circuits (warming up).milk
+cream/Geometric/Pyramids/amandio c - embrace 08 hog rot nz+ figaro.milk
+cream/Geometric/Sphere Array/amandio c - moving ripple - intraphereonts pad urn.milk
+cream/Geometric/Sphere Array/amandio c - typhoon season (inside) - sth.milk
+cream/Geometric/Sphere Wild/184 nz+ submission by the gothiq hate terror god in the end, after all the death and torture, you will discover no gain from it.milk
+cream/Geometric/Sphere Wild/phledge lasso blaq wholes aren't natural wr thee knew svithreou.milk
+cream/Geometric/Sphere Wild/suksma - gee zeus ov gaellilee - emily.milk
+cream/Geometric/Spiral Bounce/amandio c - the green machine 4 - radial nature sludge ngastraiq tendwrill i don't want to be alone.milk
+cream/Geometric/Squares Glass/shadowharlequin, goody - woven beads (ps2-0) [outlined].milk
+cream/Geometric/Squares/suksma - pus on my cat - doris the finkasaurus.milk
+cream/Geometric/Squares/suksma - pus on my cat - j4+ - cubby.milk
+cream/Geometric/Stripes/$$$ Royal - Mashup (505).milk
+cream/Geometric/Triangles Solo/suksma - jerry kludging the dimswitch.milk
+cream/Geometric/Tunnel Fans/amandio c - feeling well 3 more menace ruine equinatro.milk
+cream/Geometric/Tunnel Spheres/Martin n AdamFX - Hardcore Mix Collision in Myself ft Stahlregen - Aderrasi - Geiss - Unchained - Zylot .milk
+cream/Geometric/Wire Grid/suksma - bobby grackel - keep brains alive in jars first, eventually, we'll grow you wings.milk
+cream/Geometric/Wire Grid/suksma - rapture garden make out pumps.milk
+cream/Geometric/Wire Spiral/Zylot - Spiral (Hypnotic)_Phat_Fourish_Spiral_Mix_Beta6 EoS warp edit 3_Grapix_mix.milk
+cream/Geometric/Wire Torus/EoS - heater core C_Phat's_on route_mix+beam (2).milk
+cream/Geometric/Wire Torus/shifter + flexi - american pie artifactory - never contribute - loinel.milk
+cream/Hypnotic/Illusion Radiate/Zylot - Paint Spill (Music Reactive Paint Mix) nz+ throtthel deadly death danger.milk
+cream/Hypnotic/Polar Rolling/303 nz+.milk
+cream/Hypnotic/Polar Rolling/HDFX with Flexi - AdamFX n Martin - Bubble Gum in our Mindz Ft Aramandio C .milk
+cream/Hypnotic/Polar Rolling/gjlasd bleefed ngaeme - subornomy in creaking circution.milk
+cream/Hypnotic/Polar Rolling/suksma - martin - neon space ps3 - phutaeunt.milk
+cream/Hypnotic/Radial Warp/suksma - dinner - ratios that make you feel hopeless - flx spr col(1).milk
+cream/Particles/Crystal/shifter - plasmic fact - grinding without compromise.milk
+cream/Particles/Orbit/skipper skipper kiss me hard - tripgnosis, circumlocute with me loavthepsyckle engramiq.milk
+cream/Particles/Points Fast/Goody - In the Passenger Seat with a Head Full of Acid (PS2-0).milk
+cream/Particles/Points Fast/suksma - actually i didn't eat last night.milk
+cream/Particles/Points Fast/suksma - deterraformalities.milk
+cream/Particles/Points Fast/suksma - hordes and legions of unborn.milk
+cream/Reaction/Automata/if it's good enough for me to save, it's dead enough for you to re-m flx nz+.milk
+cream/Reaction/Cloudy/Rozzor & Rovastar - Dynamic Swirls 3 (Mysticial Awakening Mix Tweak) - cpe flacc.milk
+cream/Reaction/Crystalize/Phat_Zylot_EoS square_faces_v2_alt_colours - hot rot.milk
+cream/Reaction/Dunes/ORB - Dragon Breath loavthepsyqulth.milk
+cream/Reaction/Dunes/shifter + Flexi - liquid circuitry from the neon grafitti hive nz+ agony lovesickle` clottingz.milk
+cream/Reaction/Feedback/A Feature Preset Master Exclusive ORB - Planetary Alignment Acidburn - Yin Got Busted [no fnords were hurt].milk
+cream/Reaction/Liquid Blobby/f wen blew my wallet - chub, smack.milk
+cream/Reaction/Liquid Blobby/suksma - find the border, exploit the gap.milk
+cream/Reaction/Rorschach/Geiss and Zylot - Reaction Diffusion 3 (Overload Mix 2).milk
+cream/Reaction/Rorschach/shifter - crosshatch colony beta6 - loved to death by nymphs and hentai succubi.milk
+cream/Reaction/Viscera/sone' ovaembiasche' instantaneousle' cliche' novelte' nz+.milk
+cream/Sparkle/Explosions/suksma - chernobyl pie for dessert - raemaex reael aestaete brokaer.milk
+cream/Sparkle/Explosions/suksma - flexi - fractrip - lofted guts - flacc - pisce nz+.milk
+cream/Sparkle/Glimmer Tunnel/LuxXx - Surfing on Sin Wave (Aura Exploder).milk
+cream/Sparkle/Glimmer Tunnel/martin - disco mix 2.milk
+cream/Sparkle/Glimmer/111.milk
+cream/Sparkle/Glimmer/LuxXx - Building Squidginess.milk
+cream/Sparkle/Glimmer/suksma - back scratcher.milk
+cream/Sparkle/Jewel/Goody + martin - crystal palace - Schizotoxin - The Wild Iris Bloom - mess2 nz+ fine, one.milk
+cream/Sparkle/Mass Circles/suksma - dotes hostile undertake - bbs modicum atreatise on personal loss2 - fed,shf shaders - 1-ret roam3.milk
+cream/Sparkle/Mass Circles/suksma - dotes hostile undertake - greener grass (secret, indoor, hydroponic) roam3.milk
+cream/Sparkle/Mass Circles/suksma - gss,sth - hogwoman style - nonantiundisbejeweled.milk
+cream/Sparkle/Mass Squares/LuxXx - A Sober Life (wasted).milk
+cream/Sparkle/Mass Squares/suksma - dinner - singing horse.milk
+cream/Sparkle/Mass Triangles/suksma - 3125 bad attempts - couldn't not roams.milk
+cream/Waveform/Spectrum/EVET + flexi - X32 - Astroluxn777.milk
+cream/Waveform/Spectrum/suksma - beyond imbalance understate - dyst2 - flacc (implants) sublimated arbitrarily returning to previous states.milk
+cream/Waveform/Wire Rising/101.milk
+cream/Waveform/Wire Spirograph/AkashaDude & Geiss - Phahlsce Pseye kniqmbatlech way lots calmer.milk
+cream/Waveform/Wire Tangle/martin + flexi + rlp - i'm drunk (tiling tube+flexshader - drinking and driving).milk
+cream/Waveform/Wire Tunnel/ShadowHarlequin, Flexi, Unchained + Rovastar - re vision.milk
+original/Flexi - intensive shader fractal [suksma comp shader mix].milk
+original/Geiss and Zylot - Reaction Diffusion 3 (Overload Mix 2).milk
+original/Hexcollie + Flexi - Faceless Frog [rmx].milk
+original/Rovastar + Loadus + Geiss - FractalDrop (Spinning Mix).milk
+original/Rovastar - Fractopia (Fantic Dancing Lights Mix).milk
+original/Rovastar - Sunflower Passion.milk
+original/Stahlregen & flexi + Geiss + Rovastar + Shifter - Even More Fractals for Hexcollie (Reflecto Fcukup).milk
+original/Tokyo corridor (shifter tumbling cubes remix).milk
+original/martin - disco mix 2.milk
+original/martin - electric pool.milk
+original/martin - hardcore mix 1.milk
+original/martin - hardcore mix 2.milk
+original/martin - shiny tunnel.milk

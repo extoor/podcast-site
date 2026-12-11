@@ -26,7 +26,7 @@
   "use strict";
 
   // the module's version (semver); every change raises it, see CHANGELOG.md
-  const VERSION = "0.2.1";
+  const VERSION = "0.3.0";
 
   // the frame drawn into is this many pixels a side (the canvas shows it scaled), and the
   // cells of the warp mesh across and down, unless the options say otherwise
@@ -929,7 +929,8 @@ void main() {
     size: [0, 1080, 720, 480, 360, 240],
     fps: [24, 30, 35, 60, 0],
     name: ["off", "change", "always"],
-    kind: ["all", "1", "2"],
+    // all: but the flashing ones; every: those too (shown only when asked for)
+    kind: ["all", "1", "2", "every"],
     showFps: [false, true],
   };
   // a projectM hard cut waits this long after a preset starts (m_hardCutDuration)
@@ -946,7 +947,7 @@ void main() {
       fps: "Frames a second", unlimited: "as the screen", showFps: "Show FPS", name: "Preset name", off: "off",
       change: "on a change", always: "always", on: "on", next: "Next preset", prev: "Previous preset",
       lock: "Lock preset", locked: "preset locked", unlocked: "preset unlocked",
-      reset: "Reset to defaults", wasReset: "settings reset", kind: "Presets", all: "all",
+      reset: "Reset to defaults", wasReset: "settings reset", kind: "Presets", all: "all", every: "all, flashing too",
       keys: "↑↓ choose  ←→ Enter change  Esc close", hint: "M or a click — menu",
       none: "no presets", s: "s",
     },
@@ -958,7 +959,7 @@ void main() {
       fps: "Кадров в секунду", unlimited: "как экран", showFps: "Показывать FPS", name: "Название пресета", off: "нет",
       change: "при смене", always: "всегда", on: "да", next: "Следующий пресет", prev: "Предыдущий пресет",
       lock: "Закрепить пресет", locked: "пресет закреплён", unlocked: "пресет откреплён",
-      reset: "Сбросить по умолчанию", wasReset: "настройки сброшены", kind: "Пресеты", all: "все",
+      reset: "Сбросить по умолчанию", wasReset: "настройки сброшены", kind: "Пресеты", all: "все", every: "все, с мигающими",
       keys: "↑↓ выбор  ←→ Enter изменить  Esc закрыть", hint: "M или щелчок — меню",
       none: "нет пресетов", s: "с",
     },
@@ -970,7 +971,7 @@ void main() {
       fps: "Кадрів на секунду", unlimited: "як екран", showFps: "Показувати FPS", name: "Назва пресета", off: "ні",
       change: "при зміні", always: "завжди", on: "так", next: "Наступний пресет", prev: "Попередній пресет",
       lock: "Закріпити пресет", locked: "пресет закріплено", unlocked: "пресет відкріплено",
-      reset: "Скинути до типових", wasReset: "налаштування скинуто", kind: "Пресети", all: "усі",
+      reset: "Скинути до типових", wasReset: "налаштування скинуто", kind: "Пресети", all: "усі", every: "усі, з блимаючими",
       keys: "↑↓ вибір  ←→ Enter змінити  Esc закрити", hint: "M або клацання — меню",
       none: "немає пресетів", s: "с",
     },
@@ -1024,7 +1025,9 @@ void main() { color = texture(text, vUv); }`;
 
     const base = o.presets ? String(o.presets).replace(/\/?$/, "/") : "";
     // every preset of the list: its path and version (a tab and 1 or 2 after the path:
-    // MilkDrop 2 shaders or not; none — unknown, shown whatever the filter)
+    // MilkDrop 2 shaders or not; none — unknown, shown whatever the filter), then `flash`
+    // for a preset that flashes the picture several times a second (a danger to people
+    // with photosensitive epilepsy): shown only when the filter is "every"
     let lines = Array.isArray(o.list) ? o.list.slice() : [];
     if (!Array.isArray(o.list)) {
       try {
@@ -1034,13 +1037,18 @@ void main() { color = texture(text, vUv); }`;
         console.warn(`milkviz: список пресетов: ${e.message}`);
       }
     }
-    const line = (l) => { const [p, v] = String(l).trim().split("\t"); return { p: p.trim(), v: Number(v) || 0 }; };
+    const line = (l) => {
+      const [p, v, f] = String(l).trim().split("\t");
+      return { p: p.trim(), v: Number(v) || 0, flash: (f || "").trim() === "flash" };
+    };
     const every = lines.map((l) => String(l).trim()).filter((l) => l && !l.startsWith("#")).map(line);
     // the preset to start with: once, when the plugin opens (if the filter lets it through)
     const first = o.first ? line(o.first) : null;
     if (first && first.p && !every.some((x) => x.p === first.p)) every.unshift(first);
-    // the presets the filter lets through (the setting "kind": all, 1 or 2)
-    const filtered = () => every.filter((x) => S.kind === "all" || !x.v || String(x.v) === S.kind).map((x) => x.p);
+    // the presets the filter lets through (the setting "kind": all, 1, 2 — none of them
+    // flashing — or every)
+    const filtered = () => every.filter((x) => S.kind === "every"
+      || (!x.flash && (S.kind === "all" || !x.v || String(x.v) === S.kind))).map((x) => x.p);
     let list = filtered();
     const url = (p) => base + p.split("/").map(encodeURIComponent).join("/");
     const title = (p) => (p ? p.split("/").pop().replace(/\.milk$/i, "") : "");
@@ -1174,7 +1182,7 @@ void main() { color = texture(text, vUv); }`;
       { key: "size", show: (v) => `${v ? `${v}p` : T.auto} (${frameDims().join("×")})` },
       { key: "fps", show: (v) => (v ? String(v) : T.unlimited) },
       { key: "name", show: (v) => T[v] },
-      { key: "kind", show: (v) => (v === "all" ? T.all : `MilkDrop ${v}`) },
+      { key: "kind", show: (v) => (v === "all" || v === "every" ? T[v] : `MilkDrop ${v}`) },
       { key: "showFps", show: (v) => (v ? T.on : T.off) },
       { act: "next", label: T.next, show: () => "N" },
       { act: "prev", label: T.prev, show: () => "B" },
@@ -1186,7 +1194,10 @@ void main() { color = texture(text, vUv); }`;
       if (item.act === "prev") return prev();
       if (item.act === "lock") return lock();
       if (item.act === "reset") return reset();
-      if (item.key === "kind") return refilter(CHOICES.kind[(CHOICES.kind.indexOf(S.kind) + (back ? 2 : 1)) % 3]);
+      if (item.key === "kind") {
+        const k = CHOICES.kind, n = k.length;
+        return refilter(k[(k.indexOf(S.kind) + (back ? n - 1 : 1)) % n]);
+      }
       const c = CHOICES[item.key], i = c.indexOf(S[item.key]);
       const v = c[(i + (back ? c.length - 1 : 1)) % c.length];
       if (item.key === "profile") {

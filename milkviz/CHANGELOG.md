@@ -6,6 +6,15 @@ to the exported WebAssembly functions (`web/milkviz` depends on them), MINOR for
 features, PATCH for fixes. The version is the one in `Cargo.toml`; CI checks that this file
 starts with it and that a change to the crate raises it.
 
+## 0.3.0
+
+- Starter set: a third column `flash` marks the 145 presets that flash — more than three
+  times in some second over a quarter of the picture or more, the light turns or the picture
+  goes to saturated red and back (WCAG 2.3.1, a danger to people with photosensitive
+  epilepsy); the list is `presets/flashing.txt`, `examples/pick_presets.rs` reads it, the
+  plugin shows them only when asked for (`web/milkviz` 0.3.0). Found by
+  `utils/milkviz-flicker.mjs` on what `utils/milkviz-test.mjs --flicker` measured.
+
 ## 0.2.1
 
 - Starter set: "EoS - glowsticks v2 05 … madhatter_v4 abdomen claw" left out (its picture

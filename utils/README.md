@@ -165,14 +165,20 @@ commit `player.svg` with the change: CI (`textplayer picture is up to date`) run
 `--check` and fails otherwise. To change what the window shows (fields, values), edit
 `player.txt` and redraw.
 
-## milkviz-test.mjs, milkviz-textures.sh, milkviz-presets.sh, milkviz-ref.sh: the MilkDrop visualizer
+## milkviz-test.mjs, milkviz-flicker.mjs, milkviz-textures.sh, milkviz-presets.sh, milkviz-ref.sh: the MilkDrop visualizer
 
 - `milkviz-test.mjs` — a test page of the visualizer: presets of a folder played on a
   sound file, frame n on the 576 samples before n/60 s (the same pictures each run); with
   `--shots` a picture of each preset (headless Chromium), with `--textures <folder>` the
   pictures for the shaders, with `--profile projectm` drawn as that profile draws; `/plugin` —
   the whole plugin (`MilkViz.attach`: the starter list in turn, its settings and menu). See
-  [`milkviz`](../milkviz/README.md).
+  [`milkviz`](../milkviz/README.md). `--fps 30` steps the time as a plugin drawing 30 frames
+  a second, `--size 128` draws on a smaller canvas (faster), `--flicker` keeps each frame's
+  8×8 grid of luminance and saturated red next to the picture (`<name>.flick`).
+- `milkviz-flicker.mjs <folder>` — the flashing presets among those `.flick`: more than 3
+  flashes a second over a quarter of the picture or more (the general and red flash
+  thresholds of WCAG 2.3.1 — a danger to people with photosensitive epilepsy). Its list goes
+  to `milkviz/presets/flashing.txt`; the plugin shows them only when asked for all presets.
 - `milkviz-textures.sh <out>` — the texture set as one archive for a release,
   `milkdrop-textures.tar.gz`: the pictures made by program
   (`milkviz/examples/make_textures.rs`) and the photographs and maps of

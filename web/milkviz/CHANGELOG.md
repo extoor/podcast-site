@@ -5,6 +5,13 @@ All notable changes to milkviz.js, which draws MilkDrop presets with WebGL2 (the
 The version lives in one place, `VERSION` in `milkviz.js`; CI checks that every change to
 the file raises it and that this file starts with it.
 
+## 0.3.0
+
+- Presets that flash (marked `flash` in the list, a third column) are not shown by default:
+  the filter "Presets" — all (but the flashing), MilkDrop 1, MilkDrop 2, and a fourth choice,
+  "all, flashing too", which alone shows them. Broken presets stay out in every choice (they
+  are not in the list at all).
+
 ## 0.2.1
 
 - The menu shows the version on its title's line, on the right: `milkviz 0.2.1`, and the

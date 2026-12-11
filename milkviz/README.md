@@ -87,7 +87,13 @@ each subcategory of "Cream of the Crop" 4 different ones, variants of one preset
 once (694); presets whose equations don't all read are left out, those that show a brand, the subcategory
 «! Transition» (fades to black, made to go between presets) and those
 of [`presets/excluded.txt`](presets/excluded.txt) (they stay black or hang the page; a line a preset, or `<start>*` for a whole family) and those whose name has `#`, `?`, `%`, `;` or `\` (the ingress in front of the site refuses them encoded in a path). 863 presets (159 of version 1, 704 of version 2), about 10 MB
-(a preset is ~10 KB, 2–4 KB gzipped). How the rest are shown (the visitors' ratings,
+(a preset is ~10 KB, 2–4 KB gzipped). 145 of them flash — more than three times in some
+second over a quarter of the picture or more, the light turns or the picture goes to
+saturated red and back (the flash thresholds of WCAG 2.3.1, a danger to people with
+photosensitive epilepsy): they stay in the list with a third column `flash`
+([`presets/flashing.txt`](presets/flashing.txt), found by `utils/milkviz-flicker.mjs` on what
+`utils/milkviz-test.mjs --flicker` measured), and the plugin shows them only when the filter
+«Presets» is «all, flashing too». How the rest are shown (the visitors' ratings,
 categories) is for later.
 
 ```sh
@@ -255,9 +261,10 @@ cuts off at 2.5, a 48×36 mesh, 30 frames a second; projectM 4: 30 ± 1 s, hard 
 soft change (seconds, 0 — a cut), order, hard cuts on loud beats and their loudness, mesh, resolution (the canvas's own
 pixels or fewer of the same shape), frames a second, the preset's name;
 and, outside the profiles, «Presets» (all, MilkDrop 1 or MilkDrop 2 only — by the
-version in the list), «Show FPS»: at the bottom left, no strip — frames drawn / the
+version in the list, none of them flashing; «all, flashing too» — every preset of the
+list, the flashing ones too), «Show FPS»: at the bottom left, no strip — frames drawn / the
 browser's own frames a second (the second falls when the page can't keep up). Its menu is drawn
-into the picture (WebGL), the version on its title's line (`milkviz 0.2.1`; the engine's after
+into the picture (WebGL), the version on its title's line (`milkviz 0.3.0`; the engine's after
 a slash if a cached one is another); while the canvas has the focus `M` opens it, `N` / `B` next /
 previous preset, `L` lock; «Reset to defaults» brings back the MilkDrop profile and everything else.
 The mouse in it: a click on a row's text changes it, elsewhere in its box nothing, out of the
