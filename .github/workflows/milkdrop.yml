@@ -80,7 +80,7 @@ jobs:
             fi
             echo "не совпадает с values (без тега — только проверка)"
           fi
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         with:
           name: milkdrop
           path: out/*.tar.gz
