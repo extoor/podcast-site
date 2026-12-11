@@ -216,7 +216,8 @@ analysis is not MilkDrop's — and takes a custom wave's samples as MilkDrop doe
 over the wave). Ours did not align the waveform with the last frame's, and read 0 past a
 channel's samples where MilkDrop reads the next one's. MilkDrop 1: 2 the same, 127 at 30 dB or
 more, 70 at 15–30, 2 below 15, 32.7 dB on average (before: 2, 12, 118 and 69, 17.8); MilkDrop 2:
-3, 34, 56 and 24, 24.1 dB (on silence 28.2).
+3, 34, 56 and 24, 24.1 dB (on silence 28.2). The worst without `rand()` agree on their first frames
+(41–65 dB on frame 2) and part by their feedback, as the sound keeps moving the warp.
 
 ## Profiles and the plugin
 
