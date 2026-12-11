@@ -1115,9 +1115,11 @@ impl Engine {
         });
     }
 
-    /// Lines or points, four times one texel apart when thick.
+    /// Lines or points, four times one texel apart when thick: right, then down, then left,
+    /// as MilkDrop adds `x_inc` and `y_inc` — its y up in the vertices, but its projection
+    /// (`D3DXMatrixOrthoLH(2, -2)`) turns them over, so the copies go down the screen.
     fn push_lines(&mut self, mode: Mode, flags: u32, size: f32, verts: &[[f32; 8]], fat: bool) {
-        let (xi, yi) = (2.0 / self.opts.width as f32, 2.0 / self.opts.height as f32);
+        let (xi, yi) = (2.0 / self.opts.width as f32, -2.0 / self.opts.height as f32);
         let offsets: &[(f32, f32)] = if fat {
             &[(0.0, 0.0), (xi, 0.0), (xi, yi), (0.0, yi)]
         } else {

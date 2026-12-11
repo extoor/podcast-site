@@ -150,14 +150,17 @@ that way so far (09.12.2026):
   pixel off Direct3D 9's (MilkDrop's drawing lands half a pixel right of and below GL's);
   textured shapes reading the frame by its nearest texel and always wrapping (MilkDrop's
   read it bilinear, wrapping by `bTexWrap` after a warp without shader, always after a warp
-  shader, clamped after blur — as the warp and blur leave the sampler); some
+  shader, clamped after blur — as the warp and blur leave the sampler); the copies of thick
+  lines half a pixel apart for custom waves and shapes, and up for the main wave (MilkDrop's:
+  a whole pixel, down); some
   presets it cannot load and shows its idle logo instead;
 - here: textured shapes read the previous frame upside down; motion vectors were never
   drawn (a feedback loop WebGL refuses) and counted y from the top; the hue's random start
   too narrow; the sound and the frame count started over with each preset (the init code
   saw levels of 1, not the sound playing or, before any, 0); `%` kept the sign; motion
   vectors read this frame's warp mesh, not the last one's; everything drawn half a pixel off
-  Direct3D 9's pixel centres; the test page drew frames past the one asked for — all fixed.
+  Direct3D 9's pixel centres; the copies of thick lines went up (MilkDrop's projection turns
+  y over); the test page drew frames past the one asked for — all fixed.
 
 On silence (the sound levels of both exactly 1) 27 presets of one feature each — zoom,
 rotation, warp, centre, stretch, decay, echo, gamma, the filters, motion vectors, shapes,
@@ -172,13 +175,16 @@ randomness: 12 the same, 56 at 30 dB or more, 61 at 20–30, 7 at 15–20, 4 bel
 MilkDrop 2 presets 3 the same, 43, 54 and 17 (multisphere 11.9 → 26.6, hey suse 3.4 → 31.5).
 With what is drawn half a pixel right and down, as on Direct3D 9, the composite on its quad
 a pixel past the window, and textured shapes bilinear, wrapping as MilkDrop's warp and blur
-leave the sampler (both): MilkDrop 1 — 15, 126, 57 and 3 (The Lurker 35 → 65, Hard Science
-26 → 50, oldschool tree 13.2 → 42.2, Tripmaker (Space Trip Mix) 9.5 → 23.6); MilkDrop 2 — 3,
-44, 51 and 19 (night in the forest 28.3 → 42.4). The presets that got worse (Sub-Spinal Daemon 19.8 → 6.3, hey
+leave the sampler, thick lines a whole pixel right and down (both): MilkDrop 1 — 15, 132, 51
+and 3 (The Lurker 35 → 64, Hard Science 26 → 50, oldschool tree 13.2 → 40.1, Temporal
+singularities 13.1 → 49.0, Tripmaker (Space Trip Mix) 9.5 → 24.9); MilkDrop 2 — 3, 47, 49 and
+18 (night in the forest 28.3 → 42.4, a Trees preset 20.9 → 58.2). Of the 19 MilkDrop 2
+presets below 15 dB 14 call `rand()` in their equations, so theirs and the reference's
+pictures part by chance. The presets that got worse (Sub-Spinal Daemon 19.8 → 6.3, hey
 suse 31.5 → 9.5) agree on their first frames (borders alone bit for bit) and part slowly,
 blown up by their feedback — a `zoomexp` of 100 and a gamma of 2, motion vectors over a
-`ret*ret/rad` warp. Xtal, Demonology, Temporal singularities, Marphet's Shrine and A Million
-Miles From Earth are still to be looked into.
+`ret*ret/rad` warp. Xtal, Demonology, Marphet's Shrine and A Million Miles From Earth are still
+to be looked into.
 
 ## Profiles and the plugin
 

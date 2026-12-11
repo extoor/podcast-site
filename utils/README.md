@@ -205,7 +205,8 @@ of the chart's `milkdrop.archives` for that tag; so the sums these scripts print
   before the warp, a warp shader's samplers reading past the edge by their names (not by
   `bTexWrap`), a custom wave of dots not smoothed, everything drawn half a pixel right and down (Direct3D 9's
   pixel centres; video echo and gamma too, on their quad a pixel past the window), textured
-  shapes read bilinearly, wrapping as the warp and blur leave MilkDrop's sampler, the start on its idle
+  shapes read bilinearly, wrapping as the warp and blur leave MilkDrop's sampler, thick lines a whole pixel right and
+  down, the start on its idle
   preset. And the harness `milkviz-ref.c` (draws a preset without a window, EGL, with the dot
   sizes projectM's shaders set — `GL_PROGRAM_POINT_SIZE`, thick waves' dots 2 px; projectM's
   code is not taken into the project). The reference takes what is random in a preset from

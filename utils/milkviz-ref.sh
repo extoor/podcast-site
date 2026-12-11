@@ -14,8 +14,8 @@
 #       the warp, a warp shader's samplers past the edge by their names, a custom wave of dots
 #       not smoothed, everything drawn half a pixel right and down (Direct3D 9's pixel
 #       centres; video echo and gamma too, on their quad a pixel past the window), textured
-#       shapes read bilinearly, wrapping as MilkDrop's warp and blur leave the sampler, as in
-#       MilkDrop's code;
+#       shapes read bilinearly, wrapping as MilkDrop's warp and blur leave the sampler, thick
+#       lines a whole pixel right and down, as in MilkDrop's code;
 #       milkviz's random values and pictures (PM_NOISE_DIR, PM_SHADER_RANDOMS, PM_RAND_TEXTURES);
 #       a start on black (not on the frame of projectM's idle preset with its logo) —
 #       builds it and the harness
@@ -554,6 +554,23 @@ s = s.replace(old, "            glDrawArrays(GL_TRIANGLE_FAN, 0, sides + 2);\n  
               "            glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, GL_REPEAT);\n"
               "            glBindTexture(GL_TEXTURE_2D, 0);\n")
 open(p, "w").write(s)
+# thick lines and dots: MilkDrop draws them four times, a pixel right, then down, then left
+# (x_inc, y_inc = 2 / size in its vertices, turned over by D3DXMatrixOrthoLH(2, -2));
+# projectM moves custom waves and shapes by half that, and the main wave, drawn with the
+# other projection, up
+for f in ["CustomWaveform", "CustomShape"]:
+    p = "src/libprojectM/MilkdropPreset/%s.cpp" % f
+    s = open(p).read()
+    for k, d in [("X", "X"), ("Y", "X" if f == "CustomWaveform" else "Y")]:
+        old = "increment%s = 1.0f / static_cast<float>(m_presetState.renderContext.viewportSize%s);" % (k, d)
+        assert s.count(old) == 1, (f, old)
+        s = s.replace(old, "increment%s = 2.0f / static_cast<float>(m_presetState.renderContext.viewportSize%s);" % (k, k))
+    open(p, "w").write(s)
+p = "src/libprojectM/MilkdropPreset/Waveform.cpp"
+s = open(p).read()
+old = "smoothedWave[j].y += incrementY;"
+assert s.count(old) == 1
+open(p, "w").write(s.replace(old, "smoothedWave[j].y -= incrementY;"))
 EOF
   )
   cmake -S "$dir/projectm" -B "$dir/pm-build$asis" -DCMAKE_BUILD_TYPE=Release -DENABLE_PLAYLIST=OFF \

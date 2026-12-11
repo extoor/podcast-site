@@ -1142,12 +1142,17 @@
        деформация и размытие (MD1 — `bTexWrap`, после шейдера деформации — повтор, после
        размытия — clamp; у projectM всегда повтор и ближайший тексель): «oldschool tree» 13,2 →
        42,2. Ряд точек на верхнем краю («Temporal singularities») теперь виден, как в MilkDrop.
-       Выборки (`md*-wrap.log`): MD1 15 / 126 / 57 / 3 (The Lurker 35 → 65, Hard Science 26 →
-       50, Tripmaker (Space Trip Mix) 9,5 → 23,6), MD2 3 / 44 / 51 / 19; хуже — пресеты с
+       Толстые линии: MilkDrop сдвигает копии на целый пиксель вправо, вниз, влево — `+y_inc` к
+       вершинам, но его проекция `D3DXMatrixOrthoLH(2, -2)` переворачивает y; у нас копии шли
+       вверх, у projectM — на полпикселя (свои волны, фигуры) и вверх (основная волна);
+       исправлено у обоих («Temporal singularities» 17,5 → 49). Выборки (`md*-thick2.log`):
+       MD1 15 / 132 / 51 / 3 (The Lurker 35 → 64, Tripmaker (Space Trip Mix) 9,5 → 24,9), MD2
+       3 / 47 / 49 / 18; из 19 MD2 ниже 15 дБ у 14 `rand()` в уравнениях — несравнимы; хуже — пресеты с
        раскачкой обратной связи (Sub-Spinal Daemon 19,8 → 6,3: одни рамки — бит в бит, кадр 2 —
        36 дБ, дальше плавно вниз; hey suse 31,5 → 9,5: кадры 10–30 — 31 дБ, к 60 — хаос).
-       Дальше: Xtal, Demonology, Temporal singularities, Marphet's Shrine, A Million Miles From Earth
-       и др.; MD2: starfield sectors, the distant point between, suksma; значения
+       Дальше: Xtal, Demonology, Marphet's Shrine, A Million Miles From Earth и др.; MD2 без
+       `rand()`: emergencey 2, Comic Book Curves 2, Royal Mashup; отставание эталона на кадре 2
+       у части MD2 (emergencey 2, hey suse) — не найдено; значения
        кадра, MD2. Решено 09.12.2026: на сервере — все
        пресеты (оба набора), плеер начинает со стартового набора `milkviz/presets/starter.txt`
        (пример `pick_presets`: свои — 2, оригинальные с `fRating` 4–5 — 167, из каждой из 188 подкатегорий

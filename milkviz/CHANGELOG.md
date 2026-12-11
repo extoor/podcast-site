@@ -43,6 +43,9 @@ starts with it and that a change to the crate raises it.
   place, as MilkDrop shifts their texture coordinates by half a texel to match. A row of dots
   on the frame's top edge (Temporal singularities) is drawn now, as in MilkDrop. The projectM
   profile draws as GL does.
+- Thick lines and dots (custom waves and shapes, the main wave) take their copies right,
+  then down, then left, as MilkDrop does: it adds to the vertices' y, but its projection
+  (`D3DXMatrixOrthoLH(2, -2)`) turns y over; the copies went up.
 
 ## 0.2.0
 
