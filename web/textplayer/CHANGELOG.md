@@ -23,6 +23,8 @@ CI checks that every change to the file bumps it and that this file has an entry
 - `.ay` files (ZXAYEMUL, with their own Z80 player) play through the engine as AY music
   (format `AY (Z80)`; `ay_format` 10): the title of the first song and the author from the
   file.
+- Register dumps YM (`.ym`), VTX (`.vtx`, the title and author from its header) and AYC
+  (`.ayc`) play through the engine as AY music (`ay_format` 11, 12, 13).
 
 ## 0.23.1
 

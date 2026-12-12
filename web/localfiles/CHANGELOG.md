@@ -16,6 +16,7 @@ and that this file starts with it.
 - PSG register dumps (`.psg`) are in the list (column `PSG`).
 - `.ay` files (ZXAYEMUL) are in the list (column `AY`): the first song's title and the
   file's author.
+- YM, VTX and AYC register dumps are in the list (VTX: the title and author).
 
 ## 0.7.0
 

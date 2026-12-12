@@ -623,6 +623,8 @@
        `ay_format` 10 или подпись `ZXAYEMUL`; записи в AY с тактом внутри кадра — `Tune::timed`,
        оцифровка и бипер; код следующего кадра — кусками по ходу кадра, `Tune::work`; перемотка
        назад — от снимка машины каждые 10 с; сверка — дампы и рендеры эталона, `examples/ay_render.rs`);
+       дампы YM, VTX, AYC [x] (12.12.2026: `framedump.rs`, свой распаковщик LHA `lh5.rs`;
+       `ay_format` 11–13; частоты чипа и кадров — из файла, `Tune::machine`);
        VGM для YM2203/OPN (чип уже есть — `fm::opn`) и других
        чипов ymfm (YM2612, YM2151, YM2608, YM2610); прочие ZX-трекеры: Global Tracker (GTR), Fast
        Tracker (FTC), Chip Tracker (CHI), Pro Sound Maker (PSM), Pro Sound Creator (PSC), Digital

@@ -15,14 +15,16 @@ pub const MAX_SIZE: u64 = 64 << 20;
 /// Extensions of the module formats (lowercase).
 pub const EXT: &[&str] = &[
     "mod", "xm", "s3m", "it", "pt3", "ts", "pt2", "stc", "stp", "st3", "pt1", "sqt", "asc", "psg",
-    "ay", "tfc", "saa",
+    "ay", "ym", "vtx", "ayc", "tfc", "saa",
 ];
 
-/// ZX Spectrum music among them (AY, TurboFM's TFC, and the SAM Coupé's E-Tracker on
+/// ZX Spectrum music among them (AY — and the AY's dumps of other machines: YM of the
+/// Atari ST, AYC of the Amstrad CPC —, TurboFM's TFC, and the SAM Coupé's E-Tracker on
 /// the SAA1099): the site's ZX section.
 /// (`.ts`: PT3 TurboSound files are often named so.)
 pub const ZX_EXT: &[&str] = &[
-    "pt3", "ts", "pt2", "stc", "stp", "st3", "pt1", "sqt", "asc", "psg", "ay", "tfc", "saa",
+    "pt3", "ts", "pt2", "stc", "stp", "st3", "pt1", "sqt", "asc", "psg", "ay", "ym", "vtx", "ayc",
+    "tfc", "saa",
 ];
 
 pub fn is_zx(name: &str) -> bool {
@@ -157,21 +159,21 @@ fn etracker(bytes: &[u8]) -> Option<Probe> {
 /// AY music of the formats without a header that says so (PT2, PT1, STC, STP, ST3, SQT, ASC;
 /// SQT also TurboSound): its length on the default machine; the name, where the format has
 /// one (PT2, PT1, STP, ST3 and ASC compiled by KSA; ASC's also the author; `.ay` files: the
-/// first song's name and the file's author).
+/// first song's name and the file's author; YM5/YM6 and VTX: name and author).
 fn ay(bytes: &[u8], format: audiocore::ay::Format) -> Option<Probe> {
     use audiocore::ay::Machine;
     let (tunes, frames) = audiocore::ay::load(bytes, format)?;
     let chips = tunes.len();
+    // a dump's own frame rate (YM, VTX, AYC), else the default machine's
+    let rate = tunes
+        .first()
+        .and_then(|t| t.machine())
+        .map_or(Machine::default().frame_rate(), |m| m.1);
     #[allow(clippy::cast_precision_loss)] // hours at most
-    let secs = frames as f64 / Machine::default().frame_rate();
+    let secs = frames as f64 / rate;
     Some(Probe {
         name: format.title(bytes),
-        author: match format {
-            audiocore::ay::Format::Asc => Some(audiocore::asc::title_author(bytes).1),
-            audiocore::ay::Format::Ay => Some(audiocore::ayemul::title_author(bytes).1),
-            _ => None,
-        }
-        .filter(|a| !a.is_empty()),
+        author: Some(format.author(bytes)).filter(|a| !a.is_empty()),
         #[allow(clippy::cast_possible_truncation, clippy::cast_sign_loss)] // a few hours at most
         duration_secs: (secs >= 0.5).then(|| secs.round() as u64),
         info: ModuleInfo {
@@ -248,5 +250,28 @@ mod tests {
         assert_eq!((p.info.format.as_str(), p.info.channels), ("AY", 3));
         assert_eq!((p.name.as_str(), p.author.as_deref()), ("Tune", Some("Me")));
         assert_eq!(p.duration_secs, Some(2));
+    }
+
+    #[test]
+    fn a_ym_dump_at_its_own_rate() {
+        // YM5: 100 frames at 25 Hz (4 s), name and author; frame by frame, 16 registers
+        let mut b = b"YM5!LeOnArD!".to_vec();
+        b.extend_from_slice(&100u32.to_be_bytes());
+        b.extend_from_slice(&0u32.to_be_bytes()); // not interleaved
+        b.extend_from_slice(&0u16.to_be_bytes()); // no digidrums
+        b.extend_from_slice(&2_000_000u32.to_be_bytes());
+        b.extend_from_slice(&25u16.to_be_bytes());
+        b.extend_from_slice(&0u32.to_be_bytes()); // loop
+        b.extend_from_slice(&0u16.to_be_bytes()); // no extra
+        b.extend_from_slice(b"Song\0Someone\0\0");
+        b.resize(b.len() + 16 * 100, 0);
+        b.extend_from_slice(b"End!");
+        let p = probe(&b, "a.ym").unwrap();
+        assert_eq!((p.info.format.as_str(), p.info.channels), ("YM", 3));
+        assert_eq!(
+            (p.name.as_str(), p.author.as_deref()),
+            ("Song", Some("Someone"))
+        );
+        assert_eq!(p.duration_secs, Some(4));
     }
 }
