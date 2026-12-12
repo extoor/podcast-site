@@ -255,7 +255,9 @@ dev-контейнера, як у workflow релізу). Потрібні Image
   паралельно. Випадкове в шейдерах може бути з milkviz (абсолютні шляхи): `MDW_NOISE_DIR` —
   текстури шуму, `MDW_SHADER_RANDOMS` — rand_frame, rand_preset і повороти кожного кадру (обидва
   — з прикладу `shader_randoms`), `MDW_RAND_TEXTURES` — картинки для `sampler_randNN` (`.rand`,
-  який пише тестова сторінка).
+  який пише тестова сторінка). `MDW_VALUES_LOG` — файл, куди йдуть час, fps і рівні звуку кожного
+  кадру, як їх бачить пресет (`VALUES <кадр> <час> <fps> <bass> <mid> <treb> <bass_att>
+  <mid_att> <treb_att>`), для звірки з прикладом `frame_values`.
 - `compare.sh <пресети> <список> <звук> <кадри> <папка>` — milkviz проти MilkDrop: один кадр
   кожного пресету списку на тому самому звуці, часі й випадкових значеннях (наші — з
   `utils/milkviz-test.mjs` з текстурами стенду), PSNR і SSIM, картинки поруч у `<папка>/pairs/`

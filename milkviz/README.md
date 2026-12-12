@@ -38,7 +38,9 @@ it does with media and SoundFonts.
   rest of the preset plays.
 - `sound`: the waveform (576 samples a channel, the scale of 8-bit audio), the spectrum and
   bass, mid, treble relative to the last seconds (`bass`, `bass_att`, …), as MilkDrop 2
-  measures them.
+  measures them: Winamp's 8-bit samples (the 16-bit sample's high byte, so a faint negative
+  sample is −1), the bands on the waveform after it is aligned with the last frame's —
+  checked against real MilkDrop 2 frame by frame (600 frames, to float precision).
 - `engine`: a MilkDrop 1 preset frame by frame — the per-frame and per-vertex equations, the
   warp mesh (zoom, rotation, stretch, warp, shift), decay, motion vectors, custom shapes
   (textured, instances), custom waves (dots, thick, spectrum), the main wave's 8 modes,

@@ -256,7 +256,9 @@ utils/player-svg.py --help
   плагином), так что запуски идут параллельно. Случайное в шейдерах может быть из milkviz
   (абсолютные пути): `MDW_NOISE_DIR` — текстуры шума, `MDW_SHADER_RANDOMS` — rand_frame,
   rand_preset и повороты каждого кадра (оба — из примера `shader_randoms`), `MDW_RAND_TEXTURES` —
-  картинки для `sampler_randNN` (`.rand`, который пишет тестовая страница).
+  картинки для `sampler_randNN` (`.rand`, который пишет тестовая страница). `MDW_VALUES_LOG` — файл, куда идут время, fps и уровни
+  звука каждого кадра, как их видит пресет (`VALUES <кадр> <время> <fps> <bass> <mid> <treb>
+  <bass_att> <mid_att> <treb_att>`), для сверки с примером `frame_values`.
 - `compare.sh <пресеты> <список> <звук> <кадры> <папка>` — milkviz против MilkDrop: один кадр
   каждого пресета списка на том же звуке, времени и случайных значениях (наши — из
   `utils/milkviz-test.mjs` с текстурами стенда), PSNR и SSIM, картинки рядом в `<папка>/pairs/`

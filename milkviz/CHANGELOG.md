@@ -8,6 +8,16 @@ starts with it and that a change to the crate raises it.
 
 ## 0.3.0
 
+- A shader body may end in a comma: MilkDrop puts its last line in place of the text's last
+  `}` (and drops what follows), so the comma joins that line; `hlsl` does the same, and now
+  translates every shader of both sets (16 378 of 16 378; "Royal - Mashup (287)" against real
+  MilkDrop 2: 7.6 → 33.6 dB at frame 10).
+- The sound's levels as real MilkDrop 2 measures them, frame for frame (600 frames, to float
+  precision): Winamp's 8-bit sample is the 16-bit sample's high byte — a shift, down, not
+  toward 0 — so the faintest negative sample is −1 and a quiet start is already sound (the
+  test sound's started 7 frames late); `bass`, `mid`, `treb` come from the waveform after it
+  is aligned with the last frame's (`DoCustomSoundAnalysis` runs after `AlignWaves`), not
+  before. "Temporal singularities": 8.7 → 26.8 dB at frame 10, 2 → 17.4 at frame 60.
 - The hue's phases (`m_fRandStart`) are 0 in the MilkDrop profile: MilkDrop 2 never calls
   `CPlugin::Randomize`, the only place they are set, and the plugin is a global, so its hue
   corners always start from 0 — found on the stand of real MilkDrop 2, where milkviz's random

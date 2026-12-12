@@ -102,8 +102,10 @@ impl Sound {
                 *w = if projectm {
                     s * 128.0
                 } else {
-                    // 8-bit samples in Winamp: whole numbers from −128 to 127
-                    (s * 128.0).clamp(-128.0, 127.0).trunc()
+                    // 8-bit samples in Winamp: the 16-bit sample's high byte, signed — a
+                    // shift, so down, not toward 0: the faintest negative sample is −1, and a
+                    // quiet start is already sound to MilkDrop
+                    ((s * 32767.0).clamp(-32768.0, 32767.0).trunc() / 256.0).floor()
                 };
             }
         }
@@ -123,7 +125,15 @@ impl Sound {
             };
             fft.run(&damped, &mut self.spectrum[ch]);
         }
-        // the bands: the lower half of the left channel's spectrum in three
+        // then the waveform is aligned with the last frame's (the spectra above are taken
+        // before: AnalyzeNewSound, then AlignWaves)
+        if !projectm {
+            for ch in 0..2 {
+                align(&mut self.wave[ch], &mut self.old[ch]);
+            }
+        }
+        // the bands: the lower half of the left channel's spectrum in three — MilkDrop's
+        // DoCustomSoundAnalysis runs later, on the aligned waveform
         if projectm {
             self.spec_left = self.spectrum[0];
         } else {
@@ -152,9 +162,11 @@ impl Sound {
                 self.avg[i] / self.long_avg[i]
             };
         }
-        // last, the waveform is aligned with the last frame's (the spectra are taken before)
-        for ch in 0..2 {
-            align(&mut self.wave[ch], &mut self.old[ch]);
+        // projectM aligns its waveform last
+        if projectm {
+            for ch in 0..2 {
+                align(&mut self.wave[ch], &mut self.old[ch]);
+            }
         }
     }
 }

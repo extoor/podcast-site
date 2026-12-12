@@ -119,6 +119,10 @@ edit("vis_milk2/plugin.cpp", "    pNoiseTex->UnlockRect(0);",
      "    { extern bool mdw_noise(const char *, int, int, void *, int, int); mdw_noise(\"2d\", size, zoom_factor, r.pBits, r.Pitch, 0); }\n    pNoiseTex->UnlockRect(0);")
 edit("vis_milk2/plugin.cpp", "    pNoiseTex->UnlockBox(0);",
      "    { extern bool mdw_noise(const char *, int, int, void *, int, int); mdw_noise(\"3d\", size, zoom_factor, r.pBits, r.RowPitch, r.SlicePitch); }\n    pNoiseTex->UnlockBox(0);")
+# MDW_VALUES_LOG: each frame's time, fps, frame and sound levels as the preset sees them, a line
+# a frame ("VALUES <frame> …", as the example frame_values prints ours) — stubs.cpp
+edit("vis_milk2/milkdropfs.cpp", "\t*pState->var_pf_frame\t\t= (double)GetFrame();",
+     "\t*pState->var_pf_frame\t\t= (double)GetFrame();\n\t{ extern void mdw_values(const double *); double v[9] = { *pState->var_pf_frame, *pState->var_pf_time, *pState->var_pf_fps, *pState->var_pf_bass, *pState->var_pf_mid, *pState->var_pf_treb, *pState->var_pf_bass_att, *pState->var_pf_mid_att, *pState->var_pf_treb_att }; mdw_values(v); }")
 edit("vis_milk2/plugin.cpp", "                        if (!PickRandomTexture(prefix, szRootName))",
      "                        extern bool mdw_rand_texture(int, wchar_t *);\n                        if (!mdw_rand_texture(rand_slot, szRootName) && !PickRandomTexture(prefix, szRootName))")
 p = os.path.join(root, "vis_milk2/milkdropfs.cpp")

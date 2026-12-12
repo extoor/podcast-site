@@ -117,6 +117,18 @@ bool mdw_noise(const char *kind, int size, int zoom, void *bits, int row, int sl
   fclose(f);
   return ok;
 }
+// MDW_VALUES_LOG: "VALUES <frame> <time> <fps> <bass> <mid> <treb> <bass_att> <mid_att>
+// <treb_att>" a frame, appended (patches.py)
+void mdw_values(const double *v) {
+  const char *file = getenv("MDW_VALUES_LOG");
+  if (!file) return;
+  FILE *f = fopen(file, "a");
+  if (!f) return;
+  fprintf(f, "VALUES %d", (int)v[0]);
+  for (int i = 1; i < 9; i++) fprintf(f, " %.9g", v[i]);
+  fprintf(f, "\n");
+  fclose(f);
+}
 // MDW_SHADER_RANDOMS: a line a frame (from the preset's first) — rand_frame (4), rand_preset
 // (4), the 24 rotations (an HLSL float4x3 row by row, 12 each); false: none for this frame
 bool mdw_randoms(int frame, float *v) {

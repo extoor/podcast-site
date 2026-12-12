@@ -276,7 +276,9 @@ to `build/milkdrop-wine/`.
   in the shaders can be milkviz's instead (absolute paths): `MDW_NOISE_DIR` — the noise
   textures, `MDW_SHADER_RANDOMS` — rand_frame, rand_preset and the rotations of each frame (both
   from the example `shader_randoms`), `MDW_RAND_TEXTURES` — the pictures for `sampler_randNN`
-  (the `.rand` the test page writes).
+  (the `.rand` the test page writes). `MDW_VALUES_LOG` — a file that gets each frame's time,
+  fps and sound levels as the preset sees them (`VALUES <frame> <time> <fps> <bass> <mid>
+  <treb> <bass_att> <mid_att> <treb_att>`), for a check against the example `frame_values`.
 - `compare.sh <presets> <list> <sound> <frames> <out>` — milkviz against MilkDrop: one frame
   of each preset of the list on the same sound, time and random values (ours from
   `utils/milkviz-test.mjs` with the stand's textures), PSNR and SSIM, the pictures side by side
