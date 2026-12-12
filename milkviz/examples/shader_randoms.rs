@@ -1,12 +1,13 @@
 //! What is random in a MilkDrop 2 preset's shaders, as milkviz draws it on the test page
 //! (seed 1), written for a reference renderer to take in place of its own random values
 //! (utils/milkviz-ref.sh: PM_NOISE_DIR, PM_SHADER_RANDOMS): the noise textures and, frame by
-//! frame, rand_frame, rand_preset and the 24 rotation matrices — on raw sound, the way
+//! frame, rand_frame, rand_preset and the rotation matrices — on raw sound, the way
 //! utils/milkviz-test.mjs feeds the engine (frame n: the 576 samples before n / 60 s).
 //!
 //!   cargo run --release -p milkviz --example shader_randoms -- <preset.milk> <sound.f32> <frames> <file>
 //!     a line a frame into the file, from 0: rand_frame (4), rand_preset (4), then rot_s1 …
-//!     rot_rand4 (12 each: an HLSL float4x3 row by row); a frame without shaders — empty
+//!     rot_rand4 of the warp shader, then rot_rand1 … rot_rand4 of the composite (12 each: an
+//!     HLSL float4x3 row by row); a frame without shaders — empty
 //!   cargo run --release -p milkviz --example shader_randoms -- --noise <folder>
 //!     the noise textures (the same for every preset): `2d-<size>-<zoom>.bgra` and
 //!     `3d-<size>-<zoom>.bgra`, as MilkDrop's A8R8G8B8 words, little-endian (B, G, R, A),
@@ -86,7 +87,8 @@ fn main() {
                 .rand_frame
                 .iter()
                 .chain(&u.rand_preset)
-                .chain(u.rot.iter().flatten());
+                .chain(u.rot.iter().flatten())
+                .chain(u.rot_comp.iter().flatten());
             for (k, v) in all.enumerate() {
                 let _ = write!(text, "{}{v:.9}", if k > 0 { " " } else { "" });
             }

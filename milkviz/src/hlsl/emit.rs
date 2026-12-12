@@ -878,9 +878,6 @@ impl Em {
             "tanh",
             "exp",
             "exp2",
-            "log",
-            "log2",
-            "sqrt",
             "floor",
             "ceil",
             "round",
@@ -891,7 +888,7 @@ impl Em {
             "normalize",
             "fwidth",
         ];
-        let renamed1 = [("frac", "fract"), ("rsqrt", "inversesqrt"), ("ddx", "dFdx")];
+        let renamed1 = [("frac", "fract"), ("ddx", "dFdx")];
         if let Some(g) = same1
             .iter()
             .map(|n| (*n, *n))
@@ -919,15 +916,31 @@ impl Em {
                 let (t, s) = self.same_float(vals)?;
                 Ok(Val::new(format!("clamp({}, 0.0, 1.0)", s[0]), t))
             }
+            // shader models 2 and 3 have no square root: the compiler makes it of rsq and
+            // rcp, and rsq, like log, takes the absolute value — sqrt(-4) is 2, not NaN
+            "sqrt" | "rsqrt" | "log" | "log2" => {
+                argc(1)?;
+                let (t, s) = self.same_float(vals)?;
+                let g = if name == "rsqrt" { "inversesqrt" } else { name };
+                Ok(Val::new(format!("{g}(abs({}))", s[0]), t))
+            }
             "log10" => {
                 argc(1)?;
                 let (t, s) = self.same_float(vals)?;
                 Ok(Val::new(
-                    format!("(log2({}) * 0.30102999566398120)", s[0]),
+                    format!("(log2(abs({})) * 0.30102999566398120)", s[0]),
                     t,
                 ))
             }
-            "pow" | "min" | "max" | "step" | "atan2" | "atan" | "fmod" | "reflect" => {
+            // pow is exp(y * log(|x|)): of a negative x too; 0 to the 0 is 1 (0 * inf = 0 on
+            // Direct3D 9), 0 to a negative power infinite
+            "pow" => {
+                argc(2)?;
+                let (t, s) = self.same_float(vals)?;
+                self.helpers.insert("pow");
+                Ok(Val::new(format!("_pow({}, {})", s[0], s[1]), t))
+            }
+            "min" | "max" | "step" | "atan2" | "atan" | "fmod" | "reflect" => {
                 argc(2)?;
                 let (t, s) = self.same_float(vals)?;
                 let g = match name {
@@ -1573,6 +1586,10 @@ impl Em {
                             vec2 _atan2(vec2 y, vec2 x) { return mix(atan(y, x), vec2(0.0), bvec2(vec2(equal(y, vec2(0.0))) * vec2(equal(x, vec2(0.0))))); }\n\
                             vec3 _atan2(vec3 y, vec3 x) { return mix(atan(y, x), vec3(0.0), bvec3(vec3(equal(y, vec3(0.0))) * vec3(equal(x, vec3(0.0))))); }\n\
                             vec4 _atan2(vec4 y, vec4 x) { return mix(atan(y, x), vec4(0.0), bvec4(vec4(equal(y, vec4(0.0))) * vec4(equal(x, vec4(0.0))))); }\n",
+                "pow" => "float _pow(float x, float y) { return x == 0.0 ? (y == 0.0 ? 1.0 : y > 0.0 ? 0.0 : uintBitsToFloat(0x7f800000u)) : pow(abs(x), y); }\n\
+                          vec2 _pow(vec2 x, vec2 y) { return mix(pow(abs(x), y), mix(mix(vec2(uintBitsToFloat(0x7f800000u)), vec2(0.0), greaterThan(y, vec2(0.0))), vec2(1.0), equal(y, vec2(0.0))), equal(x, vec2(0.0))); }\n\
+                          vec3 _pow(vec3 x, vec3 y) { return mix(pow(abs(x), y), mix(mix(vec3(uintBitsToFloat(0x7f800000u)), vec3(0.0), greaterThan(y, vec3(0.0))), vec3(1.0), equal(y, vec3(0.0))), equal(x, vec3(0.0))); }\n\
+                          vec4 _pow(vec4 x, vec4 y) { return mix(pow(abs(x), y), mix(mix(vec4(uintBitsToFloat(0x7f800000u)), vec4(0.0), greaterThan(y, vec4(0.0))), vec4(1.0), equal(y, vec4(0.0))), equal(x, vec4(0.0))); }\n",
                 "mul" => "float _mul(float a, float b) { return a == 0.0 || b == 0.0 ? 0.0 : a * b; }\n\
                           vec2 _mul(vec2 a, vec2 b) { return mix(a * b, vec2(0.0), bvec2(vec2(equal(a, vec2(0.0))) + vec2(equal(b, vec2(0.0))))); }\n\
                           vec3 _mul(vec3 a, vec3 b) { return mix(a * b, vec3(0.0), bvec3(vec3(equal(a, vec3(0.0))) + vec3(equal(b, vec3(0.0))))); }\n\

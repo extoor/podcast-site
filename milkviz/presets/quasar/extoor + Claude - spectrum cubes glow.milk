@@ -1,7 +1,7 @@
 MILKDROP_PRESET_VERSION=201
-PSVERSION=2
-PSVERSION_WARP=2
-PSVERSION_COMP=2
+PSVERSION=4
+PSVERSION_WARP=4
+PSVERSION_COMP=4
 [preset00]
 fRating=5.000
 fGammaAdj=1.000
@@ -250,39 +250,40 @@ warp_32=`    float t = t0;
 warp_33=`    float h = 0;
 warp_34=`    float bot = 0;   // the columns stand on the floor
 warp_35=`    for (int n = 0; n < 25; n++) {
-warp_36=`      h = tex2D(sampler_pc_main, float2((ix + .5)*du, 1 - (10 - iz + .5)*dv)).x*8;
-warp_37=`      // the new back row grows from the floor, the front one sinks into it
-warp_38=`      float top = h*((iz > 9.5) ? saturate(q13*3) : ((iz < .5) ? 1 - q13 : 1));
-warp_39=`      float te = min(min(nx, nz), t1);
-warp_40=`      float yi = P.y + F.y*t;
-warp_41=`      if (yi <= top && yi >= bot) { hit = 1; break; }
-warp_42=`      if (yi > top && P.y + F.y*te <= top) { t = (top - P.y)/F.y; N = float3(0, 1, 0); hit = 1; break; }
-warp_43=`      if (te >= t1) break;
-warp_44=`      if (nx < nz) { ix += sx; t = nx; nx += abs(iv.x); N = float3(-sx, 0, 0); }
-warp_45=`      else { iz += sz; t = nz; nz += abs(iv.z); N = float3(0, 0, -sz); }
-warp_46=`      if (ix < 0 || ix > 11 || iz < 0 || iz > 10) break;
-warp_47=`    }
-warp_48=`    if (hit > 0) {
-warp_49=`      float3 q = P + F*t;
-warp_50=`      float b = 10 - iz + q13;
-warp_51=`      float hue = 6.2832*ix/12 + .4*sin(.05*time);
-warp_52=`      float3 base = .55 + .45*sin(hue + float3(0, 2.094, 4.189));
-warp_53=`      float light = .38 + .62*saturate(dot(N, normalize(float3(.45, 1, -.3))));
-warp_54=`      // the seams between cubes: at whole heights and cell edges
-warp_55=`      float3 f = frac(q - float3(lo.x, bot, lo.z));
-warp_56=`      float3 e = min(f, 1 - f);
-warp_57=`      float2 g2 = (N.y > .5) ? e.xz : ((abs(N.x) > .5) ? float2(e.z, e.y) : float2(e.x, e.y));
-warp_58=`      float seam = .62 + .38*smoothstep(.02, .07, min(g2.x, g2.y));
-warp_59=`      col = base*light*seam*(1 - .3*b/10)*(.75 + .25*saturate(h/5));
-warp_60=`    }
-warp_61=`  }
-warp_62=`  // elsewhere the last frame rises a little and waves: a glowing smoke over the cubes
-warp_63=`  // (nothing from past the edges, nor from the block of heights)
-warp_64=`  float2 uv2 = uv_orig + float2(.0025*sin(uv_orig.y*31 + time*2.3) + .0015*sin(uv_orig.y*13 - time*1.1), .0035);
-warp_65=`  float inside = step(0, uv2.x)*step(uv2.x, 1)*step(uv2.y, 1)*(1 - step(uv2.x, 15*du)*step(1 - 14*dv, uv2.y));
-warp_66=`  float3 smoke = (lerp(tex2D(sampler_main, uv2).xyz, GetBlur1(uv2), .3)*float3(.90, .91, .95) - .006)*inside;
-warp_67=`  ret = (hit > 0) ? col : smoke;
-warp_68=`}
+warp_36=`      // tex2Dlod: a loop that breaks is dynamic flow, no derivatives in it (ps_3_0)
+warp_37=`      h = tex2Dlod(sampler_pc_main, float4((ix + .5)*du, 1 - (10 - iz + .5)*dv, 0, 0)).x*8;
+warp_38=`      // the new back row grows from the floor, the front one sinks into it
+warp_39=`      float top = h*((iz > 9.5) ? saturate(q13*3) : ((iz < .5) ? 1 - q13 : 1));
+warp_40=`      float te = min(min(nx, nz), t1);
+warp_41=`      float yi = P.y + F.y*t;
+warp_42=`      if (yi <= top && yi >= bot) { hit = 1; break; }
+warp_43=`      if (yi > top && P.y + F.y*te <= top) { t = (top - P.y)/F.y; N = float3(0, 1, 0); hit = 1; break; }
+warp_44=`      if (te >= t1) break;
+warp_45=`      if (nx < nz) { ix += sx; t = nx; nx += abs(iv.x); N = float3(-sx, 0, 0); }
+warp_46=`      else { iz += sz; t = nz; nz += abs(iv.z); N = float3(0, 0, -sz); }
+warp_47=`      if (ix < 0 || ix > 11 || iz < 0 || iz > 10) break;
+warp_48=`    }
+warp_49=`    if (hit > 0) {
+warp_50=`      float3 q = P + F*t;
+warp_51=`      float b = 10 - iz + q13;
+warp_52=`      float hue = 6.2832*ix/12 + .4*sin(.05*time);
+warp_53=`      float3 base = .55 + .45*sin(hue + float3(0, 2.094, 4.189));
+warp_54=`      float light = .38 + .62*saturate(dot(N, normalize(float3(.45, 1, -.3))));
+warp_55=`      // the seams between cubes: at whole heights and cell edges
+warp_56=`      float3 f = frac(q - float3(lo.x, bot, lo.z));
+warp_57=`      float3 e = min(f, 1 - f);
+warp_58=`      float2 g2 = (N.y > .5) ? e.xz : ((abs(N.x) > .5) ? float2(e.z, e.y) : float2(e.x, e.y));
+warp_59=`      float seam = .62 + .38*smoothstep(.02, .07, min(g2.x, g2.y));
+warp_60=`      col = base*light*seam*(1 - .3*b/10)*(.75 + .25*saturate(h/5));
+warp_61=`    }
+warp_62=`  }
+warp_63=`  // elsewhere the last frame rises a little and waves: a glowing smoke over the cubes
+warp_64=`  // (nothing from past the edges, nor from the block of heights)
+warp_65=`  float2 uv2 = uv_orig + float2(.0025*sin(uv_orig.y*31 + time*2.3) + .0015*sin(uv_orig.y*13 - time*1.1), .0035);
+warp_66=`  float inside = step(0, uv2.x)*step(uv2.x, 1)*step(uv2.y, 1)*(1 - step(uv2.x, 15*du)*step(1 - 14*dv, uv2.y));
+warp_67=`  float3 smoke = (lerp(tex2D(sampler_main, uv2).xyz, GetBlur1(uv2), .3)*float3(.90, .91, .95) - .006)*inside;
+warp_68=`  ret = (hit > 0) ? col : smoke;
+warp_69=`}
 comp_1=`shader_body {
 comp_2=`  float du = 1.0/128;
 comp_3=`  float dv = du*texsize.x*texsize.w;

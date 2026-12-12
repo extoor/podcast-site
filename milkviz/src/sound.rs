@@ -86,7 +86,9 @@ impl Default for Sound {
 
 /// The equivalent of a per-frame rate tuned at `fps1` frames a second, at `fps`.
 pub fn rate_at(rate: f32, fps1: f32, fps: f32) -> f32 {
-    rate.powf(fps1 / fps.max(1.0))
+    // two powers, as MilkDrop's AdjustRateToFPS (a second's rate, then a frame's): the
+    // bands' last bits depend on it
+    rate.powf(fps1).powf(1.0 / fps.max(1.0))
 }
 
 impl Sound {
@@ -102,8 +104,10 @@ impl Sound {
                 *w = if projectm {
                     s * 128.0
                 } else {
-                    // 8-bit samples in Winamp: whole numbers from −128 to 127
-                    (s * 128.0).clamp(-128.0, 127.0).trunc()
+                    // 8-bit samples in Winamp: the 16-bit sample's high byte, signed — a
+                    // shift, so down, not toward 0: the faintest negative sample is −1, and a
+                    // quiet start is already sound to MilkDrop
+                    ((s * 32767.0).clamp(-32768.0, 32767.0).trunc() / 256.0).floor()
                 };
             }
         }
@@ -123,7 +127,15 @@ impl Sound {
             };
             fft.run(&damped, &mut self.spectrum[ch]);
         }
-        // the bands: the lower half of the left channel's spectrum in three
+        // then the waveform is aligned with the last frame's (the spectra above are taken
+        // before: AnalyzeNewSound, then AlignWaves)
+        if !projectm {
+            for ch in 0..2 {
+                align(&mut self.wave[ch], &mut self.old[ch]);
+            }
+        }
+        // the bands: the lower half of the left channel's spectrum in three — MilkDrop's
+        // DoCustomSoundAnalysis runs later, on the aligned waveform
         if projectm {
             self.spec_left = self.spectrum[0];
         } else {
@@ -152,9 +164,11 @@ impl Sound {
                 self.avg[i] / self.long_avg[i]
             };
         }
-        // last, the waveform is aligned with the last frame's (the spectra are taken before)
-        for ch in 0..2 {
-            align(&mut self.wave[ch], &mut self.old[ch]);
+        // projectM aligns its waveform last
+        if projectm {
+            for ch in 0..2 {
+                align(&mut self.wave[ch], &mut self.old[ch]);
+            }
         }
     }
 }
@@ -268,12 +282,13 @@ impl Fft {
             cossin.push((theta.cos(), theta.sin()));
             size <<= 1;
         }
-        let mult = std::f32::consts::TAU / samples_in as f32;
-        let envelope = (0..samples_in)
+        // as MilkDrop's InitEnvelopeTable: 1/n, then times 2π (its 6.2831853f is TAU as a float)
+        let mult = 1.0 / samples_in as f32 * std::f32::consts::TAU;
+        let envelope: Vec<f32> = (0..samples_in)
             .map(|i| 0.5 + 0.5 * (i as f32 * mult - std::f32::consts::FRAC_PI_2).sin())
             .collect();
         let half = n / 2;
-        let equalize = (0..half)
+        let equalize: Vec<f32> = (0..half)
             .map(|i| -0.02 * ((half - i) as f32 / half as f32).ln())
             .collect();
         Fft {

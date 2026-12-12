@@ -8,7 +8,11 @@
 //! file's name), the subcategory "! Transition" (fades to black, made to go between two
 //! presets), those of `milkviz/presets/excluded.txt` (they draw nothing worth
 //! showing; a line each, `<start>*` for all that start so, `#` a comment) and those whose
-//! name has `#`, `?`, `%`, `;` or `\` (the site's ingress refuses them encoded in a path). The same packs give the same list.
+//! name has `#`, `?`, `%`, `;` or `\` (the site's ingress refuses them encoded in a path).
+//! Those of `milkviz/presets/flashing.txt` (the same lines) stay, with a third column
+//! `flash`: they flash the whole picture several times a second (a danger to people with
+//! photosensitive epilepsy, utils/milkviz-flicker.mjs finds them), and the plugin shows them
+//! only when asked for all presets. The same packs give the same list.
 //!
 //!   cargo run --release -p milkviz --example pick_presets -- <original> <cream> [per subcategory]
 
@@ -103,23 +107,26 @@ fn main() {
     };
     let per: usize = args.get(2).and_then(|s| s.parse().ok()).unwrap_or(4);
     // a line each: a preset, or `<start>*` for every preset whose name starts so
-    let excluded: Vec<String> =
-        std::fs::read_to_string(concat!(env!("CARGO_MANIFEST_DIR"), "/presets/excluded.txt"))
+    let names = |file: &str| -> Vec<String> {
+        std::fs::read_to_string(Path::new(env!("CARGO_MANIFEST_DIR")).join(file))
             .unwrap_or_default()
             .lines()
             .map(str::trim)
             .filter(|l| !l.is_empty() && !l.starts_with('#'))
             .map(String::from)
-            .collect();
+            .collect()
+    };
+    let listed = |list: &[String], name: &str| {
+        list.iter().any(|e| match e.strip_suffix('*') {
+            Some(start) => name.starts_with(start),
+            None => e == name,
+        })
+    };
+    let (excluded, flashing) = (names("presets/excluded.txt"), names("presets/flashing.txt"));
     // also names the site can't serve: `#`, `?`, `%`, `;` or `\` encoded in a path are refused
     // by the ingress in front of it (400), so such a preset could never load
-    let excluded = |name: &str| {
-        name.contains(['#', '?', '%', ';', '\\'])
-            || excluded.iter().any(|e| match e.strip_suffix('*') {
-                Some(start) => name.starts_with(start),
-                None => e == name,
-            })
-    };
+    let excluded =
+        |name: &str| name.contains(['#', '?', '%', ';', '\\']) || listed(&excluded, name);
     // `<pack>/<path>` and the preset's version
     let mut out: Vec<(String, u32)> = Vec::new();
     let version = |p: &Preset| if p.has_shaders() { 2 } else { 1 };
@@ -193,11 +200,17 @@ fn main() {
         }
     }
     out.dedup();
+    let mut flash = 0;
     for (name, v) in &out {
-        println!("{name}\t{v}");
+        if listed(&flashing, name) {
+            println!("{name}\t{v}\tflash");
+            flash += 1;
+        } else {
+            println!("{name}\t{v}");
+        }
     }
     eprintln!(
-        "выбрано {}: своих {ours}, оригинальных {from_original}, из Cream of the Crop {}",
+        "выбрано {}: своих {ours}, оригинальных {from_original}, из Cream of the Crop {}; мигающих {flash}",
         out.len(),
         out.len() - ours - from_original
     );

@@ -6,6 +6,71 @@ to the exported WebAssembly functions (`web/milkviz` depends on them), MINOR for
 features, PATCH for fixes. The version is the one in `Cargo.toml`; CI checks that this file
 starts with it and that a change to the crate raises it.
 
+## 0.3.0
+
+- `rot_rand1`…`rot_rand4` of the composite shader are its own, as MilkDrop 2 draws them anew
+  for each shader it hands values to (`ApplyShaderParams`): `md2::Uniforms::rot_comp`, after
+  the rest in `mv_uniforms`. No preset of either set reads them.
+- `band(a, b)` and `bor(a, b)` evaluate both sides, as functions of ns-eel ("these differ from
+  _and/_or, they always evaluate both"); `&&` and `||` still skip the second. The rates of
+  the sound's averages — two powers, as `AdjustRateToFPS` (a second's, then a frame's), and
+  the FFT's window from `1/n · 6.2831853`, as `InitEnvelopeTable` writes them. Checked on the
+  stand frame by frame (`utils/milkdrop-wine/values.sh`): of the 863 presets of the starter
+  set, all values of 61 frames match in 802.
+- `rand(n)` as ns-eel's: the Mersenne Twister of `nseel-cfunc.c` with its fixed seed
+  0x4141f00d (real MilkDrop 2 draws the same numbers every run), a fraction from 0 to
+  floor(n), at least 1, in x87's 24 bits — MilkDrop is built without NSEEL_EEL1_COMPAT_MODE,
+  so it is not a whole number below `n`. Presets with `rand()` can now be checked against the
+  stand ("cyanred" at frame 3: 40.8 dB → the same bits). The projectM profile keeps a whole
+  number.
+- A shader body may end in a comma: MilkDrop puts its last line in place of the text's last
+  `}` (and drops what follows), so the comma joins that line; `hlsl` does the same, and now
+  translates every shader of both sets (16 378 of 16 378; "Royal - Mashup (287)" against real
+  MilkDrop 2: 7.6 → 33.6 dB at frame 10).
+- The sound's levels as real MilkDrop 2 measures them, frame for frame (600 frames, to float
+  precision): Winamp's 8-bit sample is the 16-bit sample's high byte — a shift, down, not
+  toward 0 — so the faintest negative sample is −1 and a quiet start is already sound (the
+  test sound's started 7 frames late); `bass`, `mid`, `treb` come from the waveform after it
+  is aligned with the last frame's (`DoCustomSoundAnalysis` runs after `AlignWaves`), not
+  before. "Temporal singularities": 8.7 → 26.8 dB at frame 10, 2 → 17.4 at frame 60.
+- The hue's phases (`m_fRandStart`) are 0 in the MilkDrop profile: MilkDrop 2 never calls
+  `CPlugin::Randomize`, the only place they are set, and the plugin is a global, so its hue
+  corners always start from 0 — found on the stand of real MilkDrop 2, where milkviz's random
+  phases changed nothing. The projectM profile keeps them random, as projectM does.
+- "spectrum cubes glow" asks for `ps_3_0` (`PSVERSION=4`) and reads the heights with
+  `tex2Dlod`: as `ps_2_0` neither shader compiled with Microsoft's compiler (the warp
+  shader's trace is a loop that breaks, the composite 73 instructions of 64), and MilkDrop 2
+  drew it with its default shaders; now real MilkDrop 2 draws the preset as milkviz does. Found with the stand of real MilkDrop 2
+  under Wine, `utils/milkdrop-wine`.
+- Starter set: a third column `flash` marks the 145 presets that flash — more than three
+  times in some second over a quarter of the picture or more, the light turns or the picture
+  goes to saturated red and back (WCAG 2.3.1, a danger to people with photosensitive
+  epilepsy); the list is `presets/flashing.txt`, `examples/pick_presets.rs` reads it, the
+  plugin shows them only when asked for (`web/milkviz` 0.3.0). Found by
+  `utils/milkviz-flicker.mjs` on what `utils/milkviz-test.mjs --flicker` measured.
+- "spectrum cubes" (MilkDrop 1) says `PSVERSION_WARP=0` and `PSVERSION_COMP=0`: a version
+  201 file that doesn't say gets 2, and real MilkDrop 2 drew it with its own warp shader — which
+  doesn't compile without wrapping (`sampler__main`, a slip in `GenWarpPShaderText`), so with
+  its fallback, trails over the picture.
+- What the engine draws moves half a pixel less a sixteenth right and down (it was half): an
+  edge right on a pixel centre lets the pixel in at the top and left and out at the bottom and
+  right, Direct3D 9's top-left rule, whatever GL does with the tie. A border at the top edge
+  covered one row of two, and presets that zoom out from the edges spread it inward
+  ("Airhandler (Last Breath …)" against real MilkDrop 2: 8.3 → 29.8 dB at frame 60).
+- Motion vectors stand where MilkDrop draws them: `fy * 2 - 1` in `DrawMotionVectors` puts
+  them from the top of the picture, while the mesh row each reads counts from the bottom — a
+  vector stands mirrored from the point it shows; they stood on that point (preset "333": 11.1
+  → 20.2 dB at frame 3 against real MilkDrop 2). The projectM profile keeps them on it.
+- Shaders: `sqrt`, `rsqrt`, `log`, `log2`, `log10` and `pow` of the absolute value, as shader
+  models 2 and 3 do them (`rsq` and `log` take it; `pow` is `exp(y * log(|x|))`, 0 to the 0 is
+  1): `sqrt(-0.5)` is 0.7, not NaN ("fume": a red ground that was black).
+- Expressions: `=` stores 0 for an infinity, a NaN or a denormal, as ns-eel's
+  `nseel_asm_assign` does (`+=` and the like don't): "Psychedelic Flower Kung Fu (Corrupt)"
+  divides by a name it never sets, `instance_counter` became NaN and its shape wasn't drawn;
+  in MilkDrop it is 0, and the 22 instances meet in one circle. A variable is its first 16
+  letters, as ns-eel keeps names (`NSEEL_MAX_VARIABLE_NAMELEN`). The projectM profile keeps
+  names whole and stores what it gets.
+
 ## 0.2.1
 
 - Starter set: "EoS - glowsticks v2 05 … madhatter_v4 abdomen claw" left out (its picture

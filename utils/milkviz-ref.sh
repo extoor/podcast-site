@@ -44,9 +44,11 @@ root=$(cd "$(dirname "$0")/.." && pwd)
 dir="$root/build/milkviz-ref"
 tag=${PM_TAG:-v4.1.8}
 step=0.016666666666666666
-# milkviz's random start of the hue for seed 1 (utils/milkviz-test.mjs; Engine::new):
-# xorshift64 from 1, eight steps, then (x >> 33) % 64841, 53751, 42661, 31571, times 0.01
-rand_start=541.41,62.47,210.40,231.07
+# the start of the hue: MilkDrop 2 never calls CPlugin::Randomize, where m_fRandStart is set,
+# so its phases are 0 (and milkviz's in the MilkDrop profile); the projectM profile's, for seed
+# 1: xorshift64 from 1, eight steps, then (x >> 33) % 64841, 53751, 42661, 31571, times 0.01
+rand_start=0,0,0,0
+[[ "${MILKVIZ_PROFILE:-}" == projectm ]] && rand_start=541.41,62.47,210.40,231.07
 # gently (a long run once hung a 4-core machine with 11 GB), sized to the machine: reference
 # jobs side by side (a quarter of the cores, at least one), two threads each for the software
 # GL of the reference (llvmpipe) and ImageMagick; at the same time our frames of the batch in
@@ -142,8 +144,9 @@ assert s.count(old) == 1
 s = s.replace(old, "    if (m_activePreset && !std::getenv(\"PM_FRAME_STEP\"))\n    {\n        preset->DrawInitialImage(")
 open(p, "w").write("#include <cstdlib>\n" + s)
 # what is random in the shaders, as milkviz draws it (its example shader_randoms writes it):
-# the noise textures from PM_NOISE_DIR, and rand_frame, rand_preset and the 24 rotation
-# matrices of each frame from the file PM_SHADER_RANDOMS — a preset's shaders on its noise
+# the noise textures from PM_NOISE_DIR, and rand_frame, rand_preset and the rotation
+# matrices of each frame (the composite's own rot_rand1…4 too) from the file
+# PM_SHADER_RANDOMS — a preset's shaders on its noise
 # and random values can be compared pixel by pixel
 p = "src/libprojectM/Renderer/MilkdropNoise.cpp"
 s = open(p).read()
@@ -180,9 +183,11 @@ s = s.replace(old, old + """    if (const char* file = std::getenv("PM_SHADER_RA
             }
         }
         auto const n = static_cast<std::size_t>(presetState.renderContext.frame);
-        if (n < rows.size() && rows[n].size() == 8 + 24 * 12)
+        if (n < rows.size() && (rows[n].size() == 8 + 24 * 12 || rows[n].size() == 8 + 28 * 12))
         {
             auto const& v = rows[n];
+            // the composite's own rot_rand1…4 after the 24, if the file has them
+            int const comp = rows[n].size() == 8 + 28 * 12 && m_type == ShaderType::CompositeShader ? 4 : 0;
             m_shader.SetUniformFloat4("rand_frame", {v[0], v[1], v[2], v[3]});
             m_shader.SetUniformFloat4("rand_preset", {v[4], v[5], v[6], v[7]});
             static const char* const names[24] = {"rot_s1", "rot_s2", "rot_s3", "rot_s4", "rot_d1", "rot_d2", "rot_d3", "rot_d4",
@@ -198,7 +203,7 @@ s = s.replace(old, old + """    if (const char* file = std::getenv("PM_SHADER_RA
                 {
                     for (int r = 0; r < 4; r++)
                     {
-                        m[c][r] = v[8 + i * 12 + r * 3 + c];
+                        m[c][r] = v[8 + (i >= 20 ? i + comp : i) * 12 + r * 3 + c];
                     }
                 }
                 m_shader.SetUniformMat3x4(names[i], m);
@@ -567,6 +572,30 @@ for p in ["vendor/projectm-eval/projectm-eval/Scanner.l", "vendor/projectm-eval/
     old = "yylval->NUM = (PRJM_EVAL_F)atoi(yytext);"
     assert s.count(old) == 1, p
     open(p, "w").write(s.replace(old, "yylval->NUM = (PRJM_EVAL_F)atof(yytext);"))
+# ns-eel keeps the first 16 letters of a variable's name (NSEEL_MAX_VARIABLE_NAMELEN in
+# ns-eel.h), and its `=` stores 0 for an infinity, a NaN or a denormal
+# (nseel_asm_assign: an exponent of all zeros or all ones); projectm-eval keeps names whole and
+# stores what it gets
+p = "vendor/projectm-eval/projectm-eval/TreeVariables.c"
+s = open(p).read()
+old = "        if (strcasecmp(var->variable->name, name) == 0)"
+assert s.count(old) == 1
+open(p, "w").write(s.replace(old, "        if (strncasecmp(var->variable->name, name, 16) == 0)"))
+p = "vendor/projectm-eval/projectm-eval/TreeFunctions.c"
+s = open(p).read()
+old = """    invoke_arg(1, &value_ptr);
+
+    assign_ret_val(*value_ptr);
+}"""
+assert s.count(old) == 1
+open(p, "w").write(s.replace(old, """    invoke_arg(1, &value_ptr);
+
+    {
+        union { double d; uint64_t u; } v = { (double)*value_ptr };
+        unsigned e = (unsigned)((v.u >> 52) & 0x7ff);
+        assign_ret_val((e == 0 || e == 0x7ff) ? 0.0 : v.d);
+    }
+}"""))
 # the waveform as MilkDrop keeps it: all 576 samples after the alignment (the 480 drawn, then
 # the rest — 0 once shifted), smoothed all through for the main wave, which reads past 480
 # (fL[i+32], fR[i+25+offset]); projectM passes 480 on, into a buffer of 512 whose tail it
@@ -701,8 +730,9 @@ assert s.count(old) == 1
 s = s.replace(old, old + """
     static glm::mat4 AsDirect3D9(const glm::mat4& projection, const Renderer::RenderContext& context)
     {
-        return glm::translate(glm::mat4(1.0f), glm::vec3(1.0f / static_cast<float>(context.viewportSizeX),
-                                                         -1.0f / static_cast<float>(context.viewportSizeY), 0.0f)) *
+        // half a pixel less a sixteenth: Direct3D 9's top-left rule on edges right on a pixel centre
+        return glm::translate(glm::mat4(1.0f), glm::vec3(0.875f / static_cast<float>(context.viewportSizeX),
+                                                         -0.875f / static_cast<float>(context.viewportSizeY), 0.0f)) *
                projection;
     }""")
 open(p, "w").write(s)
@@ -1002,6 +1032,13 @@ s = s.replace(old, old + "layout(location = 3) in vec2 vertex_old_uv;\n")
 old = "texture(warp_coordinates, pos).xy"
 assert s.count(old) == 1
 open(p, "w").write(s.replace(old, "vertex_old_uv"))
+# and drawn where MilkDrop draws it (DrawMotionVectors: fy * 2 - 1, the other way from shapes):
+# mirrored from the mesh point it reads, fy from the top of the picture; projectM turns y over
+p = "src/libprojectM/MilkdropPreset/Shaders/PresetMotionVectorsVertexShaderGlsl330.vert"
+s = open(p).read()
+old = "    pos.y = -pos.y;\n"
+assert s.count(old) == 1
+open(p, "w").write(s.replace(old, ""))
 EOF
   )
   cmake -S "$dir/projectm" -B "$dir/pm-build$asis" -DCMAKE_BUILD_TYPE=Release -DENABLE_PLAYLIST=OFF \

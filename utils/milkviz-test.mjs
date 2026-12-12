@@ -15,9 +15,14 @@
 //       (--starter <file>, by default milkviz/presets/starter.txt) in turn, its settings
 //       and their menu (M, or a click on the picture), the sound read as it plays
 //   node utils/milkviz-test.mjs <presets folder> <sound file> --shots <out-dir>
-//       [--list <file of preset paths>] [--frames 300] [--profile projectm]
+//       [--list <file of preset paths>] [--frames 300] [--profile projectm] [--fps 30]
+//       [--flicker] [--size 128]
 //     a picture of the last frame of each preset (headless Chromium, $CHROMIUM); with
-//     --profile, drawn as that profile draws it (milkdrop by default).
+//     --profile, drawn as that profile draws it (milkdrop by default); --fps: the time
+//     steps of a plugin drawing that many frames a second (60); --size: the canvas's
+//     pixels (512; the picture stays 512 on the page); --flicker: next to each
+//     picture <name>.flick, each frame's 8×8 grid of relative luminance then of the share
+//     of saturated red (128 little-endian float32 a frame), for utils/milkviz-flicker.mjs.
 
 import http from "node:http";
 import fs from "node:fs";
@@ -38,6 +43,9 @@ const list = opt("--list", null);
 const textures = opt("--textures", null);
 const frames = Number(opt("--frames", 300));
 const profile = opt("--profile", "milkdrop");
+const shotFps = Number(opt("--fps", 60));
+const shotSize = Number(opt("--size", 0));
+const flicker = args.includes("--flicker") ? (args.splice(args.indexOf("--flicker"), 1), true) : false;
 const starter = path.resolve(opt("--starter", path.join(root, "milkviz/presets/starter.txt")));
 const [presets, sound] = args.map((a) => path.resolve(a));
 if (!presets || !sound || !fs.existsSync(presets) || !fs.existsSync(sound)) {
@@ -86,6 +94,13 @@ input{margin:8px;width:480px;background:#111;color:#ddd;border:1px solid #444;fo
     const hash = location.hash.slice(1).split("&").map(decodeURIComponent);
     const preset = hash[0];
     const stop = Number((hash.find((h) => h.startsWith("frames=")) || "").slice(7)) || 0;
+    // fps=30: the time steps of a plugin drawing 30 frames a second (60 by default);
+    // flicker=1: each frame's 8×8 grid of relative luminance and red share kept (window.flicker)
+    const fps = Number((hash.find((h) => h.startsWith("fps=")) || "").slice(4)) || 60;
+    const flick = hash.includes("flicker=1") ? [] : null;
+    // size=128: the canvas's pixels (512 by default; a measure needs fewer, and is faster)
+    const size = Number((hash.find((h) => h.startsWith("size=")) || "").slice(5)) || 0;
+    if (size) Object.assign(document.getElementById("c"), { width: size, height: size });
     addEventListener("keydown", (e) => {
       const at = names.indexOf(preset);
       const go = (n) => { location.hash = n ? encodeURIComponent(n) : ""; };
@@ -105,17 +120,38 @@ input{margin:8px;width:480px;background:#111;color:#ddd;border:1px solid #444;fo
     const L = audio.getChannelData(0), R = audio.getChannelData(audio.numberOfChannels > 1 ? 1 : 0);
     const rate = audio.sampleRate;
     let n = 0;
+    const gl = viz.gl, px = flick && new Uint8Array(gl.drawingBufferWidth * gl.drawingBufferHeight * 4);
+    const lin = (c) => { c /= 255; return c <= 0.04045 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4; };
+    const LIN = Array.from({ length: 256 }, (_, c) => lin(c));
+    // the frame just drawn, read back before the browser shows it: per cell of an 8×8 grid
+    // its mean relative luminance (WCAG) and the share of saturated red (R / (R+G+B) ≥ 0.8)
+    const grid = () => {
+      const w = gl.drawingBufferWidth, h = gl.drawingBufferHeight;
+      gl.bindFramebuffer(gl.FRAMEBUFFER, null);
+      gl.readPixels(0, 0, w, h, gl.RGBA, gl.UNSIGNED_BYTE, px);
+      const lum = new Float32Array(64), red = new Float32Array(64), cnt = new Float32Array(64);
+      for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) {
+        const i = (y * w + x) * 4, c = (Math.floor(y * 8 / h)) * 8 + Math.floor(x * 8 / w);
+        const r = px[i], g = px[i + 1], b = px[i + 2];
+        lum[c] += 0.2126 * LIN[r] + 0.7152 * LIN[g] + 0.0722 * LIN[b];
+        if (r + g + b > 0 && r / (r + g + b) >= 0.8) red[c]++;
+        cnt[c]++;
+      }
+      for (let c = 0; c < 64; c++) { lum[c] /= cnt[c]; red[c] /= cnt[c]; }
+      flick.push(...lum, ...red);
+    };
     const frame = () => {
-      const t = n / 60;
+      const t = n / fps;
       const end = Math.max(576, Math.min(L.length, Math.round(t * rate)));
       viz.render(t, L.subarray(end - 576, end), R.subarray(end - 576, end));
+      if (flick) grid();
       n++;
       status.textContent = preset + " — кадр " + n + "   (← → другой пресет, Esc — список)";
     };
     // exactly stop frames, ten at a time (the page stays responsive), then "done"
     const batch = () => {
       for (let k = 0; k < 10 && n < stop; k++) frame();
-      if (n >= stop) document.title = "done";
+      if (n >= stop) { if (flick) window.flicker = flick; document.title = "done"; }
       else setTimeout(batch, 0);
     };
     const live = () => { frame(); requestAnimationFrame(live); };
@@ -265,7 +301,7 @@ if (shots) {
     const file = path.join(out, name.replace(/[\\/]/g, "__").replace(/\.milk$/i, "") + ".png");
     try {
       await b.call("Page.navigate", { url: "about:blank" });
-      await b.call("Page.navigate", { url: `http://127.0.0.1:${port}/#${encodeURIComponent(name)}&frames=${frames}` });
+      await b.call("Page.navigate", { url: `http://127.0.0.1:${port}/#${encodeURIComponent(name)}&frames=${frames}&fps=${shotFps}${shotSize ? `&size=${shotSize}` : ""}${flicker ? "&flicker=1" : ""}` });
       let t = "", told = false;
       for (let i = 0; i < 600 && !/^(done|error)/.test(t); i++) {
         await sleep(100);
@@ -275,6 +311,10 @@ if (shots) {
       if (!told) await tell(file, true);
       const { data } = await b.call("Page.captureScreenshot", { format: "png", clip: { x: 0, y: 0, width: 512, height: 512, scale: 1 } });
       fs.writeFileSync(file, Buffer.from(data, "base64"));
+      if (flicker && t === "done") {
+        const got = (await b.call("Runtime.evaluate", { expression: "window.flicker", returnByValue: true }, 60000)).result.value;
+        fs.writeFileSync(file.replace(/\.png$/, ".flick"), Buffer.from(new Float32Array(got).buffer));
+      }
       console.log(`${t === "done" ? "  " : "! "}${file}${t === "done" ? "" : "  " + t}`);
     } catch (e) {
       // the page hung (or the browser went): no picture, a new browser for the next
