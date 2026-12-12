@@ -260,7 +260,7 @@ custom waves, shapes' outlines, a blurring preset's first frame without shapes a
 negative zoom's power as Mesa's GLSL takes it (NaN: the warp reads the frame's corner),
 motion vectors from a half-float u/v texture of the warp, file pictures without mip levels,
 `rand` from MilkDrop's own Mersenne Twister (projectM's draws the same numbers), smooth lines
-for outlines and motion vectors (`GL_LINE_SMOOTH` on Mesa), the frame's alpha kept by the
+for outlines and motion vectors (`GL_LINE_SMOOTH` on Mesa; none longer than 2^15 pixels), the frame's alpha kept by the
 warp from a start at 0 (textured shapes multiply by it).
 Checked against projectM as it is (`MILKVIZ_PROFILE=projectm utils/milkviz-ref.sh`; 201
 MilkDrop 1 and 117 MilkDrop 2 presets, median PSNR): frame 2 — MD1 42.7 → 47.4 dB, MD2 31.6

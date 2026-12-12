@@ -269,6 +269,11 @@ pub const SMOOTH: u32 = 8;
 /// How far from its middle a smooth line of projectM's covers, in pixels.
 const PM_LINE_REACH: f32 = 1.0;
 
+/// The longest line projectM's smooth lines show on Mesa, in pixels: longer ones (motion
+/// vectors with a huge `mv_l`) are not drawn at all — 2^15 fits the reference best (found by
+/// measuring, not from Mesa's source).
+const PM_LINE_MAX: f32 = 32768.0;
+
 /// A draw call: `count` vertices of [`Frame::verts`] from `first`.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct Draw {
@@ -1281,6 +1286,9 @@ impl Engine {
             } else {
                 (1.0, 0.0)
             };
+            if len > PM_LINE_MAX {
+                continue;
+            }
             let (nx, ny) = (-ty, tx);
             let corner = |v: [f32; 8], side: f32| {
                 let mut c = v;

@@ -34,11 +34,14 @@ starts with it and that a change to the crate raises it.
     the values of 61 frames now match projectM's in every preset with `rand` checked;
   - shapes' outlines and motion vectors smooth, as `GL_LINE_SMOOTH` on Mesa: a pixel's reach
     to either side, the coverage falling off across (the `SMOOTH` draw flag), ending where
-    the line ends (closer to the reference than half a pixel past: short motion vectors).
+    the line ends (closer to the reference than half a pixel past: short motion vectors);
+    lines longer than 2^15 pixels not drawn, as projectM's on Mesa leaves them out (motion
+    vectors with a huge `mv_l`: Alpha Conflict +21.5 dB, A Million Miles From Earth (Fog Of
+    Time Mix) +10.6 at frame 2, +16.9 at 60); the limit found by measuring.
   Against projectM as it is (201 MilkDrop 1 and 117 MilkDrop 2 presets; bit-exact / 30 dB
-  or more / 15–30 / below 15, median): frame 2 — MD1 15 / 141 / 39 / 6, 42.7 dB → 15 / 173 /
-  13 / 0, 47.4; MD2 5 / 59 / 49 / 4, 31.6 → 7 / 107 / 3 / 0, 50.8; frame 60 (sound) — MD1
-  1 / 66 / 113 / 21, 26.9 → 1 / 129 / 66 / 5, 32.0; MD2 5 / 18 / 59 / 35, 19.9 → 6 / 46 / 51
+  or more / 15–30 / below 15, median): frame 2 — MD1 15 / 141 / 39 / 6, 42.7 dB → 15 / 176 /
+  10 / 0, 47.4; MD2 5 / 59 / 49 / 4, 31.6 → 7 / 107 / 3 / 0, 50.8; frame 60 (sound) — MD1
+  1 / 66 / 113 / 21, 26.9 → 1 / 131 / 66 / 3, 32.0; MD2 5 / 18 / 59 / 35, 19.9 → 6 / 46 / 51
   / 14, 27.7. Worse by more than 5 dB: none.
 - The example `shader_randoms` writes each value as the shortest text that reads back as the
   same f32 (nine decimals lost bits of small values).
