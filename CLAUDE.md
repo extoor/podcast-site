@@ -202,8 +202,15 @@
    кадры — перемотка и начало MP4 начинают за 48 кадров (`PREROLL`), ADTS после перемотки
    получает смещение своих байт (`at` в `open` → `aac_jump`) и просит раньше (`aac_want`);
    `aac_tools` (1 SBR, 2 PS) — worklet шлёт `tools`, страница исправляет строку формата
-   неявного HE-AAC; нет Main/LTP, 960, CCE; сверка — `ffmpeg_compare` (LC 136,8–138 дБ,
-   HE-AAC 127,9–129,7, PS 131,6–132,5),
+   неявного HE-AAC; Main (предсказание; перемотка — 256 кадров разгона, дальше побитово),
+   LTP, кадры 960 (DAB+, и с SBR/PS: 30 слотов QMF, границы огибающих FIXFIX округляются —
+   0, 8, 15, как в таблицах fdk-aac; faad2 отбрасывает дробь), CCE; нет SSR; сверка —
+   `ffmpeg_compare` (LC 136,8–138 дБ, HE-AAC 127,9–129,7, PS 131,6–132,5 против FFmpeg;
+   с `AUDIOCORE_REF_WAV` — против эталонных волн потоков соответствия ISO/IEC 14496-26
+   на всех частотах, как FFmpeg: Main 103,8–132,8, LTP 123,5–129,7, 960 121,8–123,1, CCE
+   112,8–116,1; потоки — `build/test-media/iso/`, `fate/`), у SBR — 16-битные мнимые части
+   таблицы шума PacketVideo (−7 дБ к FFmpeg на `al_sbr_e`; точная таблица — TODO: нужен
+   источник под подходящей лицензией),
    тест `audiocore/tests/aac.rs` (`AUDIOCORE_AAC`); работа — в ветке `aac-decoder`;
    форматы движка — features Cargo (`mp3`, `flac`, `wav`, `dsd`, `ogg`, `aac`, `modules`,
    `ay`, `vgm`, `tfc`, `saa`, `midi`; по умолчанию все; в образе — `--build-arg
