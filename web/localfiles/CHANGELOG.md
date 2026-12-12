@@ -5,6 +5,20 @@ Versions follow [Semantic Versioning](https://semver.org/). The version lives in
 place, `VERSION` in `localfiles.js`; CI checks that every change to the file raises it
 and that this file starts with it.
 
+## 0.8.0
+
+- Opus in Ogg (`.opus`): in the list (column `OPUS`), played by the engine; the format, the
+  tags (`OpusTags`) and the length (the last page less the pre-skip), as Ogg Vorbis.
+- A chained Ogg file (another stream at its end): no length in the list rather than the
+  last page's of another stream (the player guesses it from the bitrate).
+- DST-compressed DSDIFF: the length from `FRTE` (not from the compressed size), and the
+  tags after the `DSTI` index.
+- PSG register dumps (`.psg`) are in the list (column `PSG`).
+- `.ay` files (ZXAYEMUL) are in the list (column `AY`): the first song's title and the
+  file's author.
+- YM, VTX and AYC register dumps are in the list (VTX: the title and author), and Sound
+  Tracker 1.x (`.st1`) and ASC Sound Master 0.x (`.as0`) modules.
+
 ## 0.7.0
 
 - AAC (`.aac`, `.m4a`, `.m4b`, `.mp4`): in the list, played by the engine. ADTS: the

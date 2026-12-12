@@ -6,6 +6,82 @@ WebAssembly functions (the worklet depends on them), MINOR for new features (for
 functions), PATCH for fixes. The version is the one in `Cargo.toml`; CI checks that this
 file starts with it and that a change to the crate raises it.
 
+## 0.13.0
+
+- AAC Main: backward-adaptive prediction (the lattice predictors of every line, rounded
+  as the standard asks, reset groups, the TNS of order 20), and a seek decodes 256 frames
+  first: the predictors forget slowly, then the samples are the same as from the start.
+- AAC LTP: long-term prediction from the last frames' output (a forward MDCT of the
+  windowed prediction, TNS on it, the bands the stream picks), a seek starts 48 frames
+  before.
+- 960-sample frames (`frameLengthFlag`, DAB+): their band tables, windows and the
+  IMDCT/MDCT of 1920 and 240 (a mixed-radix FFT), SBR of 30 QMF slots (15 time slots, the
+  envelope borders rounded) and parametric stereo over them.
+- Coupling channels (CCE): dependent ones before or after TNS (their own TNS applied),
+  independent ones on the output, the gains common or per band; to the played pair and
+  single channels.
+- SBR: the low band above the last frame's kx is no longer kept into the next frame, and
+  the noise starts over when the band tables change (a stream whose header changes every
+  frame: 44.5 → 127.5 dB against the reference).
+- Checked against the reference waveforms of the MPEG-4 conformance streams (ISO/IEC
+  14496-26) at all rates, on a par with FFmpeg: Main 103.8–132.8 dB, LTP 123.5–129.7, 960-sample
+  frames 121.8–123.1, CCE 112.8–116.1. Not played: SSR.
+- Opus in Ogg (`.opus`; RFC 7845), a feature of its own (`opus`): opus-pure's decoder (a
+  port of libopus, BSD-3-Clause) through the same page reader as Vorbis (`ogg_new`): SILK,
+  CELT and hybrid, mono, stereo and the surround layouts of mapping family 1, at 48 kHz,
+  the header's gain, the pre-skip cut. Against libopus 71.5–84.4 dB, SILK bit for bit.
+  opus-pure is built for size (`opt-level = "s"`: 70 KB less, 15–20% slower), from our
+  copy (`github.com/extoor/opus-pure`, the 0.2.6 commit), as the other engine libraries.
+- Chained Ogg files (Vorbis or Opus links one after another) play through, gapless; a link
+  at another rate ends the track. Before, the first link only.
+- A stream all on one page: its start is the stream's start (the page's granule position
+  is its end, the padding cut there), not that position less the frames decoded.
+- `ffmpeg_compare`: `.opus`, and libopus as the reference of Opus files; Ogg seeks with
+  the bytes from 4 s before the time, as the player now asks.
+- `ffmpeg_compare`: `$AUDIOCORE_REF_WAV` (the decoder's reference output, ours and
+  FFmpeg's against it; a pair of files for more channels, `$AUDIOCORE_REF_PAIR`),
+  `$AUDIOCORE_DUMP`, and the speed of ours.
+- DST (DSDIFF compressed by Direct Stream Transfer, ISO/IEC 14496-3 subpart 10; SACD
+  rips), our own decoder (`dst`): the segments of each channel, the filters' and
+  probability tables' mapping, the coefficients coded or not, the half probability, frames
+  stored plain; bit for bit with the reference outputs of all 21 conformance streams
+  (FFmpeg: 12, it lacks segmentation). A frame is decoded in pieces of 512 bytes a channel
+  as the stream reads: no read of the worklet's waits for a whole frame (1/75 s).
+- DST seeks: the bytes from anywhere before a frame, the stream reads on to the next
+  `DSTF` chunk; `wav_block` is the average frame (a guess), the page takes the exact place
+  from the file's `DSTI` index. `dsd::Info::packed`: the `DST ` chunk's size.
+- `examples/dst_compare.rs`: the conformance streams against their references, then as
+  DSDIFF files (DST and plain) through the DSD stream, from the start and after seeks.
+- PSG register dumps (`.psg`, `regdump`): the writes of an AY frame by frame, played on
+  the same chip emulation as the AY formats (`ay_format` 9, or by the `PSG` signature);
+  the registers and the channels' views, no patterns. A dump made of a module's registers
+  plays as the module bit for bit, from the start and after a seek.
+- `.ay` files (ZXAYEMUL, the Project AY collection; `ayemul`, `ay_format` 10 or the
+  signature): the file's own Z80 player on our own Z80 (`z80`: every instruction with its
+  T-states, the undocumented ones, IXH/IXL, the flags' bits 3 and 5), loaded as the
+  format describes, an interrupt every 70 000 T-states. The AY's writes keep their
+  T-state (`ay::Tune::timed`), the stream sets the registers at that place in the frame:
+  digitised sound plays; the beeper (bit 4 of an even port) too, at a sixth of the AY's
+  scale less its constant part. The next frame's code runs ahead in pieces as the frame
+  sounds (`Tune::work`), not all at once; a seek back starts from a snapshot of the machine
+  every 10 s. The registers frame by frame match the reference's dumps of the test files
+  (a beeper piece and an AY player: every frame; digitised sound: but one sample at a
+  frame's edge in 147 frames of 6 909); the beeper's loudness follows the reference
+  render at 0.994–0.995. `examples/ay_render.rs`
+  renders any AY format and compares it with a reference render (`AY_CHIP=ym`: on a
+  YM2149).
+- Register dumps of whole frames (`framedump`; `ay_format` 11 YM, 12 VTX, 13 AYC, YM also
+  by its signature): YM2/3/3b/5/6 (ST-Sound), VTX (Vortex), AYC (Amstrad CPC), at the
+  chip's clock and frame rate the file names (`Tune::machine`). LHA's `-lh5-` by our own
+  unpacker (`lh5`; an archive is checked by its CRC). The registers of the reference's
+  test files match in every frame (6 files, 54 444 frames).
+- Sound Tracker 1.x's own files (`.st1`, `stc::parse_st1`, `ay_format` 14): the
+  uncompiled module (samples, positions, ornaments, the patterns as rows of cells) on the
+  STC player; an envelope set again with the same values in a pattern is not restarted.
+  ASC Sound Master 0.x (`.as0`, `asc::Song::parse_v0`, `ay_format` 15): its header read as
+  1.x's (no loop position). The registers of the reference's test files match in every
+  frame (ST1: 2 files, 20 800 frames; AS0: 2, 8 384).
+
 ## 0.12.0
 
 - AAC-LC (`aac::AacPush`, exported as `aac_new`, `aac_want`, `aac_jump`, played with the

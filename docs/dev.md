@@ -232,7 +232,7 @@ builds the site into `build/`; `--engine` puts the player's WebAssembly engine o
 (without it MP3 plays through `<audio>`, and modules not at all). Rebuild the engine
 whenever `audiocore` or the worklet changes. gopherd and nginx take the same defaults
 (`/media/podcasts`, `/media/trackers`, `/media/ay`). `--library <id>=<dir>` (repeatable,
-or lines `<id>=<dir>` in `$LIBRARIES`) adds a library of albums (FLAC, DSF, MP3): a folder
+or lines `<id>=<dir>` in `$LIBRARIES`) adds a library of albums (FLAC, DSF, DFF, MP3): a folder
 with files is an album, `CD1`/`Disc 2` folders are its discs, a folder of folders is an
 artist; its files are at `/lib/<id>/…` and only in sections that name it (admin pages).
 siteapp's `--audius <app name>` (or `$AUDIUS_APP_NAME`) adds Audius as the library
@@ -313,6 +313,7 @@ allows git sources of this account only):
 | ymfm (OPL) | github.com/aaronsgiles/ymfm (a GitHub fork) | github.com/extoor/ymfm | ported from `81aec25` |
 | rustysynth (MIDI) | github.com/sinshu/rustysynth (a GitHub fork) | github.com/extoor/rustysynth | `main` (`8aa60af`, 1.3.8) |
 | lewton (Ogg Vorbis) | github.com/RustAudio/lewton (a GitHub fork) | github.com/extoor/lewton | the tag `0.10.2` (`9e377e1`) |
+| opus-pure (Opus) | github.com/stephenberry/opus-pure (a GitHub fork) | github.com/extoor/opus-pure | 0.2.6 (`06c585e`) |
 
 ymfm is C++: not a dependency but ported to Rust in `audiocore/src/fm/` (its notice in
 `mod.rs`); the copy keeps the source the port follows. A newer ymfm is brought in by
@@ -336,7 +337,7 @@ git switch podcast-site && git rebase upstream/main && git push --force-with-lea
 git rev-parse HEAD
 ```
 
-For nanomp3, claxon, rustysynth and lewton, `gh repo sync extoor/<name>` does the same. A new library of the
+For nanomp3, claxon, rustysynth, lewton and opus-pure, `gh repo sync extoor/<name>` does the same. A new library of the
 engine is copied the same way first, and used from the copy, never straight from crates.io. Then put the new commit into
 `rev` in the root `Cargo.toml`, run `cargo update -p xmrsplayer` (`-p nanomp3`,
 `-p xmrs`), and check as for any update: tests, `cargo deny check`, `cargo audit`, the

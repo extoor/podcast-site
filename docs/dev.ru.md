@@ -230,7 +230,7 @@ dev-контейнера), папка сборки, медиатеки и `nginx
 MP3 играет через `<audio>`, а модули не играют вовсе). Движок пересобирается при каждой
 правке `audiocore` или worklet. У gopherd и nginx те же пути по умолчанию
 (`/media/podcasts`, `/media/trackers`, `/media/ay`). `--library <id>=<папка>` (можно несколько
-раз или строки `<id>=<папка>` в `$LIBRARIES`) добавляет медиатеку альбомов (FLAC, DSF, MP3):
+раз или строки `<id>=<папка>` в `$LIBRARIES`) добавляет медиатеку альбомов (FLAC, DSF, DFF, MP3):
 папка с файлами — альбом, папки `CD1`/`Disc 2` — его диски, папка с папками — исполнитель; её
 файлы — по `/lib/<id>/…` и только в разделах, где она указана (админка).
 `--audius <имя приложения>` у siteapp (или `$AUDIUS_APP_NAME`) добавляет Audius медиатекой
@@ -312,6 +312,7 @@ git-источники только этого аккаунта):
 | ymfm (OPL) | github.com/aaronsgiles/ymfm (форк на GitHub) | github.com/extoor/ymfm | перенесён с `81aec25` |
 | rustysynth (MIDI) | github.com/sinshu/rustysynth (форк на GitHub) | github.com/extoor/rustysynth | `main` (`8aa60af`, 1.3.8) |
 | lewton (Ogg Vorbis) | github.com/RustAudio/lewton (форк на GitHub) | github.com/extoor/lewton | тег `0.10.2` (`9e377e1`) |
+| opus-pure (Opus) | github.com/stephenberry/opus-pure (форк на GitHub) | github.com/extoor/opus-pure | 0.2.6 (`06c585e`) |
 
 ymfm написан на C++: это не зависимость, а перенос на Rust в `audiocore/src/fm/`
 (уведомление — в `mod.rs`); копия хранит исходник, по которому сделан перенос. Новая версия
@@ -335,7 +336,7 @@ git switch podcast-site && git rebase upstream/main && git push --force-with-lea
 git rev-parse HEAD
 ```
 
-Для nanomp3, claxon, rustysynth и lewton то же делает `gh repo sync extoor/<имя>`. Новая библиотека движка так же
+Для nanomp3, claxon, rustysynth, lewton и opus-pure то же делает `gh repo sync extoor/<имя>`. Новая библиотека движка так же
 сначала копируется в аккаунт и подключается из копии, никогда прямо с crates.io. Затем новый коммит — в `rev` в
 корневом `Cargo.toml`, `cargo update -p xmrsplayer` (`-p nanomp3`, `-p xmrs`) и проверка,
 как при любом обновлении: тесты, `cargo deny check`, `cargo audit`, движок на сайте.

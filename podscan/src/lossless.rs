@@ -1,7 +1,9 @@
-//! FLAC and DSF: the stream's parameters, its length and its tags, without reading the
-//! audio. FLAC: the metadata blocks at the start (STREAMINFO, the Vorbis comment; a
-//! picture or padding is skipped over); DSF: the header and the ID3v2 tag the header
-//! points at, near the end of the file. Over rclone a skip is one more ranged read.
+//! FLAC, DSF and DSDIFF: the stream's parameters, its length and its tags, without
+//! reading the audio. FLAC: the metadata blocks at the start (STREAMINFO, the Vorbis
+//! comment; a picture or padding is skipped over); DSF: the header and the ID3v2 tag the
+//! header points at, near the end of the file; DSDIFF (plain or DST): its chunks up to
+//! the sound, then those after it (`DIIN` titles, an `ID3 ` tag). Over rclone a skip is
+//! one more ranged read.
 
 use crate::catalog::LosslessInfo;
 use anyhow::{Context, Result, bail};
@@ -25,7 +27,7 @@ pub struct Tags {
     pub disc: Option<u32>,
 }
 
-/// A FLAC or DSF file's stream, length and tags.
+/// A FLAC, DSF or DSDIFF file's stream, length and tags.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Probe {
     pub info: LosslessInfo,
@@ -198,13 +200,18 @@ pub fn dsf(f: &mut (impl Read + Seek)) -> Result<Probe> {
             };
         }
     }
+    Ok(dsd_probe(rate, channels, samples, "", tags))
+}
+
+/// A DSD stream's probe: `samples` bits a channel at `rate`; `suffix` after the format.
+fn dsd_probe(rate: u32, channels: u32, samples: u64, suffix: &str, tags: Tags) -> Probe {
     // DSD64 is 64 × 44.1 kHz (the 48 kHz family: 64 × 48 kHz)
     let format = match (rate % 44_100, rate % 48_000) {
-        (0, _) => format!("DSD{}", rate / 44_100),
-        (_, 0) => format!("DSD{}", rate / 48_000),
-        _ => "DSD".to_owned(),
+        (0, _) => format!("DSD{}{suffix}", rate / 44_100),
+        (_, 0) => format!("DSD{}{suffix}", rate / 48_000),
+        _ => format!("DSD{suffix}"),
     };
-    Ok(Probe {
+    Probe {
         info: LosslessInfo {
             format,
             sample_rate_hz: rate,
@@ -213,7 +220,135 @@ pub fn dsf(f: &mut (impl Read + Seek)) -> Result<Probe> {
         },
         duration_secs: (samples > 0).then(|| (samples + u64::from(rate) / 2) / u64::from(rate)),
         tags,
-    })
+    }
+}
+
+/// Chunks of a DSDIFF form (or of `PROP`) looked at, at most.
+const MAX_CHUNKS: usize = 64;
+
+/// Reads a DSDIFF file's head (`FRM8` of form `DSD `: `PROP` with `FS  `, `CHNL`,
+/// `CMPR`; the samples in `DSD `, or DST frames in `DST ` with their count in `FRTE`)
+/// and the chunks after the sound: `DIIN` (`DITI` title, `DIAR` artist) and `ID3 `.
+pub fn dff(f: &mut (impl Read + Seek)) -> Result<Probe> {
+    let mut h = [0u8; 16];
+    f.read_exact(&mut h).context("короткий файл")?;
+    if &h[..4] != b"FRM8" || &h[12..16] != b"DSD " {
+        bail!("нет заголовка DSDIFF");
+    }
+    let end = 12 + u64::from_be_bytes(h[4..12].try_into()?);
+    let (mut rate, mut channels, mut dst) = (0u32, 0u32, false);
+    let mut samples = None;
+    let mut tags = Tags::default();
+    let mut at = 16u64;
+    for _ in 0..MAX_CHUNKS {
+        if at + 12 > end {
+            break;
+        }
+        f.seek(SeekFrom::Start(at))?;
+        let mut c = [0u8; 12];
+        if f.read_exact(&mut c).is_err() {
+            // a cut file: what was read
+            break;
+        }
+        let len = u64::from_be_bytes(c[4..12].try_into()?);
+        let body = |f: &mut dyn Read, max: u64| -> Result<Vec<u8>> {
+            let mut b = Vec::new();
+            f.take(len.min(max)).read_to_end(&mut b)?;
+            Ok(b)
+        };
+        match &c[..4] {
+            b"PROP" => {
+                let p = body(f, 1 << 16)?;
+                if p.get(..4) != Some(b"SND ") {
+                    bail!("PROP не SND");
+                }
+                let mut i = 4;
+                for _ in 0..MAX_CHUNKS {
+                    let Some(sub) = p.get(i..i + 12) else { break };
+                    let l = usize::try_from(u64::from_be_bytes(sub[4..12].try_into()?))?;
+                    let b = p.get(i + 12..).unwrap_or_default();
+                    let b = &b[..l.min(b.len())];
+                    match &sub[..4] {
+                        b"FS  " if b.len() >= 4 => rate = u32::from_be_bytes(b[..4].try_into()?),
+                        b"CHNL" if b.len() >= 2 => {
+                            channels = u32::from(u16::from_be_bytes([b[0], b[1]]))
+                        }
+                        b"CMPR" if b.len() >= 4 => match &b[..4] {
+                            b"DSD " => {}
+                            b"DST " => dst = true,
+                            _ => bail!("неизвестное сжатие DSDIFF"),
+                        },
+                        _ => {}
+                    }
+                    i = i.saturating_add(l.saturating_add(12 + (l & 1)));
+                }
+            }
+            b"DSD " if channels > 0 => samples = Some(len / u64::from(channels) * 8),
+            b"DST " => {
+                // its first chunk: `FRTE`, the frames (each 1/75 s)
+                let mut frte = [0u8; 16];
+                f.read_exact(&mut frte).context("нет FRTE")?;
+                if &frte[..4] != b"FRTE" {
+                    bail!("нет FRTE");
+                }
+                let frames = u64::from(u32::from_be_bytes(frte[12..16].try_into()?));
+                samples = Some(frames * u64::from(rate) / 75);
+            }
+            b"DIIN" => {
+                let d = body(f, MAX_TAG)?;
+                let mut i = 0;
+                for _ in 0..MAX_CHUNKS {
+                    let Some(sub) = d.get(i..i + 12) else { break };
+                    let l = usize::try_from(u64::from_be_bytes(sub[4..12].try_into()?))?;
+                    // a count of bytes, then the text
+                    let text = || {
+                        let b = d.get(i + 16..)?;
+                        let n = u32::from_be_bytes(d.get(i + 12..i + 16)?.try_into().ok()?);
+                        let t = b.get(..usize::try_from(n).ok()?.min(l.saturating_sub(4)))?;
+                        some(&String::from_utf8_lossy(t))
+                    };
+                    match &sub[..4] {
+                        b"DITI" if tags.title.is_none() => tags.title = text(),
+                        b"DIAR" if tags.artist.is_none() => tags.artist = text(),
+                        _ => {}
+                    }
+                    i = i.saturating_add(l.saturating_add(12 + (l & 1)));
+                }
+            }
+            b"ID3 " if len <= MAX_TAG => {
+                let b = body(f, MAX_TAG)?;
+                if let Ok(tag) = id3::Tag::read_from2(std::io::Cursor::new(&b))
+                    .or_else(|e| e.partial_tag.ok_or(()))
+                {
+                    // the ID3 tag first, the DSDIFF titles where it has none
+                    let old = std::mem::take(&mut tags);
+                    tags = Tags {
+                        title: tag.title().and_then(some).or(old.title),
+                        artist: tag.artist().and_then(some).or(old.artist),
+                        album: tag.album().and_then(some),
+                        album_artist: tag.album_artist().and_then(some),
+                        track: tag.track().filter(|&n| n > 0),
+                        disc: tag.disc().filter(|&n| n > 0),
+                    };
+                }
+            }
+            _ => {}
+        }
+        at = at.saturating_add(len.saturating_add(12 + (len & 1)));
+    }
+    if rate == 0 || channels == 0 {
+        bail!("нет частоты или каналов в заголовке DSDIFF");
+    }
+    let Some(samples) = samples else {
+        bail!("нет звука в DSDIFF");
+    };
+    Ok(dsd_probe(
+        rate,
+        channels,
+        samples,
+        if dst { " DST" } else { "" },
+        tags,
+    ))
 }
 
 #[cfg(test)]
@@ -367,6 +502,107 @@ pub(crate) mod tests {
         let p = dsf(&mut Cursor::new(dsf_file(3_072_000, 3_072_000, None))).unwrap();
         assert_eq!(p.info.format, "DSD64");
         assert_eq!(p.tags, Tags::default());
+    }
+
+    fn chunk(id: &[u8], body: &[u8]) -> Vec<u8> {
+        let mut c = id.to_vec();
+        c.extend_from_slice(&(body.len() as u64).to_be_bytes());
+        c.extend_from_slice(body);
+        if body.len() % 2 == 1 {
+            c.push(0);
+        }
+        c
+    }
+
+    /// A DSDIFF file: DSD64 stereo, `secs` long; DST (frames of one byte) or plain; the
+    /// chunks `after` the sound.
+    fn dff_file(secs: u64, dst: bool, after: &[u8]) -> Vec<u8> {
+        let mut prop = b"SND ".to_vec();
+        prop.extend(chunk(b"FS  ", &2_822_400u32.to_be_bytes()));
+        prop.extend(chunk(b"CHNL", b"\0\x02SLFTSRGT"));
+        prop.extend(chunk(
+            b"CMPR",
+            if dst {
+                b"DST \x0bDST Encoded\0"
+            } else {
+                b"DSD \x0enot compressed\0"
+            },
+        ));
+        let mut form = b"DSD ".to_vec();
+        form.extend(chunk(b"FVER", &[1, 5, 0, 0]));
+        form.extend(chunk(b"PROP", &prop));
+        if dst {
+            let mut d = chunk(
+                b"FRTE",
+                &[&(secs as u32 * 75).to_be_bytes()[..], &[0, 75]].concat(),
+            );
+            for _ in 0..secs * 75 {
+                d.extend(chunk(b"DSTF", &[0]));
+            }
+            form.extend(chunk(b"DST ", &d));
+        } else {
+            form.extend(chunk(b"DSD ", &vec![0x69; (secs * 2 * 352_800) as usize]));
+        }
+        form.extend_from_slice(after);
+        chunk(b"FRM8", &form)
+    }
+
+    #[test]
+    fn reads_a_dff_header_and_its_tags() {
+        let mut diin = chunk(b"DITI", b"\0\0\0\x0cWorried Mind");
+        diin.extend(chunk(b"DIAR", b"\0\0\0\x11Carmen Gomes Inc."));
+        let p = dff(&mut Cursor::new(dff_file(3, false, &chunk(b"DIIN", &diin)))).unwrap();
+        assert_eq!(p.info.format, "DSD64");
+        assert_eq!(
+            (p.info.bits, p.info.channels, p.info.sample_rate_hz),
+            (1, 2, 2_822_400)
+        );
+        assert_eq!(p.duration_secs, Some(3));
+        assert_eq!(p.tags.title.as_deref(), Some("Worried Mind"));
+        assert_eq!(p.tags.artist.as_deref(), Some("Carmen Gomes Inc."));
+        // DST: the length from FRTE; an ID3 tag over the DSDIFF titles
+        let mut tag = id3::Tag::new();
+        tag.set_title("Ray");
+        tag.set_album("Ray!");
+        let mut t = Vec::new();
+        tag.write_to(&mut t, id3::Version::Id3v24).unwrap();
+        let mut after = chunk(b"DIIN", &diin);
+        after.extend(chunk(b"ID3 ", &t));
+        let p = dff(&mut Cursor::new(dff_file(5, true, &after))).unwrap();
+        assert_eq!(p.info.format, "DSD64 DST");
+        assert_eq!(p.duration_secs, Some(5));
+        assert_eq!(p.tags.title.as_deref(), Some("Ray"));
+        assert_eq!(p.tags.artist.as_deref(), Some("Carmen Gomes Inc."));
+        assert_eq!(p.tags.album.as_deref(), Some("Ray!"));
+    }
+
+    #[test]
+    fn broken_dff_files_are_errors() {
+        assert!(dff(&mut Cursor::new(b"FRM8".to_vec())).is_err());
+        let f = dff_file(1, false, &[]);
+        // no sound chunk (cut before it): an error
+        assert!(dff(&mut Cursor::new(f[..60].to_vec())).is_err());
+        // a cut sound chunk: its length from the head
+        assert_eq!(
+            dff(&mut Cursor::new(f[..f.len() / 2].to_vec()))
+                .unwrap()
+                .duration_secs,
+            Some(1)
+        );
+        // another compression
+        let mut f = dff_file(1, false, &[]);
+        let at = f.windows(4).position(|w| w == b"CMPR").unwrap();
+        f[at + 12..at + 16].copy_from_slice(b"XYZ ");
+        assert!(dff(&mut Cursor::new(f)).is_err());
+        // lengths past the end: no panic
+        let mut f = dff_file(
+            1,
+            true,
+            &chunk(b"DIIN", &chunk(b"DITI", b"\xff\xff\xff\xffx")),
+        );
+        let n = f.len();
+        f[n - 20..n - 12].copy_from_slice(&u64::MAX.to_be_bytes());
+        let _ = dff(&mut Cursor::new(f));
     }
 
     #[test]

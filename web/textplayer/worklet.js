@@ -8,7 +8,7 @@
  * A stream is MP3, FLAC (`kind: "flac"`), WAV (`kind: "wav"`; after a seek `first`,
  * the frame the bytes after its head start at), DSD (`kind: "dsd"`, DSF or DSDIFF; after
  * a seek `first`, the frame of the seek unit the bytes start at, and `skip`, the frames
- * the engine drops from there), Ogg Vorbis (`kind: "ogg"`; after a seek `target`, the frame
+ * the engine drops from there), Ogg Vorbis or Opus (`kind: "ogg"`; after a seek `target`, the frame
  * to start at: the engine finds a page in the bytes after the head and drops up to it), AAC
  * (`kind: "aac"`, ADTS or MP4; after a seek `target`, the frame to start at, and for ADTS
  * `at`, the file offset of the bytes; a stream asks for the bytes it needs, an MP4 its

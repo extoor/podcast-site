@@ -22,11 +22,12 @@ checksum = "1505bd5d3d116872e7271a6d4e16d81d0c8570876c8de68093a09ac269d8aac0"
 
 [[package]]
 name = "audiocore"
-version = "0.12.0"
+version = "0.13.0"
 dependencies = [
  "claxon",
  "lewton",
  "nanomp3",
+ "opus-pure",
  "rustysynth",
  "xmrs",
  "xmrsplayer",
@@ -817,6 +818,11 @@ name = "oplon"
 version = "1.0.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "0df1044d4a29bc6db30e653b263b80599bcb4f15c0c0e2c61f9ac32f71d58de3"
+
+[[package]]
+name = "opus-pure"
+version = "0.2.6"
+source = "git+https://github.com/extoor/opus-pure?rev=06c585ee101304e4801974f8cb931bf253518028#06c585ee101304e4801974f8cb931bf253518028"
 
 [[package]]
 name = "percent-encoding"
