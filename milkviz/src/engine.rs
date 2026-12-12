@@ -56,6 +56,9 @@ use crate::sound::DRAWN as WAVE_SAMPLES;
 const FRAME_BUDGET: u32 = 1 << 21;
 /// The main wave's modes.
 const WAVE_MODES: i64 = 8;
+/// How far what the engine draws moves right and down, in clip units per pixel (two = a whole
+/// pixel): half a pixel less a sixteenth (`Engine::push`)
+const D3D9_SHIFT: f32 = 1.0 - 1.0 / 8.0;
 
 /// A preset's variables, by name; each list is registered first in its scope, so a name's
 /// slot is its place in the list.
@@ -138,7 +141,7 @@ struct Ctx {
 
 impl Ctx {
     fn new(id: usize, names: &[&str], ts: bool, dialect: Dialect) -> Ctx {
-        let mut scope = Scope::new();
+        let mut scope = Scope::of(dialect);
         for (i, n) in names.iter().enumerate() {
             let s = scope.slot(n);
             debug_assert_eq!(s, i);
@@ -417,6 +420,28 @@ fn smooth(points: &[[f32; 2]]) -> Vec<[f32; 2]> {
     out
 }
 
+/// The hue's random phases for a seed, as MilkDrop's `CPlugin::Randomize` would set
+/// m_fRandStart ((rand() % 64841) * 0.01 and so on — hundreds of radians, the corners start
+/// anywhere on the circle); only the projectM profile uses them.
+fn rand_start(seed: u64) -> [f32; 4] {
+    let mut rng = seed | 1;
+    let mut next = || {
+        rng ^= rng << 13;
+        rng ^= rng >> 7;
+        rng ^= rng << 17;
+        rng
+    };
+    // a small seed's first values are small: let it run a few steps first
+    for _ in 0..8 {
+        next();
+    }
+    let mut rand_start = [0.0f32; 4];
+    for (r, m) in rand_start.iter_mut().zip([64841u64, 53751, 42661, 31571]) {
+        *r = ((next() >> 33) % m) as f32 * 0.01;
+    }
+    rand_start
+}
+
 impl Engine {
     /// Gets a preset ready; `seed` makes its random numbers (`rand`, the hue). Starts as
     /// MilkDrop's first preset does: no sound yet (its levels 0 in the init code), frame 0.
@@ -564,23 +589,13 @@ impl Engine {
             .map(|(i, c)| Self::shape(c, 2 + CUSTOM * 2 + i, dialect))
             .collect();
 
-        // MilkDrop's m_fRandStart: (rand() % 64841) * 0.01 and so on — phases of hundreds of
-        // radians, so the hue's corners start anywhere on the circle
-        let mut rng = seed | 1;
-        let mut next = || {
-            rng ^= rng << 13;
-            rng ^= rng >> 7;
-            rng ^= rng << 17;
-            rng
+        // MilkDrop 2 never calls CPlugin::Randomize, the only place m_fRandStart is set, and the
+        // plugin is a global: its hue phases are always 0; projectM draws them at random
+        let rand_start = if opts.profile == Profile::ProjectM {
+            rand_start(seed)
+        } else {
+            [0.0; 4]
         };
-        // a small seed's first values are small: let it run a few steps first
-        for _ in 0..8 {
-            next();
-        }
-        let mut rand_start = [0.0f32; 4];
-        for (r, m) in rand_start.iter_mut().zip([64841u64, 53751, 42661, 31571]) {
-            *r = ((next() >> 33) % m) as f32 * 0.01;
-        }
 
         let mut mesh_points = Vec::new();
         for y in 0..=opts.mesh_y {
@@ -1092,11 +1107,18 @@ impl Engine {
         // MilkDrop draws on Direct3D 9, whose pixel centres sit on whole screen coordinates:
         // a point or line lands half a pixel right of and below where GL puts it. The warp
         // and the composite make up for it themselves (a half-texel offset in their u/v), so
-        // only what is drawn here moves; projectM draws on GL as it is
+        // only what is drawn here moves; projectM draws on GL as it is. A sixteenth of a pixel
+        // short of half: an edge right on a pixel centre then lets the pixel in at the top and
+        // left and out at the bottom and right — Direct3D 9's top-left rule, whatever the GL
+        // rasterizer does with a tie (a border at y = 1 covered the top row only so); a
+        // sixteenth, as rasterizers snap vertices to that much at the coarsest
         let (sx, sy) = if self.projectm() {
             (0.0, 0.0)
         } else {
-            (1.0 / self.opts.width as f32, -1.0 / self.opts.height as f32)
+            (
+                D3D9_SHIFT / self.opts.width as f32,
+                -D3D9_SHIFT / self.opts.height as f32,
+            )
         };
         for v in verts {
             self.out.verts.extend_from_slice(&[
@@ -1241,11 +1263,23 @@ impl Engine {
                 } else {
                     (ddx, ddy) = (min_len, min_len);
                 }
-                // MilkDrop counts these y from the bottom (DrawMotionVectors: fy * 2 - 1),
-                // the other way from shapes and waves
+                // MilkDrop puts these y the other way from shapes and waves (DrawMotionVectors:
+                // fy * 2 - 1, through the same projection): fy from the top of the picture,
+                // while the mesh row it read (ReversePropagatePoint) counts from the bottom — a
+                // vector stands mirrored from the point it shows; projectM draws it there
+                let sign = if projectm { 1.0 } else { -1.0 };
                 for (px, py) in [(fx, fy), (fx + ddx, fy + ddy)] {
                     let [r, g, b, a] = color;
-                    verts.push([px * 2.0 - 1.0, py * 2.0 - 1.0, r, g, b, a, 0.0, 0.0]);
+                    verts.push([
+                        px * 2.0 - 1.0,
+                        sign * (py * 2.0 - 1.0),
+                        r,
+                        g,
+                        b,
+                        a,
+                        0.0,
+                        0.0,
+                    ]);
                 }
             }
         }
@@ -1912,7 +1946,7 @@ mod tests {
             .unwrap();
         let c = &f.verts[d.first as usize * 8..][..8];
         // half a pixel right, as on Direct3D 9 (Engine::push)
-        assert_eq!(c[0], 1.0 + 1.0 / e.opts.width as f32);
+        assert_eq!(c[0], 1.0 + D3D9_SHIFT / e.opts.width as f32);
         let edge = &f.verts[(d.first as usize + 1) * 8..][..8];
         let r = ((edge[0] - c[0]).powi(2) + (edge[1] - c[1]).powi(2)).sqrt();
         assert!((r - 0.5).abs() < 1e-5, "{r}");

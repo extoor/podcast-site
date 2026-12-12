@@ -126,7 +126,14 @@ pub fn translate(src: &str, stage: Stage) -> Result<Glsl, String> {
             pp.define("hue_shader _vDiffuse.xyz")?;
         }
     }
-    let toks = pp.run(src)?;
+    // MilkDrop puts its last line ("_return_value = float4(ret.xyz, …);") in place of the
+    // text's last `}` and drops what follows: a body that ends in a comma ends in a comma
+    // expression there — an assignment that does nothing stands in for that line
+    let src = match src.rfind('}') {
+        Some(i) => format!("{} ret = ret;\n}}\n", &src[..i]),
+        None => src.to_string(),
+    };
+    let toks = pp.run(&src)?;
     // samplers given to tex3D are 3D (a plain `sampler` says nothing)
     let mut dims3 = std::collections::BTreeSet::new();
     for w in toks.windows(3) {
@@ -238,6 +245,15 @@ mod tests {
         assert_eq!(pw.texture, Texture::Noise("noise_lq".into()));
         assert!(pw.wrap && !pw.bilinear);
         assert!(!g.samplers[0].wrap, "blur is clamped");
+    }
+
+    #[test]
+    fn a_body_may_end_in_a_comma() {
+        // MilkDrop's last line takes the place of the last `}`: the comma joins it, and what
+        // follows the brace is dropped
+        let src = "shader_body {\n ret = tex2D(sampler_main, uv).x,\n ret *= 2,\n} junk";
+        let g = translate(src, Stage::Comp).unwrap_or_else(|e| panic!("{e}"));
+        assert!(g.text.contains("ret = ret"), "{}", g.text);
     }
 
     #[test]

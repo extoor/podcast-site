@@ -123,6 +123,10 @@ pub struct Uniforms {
     /// `rot_s1`…`rot_rand4`: each an HLSL float4x3, row by row (the GLSL mat4x3's
     /// columns).
     pub rot: [[f32; 12]; 24],
+    /// The composite shader's own `rot_rand1`…`rot_rand4`: MilkDrop draws the last four
+    /// anew each time it hands a shader its values (`ApplyShaderParams`), so the warp
+    /// shader's and the composite's differ; `rot` holds the warp's.
+    pub rot_comp: [[f32; 12]; 4],
     /// For the blur passes: scale and bias of levels 1–3, then how much the first one
     /// darkens the edges.
     pub blur: [f32; 7],
@@ -271,7 +275,7 @@ impl State {
             let a = std::array::from_fn(|k| r[1][k] + r[2][k] * time);
             u.rot[i] = rot_matrix(a, r[0]);
         }
-        for r in u.rot.iter_mut().skip(20) {
+        for r in u.rot.iter_mut().skip(20).chain(u.rot_comp.iter_mut()) {
             let a = std::array::from_fn(|_| self.rng.frand() * 6.28);
             let x = std::array::from_fn(|_| self.rng.frand());
             *r = rot_matrix(a, x);

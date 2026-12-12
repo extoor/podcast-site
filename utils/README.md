@@ -165,14 +165,20 @@ commit `player.svg` with the change: CI (`textplayer picture is up to date`) run
 `--check` and fails otherwise. To change what the window shows (fields, values), edit
 `player.txt` and redraw.
 
-## milkviz-test.mjs, milkviz-textures.sh, milkviz-presets.sh, milkviz-ref.sh: the MilkDrop visualizer
+## milkviz-test.mjs, milkviz-flicker.mjs, milkviz-textures.sh, milkviz-presets.sh, milkviz-ref.sh: the MilkDrop visualizer
 
 - `milkviz-test.mjs` — a test page of the visualizer: presets of a folder played on a
   sound file, frame n on the 576 samples before n/60 s (the same pictures each run); with
   `--shots` a picture of each preset (headless Chromium), with `--textures <folder>` the
   pictures for the shaders, with `--profile projectm` drawn as that profile draws; `/plugin` —
   the whole plugin (`MilkViz.attach`: the starter list in turn, its settings and menu). See
-  [`milkviz`](../milkviz/README.md).
+  [`milkviz`](../milkviz/README.md). `--fps 30` steps the time as a plugin drawing 30 frames
+  a second, `--size 128` draws on a smaller canvas (faster), `--flicker` keeps each frame's
+  8×8 grid of luminance and saturated red next to the picture (`<name>.flick`).
+- `milkviz-flicker.mjs <folder>` — the flashing presets among those `.flick`: more than 3
+  flashes a second over a quarter of the picture or more (the general and red flash
+  thresholds of WCAG 2.3.1 — a danger to people with photosensitive epilepsy). Its list goes
+  to `milkviz/presets/flashing.txt`; the plugin shows them only when asked for all presets.
 - `milkviz-textures.sh <out>` — the texture set as one archive for a release,
   `milkdrop-textures.tar.gz`: the pictures made by program
   (`milkviz/examples/make_textures.rs`) and the photographs and maps of
@@ -241,3 +247,58 @@ of the chart's `milkdrop.archives` for that tag; so the sums these scripts print
   `MILKVIZ_JOBS` or `MILKVIZ_VIEWS`. With `MILKVIZ_PROFILE=projectm` (`build`, then `compare`) the reference is
   projectM as it is — only what the tool needs patched, built apart (`milkviz-ref-asis`) —
   against our frames in the projectM profile. Needs cmake, the EGL and GL headers, glm, ffmpeg.
+
+## milkdrop-wine/: real MilkDrop 2 under Wine
+
+A second reference for the visualizer, beside projectM: MilkDrop 2 itself (`vis_milk2.dll`
+from Nullsoft's sources, BSD-3-Clause) built with mingw-w64 and run under Wine on a virtual X
+screen by a small Winamp stand-in (`mdhost.c`). Not for production; everything it makes goes
+to `build/milkdrop-wine/`.
+
+- `setup.sh [sound]` — from nothing, again after the dev container is rebuilt: the packages
+  (Wine with i386, mingw-w64, Xvfb, i386 Mesa), MilkDrop 2's sources and its `data/*.fx` (from
+  MilkDrop3's copy; both at a pinned commit), Microsoft's HLSL compiler `d3dcompiler_47.dll`
+  (32-bit, from Electron's release, sha256 checked: Wine's own compiler has no `if` in
+  `ps_2_0` and no effect syntax), a Wine prefix, the sound as raw float32, then `build.sh`.
+- `build.sh` — a fresh copy of the sources, `patches.py`, `fixcase.py` (include spellings on a
+  case-sensitive disk), `forscope.py` (MSVC 6's `for` scope), compiled; `stubs.cpp`,
+  `compat.h`, `mdw_lang.h` stand in for what Winamp gave. Files compile side by side on half the
+  cores (about 2 min).
+- `run.sh <preset.milk> <out> <frames> [fps]` — one preset from frame 0, time = frame / fps
+  (60), Winamp's 576 samples a frame (8 bits, the 16-bit sample's high byte, as Winamp gives
+  them) from the sound (`MDW_SOUND`: another one, e.g. `stage/silence.f32`), the frames asked
+  for as `<out>/<frame>.ppm`; MilkDrop's messages (a shader that won't compile) to stderr.
+  About 3 s a preset. Two runs give the same pictures bit for bit: `patches.py` takes the
+  clock out of the noise textures (MilkDrop seeded and shuffled them by
+  `QueryPerformanceCounter`), clears the blur textures before their first use and draws every
+  frame given; the host's random numbers are a fixed sequence. Each run gets a folder of its
+  own (MilkDrop keeps `milk2.ini` next to the plugin), so runs go side by side. What is random
+  in the shaders can be milkviz's instead (absolute paths): `MDW_NOISE_DIR` — the noise
+  textures, `MDW_SHADER_RANDOMS` — rand_frame, rand_preset and the rotations of each frame (both
+  from the example `shader_randoms`), `MDW_RAND_TEXTURES` — the pictures for `sampler_randNN`
+  (the `.rand` the test page writes). `MDW_VALUES_LOG` — a file that gets each frame's time,
+  fps and sound levels as the preset sees them (`VALUES <frame> <time> <fps> <bass> <mid>
+  <treb> <bass_att> <mid_att> <treb_att>`), for a check against the example `frame_values`;
+  `MDW_FRAME_LOG` — each frame's values after its equations and MilkDrop's range checks (the
+  motion, colours, borders, motion vectors, q1…q32: `FRAME <frame> <name>=<value> …`).
+- `values.sh <presets> <list> <sound> <frames> <out>` — milkviz's values against MilkDrop's,
+  frame by frame (those two logs against the example `frame_values` on the same sound): a line
+  a preset — `same`, or the first frame where a value differs (relatively more than 1e-5) and
+  which; all the cores, under `nice`; the starter set — about 10 minutes. Most of what
+  differs comes from the first frame with sound, where bass, mid and treb are equal but for
+  the last bit: on the stand that bit comes from Wine's `sinf` (the FFT's window), not from
+  MilkDrop's code, and presets that compare the bands with each other blow it up.
+- `compare.sh <presets> <list> <sound> <frames> <out>` — milkviz against MilkDrop: one frame
+  of each preset of the list on the same sound, time and random values (ours from
+  `utils/milkviz-test.mjs` with the stand's textures), PSNR and SSIM, the pictures side by side
+  in `<out>/pairs/` (ours on the left); `!` — MilkDrop couldn't compile a shader
+  (`<out>/ref/<name>.log`). Half the cores for MilkDrop (`MDW_JOBS`), two Chromiums for ours
+  (`MDW_VIEWS`), under `nice`; the 863 presets of the starter set — about an hour.
+- Not quite MilkDrop on Windows: shaders are compiled by `d3dcompiler_47` through Wine's
+  `d3dx9`, not by the legacy compiler MilkDrop asked for (`D3DXSHADER_USE_LEGACY_D3DX9_31_DLL`,
+  gone with the DirectX redistributable of June 2010), and drawn by Wine's Direct3D 9 on
+  Mesa's software GL. The newer compiler is stricter: 47 of the 703 MilkDrop 2 presets of the
+  starter set don't compile on the stand (32 over the instruction limit of `ps_2_0`/`ps_2_a`,
+  others a variable used before it is set, `pow` as a name, `double`) and are drawn with the
+  default shaders — those can't be compared here. `MDW_SHADER_FLAGS` hands the compiler
+  `D3DCOMPILE_*` flags (none by default; optimisation levels change none of the 47).

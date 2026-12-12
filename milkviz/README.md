@@ -32,13 +32,15 @@ it does with media and SoundFonts.
   each shape) and `gmegabuf`, the shared registers `reg00`…`reg99`, whitespace ignored even
   inside names (presets count on that). Whole numbers as the x87 makes them: `%` in 32 bits,
   `|` and `&` in 64, past that the "integer indefinite" (presets count on that too: a
-  scatter of stars from `%` with huge numbers is one point in MilkDrop). Arithmetic as the x87 does it under MilkDrop: 24-bit precision (Direct3D 9) and truncation (ns-eel), so `+ - * /`, `sqr` and `sqrt` come out with a 24-bit mantissa cut toward zero; `x/0` is infinity, `0/0` NaN. `time`, `fps` and `progress` are floats, as MilkDrop hands them over. Loops share one budget of steps a frame, all
+  scatter of stars from `%` with huge numbers is one point in MilkDrop). Arithmetic as the x87 does it under MilkDrop: 24-bit precision (Direct3D 9) and truncation (ns-eel), so `+ - * /`, `sqr` and `sqrt` come out with a 24-bit mantissa cut toward zero; `x/0` is infinity, `0/0` NaN, but `=` stores 0 for an infinity, a NaN or a denormal (ns-eel's assignment; `+=` and the like store as they are). A name is its first 16 letters, as ns-eel keeps it. `rand(n)` is ns-eel's: a Mersenne Twister with a fixed seed (MilkDrop draws the same numbers every run), a fraction from 0 to floor(n), at least 1 — not a whole number. `band(a, b)` and `bor(a, b)` are functions and evaluate both sides; `&&` and `||` skip the second. `time`, `fps` and `progress` are floats, as MilkDrop hands them over. Loops share one budget of steps a frame, all
   programs together: the per-vertex program runs 2,401 times a frame, a budget per run
   would let a preset take seconds a frame. A program that can't be read is skipped; the
   rest of the preset plays.
 - `sound`: the waveform (576 samples a channel, the scale of 8-bit audio), the spectrum and
   bass, mid, treble relative to the last seconds (`bass`, `bass_att`, …), as MilkDrop 2
-  measures them.
+  measures them: Winamp's 8-bit samples (the 16-bit sample's high byte, so a faint negative
+  sample is −1), the bands on the waveform after it is aligned with the last frame's —
+  checked against real MilkDrop 2 frame by frame (600 frames, to float precision).
 - `engine`: a MilkDrop 1 preset frame by frame — the per-frame and per-vertex equations, the
   warp mesh (zoom, rotation, stretch, warp, shift), decay, motion vectors, custom shapes
   (textured, instances), custom waves (dots, thick, spectrum), the main wave's 8 modes,
@@ -53,9 +55,11 @@ it does with media and SoundFonts.
   Direct3D 9, the hardware MilkDrop was made for: 0 times anything, infinity too, is 0, so
   0 / 0 is 0. Presets rely on it (a q never set divided by another, a 1 / 0 times a q of
   0): in GL that is NaN, and the whole frame is black. `atan2(0, 0)` is 0, as Direct3D 9's
-  `atan2` gives it; GL leaves it undefined, and drivers differ.
+  `atan2` gives it; GL leaves it undefined, and drivers differ. `sqrt`, `rsqrt`, the logarithms
+  and `pow` take the absolute value, as shader models 2 and 3 compute them (`rsq` and `log`
+  do): `sqrt(-0.5)` is 0.7, not NaN.
 - `md2`: what the shaders read each frame (time, sound, blur ranges, roaming values,
-  q1…q32, random vectors, 24 rotation matrices), the default and fallback shaders, the
+  q1…q32, random vectors, 24 rotation matrices — the last four the composite's own), the default and fallback shaders, the
   blur passes, the composite grid and the six noise textures — from MilkDrop 2's source.
 - `wasm` and [`web/milkviz`](../web/milkviz/): the frame as a mesh, vertices and draw
   calls, the shaders as GLSL and their values; two frames drawn into in turn (the panel's own pixels, any shape; 512×512 on the test page),
@@ -87,7 +91,13 @@ each subcategory of "Cream of the Crop" 4 different ones, variants of one preset
 once (694); presets whose equations don't all read are left out, those that show a brand, the subcategory
 «! Transition» (fades to black, made to go between presets) and those
 of [`presets/excluded.txt`](presets/excluded.txt) (they stay black or hang the page; a line a preset, or `<start>*` for a whole family) and those whose name has `#`, `?`, `%`, `;` or `\` (the ingress in front of the site refuses them encoded in a path). 863 presets (159 of version 1, 704 of version 2), about 10 MB
-(a preset is ~10 KB, 2–4 KB gzipped). How the rest are shown (the visitors' ratings,
+(a preset is ~10 KB, 2–4 KB gzipped). 145 of them flash — more than three times in some
+second over a quarter of the picture or more, the light turns or the picture goes to
+saturated red and back (the flash thresholds of WCAG 2.3.1, a danger to people with
+photosensitive epilepsy): they stay in the list with a third column `flash`
+([`presets/flashing.txt`](presets/flashing.txt), found by `utils/milkviz-flicker.mjs` on what
+`utils/milkviz-test.mjs --flicker` measured), and the plugin shows them only when the filter
+«Presets» is «all, flashing too». How the rest are shown (the visitors' ratings,
 categories) is for later.
 
 ```sh
@@ -103,7 +113,8 @@ analyzer: 12 bands by 11 rows of cubes sliding forward, the last 1.6 s of the mu
 back row live. It comes in two versions: MilkDrop 1 (custom shapes, the view sways and
 drifts) and "glow", MilkDrop 2 (the warp shader traces the field with a camera turning
 round it, glowing smoke over the peaks; the composite adds a glow on the bass, stars and
-scan lines). Both are written by [`cubes.py`](presets/quasar/cubes.py), which describes how
+scan lines; its shaders are `ps_3_0` — the trace is a loop that breaks, more than `ps_2_0`
+allows with Microsoft's compiler — and real MilkDrop 2 draws it as we do, checked with `utils/milkdrop-wine`). Both are written by [`cubes.py`](presets/quasar/cubes.py), which describes how
 they work; change the script, not the files:
 
 ```sh
@@ -146,7 +157,8 @@ that way so far (09.12.2026):
   without the composite shader whatever `fShader` is; echo, gamma and the four filters, the
   main wave's mode and its additive, thick and dots flags taken from the preset file, not
   from the frame's equations; decay as a float, not a byte; motion vectors smoothed, at
-  least 1.25 pixels long, the warp read at the mirrored point; a textured shape's alpha
+  least 1.25 pixels long, the warp read at the mirrored point and the vector drawn on the
+  point it reads (MilkDrop's stands mirrored from it); a textured shape's alpha
   times the previous frame's; `%` keeping the sign; arithmetic in full double precision
   (MilkDrop's x87 keeps 24 bits) and a divisor under 0.00001 giving 0 (MilkDrop's: infinity); a custom wave of dots smoothed (twice the
   dots; MilkDrop smooths only lines); its dots 1 pixel on desktop GL whatever the thickness
@@ -255,9 +267,10 @@ cuts off at 2.5, a 48×36 mesh, 30 frames a second; projectM 4: 30 ± 1 s, hard 
 soft change (seconds, 0 — a cut), order, hard cuts on loud beats and their loudness, mesh, resolution (the canvas's own
 pixels or fewer of the same shape), frames a second, the preset's name;
 and, outside the profiles, «Presets» (all, MilkDrop 1 or MilkDrop 2 only — by the
-version in the list), «Show FPS»: at the bottom left, no strip — frames drawn / the
+version in the list, none of them flashing; «all, flashing too» — every preset of the
+list, the flashing ones too), «Show FPS»: at the bottom left, no strip — frames drawn / the
 browser's own frames a second (the second falls when the page can't keep up). Its menu is drawn
-into the picture (WebGL), the version on its title's line (`milkviz 0.2.1`; the engine's after
+into the picture (WebGL), the version on its title's line (`milkviz 0.3.0`; the engine's after
 a slash if a cached one is another); while the canvas has the focus `M` opens it, `N` / `B` next /
 previous preset, `L` lock; «Reset to defaults» brings back the MilkDrop profile and everything else.
 The mouse in it: a click on a row's text changes it, elsewhere in its box nothing, out of the

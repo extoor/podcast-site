@@ -101,7 +101,8 @@ static STATE: Mutex<State> = Mutex::new(State {
 /// The shaders' values in the order of `mv_uniforms`: `_c0`…`_c13` (4 each), q1…q32,
 /// rand_frame, rand_preset, `rot_s1`…`rot_rand4` (12 each: an HLSL float4x3 row by row,
 /// the columns of the GLSL mat4x3), the blur passes' scale and bias of levels 1–3 and the
-/// edge darkening, the composite corners' hue (4 × rgb, see `md2::Uniforms::shade`).
+/// edge darkening, the composite corners' hue (4 × rgb, see `md2::Uniforms::shade`), then the
+/// composite's own `rot_rand1`…`rot_rand4` (`md2::Uniforms::rot_comp`).
 fn uniforms(u: &Uniforms, out: &mut Vec<f32>) {
     out.clear();
     for c in &u.c {
@@ -116,6 +117,9 @@ fn uniforms(u: &Uniforms, out: &mut Vec<f32>) {
     out.extend_from_slice(&u.blur);
     for s in &u.shade {
         out.extend_from_slice(s);
+    }
+    for r in &u.rot_comp {
+        out.extend_from_slice(r);
     }
 }
 
