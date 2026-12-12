@@ -15,7 +15,7 @@ base64 = "0.22"
 # Audius's tracks streamed on (already in the tree through axum)
 bytes = "1"
 futures-core = "0.3"
-getrandom = "0.3"
+getrandom = "0.4"
 podscan = { path = "../podscan" }
 # SQLite built in (C, compiled with the Zig toolchain in docker/Dockerfile)
 rusqlite = { version = "0.41", features = ["bundled"] }
