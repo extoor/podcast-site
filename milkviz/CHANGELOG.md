@@ -8,6 +8,10 @@ starts with it and that a change to the crate raises it.
 
 ## 0.3.0
 
+- The hue's phases (`m_fRandStart`) are 0 in the MilkDrop profile: MilkDrop 2 never calls
+  `CPlugin::Randomize`, the only place they are set, and the plugin is a global, so its hue
+  corners always start from 0 — found on the stand of real MilkDrop 2, where milkviz's random
+  phases changed nothing. The projectM profile keeps them random, as projectM does.
 - "spectrum cubes glow" asks for `ps_3_0` (`PSVERSION=4`) and reads the heights with
   `tex2Dlod`: as `ps_2_0` neither shader compiled with Microsoft's compiler (the warp
   shader's trace is a loop that breaks, the composite 73 instructions of 64), and MilkDrop 2

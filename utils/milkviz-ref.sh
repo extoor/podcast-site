@@ -44,9 +44,11 @@ root=$(cd "$(dirname "$0")/.." && pwd)
 dir="$root/build/milkviz-ref"
 tag=${PM_TAG:-v4.1.8}
 step=0.016666666666666666
-# milkviz's random start of the hue for seed 1 (utils/milkviz-test.mjs; Engine::new):
-# xorshift64 from 1, eight steps, then (x >> 33) % 64841, 53751, 42661, 31571, times 0.01
-rand_start=541.41,62.47,210.40,231.07
+# the start of the hue: MilkDrop 2 never calls CPlugin::Randomize, where m_fRandStart is set,
+# so its phases are 0 (and milkviz's in the MilkDrop profile); the projectM profile's, for seed
+# 1: xorshift64 from 1, eight steps, then (x >> 33) % 64841, 53751, 42661, 31571, times 0.01
+rand_start=0,0,0,0
+[[ "${MILKVIZ_PROFILE:-}" == projectm ]] && rand_start=541.41,62.47,210.40,231.07
 # gently (a long run once hung a 4-core machine with 11 GB), sized to the machine: reference
 # jobs side by side (a quarter of the cores, at least one), two threads each for the software
 # GL of the reference (llvmpipe) and ImageMagick; at the same time our frames of the batch in

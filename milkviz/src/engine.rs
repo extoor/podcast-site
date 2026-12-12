@@ -420,6 +420,28 @@ fn smooth(points: &[[f32; 2]]) -> Vec<[f32; 2]> {
     out
 }
 
+/// The hue's random phases for a seed, as MilkDrop's `CPlugin::Randomize` would set
+/// m_fRandStart ((rand() % 64841) * 0.01 and so on — hundreds of radians, the corners start
+/// anywhere on the circle); only the projectM profile uses them.
+fn rand_start(seed: u64) -> [f32; 4] {
+    let mut rng = seed | 1;
+    let mut next = || {
+        rng ^= rng << 13;
+        rng ^= rng >> 7;
+        rng ^= rng << 17;
+        rng
+    };
+    // a small seed's first values are small: let it run a few steps first
+    for _ in 0..8 {
+        next();
+    }
+    let mut rand_start = [0.0f32; 4];
+    for (r, m) in rand_start.iter_mut().zip([64841u64, 53751, 42661, 31571]) {
+        *r = ((next() >> 33) % m) as f32 * 0.01;
+    }
+    rand_start
+}
+
 impl Engine {
     /// Gets a preset ready; `seed` makes its random numbers (`rand`, the hue). Starts as
     /// MilkDrop's first preset does: no sound yet (its levels 0 in the init code), frame 0.
@@ -567,23 +589,13 @@ impl Engine {
             .map(|(i, c)| Self::shape(c, 2 + CUSTOM * 2 + i, dialect))
             .collect();
 
-        // MilkDrop's m_fRandStart: (rand() % 64841) * 0.01 and so on — phases of hundreds of
-        // radians, so the hue's corners start anywhere on the circle
-        let mut rng = seed | 1;
-        let mut next = || {
-            rng ^= rng << 13;
-            rng ^= rng >> 7;
-            rng ^= rng << 17;
-            rng
+        // MilkDrop 2 never calls CPlugin::Randomize, the only place m_fRandStart is set, and the
+        // plugin is a global: its hue phases are always 0; projectM draws them at random
+        let rand_start = if opts.profile == Profile::ProjectM {
+            rand_start(seed)
+        } else {
+            [0.0; 4]
         };
-        // a small seed's first values are small: let it run a few steps first
-        for _ in 0..8 {
-            next();
-        }
-        let mut rand_start = [0.0f32; 4];
-        for (r, m) in rand_start.iter_mut().zip([64841u64, 53751, 42661, 31571]) {
-            *r = ((next() >> 33) % m) as f32 * 0.01;
-        }
 
         let mut mesh_points = Vec::new();
         for y in 0..=opts.mesh_y {

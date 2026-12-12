@@ -14,9 +14,9 @@ CXX=i686-w64-mingw32-g++
 F="-c -O1 -w -fpermissive -include $here/compat.h -I$here -I.. -I../Winamp -I../Wasabi -DWIN32 -DNDEBUG -D_WINDOWS -DUSE_VIS_HDR_HWND -DSTRSAFE_NO_DEPRECATE -DNSEEL_REENTRANT_EXECUTION -D_CRT_SECURE_NO_WARNINGS"
 cd src/vis_milk2
 SRC="config config2 desktop_mode dxcontext menu milkdropfs plugin pluginshell state support texmgr textmgr utility vis fft"
-# the files don't depend on each other: half the cores side by side (forscope.py compiles a
+# the files don't depend on each other: all the cores side by side (forscope.py compiles a
 # file again for every MSVC 6 loop variable it fixes — the long part)
-jobs=$(( $(nproc) / 2 > 0 ? $(nproc) / 2 : 1 ))
+jobs=$(nproc)
 export CXX F here
 printf '%s\n' $SRC | LC_ALL=C nice xargs -P "$jobs" -I{} sh -c 'python3 "$here/forscope.py" $CXX "$F" {}.cpp > /dev/null && $CXX $F {}.cpp -o {}.o'
 printf '%s\n' nseel-caltab nseel-cfunc nseel-compiler nseel-eval nseel-lextab nseel-ram nseel-yylex |
