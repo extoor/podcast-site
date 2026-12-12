@@ -26,3 +26,4 @@ xmrsplayer = { git = "https://github.com/extoor/xmrsplayer", rev = "d6a44eaa6704
 claxon = { git = "https://github.com/extoor/claxon", rev = "2f053855d581cfe3b9e7cef67fed5b0b0ccc45aa" }
 rustysynth = { git = "https://github.com/extoor/rustysynth", rev = "8aa60afb3c14be0fd53d3ef40ef44a7ff8b72a45" }
 lewton = { git = "https://github.com/extoor/lewton", rev = "9e377e1693685ff82d58807b261631619ca92748" }
+opus-pure = { git = "https://github.com/extoor/opus-pure", rev = "06c585ee101304e4801974f8cb931bf253518028" }

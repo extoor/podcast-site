@@ -311,7 +311,7 @@ git-джерела лише цього акаунта):
 | ymfm (OPL) | github.com/aaronsgiles/ymfm (форк на GitHub) | github.com/extoor/ymfm | перенесено з `81aec25` |
 | rustysynth (MIDI) | github.com/sinshu/rustysynth (форк на GitHub) | github.com/extoor/rustysynth | `main` (`8aa60af`, 1.3.8) |
 | lewton (Ogg Vorbis) | github.com/RustAudio/lewton (форк на GitHub) | github.com/extoor/lewton | тег `0.10.2` (`9e377e1`) |
-| opus-pure (Opus) | github.com/stephenberry/opus-pure | ще немає: з crates.io, `=0.2.6` (`06c585e`) | — |
+| opus-pure (Opus) | github.com/stephenberry/opus-pure (форк на GitHub) | github.com/extoor/opus-pure | 0.2.6 (`06c585e`) |
 
 ymfm написано на C++: це не залежність, а перенесення на Rust в `audiocore/src/fm/`
 (повідомлення — у `mod.rs`); копія зберігає вихідний код, за яким зроблено перенесення. Нова версія
@@ -335,7 +335,7 @@ git switch podcast-site && git rebase upstream/main && git push --force-with-lea
 git rev-parse HEAD
 ```
 
-Для nanomp3, claxon, rustysynth і lewton те саме робить `gh repo sync extoor/<ім'я>`. Нову бібліотеку рушія так само
+Для nanomp3, claxon, rustysynth, lewton і opus-pure те саме робить `gh repo sync extoor/<ім'я>`. Нову бібліотеку рушія так само
 спершу копіюють в акаунт і підключають із копії, ніколи просто з crates.io. Потім новий коміт — у `rev` у
 кореневому `Cargo.toml`, `cargo update -p xmrsplayer` (`-p nanomp3`, `-p xmrs`) і перевірка,
 як за будь-якого оновлення: тести, `cargo deny check`, `cargo audit`, рушій на сайті.
