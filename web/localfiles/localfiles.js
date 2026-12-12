@@ -377,8 +377,9 @@
       return info;
     }
     // DSD: DSF (little-endian; ID3v2 at the end, where the head points) and DSDIFF
-    // (big-endian IFF; DIIN with DITI and DIAR, or an ID3 chunk, after the samples):
-    // the head and the tail read, the samples skipped
+    // (big-endian IFF; DIIN with DITI and DIAR, or an ID3 chunk, after the samples; DST:
+    // the length from `FRTE`, its index skipped): the head and the tail read, the samples
+    // skipped
     async function readDsd(file) {
       const get = async (at, len) => new Uint8Array(await file.slice(at, at + len).arrayBuffer());
       const b = await get(0, 64 << 10);
@@ -403,7 +404,9 @@
               p += 12 + l + (l & 1);
             }
           } else if (id === "DSD " || id === "DST ") {
-            samples = channels ? Math.floor(len / channels) * 8 : 0;
+            // DST: the frames (1/75 s each) in its first chunk, `FRTE`
+            samples = id === "DST " ? (ascii(b, body, body + 4) === "FRTE" ? u32(body + 12, true) * rate / 75 : 0)
+              : channels ? Math.floor(len / channels) * 8 : 0;
             tags = body + len + (len & 1);
             break;
           }
@@ -415,6 +418,15 @@
       const name = rate % 44100 === 0 ? `DSD${rate / 44100}` : `DSD${rate / 48000} (48 kHz)`;
       const info = { column: name, secs: Math.floor(samples / rate),
         format: `${dff ? "DFF" : "DSF"}  ${name}  ${rate / 1e6} MHz  ${ch}${dst ? "  DST" : ""}  ${Math.round(rate * channels / 1000)} kbps` };
+      // DST: its index (`DSTI`, 12 bytes a frame) before the tags
+      if (dst && tags && tags + 12 <= file.size) {
+        const c = await get(tags, 12);
+        if (ascii(c, 0, 4) === "DSTI") {
+          const len = (((c[4] << 24) >>> 0) + (c[5] << 16) + (c[6] << 8) + c[7]) * 2 ** 32
+            + ((c[8] << 24) >>> 0) + (c[9] << 16) + (c[10] << 8) + c[11];
+          tags += 12 + len + (len % 2);
+        }
+      }
       if (tags && tags < file.size) {
         const t = await get(tags, Math.min(file.size - tags, 1 << 20));
         const id3 = (body) => {

@@ -16,6 +16,9 @@ CI checks that every change to the file bumps it and that this file has an entry
 - Chained Ogg files (one stream after another, Vorbis or Opus) play through; such a file
   has no length from its last page (it is guessed from the bitrate) and seeks from its
   start (the engine drops up to the time).
+- DST-compressed DSDIFF plays (the engine decodes it): seeks take the frame's place from
+  the file's `DSTI` index (read after the samples, before the tags; one request of 12
+  bytes a seek), without one from the average frame; the tags after the index.
 
 ## 0.23.1
 

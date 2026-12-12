@@ -11,6 +11,8 @@ and that this file starts with it.
   tags (`OpusTags`) and the length (the last page less the pre-skip), as Ogg Vorbis.
 - A chained Ogg file (another stream at its end): no length in the list rather than the
   last page's of another stream (the player guesses it from the bitrate).
+- DST-compressed DSDIFF: the length from `FRTE` (not from the compressed size), and the
+  tags after the `DSTI` index.
 
 ## 0.7.0
 

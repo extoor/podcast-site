@@ -248,9 +248,9 @@ pub fn kind_of(name: &str) -> Option<&'static str> {
         Some("trackers")
     } else {
         let ext = std::path::Path::new(name).extension()?.to_str()?;
-        ["mp3", "flac", "dsf"]
+        ["mp3", "flac", "dsf", "dff"]
             .into_iter()
-            .zip(["mp3", "flac", "dsd"])
+            .zip(["mp3", "flac", "dsd", "dsd"])
             .find(|(e, _)| ext.eq_ignore_ascii_case(e))
             .map(|(_, kind)| kind)
     }

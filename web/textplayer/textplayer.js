@@ -890,7 +890,7 @@ html.tp-plugback-page body > :not(.tp-overlay):not(.tp-plughost) {
         }
       } else if (id === "DSD " || id === "DST ") {
         return { format: `DFF  ${dsdName(rate)}  ${rate / 1e6} MHz  ${channelsName(channels)}${cmpr === "DSD " ? "" : "  DST"}`,
-          tags: body + len + (len & 1), end: 12 + be64(b, 4), dff: true };
+          tags: body + len + (len & 1), end: 12 + be64(b, 4), dff: true, dst: id === "DST " };
       }
       at = body + len + (len & 1);
     }
@@ -1481,7 +1481,7 @@ html.tp-plugback-page body > :not(.tp-overlay):not(.tp-plughost) {
         starved: false };                      // the worklet waits for a few seconds of it
       if (from) Object.assign(t, { rate: from.rate, total: from.total, bitrate: from.bitrate,
         start: from.start, padding: from.padding, size: from.size, file: from.file, seek: from.seek, block: from.block,
-        granule: from.granule, warm: from.warm, chained: from.chained });
+        granule: from.granule, warm: from.warm, chained: from.chained, dsti: from.dsti });
       return t;
     }
     function stop(t) {
@@ -1517,9 +1517,12 @@ html.tp-plugback-page body > :not(.tp-overlay):not(.tp-plughost) {
             cfg.cover(t.url, concat(m.parts).subarray(0, m.need));
           }
         } else t.meta = null;
-        // DSD: its tags are at the end (DSF: ID3v2, DSDIFF: DIIN or ID3 chunks): asked for
-        // once, as soon as the head says where
-        if (out === 0 && t.kind === "dsd" && cfg.tags) dsdTail(t, new Uint8Array(buf, 0, Math.min(buf.byteLength, 64 << 10)));
+        // DSD: its tags are at the end (DSF: ID3v2, DSDIFF: DIIN or ID3 chunks; DST: its
+        // index before them): asked for once, as soon as the head says where
+        if (out === 0 && t.kind === "dsd") {
+          const head = new Uint8Array(buf, 0, Math.min(buf.byteLength, 64 << 10));
+          if (cfg.tags || (dsdHead(head) || {}).dst) dsdTail(t, head);
+        }
         // Ogg: its length is at its end (the last page's granule position)
         if (out === 0 && t.kind === "ogg" && t.total <= 0) oggTail(t, new Uint8Array(buf, 0, Math.min(buf.byteLength, 64 << 10)));
         // MP4: its tags are in its `moov` box, which may be after the samples
@@ -1636,9 +1639,23 @@ html.tp-plugback-page body > :not(.tp-overlay):not(.tp-plughost) {
       const h = dsdHead(b);
       if (!h || !h.tags || !h.end || h.tags >= h.end) return;
       try {
+        let at = h.tags;
+        // DST: its index first, if it has one (`DSTI`: where each frame's chunk is, for
+        // exact seeks), the tags after it
+        if (h.dst) {
+          const res = await getBytes(t.url, at, at + 11, t.ctrl && t.ctrl.signal);
+          if (!res.ok) return;
+          const c = new Uint8Array(await res.arrayBuffer());
+          if (c.length === 12 && ascii(c, 0, 4) === "DSTI") {
+            const len = be64(c, 4);
+            t.dsti = { at: at + 12, n: Math.floor(len / 12) };
+            at += 12 + len + (len % 2);
+          }
+          if (!cfg.tags || at >= h.end) return;
+        }
         // the whole tag if its picture is wanted (at most COVER_MAX), else 1 MB of it
         const most = cfg.cover && cfg.coverWanted(t.url) ? COVER_MAX : 1 << 20;
-        const res = await getBytes(t.url, h.tags, Math.min(h.end, h.tags + most) - 1, t.ctrl && t.ctrl.signal);
+        const res = await getBytes(t.url, at, Math.min(h.end, at + most) - 1, t.ctrl && t.ctrl.signal);
         if (!res.ok) return;
         const tail = new Uint8Array(await res.arrayBuffer());
         cfg.tags(t.url, dsdTailTags(tail, h.dff));
@@ -1882,9 +1899,11 @@ html.tp-plugback-page body > :not(.tp-overlay):not(.tp-plughost) {
           pump(cur, offset);
         } else if (cur.kind === "dsd") {
           // DSD: its head first, then the bytes from the seek unit (DSF: a group of blocks,
-          // DSDIFF: a frame) at least the filters' reach before the time; the engine
-          // drops the frames up to the time
-          let first = 0, skip = 0;
+          // DSDIFF: a frame, DST: a DST frame) at least the filters' reach before the
+          // time; the engine drops the frames up to the time. DST frames differ in size:
+          // the frame's place from the file's index (one small request), else guessed
+          // from the average size (the engine reads on to the next frame: near the time)
+          let first = 0, skip = 0, unit = -1;
           if (offset && from.start > 0 && from.block > 0 && from.granule > 0) {
             const target = Math.floor(at * from.rate);
             first = Math.floor(Math.max(0, target - from.warm) / from.granule) * from.granule;
@@ -1892,10 +1911,28 @@ html.tp-plugback-page body > :not(.tp-overlay):not(.tp-plughost) {
             offset = from.start + (first / from.granule) * from.block;
             cur.head = from.start;
             cur.seeking = true;
+            if (from.dsti && first / from.granule < from.dsti.n) unit = first / from.granule;
           } else offset = 0;
-          post({ t: "open", id: cur.id, kind: "dsd", first, skip, seek: !!offset });
-          post({ t: "play", id: cur.id });
-          pump(cur, offset);
+          const t = cur;
+          const go = (o) => {
+            if (cur !== t) return;
+            post({ t: "open", id: t.id, kind: "dsd", first, skip, seek: !!o });
+            post({ t: "play", id: t.id });
+            pump(t, o);
+          };
+          if (unit < 0) go(offset);
+          else {
+            // an entry: the chunk's place (8 bytes), its length (4); from 12 bytes before
+            // (the place may be the chunk's or its body's: the engine finds the chunk)
+            const e = from.dsti.at + 12 * unit;
+            getBytes(t.url, e, e + 11)
+              .then((res) => (res.ok ? res.arrayBuffer() : null))
+              .then((a) => {
+                const b = a && new Uint8Array(a);
+                const o = b && b.length === 12 ? be64(b, 0) - 12 : 0;
+                go(o >= from.start && o < (from.size || Infinity) ? o : offset);
+              }, () => go(offset));
+          }
         } else if (cur.kind === "ogg") {
           // Ogg: its head first, then the bytes from about four seconds before the time (at
           // the average bitrate; a page may last two: an Opus decoder wants some of the

@@ -970,6 +970,8 @@ fn lossless_episode(
             let mut f = std::io::BufReader::with_capacity(16 << 10, f);
             if kind == "flac" {
                 lossless::flac(&mut f)
+            } else if name.to_ascii_lowercase().ends_with(".dff") {
+                lossless::dff(&mut f)
             } else {
                 lossless::dsf(&mut f)
             }

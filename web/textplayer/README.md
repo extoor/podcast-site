@@ -211,11 +211,14 @@ the file is downloaded whole (it is small), and of the SoundFont (tens or hundre
 only the parts its notes need — the head, the preset tables, then the samples — by
 Range, kept for the next pieces. Without `engine.soundfonts` a MIDI file is skipped.
 
-**DSD** (`.dsf`, `.dff`; not DST-compressed DSDIFF) plays as it downloads too, in chunks
+**DSD** (`.dsf`, `.dff`, DST-compressed DSDIFF too) plays as it downloads too, in chunks
 like WAV: audiocore turns the bits into PCM at 88.2 kHz (96 kHz) with its own filters,
 then the worklet converts that to the device's rate. A seek asks for the head and the
 bytes from a seek unit a little before the time; the engine drops the frames up to it, so
-it lands on the sample. DSD64 is 5.6 Mbit/s: the 32 MB ahead are about 45 s of it.
+it lands on the sample. DSD64 is 5.6 Mbit/s: the 32 MB ahead are about 45 s of it. DST
+frames differ in size: the length is from the file's `FRTE`, a seek takes the frame's
+place from its index (`DSTI`, asked for with the tags: one request of 12 bytes a seek),
+and without one guesses it from the average frame (near the time, not to the sample).
 
 **Ogg Vorbis and Opus** (`.ogg`, `.oga`, `.opus`) play as they download, gapless (the
 granule positions cut the encoder's lead-in, Opus' pre-skip and the tail exactly). A seek
