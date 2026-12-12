@@ -111,6 +111,13 @@ impl Preset {
     /// it (the engine then plays the defaults); bytes that are not UTF-8 are read as
     /// Windows-1252, as the files were written on Windows.
     pub fn parse(bytes: &[u8]) -> Preset {
+        Preset::parse_as(bytes, false)
+    }
+
+    /// [`Preset::parse`], or, with `projectm`, as projectM reads a file: a name ends at the
+    /// first space or `=` (`per_frame_8 ` is an empty line of the program; `zoom =1` gives
+    /// `zoom` the text `=1`, not a number), and a line starting with either is skipped.
+    pub fn parse_as(bytes: &[u8], projectm: bool) -> Preset {
         let bytes = bytes.strip_prefix(b"\xef\xbb\xbf").unwrap_or(bytes);
         let text: String = match std::str::from_utf8(bytes) {
             Ok(s) => s.to_owned(),
@@ -124,7 +131,15 @@ impl Preset {
         // carry a shape's block twice, enabled, then disabled
         for raw in text.lines() {
             let line = raw;
-            let Some((key, value)) = line.split_once('=') else {
+            let split = if projectm {
+                match line.find([' ', '=']) {
+                    Some(0) | None => None,
+                    Some(i) => Some((&line[..i], &line[i + 1..])),
+                }
+            } else {
+                line.split_once('=')
+            };
+            let Some((key, value)) = split else {
                 continue;
             };
             let raw = key.trim();

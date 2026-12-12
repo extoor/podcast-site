@@ -37,12 +37,20 @@ starts with it and that a change to the crate raises it.
     the line ends (closer to the reference than half a pixel past: short motion vectors);
     lines longer than 2^15 pixels not drawn, as projectM's on Mesa leaves them out (motion
     vectors with a huge `mv_l`: Alpha Conflict +21.5 dB, A Million Miles From Earth (Fog Of
-    Time Mix) +10.6 at frame 2, +16.9 at 60); the limit found by measuring.
+    Time Mix) +10.6 at frame 2, +16.9 at 60); the limit found by measuring;
+  - the sound's spectrum with projectM's arithmetic (`MilkdropFFT`: the magnitude by
+    `hypot`, the window and the equalization as it writes them): the bands' last bits
+    differ, and presets that raise them to high powers drift (Dark Ritual's `q8`);
+  - the file read as projectM reads it (`Preset::parse_as`): a name ends at the first space
+    or `=` (Blackwidow's `per_frame_8 ` is an empty line, so its own `per_frame_8` later in
+    the file does not count: +5.7 dB at frame 60).
+  The values of 61 frames now match projectM's in every checked preset (201 MD1, 111 MD2;
+  the two left differ only in a gamma projectM logs before it clamps it).
   Against projectM as it is (201 MilkDrop 1 and 117 MilkDrop 2 presets; bit-exact / 30 dB
   or more / 15–30 / below 15, median): frame 2 — MD1 15 / 141 / 39 / 6, 42.7 dB → 15 / 176 /
   10 / 0, 47.4; MD2 5 / 59 / 49 / 4, 31.6 → 7 / 107 / 3 / 0, 50.8; frame 60 (sound) — MD1
-  1 / 66 / 113 / 21, 26.9 → 1 / 131 / 66 / 3, 32.0; MD2 5 / 18 / 59 / 35, 19.9 → 6 / 46 / 51
-  / 14, 27.7. Worse by more than 5 dB: none.
+  1 / 66 / 113 / 21, 26.9 → 1 / 131 / 67 / 2, 32.0; MD2 5 / 18 / 59 / 35, 19.9 → 6 / 46 / 51
+  / 14, 26.9. Worse by more than 5 dB: none.
 - The example `shader_randoms` writes each value as the shortest text that reads back as the
   same f32 (nine decimals lost bits of small values).
 

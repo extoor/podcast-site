@@ -261,11 +261,13 @@ negative zoom's power as Mesa's GLSL takes it (NaN: the warp reads the frame's c
 motion vectors from a half-float u/v texture of the warp, file pictures without mip levels,
 `rand` from MilkDrop's own Mersenne Twister (projectM's draws the same numbers), smooth lines
 for outlines and motion vectors (`GL_LINE_SMOOTH` on Mesa; none longer than 2^15 pixels), the frame's alpha kept by the
-warp from a start at 0 (textured shapes multiply by it).
+warp from a start at 0 (textured shapes multiply by it), the spectrum with its FFT's
+arithmetic and the file read as it reads it (a name ends at a space or `=`).
 Checked against projectM as it is (`MILKVIZ_PROFILE=projectm utils/milkviz-ref.sh`; 201
 MilkDrop 1 and 117 MilkDrop 2 presets, median PSNR): frame 2 — MD1 42.7 → 47.4 dB, MD2 31.6
-→ 50.8; frame 60 with sound — MD1 26.9 → 32.0, MD2 19.9 → 27.7; none worse by more than 6
-dB. Its sound levels agree with projectM's to the sixth digit.
+→ 50.8; frame 60 with sound — MD1 26.9 → 32.0, MD2 19.9 → 26.9; none worse by more than 6
+dB. The values of every frame (sound levels, the preset's variables) match projectM's in all
+checked presets.
 
 `MilkViz.attach` ([`web/milkviz`](../web/milkviz/milkviz.js)) is the plugin on its own: it
 plays the presets of a list in turn and keeps its settings in `localStorage`; a profile

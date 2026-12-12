@@ -228,7 +228,7 @@ pub extern "C" fn mv_load(
 ) {
     with(|st| {
         let len = (len as usize).min(st.text.len());
-        let preset = Preset::parse(&st.text[..len]);
+        let preset = Preset::parse_as(&st.text[..len], profile == 1);
         let opts = Options {
             width: w.clamp(16, 4096),
             height: h.clamp(16, 4096),
@@ -273,7 +273,7 @@ pub extern "C" fn mv_translate(len: u32, profile: u32) {
     with(|st| {
         let len = (len as usize).min(st.text.len());
         st.ahead = Some(md2::Shaders::of_as(
-            &Preset::parse(&st.text[..len]),
+            &Preset::parse_as(&st.text[..len], profile == 1),
             profile == 1,
         ));
     })
