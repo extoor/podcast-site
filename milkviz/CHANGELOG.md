@@ -28,6 +28,19 @@ starts with it and that a change to the crate raises it.
   right, Direct3D 9's top-left rule, whatever GL does with the tie. A border at the top edge
   covered one row of two, and presets that zoom out from the edges spread it inward
   ("Airhandler (Last Breath …)" against real MilkDrop 2: 8.3 → 29.8 dB at frame 60).
+- Motion vectors stand where MilkDrop draws them: `fy * 2 - 1` in `DrawMotionVectors` puts
+  them from the top of the picture, while the mesh row each reads counts from the bottom — a
+  vector stands mirrored from the point it shows; they stood on that point (preset "333": 11.1
+  → 20.2 dB at frame 3 against real MilkDrop 2). The projectM profile keeps them on it.
+- Shaders: `sqrt`, `rsqrt`, `log`, `log2`, `log10` and `pow` of the absolute value, as shader
+  models 2 and 3 do them (`rsq` and `log` take it; `pow` is `exp(y * log(|x|))`, 0 to the 0 is
+  1): `sqrt(-0.5)` is 0.7, not NaN ("fume": a red ground that was black).
+- Expressions: `=` stores 0 for an infinity, a NaN or a denormal, as ns-eel's
+  `nseel_asm_assign` does (`+=` and the like don't): "Psychedelic Flower Kung Fu (Corrupt)"
+  divides by a name it never sets, `instance_counter` became NaN and its shape wasn't drawn;
+  in MilkDrop it is 0, and the 22 instances meet in one circle. A variable is its first 16
+  letters, as ns-eel keeps names (`NSEEL_MAX_VARIABLE_NAMELEN`). The projectM profile keeps
+  names whole and stores what it gets.
 
 ## 0.2.1
 

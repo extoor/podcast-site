@@ -141,7 +141,7 @@ struct Ctx {
 
 impl Ctx {
     fn new(id: usize, names: &[&str], ts: bool, dialect: Dialect) -> Ctx {
-        let mut scope = Scope::new();
+        let mut scope = Scope::of(dialect);
         for (i, n) in names.iter().enumerate() {
             let s = scope.slot(n);
             debug_assert_eq!(s, i);
@@ -1251,11 +1251,23 @@ impl Engine {
                 } else {
                     (ddx, ddy) = (min_len, min_len);
                 }
-                // MilkDrop counts these y from the bottom (DrawMotionVectors: fy * 2 - 1),
-                // the other way from shapes and waves
+                // MilkDrop puts these y the other way from shapes and waves (DrawMotionVectors:
+                // fy * 2 - 1, through the same projection): fy from the top of the picture,
+                // while the mesh row it read (ReversePropagatePoint) counts from the bottom — a
+                // vector stands mirrored from the point it shows; projectM draws it there
+                let sign = if projectm { 1.0 } else { -1.0 };
                 for (px, py) in [(fx, fy), (fx + ddx, fy + ddy)] {
                     let [r, g, b, a] = color;
-                    verts.push([px * 2.0 - 1.0, py * 2.0 - 1.0, r, g, b, a, 0.0, 0.0]);
+                    verts.push([
+                        px * 2.0 - 1.0,
+                        sign * (py * 2.0 - 1.0),
+                        r,
+                        g,
+                        b,
+                        a,
+                        0.0,
+                        0.0,
+                    ]);
                 }
             }
         }

@@ -32,7 +32,7 @@ it does with media and SoundFonts.
   each shape) and `gmegabuf`, the shared registers `reg00`…`reg99`, whitespace ignored even
   inside names (presets count on that). Whole numbers as the x87 makes them: `%` in 32 bits,
   `|` and `&` in 64, past that the "integer indefinite" (presets count on that too: a
-  scatter of stars from `%` with huge numbers is one point in MilkDrop). Arithmetic as the x87 does it under MilkDrop: 24-bit precision (Direct3D 9) and truncation (ns-eel), so `+ - * /`, `sqr` and `sqrt` come out with a 24-bit mantissa cut toward zero; `x/0` is infinity, `0/0` NaN. `time`, `fps` and `progress` are floats, as MilkDrop hands them over. Loops share one budget of steps a frame, all
+  scatter of stars from `%` with huge numbers is one point in MilkDrop). Arithmetic as the x87 does it under MilkDrop: 24-bit precision (Direct3D 9) and truncation (ns-eel), so `+ - * /`, `sqr` and `sqrt` come out with a 24-bit mantissa cut toward zero; `x/0` is infinity, `0/0` NaN, but `=` stores 0 for an infinity, a NaN or a denormal (ns-eel's assignment; `+=` and the like store as they are). A name is its first 16 letters, as ns-eel keeps it. `time`, `fps` and `progress` are floats, as MilkDrop hands them over. Loops share one budget of steps a frame, all
   programs together: the per-vertex program runs 2,401 times a frame, a budget per run
   would let a preset take seconds a frame. A program that can't be read is skipped; the
   rest of the preset plays.
@@ -53,7 +53,9 @@ it does with media and SoundFonts.
   Direct3D 9, the hardware MilkDrop was made for: 0 times anything, infinity too, is 0, so
   0 / 0 is 0. Presets rely on it (a q never set divided by another, a 1 / 0 times a q of
   0): in GL that is NaN, and the whole frame is black. `atan2(0, 0)` is 0, as Direct3D 9's
-  `atan2` gives it; GL leaves it undefined, and drivers differ.
+  `atan2` gives it; GL leaves it undefined, and drivers differ. `sqrt`, `rsqrt`, the logarithms
+  and `pow` take the absolute value, as shader models 2 and 3 compute them (`rsq` and `log`
+  do): `sqrt(-0.5)` is 0.7, not NaN.
 - `md2`: what the shaders read each frame (time, sound, blur ranges, roaming values,
   q1…q32, random vectors, 24 rotation matrices), the default and fallback shaders, the
   blur passes, the composite grid and the six noise textures — from MilkDrop 2's source.
@@ -153,7 +155,8 @@ that way so far (09.12.2026):
   without the composite shader whatever `fShader` is; echo, gamma and the four filters, the
   main wave's mode and its additive, thick and dots flags taken from the preset file, not
   from the frame's equations; decay as a float, not a byte; motion vectors smoothed, at
-  least 1.25 pixels long, the warp read at the mirrored point; a textured shape's alpha
+  least 1.25 pixels long, the warp read at the mirrored point and the vector drawn on the
+  point it reads (MilkDrop's stands mirrored from it); a textured shape's alpha
   times the previous frame's; `%` keeping the sign; arithmetic in full double precision
   (MilkDrop's x87 keeps 24 bits) and a divisor under 0.00001 giving 0 (MilkDrop's: infinity); a custom wave of dots smoothed (twice the
   dots; MilkDrop smooths only lines); its dots 1 pixel on desktop GL whatever the thickness

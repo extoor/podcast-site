@@ -68,22 +68,46 @@ fn err<T>(at: usize, msg: impl Into<String>) -> Result<T, Error> {
 #[derive(Debug, Default, Clone)]
 pub struct Scope {
     names: HashMap<String, usize>,
+    /// Names whole, as projectM keeps them; MilkDrop's ns-eel keeps the first 16 letters
+    /// (`NSEEL_MAX_VARIABLE_NAMELEN` in `ns-eel.h`)
+    whole: bool,
 }
 
+/// The letters of a variable's name ns-eel keeps.
+const NAME_LEN: usize = 16;
+
 impl Scope {
+    /// Names as MilkDrop keeps them.
     pub fn new() -> Self {
         Self::default()
     }
 
-    /// The slot of a variable (lower case), made if new.
+    /// Names as `dialect` keeps them.
+    pub fn of(dialect: Dialect) -> Self {
+        Scope {
+            whole: dialect == Dialect::ProjectM,
+            ..Self::default()
+        }
+    }
+
+    fn key(&self, name: &str) -> String {
+        let mut k = name.to_ascii_lowercase();
+        if !self.whole && k.len() > NAME_LEN {
+            k.truncate(NAME_LEN);
+        }
+        k
+    }
+
+    /// The slot of a variable (case aside), made if new.
     pub fn slot(&mut self, name: &str) -> usize {
         let n = self.names.len();
-        *self.names.entry(name.to_ascii_lowercase()).or_insert(n)
+        let k = self.key(name);
+        *self.names.entry(k).or_insert(n)
     }
 
     /// The slot of a variable, if some program or the engine has it.
     pub fn get(&self, name: &str) -> Option<usize> {
-        self.names.get(&name.to_ascii_lowercase()).copied()
+        self.names.get(&self.key(name)).copied()
     }
 
     /// Slots made so far: the length the values need.
@@ -1167,7 +1191,13 @@ fn eval(n: &Node, v: &mut [f64], env: &mut Env) -> f64 {
             env.load(*g, i)
         }
         Node::Assign(t, op, val) => {
-            let x = eval(val, v, env);
+            let mut x = eval(val, v, env);
+            // MilkDrop's `=` (nseel_asm_assign) stores 0 for a value whose exponent is all
+            // zeros or all ones: an infinity, a NaN, a denormal; `+=` and the like store as
+            // they are
+            if op.is_none() && !env.signed_mod && matches!((x.to_bits() >> 52) & 0x7ff, 0 | 0x7ff) {
+                x = 0.0;
+            }
             match t.as_ref() {
                 Target::Var(s) => {
                     let Some(cell) = v.get_mut(*s) else { return x };
@@ -1281,6 +1311,40 @@ mod tests {
     fn var(src: &str, name: &str) -> f64 {
         let (_, scope, vars) = run(src);
         vars[scope.get(name).expect(name)]
+    }
+
+    #[test]
+    fn names_keep_sixteen_letters_as_ns_eel() {
+        assert_eq!(
+            var("a_name_of_sixteen_x = 5; x = a_name_of_sixteen", "x"),
+            5.0
+        );
+        assert_eq!(
+            var("instance = 3; instance_counter = 5; x = instance", "x"),
+            3.0
+        );
+        assert_eq!(var("Wave_Mystery = 3", "wave_mystery"), 3.0);
+        // projectM keeps names whole
+        let mut scope = Scope::of(Dialect::ProjectM);
+        let p = compile_with(
+            "a_name_of_sixteen_x = 5; x = a_name_of_sixteen",
+            &mut scope,
+            Dialect::ProjectM,
+        )
+        .unwrap();
+        let mut vars = vec![0.0; scope.len()];
+        p.run(&mut vars, &mut Env::default());
+        assert_eq!(vars[scope.get("x").unwrap()], 0.0);
+    }
+
+    #[test]
+    fn an_assignment_stores_zero_for_infinities_and_nans() {
+        assert_eq!(var("a = 1/0", "a"), 0.0);
+        assert_eq!(var("a = 0/0", "a"), 0.0);
+        assert_eq!(var("a = 1e-310", "a"), 0.0);
+        assert_eq!(var("a = 2; b = (a = 1/0) + 1", "b"), 1.0);
+        assert_eq!(var("a = -1e308; a *= 10", "a"), f64::NEG_INFINITY);
+        assert!(val("1/0").is_infinite());
     }
 
     #[test]

@@ -567,6 +567,30 @@ for p in ["vendor/projectm-eval/projectm-eval/Scanner.l", "vendor/projectm-eval/
     old = "yylval->NUM = (PRJM_EVAL_F)atoi(yytext);"
     assert s.count(old) == 1, p
     open(p, "w").write(s.replace(old, "yylval->NUM = (PRJM_EVAL_F)atof(yytext);"))
+# ns-eel keeps the first 16 letters of a variable's name (NSEEL_MAX_VARIABLE_NAMELEN in
+# ns-eel.h), and its `=` stores 0 for an infinity, a NaN or a denormal
+# (nseel_asm_assign: an exponent of all zeros or all ones); projectm-eval keeps names whole and
+# stores what it gets
+p = "vendor/projectm-eval/projectm-eval/TreeVariables.c"
+s = open(p).read()
+old = "        if (strcasecmp(var->variable->name, name) == 0)"
+assert s.count(old) == 1
+open(p, "w").write(s.replace(old, "        if (strncasecmp(var->variable->name, name, 16) == 0)"))
+p = "vendor/projectm-eval/projectm-eval/TreeFunctions.c"
+s = open(p).read()
+old = """    invoke_arg(1, &value_ptr);
+
+    assign_ret_val(*value_ptr);
+}"""
+assert s.count(old) == 1
+open(p, "w").write(s.replace(old, """    invoke_arg(1, &value_ptr);
+
+    {
+        union { double d; uint64_t u; } v = { (double)*value_ptr };
+        unsigned e = (unsigned)((v.u >> 52) & 0x7ff);
+        assign_ret_val((e == 0 || e == 0x7ff) ? 0.0 : v.d);
+    }
+}"""))
 # the waveform as MilkDrop keeps it: all 576 samples after the alignment (the 480 drawn, then
 # the rest — 0 once shifted), smoothed all through for the main wave, which reads past 480
 # (fL[i+32], fR[i+25+offset]); projectM passes 480 on, into a buffer of 512 whose tail it
@@ -1003,6 +1027,13 @@ s = s.replace(old, old + "layout(location = 3) in vec2 vertex_old_uv;\n")
 old = "texture(warp_coordinates, pos).xy"
 assert s.count(old) == 1
 open(p, "w").write(s.replace(old, "vertex_old_uv"))
+# and drawn where MilkDrop draws it (DrawMotionVectors: fy * 2 - 1, the other way from shapes):
+# mirrored from the mesh point it reads, fy from the top of the picture; projectM turns y over
+p = "src/libprojectM/MilkdropPreset/Shaders/PresetMotionVectorsVertexShaderGlsl330.vert"
+s = open(p).read()
+old = "    pos.y = -pos.y;\n"
+assert s.count(old) == 1
+open(p, "w").write(s.replace(old, ""))
 EOF
   )
   cmake -S "$dir/projectm" -B "$dir/pm-build$asis" -DCMAKE_BUILD_TYPE=Release -DENABLE_PLAYLIST=OFF \
