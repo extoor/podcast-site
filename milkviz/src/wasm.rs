@@ -20,8 +20,8 @@
 //!   `{"glsl": …, "samplers": [{"name", "dim", "tex", "wrap", "bilinear"}], "texsizes":
 //!   […], "error": … or null}`; `tex` is `main`, `blur1`…`blur3`, a noise texture's name,
 //!   `rand03:prefix` or `file:name`; `mv_blur_passes()` — how many blur passes to draw;
-//! - before `mv_load`, with the text at `mv_text`: `mv_translate(len)` translates the
-//!   shaders of that preset alone, the one playing goes on; `mv_shader(2)` and
+//! - before `mv_load`, with the text at `mv_text`: `mv_translate(len, profile)` translates the
+//!   shaders of that preset alone (`profile` as in `mv_load`), the one playing goes on; `mv_shader(2)` and
 //!   `mv_shader(3)` describe them (the page compiles them while the old preset plays and
 //!   changes when they are ready: the same text gives the same shaders after `mv_load`);
 //! - each frame after `mv_render`: `mv_uniforms()`, [`UNIFORMS`] floats (see
@@ -265,13 +265,17 @@ pub extern "C" fn mv_load(
     })
 }
 
-/// Translates the shaders of the preset put at `mv_text` (`len` bytes) without starting it:
+/// Translates the shaders of the preset put at `mv_text` (`len` bytes; `profile` 1: as
+/// projectM's translator) without starting it:
 /// `mv_shader(2)` and `mv_shader(3)` describe them; the text stays for `mv_load`.
 #[unsafe(no_mangle)]
-pub extern "C" fn mv_translate(len: u32) {
+pub extern "C" fn mv_translate(len: u32, profile: u32) {
     with(|st| {
         let len = (len as usize).min(st.text.len());
-        st.ahead = Some(md2::Shaders::of(&Preset::parse(&st.text[..len])));
+        st.ahead = Some(md2::Shaders::of_as(
+            &Preset::parse(&st.text[..len]),
+            profile == 1,
+        ));
     })
 }
 

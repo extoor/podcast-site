@@ -6,6 +6,37 @@ to the exported WebAssembly functions (`web/milkviz` depends on them), MINOR for
 features, PATCH for fixes. The version is the one in `Cargo.toml`; CI checks that this file
 starts with it and that a change to the crate raises it.
 
+## 0.4.0
+
+- `mv_translate(len, profile)`: the profile, as `mv_load` takes it (incompatible: the page
+  passes it). The projectM profile translates the shaders as projectM's translator writes
+  them (`hlsl::translate_as`): `/` plain, `%` and `fmod` as GL's `mod`, `atan2` as `atan`,
+  `pow(x, 1)` as x and other powers of `abs(x)` without Direct3D 9's zeros, `asin` and `acos`
+  past ±1 on its curve, `*=` plain; a warp vertex it leaves NaN reads the frame's corner.
+- The projectM profile draws more as projectM 4 does (checked frame by frame against it,
+  `MILKVIZ_PROFILE=projectm utils/milkviz-ref.sh`):
+  - the main wave: its 16 modes (MilkDrop's 8, a spectrum line, seven of MilkDrop 2077's),
+    512 samples a preset smoothed in place (the 32 past the waveform's 480 left from the
+    frames before), a third of the points only past a third of the width, circles and
+    spirals as line loops, mode 3's alpha by the relative treble, the alpha by volume in
+    place of the mode's, colours as floats, thick lines and dots four times two pixels up;
+  - custom waves: dots smoothed too and drawn once (2 pixels when thick), thick lines a
+    pixel apart, colours as floats wrapping at 256/255; shapes' thick outlines a pixel apart;
+  - a blurring preset's first frame without its shapes, waves and borders (projectM leaves
+    the screen bound after making the blur textures);
+  - a negative zoom's power as Mesa's GLSL takes it (NaN): such warp triangles read the
+    frame's corners — the four blended when it wraps, the bottom right one when clamped;
+  - motion vectors from a u/v texture of the last warp (the mesh's triangles at texel
+    centres, half floats, read bilinearly), none where it is NaN, 1.25 texels long at least;
+  - the darkened centre's alpha as a float.
+  Against projectM as it is (201 MilkDrop 1 and 117 MilkDrop 2 presets; bit-exact / 30 dB
+  or more / 15–30 / below 15, median): frame 2 — MD1 15 / 141 / 39 / 6, 42.7 dB → 15 / 160 /
+  24 / 2, 45.7; MD2 5 / 59 / 49 / 4, 31.6 → 7 / 97 / 11 / 2, 47.7; frame 60 (sound) — MD1
+  1 / 66 / 113 / 21, 26.9 → 1 / 99 / 90 / 11, 30.0; MD2 5 / 18 / 59 / 35, 19.9 → 6 / 33 / 55
+  / 23, 24.4. Worse by more than 2.3 dB: none.
+- The example `shader_randoms` writes each value as the shortest text that reads back as the
+  same f32 (nine decimals lost bits of small values).
+
 ## 0.3.0
 
 - `rot_rand1`…`rot_rand4` of the composite shader are its own, as MilkDrop 2 draws them anew

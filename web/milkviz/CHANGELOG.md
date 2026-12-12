@@ -5,6 +5,13 @@ All notable changes to milkviz.js, which draws MilkDrop presets with WebGL2 (the
 The version lives in one place, `VERSION` in `milkviz.js`; CI checks that every change to
 the file raises it and that this file starts with it.
 
+## 0.4.0
+
+- The projectM profile as projectM 4 draws: picture files without mip levels; the warp
+  shader's unit-0 sampler (the first of the frame's samplers by name) wrapping by bTexWrap,
+  bilinear; the composite grid's u/v half a texel on; a warp triangle the engine marks NaN
+  reads the frame's corner (the four blended when it wraps). `mv_translate` gets the profile.
+
 ## 0.3.0
 
 - The composite shader gets its own `rot_rand1`…`rot_rand4` (the engine's `mv_uniforms`

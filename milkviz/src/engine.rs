@@ -56,6 +56,10 @@ use crate::sound::DRAWN as WAVE_SAMPLES;
 const FRAME_BUDGET: u32 = 1 << 21;
 /// The main wave's modes.
 const WAVE_MODES: i64 = 8;
+/// projectM's main wave modes: MilkDrop's 8, a spectrum line and seven of MilkDrop 2077's.
+const PM_WAVE_MODES: i64 = 16;
+/// projectM's main wave buffer (`WaveformMaxPoints`).
+const PM_WAVE: usize = 512;
 /// How far what the engine draws moves right and down, in clip units per pixel (two = a whole
 /// pixel): half a pixel less a sixteenth (`Engine::push`)
 const D3D9_SHIFT: f32 = 1.0 - 1.0 / 8.0;
@@ -245,6 +249,7 @@ struct Fixed {
 pub enum Mode {
     Points = 0,
     Lines = 1,
+    LineLoop = 2,
     LineStrip = 3,
     Triangles = 4,
     TriangleFan = 6,
@@ -305,8 +310,11 @@ pub struct Frame {
 /// waves turned, the main wave's mode and flags and the composite's echo, gamma and
 /// filters from the preset file only (not from the frame's equations), the hue without
 /// shader on every preset (not mixed in by `fShader`), decay not cut to a byte, motion
-/// vectors a texel's diagonal long at least and turned about the mirrored point. Not
-/// repeated: what GLSL leaves undefined (a negative zoom's power), its smoothed lines.
+/// vectors read from a half-float u/v texture of the warp, 1.25 texels long at least and
+/// turned about the mirrored point, its main wave (16 modes, `main_wave_projectm`), custom
+/// waves and outlines, a blurring preset's first frame without shapes and waves, a negative
+/// zoom's power as Mesa's GLSL takes it (NaN), and its shader translation
+/// (`hlsl::translate_as`). Not repeated: its smoothed lines.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
 pub enum Profile {
     #[default]
@@ -367,6 +375,12 @@ pub struct Engine {
     sound: Sound,
     /// The main wave's samples, scaled and smoothed.
     wave: [[f32; SAMPLES]; 2],
+    /// The projectM profile's main wave samples: projectM keeps 512 a preset, takes the 480
+    /// of the waveform (the 512 of the spectrum in mode 8) in each frame and smooths them all,
+    /// the 32 past 480 left from the frames before.
+    pm_wave: [[f32; PM_WAVE]; 2],
+    /// Frames this preset has drawn.
+    own_frames: u64,
     mesh_points: Vec<MeshPoint>,
     /// The mesh's sample points, as the motion vectors need them: u, v from the top.
     uv: Vec<(f32, f32)>,
@@ -384,6 +398,32 @@ pub struct Engine {
 fn byte(v: f64) -> f32 {
     ((v * 255.0) as i64 & 0xff) as f32 / 255.0
 }
+
+/// A colour of a custom wave's point as projectM keeps it (`color_modulo`): a float that
+/// wraps at 256/255, not cut to a byte.
+fn pm_color(v: f64) -> f32 {
+    let m = 256.0f32 / 255.0;
+    ((v as f32 % m) + m) % m
+}
+
+/// A float kept as a half float (RG16F), rounded to nearest.
+fn half(x: f32) -> f32 {
+    if !x.is_finite() || x == 0.0 {
+        return x;
+    }
+    // below 2^-14 the step is that of the smallest subnormal, 2^-24
+    let e = x.abs().log2().floor().max(-14.0);
+    let q = (e - 10.0).exp2();
+    (x / q).round_ties_even() * q
+}
+
+/// GLSL's pow as Mesa computes it, exp2(y * log2(x)): NaN for a negative base.
+fn glsl_pow(x: f32, y: f32) -> f32 {
+    (y * x.log2()).exp2()
+}
+
+/// The u the page takes for a warp vertex projectM leaves NaN.
+pub const NAN_UV: f32 = 1.0e30;
 
 /// A color channel 0..1 as MilkDrop puts it in a vertex: 8 bits.
 fn byte01(v: f32) -> f32 {
@@ -634,6 +674,8 @@ impl Engine {
             env: Env::new(seed),
             sound,
             wave: [[0.0; SAMPLES]; 2],
+            pm_wave: [[0.0; PM_WAVE]; 2],
+            own_frames: 0,
             uv: {
                 // another mesh size: none of it fits
                 if uv.len() != mesh_points.len() {
@@ -645,7 +687,7 @@ impl Engine {
             frame_no,
             progress: 0.0,
             rand_start,
-            shaders: Shaders::of(preset),
+            shaders: Shaders::of_as(preset, opts.profile == Profile::ProjectM),
             md2: md2::State::new(seed),
             out: Frame::default(),
         };
@@ -913,10 +955,19 @@ impl Engine {
         // this frame's mesh (ComputeGridAlphaValues), from the last frame's u/v
         self.motion_vectors();
         self.warp_mesh(time);
+        // projectM makes a blurring preset's blur textures on its first frame and leaves the
+        // screen bound after that: the shapes, waves and borders of that frame are drawn
+        // (their code runs) but go to the screen, not into the frame
+        let lost = self.projectm() && self.own_frames == 0 && self.shaders.blur_passes() > 0;
+        let kept = (self.out.verts.len(), self.out.draws.len());
         self.custom_shapes();
         self.custom_waves();
         self.main_wave(time as f32);
         self.borders();
+        if lost {
+            self.out.verts.truncate(kept.0);
+            self.out.draws.truncate(kept.1);
+        }
         self.composite(time as f32);
         self.out.uniforms = if self.shaders.warp.is_some() || self.shaders.comp.is_some() {
             let s = &self.sound;
@@ -947,6 +998,7 @@ impl Engine {
             None
         };
         self.frame_no += 1;
+        self.own_frames += 1;
         &self.out
     }
 
@@ -1053,7 +1105,8 @@ impl Engine {
         self.uv.clear();
         let (ax, ay) = (self.aspect_x, self.aspect_y);
         // projectM's frame stands the other way up, its warp waves' y not turned with it
-        let wy = if self.projectm() { -1.0 } else { 1.0 };
+        let projectm = self.projectm();
+        let wy = if projectm { -1.0 } else { 1.0 };
         for p in &self.mesh_points {
             let m: [f32; 10] = if has_pp {
                 let v = &mut self.pv.vals;
@@ -1071,7 +1124,14 @@ impl Engine {
                 std::array::from_fn(|i| frame_motion[i] as f32)
             };
             let [zoom, zoomexp, rot, warp, cx, cy, dx, dy, sx, sy] = m;
-            let zoom2 = zoom.powf(zoomexp.powf(p.rad * 2.0 - 1.0));
+            // MilkDrop takes the power on the CPU (a negative zoom to a whole power is a
+            // number); projectM in its vertex shader, where Mesa's pow is exp2(y * log2(x)):
+            // NaN for any negative base
+            let zoom2 = if projectm {
+                glsl_pow(zoom, glsl_pow(zoomexp, p.rad * 2.0 - 1.0))
+            } else {
+                zoom.powf(zoomexp.powf(p.rad * 2.0 - 1.0))
+            };
             let zinv = 1.0 / zoom2;
             // u, v: where on the previous frame, from its top left
             let mut u = p.x * ax * 0.5 * zinv + 0.5;
@@ -1093,7 +1153,14 @@ impl Engine {
             u = (u - 0.5) / ax + 0.5;
             v = (v - 0.5) / ay + 0.5;
             self.uv.push((u, v));
-            // the per-vertex equations' y is 0 at the top: the row of p.y = −1 is the bottom
+            // the per-vertex equations' y is 0 at the top: the row of p.y = −1 is the bottom.
+            // A NaN u/v in projectM's warp makes the whole triangle NaN; the page draws such a
+            // triangle as its GL does (milkviz.js, WARP_FS), marked by a huge u
+            let (u, v) = if projectm && (u.is_nan() || v.is_nan()) {
+                (NAN_UV, 0.0)
+            } else {
+                (u, v)
+            };
             self.out.mesh.extend_from_slice(&[p.x, p.y, u, 1.0 - v]);
         }
         self.per_pixel = per_pixel;
@@ -1146,6 +1213,21 @@ impl Engine {
     /// (`D3DXMatrixOrthoLH(2, -2)`) turns them over, so the copies go down the screen.
     fn push_lines(&mut self, mode: Mode, flags: u32, size: f32, verts: &[[f32; 8]], fat: bool) {
         let (xi, yi) = (2.0 / self.opts.width as f32, -2.0 / self.opts.height as f32);
+        self.push_offsets(mode, flags, size, verts, fat, xi, yi);
+    }
+
+    /// The same with the steps given: right by `xi`, then by `yi` (in clip space), then back.
+    #[allow(clippy::too_many_arguments)]
+    fn push_offsets(
+        &mut self,
+        mode: Mode,
+        flags: u32,
+        size: f32,
+        verts: &[[f32; 8]],
+        fat: bool,
+        xi: f32,
+        yi: f32,
+    ) {
         let offsets: &[(f32, f32)] = if fat {
             &[(0.0, 0.0), (xi, 0.0), (xi, yi), (0.0, yi)]
         } else {
@@ -1163,6 +1245,65 @@ impl Engine {
                 .collect();
             self.push(mode, flags, size, &moved);
         }
+    }
+
+    /// The same as projectM finds it: from a texture of u/v (RG16F, the frame's size) that
+    /// the last frame's warp drew — each texel the mesh's triangles interpolated at its
+    /// centre (the diagonal from a cell's bottom right to its top left), kept as half
+    /// floats — read bilinearly at the point (clamped at the edges). `fx`, `fy` as in
+    /// [`Engine::source_of`]; the u and v it gives, not turned.
+    fn source_pm(&self, fx: f32, fy: f32) -> Option<(f32, f32)> {
+        let (gx, gy) = (self.opts.mesh_x, self.opts.mesh_y);
+        if self.uv.len() != (gx + 1) * (gy + 1) {
+            return None;
+        }
+        let (w, h) = (self.opts.width as usize, self.opts.height as usize);
+        let at = |x: usize, y: usize| self.uv[y * (gx + 1) + x];
+        let texel = |i: usize, j: usize| {
+            let cx = (i as f32 + 0.5) / w as f32 * gx as f32;
+            let cy = (j as f32 + 0.5) / h as f32 * gy as f32;
+            let (x0, y0) = ((cx as usize).min(gx - 1), (cy as usize).min(gy - 1));
+            let (dx, dy) = (cx - x0 as f32, cy - y0 as f32);
+            let (a, b, c, d) = (
+                at(x0, y0),
+                at(x0 + 1, y0),
+                at(x0, y0 + 1),
+                at(x0 + 1, y0 + 1),
+            );
+            let (u, v) = if dx + dy <= 1.0 {
+                (
+                    a.0 + dx * (b.0 - a.0) + dy * (c.0 - a.0),
+                    a.1 + dx * (b.1 - a.1) + dy * (c.1 - a.1),
+                )
+            } else {
+                let (ex, ey) = (1.0 - dx, 1.0 - dy);
+                (
+                    d.0 + ex * (c.0 - d.0) + ey * (b.0 - d.0),
+                    d.1 + ex * (c.1 - d.1) + ey * (b.1 - d.1),
+                )
+            };
+            // stored as projectM has it: its v the other way
+            (half(u), 1.0 - half(1.0 - v))
+        };
+        let (tx, ty) = (fx * w as f32 - 0.5, fy * h as f32 - 0.5);
+        let (i0, j0) = (tx.floor(), ty.floor());
+        let (ax, ay) = (tx - i0, ty - j0);
+        let ci = |k: f32, n: usize| (k.max(0.0) as usize).min(n - 1);
+        let (i0, i1) = (ci(i0, w), ci(i0 + 1.0, w));
+        let (j0, j1) = (ci(j0, h), ci(j0 + 1.0, h));
+        let mut u = 0.0;
+        let mut v = 0.0;
+        for (i, j, k) in [
+            (i0, j0, (1.0 - ax) * (1.0 - ay)),
+            (i1, j0, ax * (1.0 - ay)),
+            (i0, j1, (1.0 - ax) * ay),
+            (i1, j1, ax * ay),
+        ] {
+            let (a, b) = texel(i, j);
+            u += a * k;
+            v += b * k;
+        }
+        Some((u, 1.0 - v))
     }
 
     /// The point of the previous frame a point of this one comes from (the mesh, bilinear):
@@ -1224,10 +1365,14 @@ impl Engine {
         let dy2 = self.pf(Pf::mv_dy) as f32;
         let len_mult = self.pf(Pf::mv_l) as f32;
         let projectm = self.projectm();
-        // MilkDrop: a texel; projectM: a texel's diagonal
+        // MilkDrop: a texel; projectM: the diagonal of 1.25 texels (its smoothed lines lose
+        // the shortest otherwise)
         let min_len = if projectm {
-            (1.0 / (self.opts.width as f32).powi(2) + 1.0 / (self.opts.height as f32).powi(2))
-                .sqrt()
+            let (iw, ih) = (
+                1.25 / self.opts.width as f32,
+                1.25 / self.opts.height as f32,
+            );
+            (iw * iw + ih * ih).sqrt()
         } else {
             1.0 / self.opts.width as f32
         };
@@ -1245,13 +1390,17 @@ impl Engine {
                 }
                 // projectM reads the warp at the mirrored point and turns its v back
                 let found = if projectm {
-                    self.source_of(fx, 1.0 - fy).map(|(u, v)| (u, 1.0 - v))
+                    self.source_pm(fx, 1.0 - fy).map(|(u, v)| (u, 1.0 - v))
                 } else {
                     self.source_of(fx, fy)
                 };
                 let Some((fx2, fy2)) = found else {
                     continue;
                 };
+                // projectM's NaN from a NaN warp: the line's vertex is NaN, nothing is drawn
+                if projectm && (fx2.is_nan() || fy2.is_nan()) {
+                    continue;
+                }
                 let (mut ddx, mut ddy) = ((fx2 - fx) * len_mult, (fy2 - fy) * len_mult);
                 let len = (ddx * ddx + ddy * ddy).sqrt();
                 // MilkDrop's order of tests: a NaN length (a warp gone NaN, as pow of a
@@ -1368,13 +1517,15 @@ impl Engine {
                         })
                         .collect();
                     // blended as the fill: MilkDrop (and projectM) leave the blend as it is
-                    self.push_lines(
-                        Mode::LineStrip,
-                        if additive { ADDITIVE } else { 0 },
-                        1.0,
-                        &line,
-                        thick,
-                    );
+                    let flags = if additive { ADDITIVE } else { 0 };
+                    if self.projectm() {
+                        // projectM's thick outline: four times a pixel apart
+                        let (xi, yi) =
+                            (1.0 / self.opts.width as f32, -1.0 / self.opts.height as f32);
+                        self.push_offsets(Mode::LineStrip, flags, 1.0, &line, thick, xi, yi);
+                    } else {
+                        self.push_lines(Mode::LineStrip, flags, 1.0, &line, thick);
+                    }
                 }
             }
         }
@@ -1505,17 +1656,19 @@ impl Engine {
                     (p[Wp::x.at()] as f32 * 2.0 - 1.0) * iax,
                     -((p[Wp::y.at()] as f32 * -2.0 + 1.0) * iay),
                 ]);
+                let c = |v: f64| if projectm { pm_color(v) } else { byte(v) };
                 colors.push([
-                    byte(p[Wp::r.at()]),
-                    byte(p[Wp::g.at()]),
-                    byte(p[Wp::b.at()]),
-                    byte(p[Wp::a.at()]),
+                    c(p[Wp::r.at()]),
+                    c(p[Wp::g.at()]),
+                    c(p[Wp::b.at()]),
+                    c(p[Wp::a.at()]),
                 ]);
             }
             w.per_point = per_point;
             let (dots, thick, additive) = (w.dots, w.thick, w.additive);
             let flags = if additive { ADDITIVE } else { 0 };
-            let verts: Vec<[f32; 8]> = if dots {
+            // projectM smooths dots too
+            let verts: Vec<[f32; 8]> = if dots && !projectm {
                 points
                     .iter()
                     .zip(&colors)
@@ -1532,7 +1685,14 @@ impl Engine {
                     })
                     .collect()
             };
-            if dots {
+            if projectm {
+                // projectM: dots once, 2 pixels when thick; thick lines four times a pixel
+                // apart (its y step the width's too)
+                let size = if thick { 2.0 } else { 1.0 };
+                let step = 1.0 / self.opts.width as f32;
+                let mode = if dots { Mode::Points } else { Mode::LineStrip };
+                self.push_offsets(mode, flags, size, &verts, thick && !dots, step, -step);
+            } else if dots {
                 let size = if big { 2.0 } else { 1.0 } + if thick { 1.0 } else { 0.0 };
                 self.push(Mode::Points, flags, size, &verts);
             } else {
@@ -1544,6 +1704,10 @@ impl Engine {
     // MilkDrop's own rounded constants (6.28, 3.1416, 1.57): the waves move as they did there
     #[allow(clippy::approx_constant)]
     fn main_wave(&mut self, time: f32) {
+        if self.projectm() {
+            self.main_wave_projectm(time);
+            return;
+        }
         let mut cr = (self.pf(Pf::wave_r) as f32).clamp(0.0, 1.0);
         let mut cg = (self.pf(Pf::wave_g) as f32).clamp(0.0, 1.0);
         let mut cb = (self.pf(Pf::wave_b) as f32).clamp(0.0, 1.0);
@@ -1755,11 +1919,351 @@ impl Engine {
         }
     }
 
+    /// The main wave as projectM 4 draws it (its own waveform classes, checked against it):
+    /// 16 modes; at most a third of the width in points only by cutting the count to a third
+    /// (160 or 80 at 512); circles and spirals closed as line loops; the alpha of mode 3 by
+    /// the relative treble, the alpha by volume in place of the mode's; colours as floats;
+    /// thick lines and dots four times two pixels apart, the copies going up the screen.
+    // projectM's own rounded constants, as MilkDrop's
+    #[allow(clippy::approx_constant)]
+    fn main_wave_projectm(&mut self, time: f32) {
+        let mode = self.drawn(Pf::wave_mode) as i64 % PM_WAVE_MODES;
+        // a negative mode: projectM has no waveform for it, nothing is drawn
+        if mode < 0 {
+            return;
+        }
+        let tex = self.opts.width.max(self.opts.height);
+        // the samples: the waveform's 480 (the spectrum's 512 in mode 8), then all 512
+        // scaled and smoothed in place, the rest from the last frame among them
+        let scale = self.fixed.wave_scale / 128.0;
+        let mix2 = self.fixed.wave_smoothing;
+        let mix1 = scale * (1.0 - mix2);
+        for ch in 0..2 {
+            let buf = &mut self.pm_wave[ch];
+            if mode == 8 {
+                buf.copy_from_slice(&self.sound.spectrum[ch][..PM_WAVE]);
+            } else {
+                buf[..WAVE_SAMPLES].copy_from_slice(&self.sound.wave[ch][..WAVE_SAMPLES]);
+            }
+            buf[0] *= scale;
+            for i in 1..PM_WAVE {
+                buf[i] = buf[i] * mix1 + buf[i - 1] * mix2;
+            }
+        }
+        let (fl, fr) = (&self.pm_wave[0], &self.pm_wave[1]);
+        let l = |i: usize| fl.get(i).copied().unwrap_or(0.0);
+        let r = |i: usize| fr.get(i).copied().unwrap_or(0.0);
+        let (ax, ay) = (self.aspect_x, self.aspect_y);
+        let mut param = self.pf(Pf::wave_mystery) as f32;
+        if matches!(mode, 0 | 1 | 4) && !(-1.0..=1.0).contains(&param) {
+            param = param * 0.5 + 0.5;
+            param -= param.floor();
+            param = param.abs() * 2.0 - 1.0;
+        }
+        let wx = self.pf(Pf::wave_x) as f32 * 2.0 - 1.0;
+        let wy = self.pf(Pf::wave_y) as f32 * 2.0 - 1.0;
+        let s = &self.sound;
+        let volume = (s.imm_rel[0] + s.imm_rel[1] + s.imm_rel[2]) * 0.333;
+        let wave_a = self.pf(Pf::wave_a) as f32;
+        let f = &self.fixed;
+        // a line's count: half the waveform (or all of it), a third of that past a third
+        // of the width
+        let cut = |n: usize| {
+            if n > self.opts.width as usize / 3 {
+                n / 3
+            } else {
+                n
+            }
+        };
+        // the line modes' ends, clipped to ±1.1, and the step and the normal along it
+        let line = |angle: f32, n: usize| {
+            let (dx, dy) = (angle.cos(), angle.sin());
+            let a2 = angle + 1.57;
+            let mut ex = [wx * a2.cos() - dx * 3.0, wx * a2.cos() + dx * 3.0];
+            let mut ey = [wx * a2.sin() - dy * 3.0, wx * a2.sin() + dy * 3.0];
+            for i in 0..2 {
+                for j in 0..4 {
+                    let o = 1 - i;
+                    let t = match j {
+                        0 if ex[i] > 1.1 => Some((1.1 - ex[o]) / (ex[i] - ex[o])),
+                        1 if ex[i] < -1.1 => Some((-1.1 - ex[o]) / (ex[i] - ex[o])),
+                        2 if ey[i] > 1.1 => Some((1.1 - ey[o]) / (ey[i] - ey[o])),
+                        3 if ey[i] < -1.1 => Some((-1.1 - ey[o]) / (ey[i] - ey[o])),
+                        _ => None,
+                    };
+                    if let Some(t) = t {
+                        let (ddx, ddy) = (ex[i] - ex[o], ey[i] - ey[o]);
+                        ex[i] = ex[o] + ddx * t;
+                        ey[i] = ey[o] + ddy * t;
+                    }
+                }
+            }
+            let (sx, sy) = ((ex[1] - ex[0]) / n as f32, (ey[1] - ey[0]) / n as f32);
+            let a3 = sy.atan2(sx) + 1.57;
+            (ex[0], ey[0], sx, sy, a3.cos(), a3.sin())
+        };
+        let half = WAVE_SAMPLES / 2;
+        let mut w1: Vec<[f32; 2]> = Vec::new();
+        let mut w2: Vec<[f32; 2]> = Vec::new();
+        let mut alpha = wave_a;
+        let looped = matches!(mode, 0 | 1 | 13 | 14);
+        match mode {
+            0 => {
+                let n = half;
+                let off = (WAVE_SAMPLES - n) / 2;
+                let inv = 1.0 / n as f32;
+                for i in 0..n {
+                    let mut rad = 0.5 + 0.4 * r(i + off) + param;
+                    let ang = i as f32 * inv * 6.28 + time * 0.2;
+                    if i < n / 10 {
+                        let mix = i as f32 / (n as f32 * 0.1);
+                        let mix = 0.5 - 0.5 * (mix * 3.1416).cos();
+                        let rad2 = 0.5 + 0.4 * r(i + n + off) + param;
+                        rad = rad2 * (1.0 - mix) + rad * mix;
+                    }
+                    w1.push([rad * ang.cos() * ay + wx, rad * ang.sin() * ax + wy]);
+                }
+            }
+            1 => {
+                for i in 0..half {
+                    let rad = 0.53 + 0.43 * r(i) + param;
+                    let ang = l(i + 32) * 1.57 + time * 2.3;
+                    w1.push([rad * ang.cos() * ay + wx, rad * ang.sin() * ax + wy]);
+                }
+            }
+            2 | 3 => {
+                for i in 0..WAVE_SAMPLES {
+                    w1.push([r(i) * ay + wx, l(i + 32) * ax + wy]);
+                }
+            }
+            4 => {
+                let n = cut(WAVE_SAMPLES);
+                let off = (WAVE_SAMPLES - n) / 2;
+                let k1 = 0.45 + 0.5 * (param * 0.5 + 0.5);
+                let k2 = 1.0 - k1;
+                let inv = 1.0 / n as f32;
+                for i in 0..n {
+                    let mut p = [
+                        -1.0 + 2.0 * (i as f32 * inv) + wx + r(i + 25 + off) * 0.44,
+                        l(i + off) * 0.47 + wy,
+                    ];
+                    if i > 1 {
+                        for k in 0..2 {
+                            p[k] = p[k] * k2 + k1 * (w1[i - 1][k] * 2.0 - w1[i - 2][k]);
+                        }
+                    }
+                    w1.push(p);
+                }
+            }
+            5 => {
+                let (sr, cr) = (time * 0.3).sin_cos();
+                for i in 0..WAVE_SAMPLES {
+                    let x0 = r(i) * l(i + 32) + l(i) * r(i + 32);
+                    let y0 = r(i) * r(i) - l(i + 32) * l(i + 32);
+                    w1.push([(x0 * cr - y0 * sr) * ay + wx, (x0 * sr + y0 * cr) * ax + wy]);
+                }
+            }
+            6 | 7 | 9 | 11 => {
+                let n = cut(half);
+                let off = (WAVE_SAMPLES - n) / 2;
+                let angle = if mode == 11 { 1.57 } else { 1.57 * param };
+                let (ex, ey, sx, sy, px, py) = line(angle, n);
+                let at = |i: usize, d: f32, shift: f32| {
+                    [
+                        ex + shift + sx * i as f32 + px * d,
+                        ey + sy * i as f32 + py * d,
+                    ]
+                };
+                match mode {
+                    6 => w1 = (0..n).map(|i| at(i, 0.25 * l(i + off), 0.0)).collect(),
+                    7 => {
+                        let sep = (wy * 0.5 + 0.5).powi(2);
+                        w1 = (0..n)
+                            .map(|i| at(i, 0.25 * l(i + off) + sep, 0.0))
+                            .collect();
+                        w2 = (0..n)
+                            .map(|i| at(i, 0.25 * r(i + off) - sep, 0.0))
+                            .collect();
+                    }
+                    9 => {
+                        w1 = (0..n).map(|i| at(i, 0.35 * l(i + off), 0.0)).collect();
+                        // a second wave of n points, never set: all at the middle
+                        w2 = vec![[0.0, 0.0]; n];
+                    }
+                    _ => {
+                        w1 = (0..n).map(|i| at(i, 0.35 * l(i + off), -0.45)).collect();
+                        w2 = (0..n).map(|i| at(i, 0.35 * r(i + off), 0.45)).collect();
+                    }
+                }
+            }
+            8 => {
+                let n = 256;
+                let (ex, ey, sx, sy, px, py) = line(1.57 * param, n);
+                for i in 0..n {
+                    let d = 0.1 * (l(i * 2) + l(i * 2 + 1)).ln();
+                    w1.push([ex + sx * i as f32 + px * d, ey + sy * i as f32 + py * d]);
+                }
+            }
+            10 => {
+                let n = cut(half);
+                let off = (WAVE_SAMPLES - n) / 2;
+                for (k, a) in [-0.75f32, 0.75].into_iter().enumerate() {
+                    let (ex, ey, sx, sy, px, py) = line(a + param * 3.15, n);
+                    let ch = if k == 0 {
+                        &l as &dyn Fn(usize) -> f32
+                    } else {
+                        &r
+                    };
+                    let pts: Vec<[f32; 2]> = (0..n)
+                        .map(|i| {
+                            let d = 0.35 * ch(i + off);
+                            [ex + sx * i as f32 + px * d, ey + sy * i as f32 + py * d]
+                        })
+                        .collect();
+                    if k == 0 {
+                        w1 = pts;
+                    } else {
+                        w2 = pts;
+                    }
+                }
+            }
+            12 => {
+                let mut a = wave_a * 1.25;
+                if f.mod_wave_alpha {
+                    a *= volume;
+                }
+                let a = a.clamp(0.0, 1.0);
+                for i in 0..half {
+                    let rad = 0.63 + 0.23 * r(i) + param;
+                    let ang = l(i + 32) * 0.9 + time * 3.3;
+                    w1.push([rad * (ang + a).cos() * ay + wx, rad * ang.sin() * ax + wy]);
+                }
+            }
+            13 | 14 => {
+                let n = half;
+                let off = (WAVE_SAMPLES - n) / 2;
+                let inv = 1.0 / (n as f32 - 1.0);
+                let tenth = n as f32 * 0.1;
+                let flower = mode == 14;
+                let (k0, k1) = if flower { (0.7, 0.7) } else { (0.7, 0.4) };
+                for i in 0..n {
+                    let mut rad = k0 + k1 * r(i + off) + param;
+                    let ang = i as f32 * inv * 6.28 + time * 0.2;
+                    if (i as f32) < n as f32 / rad {
+                        let mix = i as f32 / tenth;
+                        let c = if flower { 0.7 } else { 0.5 };
+                        let mix = c - c * (mix * 3.1416).cos();
+                        let (b0, b1) = if flower { (0.7, 0.7) } else { (0.5, 0.4) };
+                        let rad2 = b0 + b1 * r(i + n - off) + param;
+                        rad = rad2 * (1.0 - mix) + rad * mix * if flower { 0.25 } else { 1.0 };
+                    }
+                    w1.push(if flower {
+                        [
+                            rad * (ang * 3.1416).cos() * ay / 1.5 + wx * 3.1416f32.cos(),
+                            rad * (ang - time / 3.0).sin() * ax / 1.5 + wy * 3.1416f32.cos(),
+                        ]
+                    } else {
+                        [rad * ang.cos() * ay + wx, rad * ang.sin() * ax + wy]
+                    });
+                }
+            }
+            _ => {
+                for i in 0..half {
+                    let ang = l(i + 32) * 1.57 + time * 2.0;
+                    w1.push([
+                        time.cos() / 2.0 + (ang * 2.0 + (time / ang).tan()).cos(),
+                        time.sin() * 2.0 * (ang * 3.14).sin() * ax / 2.8 + wy,
+                    ]);
+                }
+            }
+        }
+        // the alpha (MaximizeColors): the modes' factors by the frame's size, then by
+        // volume in place of them, clamped
+        let by_size = |k: [f32; 5]| match tex {
+            ..=256 => k[0],
+            257..=512 => k[1],
+            513..=1024 => k[2],
+            1025..=2048 => k[3],
+            _ => k[4],
+        };
+        if matches!(mode, 2 | 5) {
+            alpha *= by_size([0.07, 0.09, 0.11, 0.13, 0.15]);
+        } else if mode == 3 {
+            alpha *= by_size([0.075, 0.15, 0.22, 0.33, 0.44]) * 1.3 * s.imm_rel[2].powi(2);
+        }
+        if f.mod_wave_alpha {
+            alpha = if volume <= f.mod_wave_alpha_start {
+                0.0
+            } else if volume >= f.mod_wave_alpha_end {
+                wave_a
+            } else {
+                wave_a * (volume - f.mod_wave_alpha_start)
+                    / (f.mod_wave_alpha_end - f.mod_wave_alpha_start)
+            };
+        }
+        let alpha = alpha.clamp(0.0, 1.0);
+        let (mut cr, mut cg, mut cb) = (
+            self.pf(Pf::wave_r) as f32,
+            self.pf(Pf::wave_g) as f32,
+            self.pf(Pf::wave_b) as f32,
+        );
+        if self.pf(Pf::wave_brighten) > 0.0 {
+            let max = cr.max(cg).max(cb);
+            if max > 0.01 {
+                cr /= max;
+                cg /= max;
+                cb /= max;
+            }
+        }
+        let dots = self.drawn(Pf::wave_usedots) != 0.0;
+        let fat = self.drawn(Pf::wave_thick) != 0.0 || dots;
+        let flags = if self.drawn(Pf::wave_additive) != 0.0 {
+            ADDITIVE
+        } else {
+            0
+        };
+        let draw = if dots {
+            Mode::Points
+        } else if looped {
+            Mode::LineLoop
+        } else {
+            Mode::LineStrip
+        };
+        let (xi, yi) = (2.0 / self.opts.width as f32, 2.0 / self.opts.height as f32);
+        let offsets: &[(f32, f32)] = if fat {
+            &[(0.0, 0.0), (xi, 0.0), (xi, yi), (0.0, yi)]
+        } else {
+            &[(0.0, 0.0)]
+        };
+        for w in [w1, w2] {
+            if w.is_empty() {
+                continue;
+            }
+            let sm = smooth(&w);
+            for &(ox, oy) in offsets {
+                let verts: Vec<[f32; 8]> = sm
+                    .iter()
+                    .map(|p| [p[0] + ox, p[1] + oy, cr, cg, cb, alpha, 0.0, 0.0])
+                    .collect();
+                self.push(draw, flags, 1.0, &verts);
+            }
+        }
+    }
+
     fn borders(&mut self) {
         if self.pf(Pf::darken_center) != 0.0 {
             let h = 0.05;
             let ay = self.aspect_y;
-            let c = [0.0, 0.0, 0.0, byte01(3.0 / 32.0), 0.0, 0.0];
+            // MilkDrop's vertex colour is a byte, projectM's a float
+            let a = 3.0 / 32.0;
+            let c = [
+                0.0,
+                0.0,
+                0.0,
+                if self.projectm() { a } else { byte01(a) },
+                0.0,
+                0.0,
+            ];
             let e = [0.0, 0.0, 0.0, 0.0, 0.0, 0.0];
             let vert = |x: f32, y: f32, c: [f32; 6]| [x, y, c[0], c[1], c[2], c[3], 0.0, 0.0];
             let fan = [

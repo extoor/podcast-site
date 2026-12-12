@@ -26,7 +26,7 @@
   "use strict";
 
   // the module's version (semver); every change raises it, see CHANGELOG.md
-  const VERSION = "0.3.0";
+  const VERSION = "0.4.0";
 
   // the frame drawn into is this many pixels a side (the canvas shows it scaled), and the
   // cells of the warp mesh across and down, unless the options say otherwise
@@ -43,11 +43,17 @@ out vec2 vUv; out float vA;
 void main() { vUv = uv; vA = alpha; gl_Position = vec4(pos, 0.0, 1.0); }`;
 
   // the previous frame where the mesh says, darkened by decay
+  // a triangle projectM's warp leaves NaN (marked by the engine with a huge u, NAN_UV): Mesa
+  // reads a NaN coordinate at the frame's corner — the four corners blended when the frame
+  // wraps, the bottom right one when it is clamped
   const WARP_FS = `#version 300 es
-precision mediump float;
+precision highp float;
 uniform sampler2D prev; uniform float decay;
 in vec2 vUv; in float vA; out vec4 color;
-void main() { color = vec4(texture(prev, vUv).rgb * decay, vA); }`;
+void main() {
+  vec2 t = abs(vUv.x) > 1.0e20 ? vec2(1.0, 0.0) : vUv;
+  color = vec4(texture(prev, t).rgb * decay, vA);
+}`;
 
   const DRAW_VS = `#version 300 es
 in vec2 pos; in vec4 rgba; in vec2 uv;
@@ -347,7 +353,7 @@ void main() {
     gl.vertexAttribPointer(3, 1, gl.FLOAT, false, 4, 0);
     gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, gridIdxBuf);
     gl.bindVertexArray(null);
-    let gridVerts = new Float32Array(0), gridAlpha = new Float32Array(0), gridBlended = false;
+    let gridVerts = new Float32Array(0), gridAlpha = new Float32Array(0), gridBlended = false, gridProfile = null;
 
     // the mesh: vertices change each frame, the triangles only with its size
     const meshBuf = gl.createBuffer(), meshIdx = gl.createBuffer();
@@ -493,7 +499,11 @@ void main() {
     // a shader's uniforms and textures for this frame
     // comp: the composite shader — its rot_rand1…4 are its own (MilkDrop draws them for
     // each shader it hands values to)
-    function apply(sh, u, prev, comp) {
+    // `wrap`: the warp pass's bTexWrap (the projectM profile's unit-0 sampler)
+    function apply(sh, u, prev, comp, wrap) {
+      const unit0 = wrap === undefined ? null
+        : ["sampler_main", ...sh.samplers.filter((sm) => sm.tex === "main").map((sm) => sm.name)]
+          .map((n) => [n.replace(/^sampler_/, ""), n]).sort((a, b) => (a[0] < b[0] ? -1 : a[0] > b[0] ? 1 : 0))[0][1];
       const { p, u: loc } = sh.prog;
       gl.useProgram(p);
       for (let i = 0; i < 14; i++) if (loc[`_c${i}`]) gl.uniform4fv(loc[`_c${i}`], u.subarray(U_C + i * 4, U_C + i * 4 + 4));
@@ -514,7 +524,13 @@ void main() {
         const t = texture(sm, prev) || (sm.dim === 3 ? blank3 : blank2);
         gl.activeTexture(gl.TEXTURE0 + unit);
         gl.bindTexture(t.vol ? gl.TEXTURE_3D : gl.TEXTURE_2D, t.tex);
-        gl.bindSampler(unit, samplers[`${t.mip ? "m" : ""}${sm.wrap}${sm.bilinear}`]);
+        // projectM loads picture files without their mip levels; its warp pass binds its own
+        // sampler on unit 0 (the first of the frame's samplers by name, "main" counted
+        // always): wrapping by bTexWrap, bilinear
+        const pm = o.profile === "projectm";
+        const mip = t.mip && !pm ? "m" : "";
+        if (pm && wrap !== undefined && sm.name === unit0) gl.bindSampler(unit, samplers[`${!!wrap}true`]);
+        else gl.bindSampler(unit, samplers[`${mip}${sm.wrap}${sm.bilinear}`]);
         gl.uniform1i(loc[sm.name], unit);
         // texsize_<name>: of a texture the shader names by its file
         const size = loc[`texsize_${sm.name.replace(/^sampler_/, "").replace(/^(fw|fc|pw|pc)_/i, "")}`];
@@ -574,7 +590,7 @@ void main() {
       for (const k of ["width", "height", "meshX", "meshY", "profile", "seed"]) if (opts[k] !== undefined) o[k] = opts[k];
       const w = Math.max(16, Math.min(4096, o.width | 0)), h = Math.max(16, Math.min(4096, o.height | 0));
       const mx = Math.max(8, Math.min(192, o.meshX | 0)), my = Math.max(8, Math.min(144, (o.meshY | 0) & ~1));
-      if (w !== fw || h !== fh) {
+      if (w !== fw || h !== fh || gridProfile !== o.profile) {
         for (const t of [...frames, ...blurs]) {
           gl.deleteTexture(t.tex);
           gl.deleteFramebuffer(t.fb);
@@ -585,6 +601,15 @@ void main() {
         blurs = blurSizes(fw, fh).map(([bw, bh]) => target(gl, bw, bh));
         const n = x.mv_comp_grid(fw, fh);
         gridVerts = new Float32Array(x.memory.buffer, x.mv_out(), n).slice();
+        // projectM keeps the Direct3D 9 half texel in its composite grid's u/v (in GL it
+        // moves a point-sampled picture by a pixel)
+        if (o.profile === "projectm") {
+          for (let i = 0; i < n; i += 6) {
+            gridVerts[i + 2] += 0.5 / fw;
+            gridVerts[i + 3] += 0.5 / fh;
+          }
+        }
+        gridProfile = o.profile;
         gridAlpha = new Float32Array(n / 6).fill(1);
         gridBlended = false;
         gl.bindBuffer(gl.ARRAY_BUFFER, gridAlphaBuf);
@@ -670,7 +695,7 @@ void main() {
         return pictures(samplersOf(shaders.warp, shaders.comp, oldShaders.warp, oldShaders.comp));
       }
       put(bytes);
-      x.mv_translate(bytes.length);
+      x.mv_translate(bytes.length, o.profile === "projectm" ? 1 : 0);
       const d = [describe(2), describe(3)];
       const jobs = d.map((sd, stage) => (sd ? begin(gl, vertexOf(stage), sd.glsl) : null));
       const pics = base ? (pickFiles(d), pictures(samplersOf(...d))) : null;
@@ -782,7 +807,7 @@ void main() {
       const half = meshX * meshY * 3;
       const warpPass = (sh, uu) => {
         if (sh) {
-          apply(sh, uu, prev);
+          apply(sh, uu, prev, false, o.profile === "projectm" ? !!c[1] : undefined);
           // in two halves, for the angle's seam along the left of the middle row
           gl.uniform1f(sh.prog.u.u_seam, -Math.PI);
           gl.drawElements(gl.TRIANGLES, half, gl.UNSIGNED_SHORT, 0);
