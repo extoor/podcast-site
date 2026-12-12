@@ -24,7 +24,7 @@ pub const KINDS: [(&str, &str); 7] = [
     ("flac", "FLAC"),
     ("wav", "WAV"),
     ("dsd", "DSD (DSF, DFF)"),
-    ("ogg", "Ogg Vorbis"),
+    ("ogg", "Ogg Vorbis, Opus"),
     ("aac", "AAC (M4A, ADTS)"),
     ("vgm", "VGM"),
 ];

@@ -58,8 +58,8 @@ const plugins = milkdrop ? { milkdrop: { script: "/milkviz.js", wasm: "/milkviz.
   list: "/milkdrop/starter.txt", textures: textures ? "/milkdrop/textures/" : null,
   first: first || null } } : null;
 
-// what the player plays (textplayer.js: MP3, FLAC, WAV and the engine's modules)
-const PLAYABLE = /\.(mp3|flac|wav|mod|xm|s3m|it|pt3|ts|pt2|pt1|stc|stp|st3|sqt|asc|tfc|saa|vgm|vgz|mid|midi|kar)$/i;
+// what the player plays (textplayer.js: MP3, FLAC, WAV, DSD, Ogg, AAC and the engine's modules)
+const PLAYABLE = /\.(mp3|flac|wav|dsf|dff|ogg|oga|opus|aac|m4a|m4b|mp4|mod|xm|s3m|it|pt3|ts|pt2|pt1|stc|stp|st3|sqt|asc|psg|ay|ym|vtx|ayc|st1|as0|tfc|saa|vgm|vgz|mid|midi|kar)$/i;
 const TYPES = { html: "text/html; charset=utf-8", js: "text/javascript", wasm: "application/wasm", mp3: "audio/mpeg",
   css: "text/css", woff2: "font/woff2", ttf: "font/ttf" };
 const fontsDir = path.join(root, "sitegen/fonts");

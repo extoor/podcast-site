@@ -58,7 +58,7 @@ jobs:
       # a build with some formats only (Cargo features): none, each alone, a few together
       - name: audiocore with some formats
         run: |
-          for f in "" mp3 flac wav dsd ogg aac modules ay vgm tfc saa midi mp3,aac ay,saa,tfc; do
+          for f in "" mp3 flac wav dsd ogg opus aac modules ay vgm tfc saa midi mp3,aac ay,saa,tfc; do
             echo "::group::features: ${f:-none}"
             cargo clippy --locked -p audiocore --target wasm32-unknown-unknown --no-default-features ${f:+--features $f} -- -D warnings
             cargo clippy --locked -p audiocore --all-targets --no-default-features ${f:+--features $f} -- -D warnings

@@ -15,7 +15,7 @@
 
   // Semantic version of this module, its only copy: the title and TextPlayer.version
   // show it. Bump it with every change and add a CHANGELOG.md entry (CI checks).
-  const VERSION = "0.23.1";
+  const VERSION = "0.24.0";
 
   const DEFAULTS = {
     links: "a[data-tp]",                 // CSS selector or an array of <a> elements
@@ -156,9 +156,9 @@
       lines: (engine, browser, viz) => [
         `Browser Player ${VERSION}: a text-mode (DOS-style) audio player for web pages, with no dependencies.`,
         engine
-          ? `Engine: audiocore ${engine} (Rust, WebAssembly): MP3 (gapless), FLAC, WAV, DSD (DSF, DFF), Ogg Vorbis, AAC (LC, HE-AAC v1 and v2; ADTS, M4A), tracker modules MOD, XM, S3M, IT, ZX Spectrum AY music PT3 (TurboSound too), PT2, PT1, STC, ST3, STP, SQT, ASC, TurboFM music TFC (two YM2203), SAM Coupé E-Tracker music (SAA1099), VGM of the OPL chips (OPL3, OPL2, OPL), MIDI on a SoundFont.`
+          ? `Engine: audiocore ${engine} (Rust, WebAssembly): MP3 (gapless), FLAC, WAV, DSD (DSF, DFF), Ogg Vorbis and Opus, AAC (LC, HE-AAC v1 and v2; ADTS, M4A), tracker modules MOD, XM, S3M, IT, ZX Spectrum AY music PT3 (TurboSound too), PT2, PT1, STC, ST3, STP, SQT, ASC, TurboFM music TFC (two YM2203), SAM Coupé E-Tracker music (SAA1099), VGM of the OPL chips (OPL3, OPL2, OPL), MIDI on a SoundFont.`
           : `Engine: the browser's own <audio> (${browser}).`,
-        "Inside: nanomp3 (minimp3), xmrs and xmrsplayer, claxon, lewton (Vorbis), psg (Ayumi by Peter Sovietov), the PT3 player after Sergey Bulba (Volutar's C version), the ASC player after Sergey Bulba's Ay_Emul, the AAC code tables from PacketVideo's decoder (Apache-2.0), ymfm by Aaron Giles (the FM chips, BSD-3-Clause), SAASound by Dave Hooper and Simon Owen (the SAA1099, BSD-3-Clause), rustysynth by Nobuaki Tanaka (MIDI). SoundFonts: GeneralUser GS by S. Christian Collins, FluidR3 GM by Frank Wen (MIT).",
+        "Inside: nanomp3 (minimp3), xmrs and xmrsplayer, claxon, lewton (Vorbis), opus-pure (Opus), psg (Ayumi by Peter Sovietov), the PT3 player after Sergey Bulba (Volutar's C version), the ASC player after Sergey Bulba's Ay_Emul, the AAC code tables from PacketVideo's decoder (Apache-2.0), ymfm by Aaron Giles (the FM chips, BSD-3-Clause), SAASound by Dave Hooper and Simon Owen (the SAA1099, BSD-3-Clause), rustysynth by Nobuaki Tanaka (MIDI). SoundFonts: GeneralUser GS by S. Christian Collins, FluidR3 GM by Frank Wen (MIT).",
         ...(viz == null ? [] : [`Visualizer (M): milkviz${viz ? ` ${viz}` : ""} (Rust, WebAssembly, WebGL2), MilkDrop 1 and 2 presets after MilkDrop 2's code by Nullsoft (BSD-3-Clause); the textures' authors: milkviz/textures/sources.tsv.`]),
         `License: MIT. Source: ${HOME}`,
         "Ctrl+A or a click on the title opens and closes this; Esc closes it.",
@@ -169,9 +169,9 @@
       lines: (engine, browser, viz) => [
         `Browser Player ${VERSION}: текстовый аудиоплеер в стиле DOS для веб-страниц, без зависимостей.`,
         engine
-          ? `Движок: audiocore ${engine} (Rust, WebAssembly): MP3 (бесшовно), FLAC, WAV, DSD (DSF, DFF), Ogg Vorbis, AAC (LC, HE-AAC v1 и v2; ADTS, M4A), трекерные модули MOD, XM, S3M, IT, AY-музыка ZX Spectrum PT3 (в том числе TurboSound), PT2, PT1, STC, ST3, STP, SQT, ASC, музыка TurboFM TFC (два YM2203), музыка E-Tracker для SAM Coupé (SAA1099), VGM для чипов OPL (OPL3, OPL2, OPL), MIDI на SoundFont.`
+          ? `Движок: audiocore ${engine} (Rust, WebAssembly): MP3 (бесшовно), FLAC, WAV, DSD (DSF, DFF), Ogg Vorbis и Opus, AAC (LC, HE-AAC v1 и v2; ADTS, M4A), трекерные модули MOD, XM, S3M, IT, AY-музыка ZX Spectrum PT3 (в том числе TurboSound), PT2, PT1, STC, ST3, STP, SQT, ASC, музыка TurboFM TFC (два YM2203), музыка E-Tracker для SAM Coupé (SAA1099), VGM для чипов OPL (OPL3, OPL2, OPL), MIDI на SoundFont.`
           : `Движок: встроенный <audio> браузера (${browser}).`,
-        "Внутри: nanomp3 (minimp3), xmrs и xmrsplayer, claxon, lewton (Vorbis), psg (Ayumi Петра Советова), плеер PT3 по Сергею Бульбе (C-версия Volutar), плеер ASC по Ay_Emul Сергея Бульбы, кодовые таблицы AAC из декодера PacketVideo (Apache-2.0), ymfm Аарона Джайлса (FM-чипы, BSD-3-Clause), SAASound Дейва Хупера и Саймона Оуэна (SAA1099, BSD-3-Clause), rustysynth Нобуаки Танаки (MIDI). SoundFont: GeneralUser GS С. Кристиана Коллинза, FluidR3 GM Фрэнка Вена (MIT).",
+        "Внутри: nanomp3 (minimp3), xmrs и xmrsplayer, claxon, lewton (Vorbis), opus-pure (Opus), psg (Ayumi Петра Советова), плеер PT3 по Сергею Бульбе (C-версия Volutar), плеер ASC по Ay_Emul Сергея Бульбы, кодовые таблицы AAC из декодера PacketVideo (Apache-2.0), ymfm Аарона Джайлса (FM-чипы, BSD-3-Clause), SAASound Дейва Хупера и Саймона Оуэна (SAA1099, BSD-3-Clause), rustysynth Нобуаки Танаки (MIDI). SoundFont: GeneralUser GS С. Кристиана Коллинза, FluidR3 GM Фрэнка Вена (MIT).",
         ...(viz == null ? [] : [`Визуализатор (M): milkviz${viz ? ` ${viz}` : ""} (Rust, WebAssembly, WebGL2), пресеты MilkDrop 1 и 2 по коду MilkDrop 2 от Nullsoft (BSD-3-Clause); авторы текстур — milkviz/textures/sources.tsv.`]),
         `Лицензия: MIT. Исходники: ${HOME}`,
         "Ctrl+A или клик по заголовку открывают и закрывают это окно; Esc закрывает.",
@@ -182,9 +182,9 @@
       lines: (engine, browser, viz) => [
         `Browser Player ${VERSION}: текстовий аудіоплеєр у стилі DOS для вебсторінок, без залежностей.`,
         engine
-          ? `Рушій: audiocore ${engine} (Rust, WebAssembly): MP3 (безшовно), FLAC, WAV, DSD (DSF, DFF), Ogg Vorbis, AAC (LC, HE-AAC v1 і v2; ADTS, M4A), трекерні модулі MOD, XM, S3M, IT, AY-музика ZX Spectrum PT3 (зокрема TurboSound), PT2, PT1, STC, ST3, STP, SQT, ASC, музика TurboFM TFC (два YM2203), музика E-Tracker для SAM Coupé (SAA1099), VGM для чипів OPL (OPL3, OPL2, OPL), MIDI на SoundFont.`
+          ? `Рушій: audiocore ${engine} (Rust, WebAssembly): MP3 (безшовно), FLAC, WAV, DSD (DSF, DFF), Ogg Vorbis і Opus, AAC (LC, HE-AAC v1 і v2; ADTS, M4A), трекерні модулі MOD, XM, S3M, IT, AY-музика ZX Spectrum PT3 (зокрема TurboSound), PT2, PT1, STC, ST3, STP, SQT, ASC, музика TurboFM TFC (два YM2203), музика E-Tracker для SAM Coupé (SAA1099), VGM для чипів OPL (OPL3, OPL2, OPL), MIDI на SoundFont.`
           : `Рушій: вбудований <audio> браузера (${browser}).`,
-        "Усередині: nanomp3 (minimp3), xmrs і xmrsplayer, claxon, lewton (Vorbis), psg (Ayumi Петра Совєтова), плеєр PT3 за Сергієм Бульбою (C-версія Volutar), плеєр ASC за Ay_Emul Сергія Бульби, кодові таблиці AAC із декодера PacketVideo (Apache-2.0), ymfm Аарона Джайлса (FM-чипи, BSD-3-Clause), SAASound Дейва Гупера і Саймона Оуена (SAA1099, BSD-3-Clause), rustysynth Нобуакі Танаки (MIDI). SoundFont: GeneralUser GS С. Крістіана Коллінза, FluidR3 GM Френка Вена (MIT).",
+        "Усередині: nanomp3 (minimp3), xmrs і xmrsplayer, claxon, lewton (Vorbis), opus-pure (Opus), psg (Ayumi Петра Совєтова), плеєр PT3 за Сергієм Бульбою (C-версія Volutar), плеєр ASC за Ay_Emul Сергія Бульби, кодові таблиці AAC із декодера PacketVideo (Apache-2.0), ymfm Аарона Джайлса (FM-чипи, BSD-3-Clause), SAASound Дейва Гупера і Саймона Оуена (SAA1099, BSD-3-Clause), rustysynth Нобуакі Танаки (MIDI). SoundFont: GeneralUser GS С. Крістіана Коллінза, FluidR3 GM Френка Вена (MIT).",
         ...(viz == null ? [] : [`Візуалізатор (M): milkviz${viz ? ` ${viz}` : ""} (Rust, WebAssembly, WebGL2), пресети MilkDrop 1 і 2 за кодом MilkDrop 2 від Nullsoft (BSD-3-Clause); автори текстур — milkviz/textures/sources.tsv.`]),
         `Ліцензія: MIT. Сирці: ${HOME}`,
         "Ctrl+A або клік по заголовку відкривають і закривають це вікно; Esc закриває.",
@@ -890,13 +890,15 @@ html.tp-plugback-page body > :not(.tp-overlay):not(.tp-plughost) {
         }
       } else if (id === "DSD " || id === "DST ") {
         return { format: `DFF  ${dsdName(rate)}  ${rate / 1e6} MHz  ${channelsName(channels)}${cmpr === "DSD " ? "" : "  DST"}`,
-          tags: body + len + (len & 1), end: 12 + be64(b, 4), dff: true };
+          tags: body + len + (len & 1), end: 12 + be64(b, 4), dff: true, dst: id === "DST " };
       }
       at = body + len + (len & 1);
     }
     return null;
   }
-  // Ogg: the pages' packets of the first Vorbis stream, from the file's first bytes (at
+  // Ogg: a page body that starts a Vorbis or an Opus stream (its identification header)
+  const oggStarts = (b, at) => ascii(b, at + 1, at + 7) === "vorbis" || ascii(b, at, at + 8) === "OpusHead";
+  // the pages' packets of the first Vorbis or Opus stream, from the file's first bytes (at
   // most `max` of them, none longer than 1 MB)
   function oggPackets(b, max) {
     const out = [];
@@ -906,7 +908,7 @@ html.tp-plugback-page body > :not(.tp-overlay):not(.tp-plughost) {
       const n = b[at + 26], body = at + 27 + n;
       let p = body;
       const s = le32(b, at + 14);
-      if (serial === null && b[at + 5] & 2 && ascii(b, body + 1, body + 7) === "vorbis") serial = s;
+      if (serial === null && b[at + 5] & 2 && oggStarts(b, body)) serial = s;
       for (let i = 0; i < n; i++) {
         const lace = b[at + 27 + i];
         if (s === serial && len < (1 << 20)) { cur.push(b.subarray(p, Math.min(b.length, p + lace))); len += lace; }
@@ -924,28 +926,32 @@ html.tp-plugback-page body > :not(.tp-overlay):not(.tp-plughost) {
     }
     return out;
   }
+  // the serial number of that stream, and the frames its start drops (Opus' pre-skip)
   const oggSerial = (b) => {
     for (let at = 0; at + 34 <= b.length;) {
       if (ascii(b, at, at + 4) !== "OggS") return null;
       const n = b[at + 26], body = at + 27 + n;
-      if (b[at + 5] & 2 && ascii(b, body + 1, body + 7) === "vorbis") return le32(b, at + 14);
+      if (b[at + 5] & 2 && oggStarts(b, body))
+        return { serial: le32(b, at + 14), skip: b[body] === 0x4f ? b[body + 10] | b[body + 11] << 8 : 0 };
       let len = 0;
       for (let i = 0; i < n; i++) len += b[at + 27 + i];
       at = body + len;
     }
     return null;
   };
-  // the granule position of the last page of stream `serial` in `b` (a file's tail)
+  // the granule position of the last page of stream `serial` in `b` (a file's tail); -1:
+  // the file ends with another stream (a chained file: its links' lengths add up)
   function oggLastGranule(b, serial) {
     for (let at = b.length - 27; at >= 0; at--) {
-      if (b[at] !== 0x4f || ascii(b, at, at + 4) !== "OggS" || le32(b, at + 14) !== serial) continue;
+      if (b[at] !== 0x4f || ascii(b, at, at + 4) !== "OggS") continue;
+      if (le32(b, at + 14) !== serial) return -1;
       const g = le32(b, at + 6) + le32(b, at + 10) * 2 ** 32;
       if (g > 0 && g < 2 ** 53 && le32(b, at + 10) < 0x80000000) return g;
     }
     return 0;
   }
-  // Ogg Vorbis: the format from the identification header, the tags from the comment one
-  // (a Vorbis comment, as FLAC's, after its "\x03vorbis")
+  // Ogg Vorbis and Opus: the format from the identification header, the tags from the
+  // comment one (a Vorbis comment, as FLAC's, after its "\x03vorbis" or "OpusTags")
   function oggTags(b) {
     const info = {};
     const [ident, comment] = oggPackets(b, 2);
@@ -953,8 +959,11 @@ html.tp-plugback-page body > :not(.tp-overlay):not(.tp-plughost) {
       const channels = ident[11], rate = le32(ident, 12), nominal = le32(ident, 20) | 0;
       info.format = `Ogg Vorbis  ${nominal > 0 ? `${Math.round(nominal / 1000)} kbps  ` : ""}${rate / 1000} kHz  ${channelsName(channels)}`;
     }
-    if (comment && ascii(comment, 1, 7) === "vorbis") {
-      const body = comment.subarray(7);
+    // Opus always decodes at 48 kHz (the header's rate is the input's)
+    if (ident && ident.length >= 19 && ascii(ident, 0, 8) === "OpusHead") info.format = `Ogg Opus  48 kHz  ${channelsName(ident[9])}`;
+    const opus = comment && ascii(comment, 0, 8) === "OpusTags";
+    if (comment && (opus || ascii(comment, 1, 7) === "vorbis")) {
+      const body = comment.subarray(opus ? 8 : 7);
       const want = { TITLE: "title", ARTIST: "artist", ALBUM: "podcast", DATE: "date" }, utf8 = new TextDecoder();
       let p = 4 + le32(body, 0);
       const n = le32(body, p);
@@ -1097,6 +1106,23 @@ html.tp-plugback-page body > :not(.tp-overlay):not(.tp-plughost) {
     }
     return info;
   }
+  // .ay (ZXAYEMUL): big-endian pointers relative to where they stand; the first song's
+  // name, the file's author
+  function ayemulTags(b) {
+    if (ascii(b, 0, 8) !== "ZXAYEMUL") return {};
+    const rel = (at) => (at + 1 < b.length ? at + (((b[at] << 8) | b[at + 1]) << 16 >> 16) : -1);
+    const str = (at) => { if (at < 0 || at >= b.length) return ""; let e = at; while (e < b.length && b[e]) e++; return text8(b, at, Math.min(e, at + 256)); };
+    const songs = rel(18), first = Math.min(b[17], b[16]);
+    return { title: songs >= 0 ? str(rel(songs + 4 * first)) : "", artist: str(rel(12)) };
+  }
+  // VTX: after the header (16 bytes, 14 in the old one: capitals, no year) the title and
+  // the author, NUL-terminated
+  function vtxTags(b) {
+    let at = /^(ay|ym)/.test(ascii(b, 0, 2)) ? 16 : 14;
+    const str = () => { const s = at; while (at < b.length && b[at]) at++; return text8(b, s, Math.min(at++, s + 254)); };
+    const title = str();
+    return { title, artist: str() };
+  }
   function moduleTags(b, name) {
     const ext = name.split(".").pop().toLowerCase();
     let m;
@@ -1126,7 +1152,14 @@ html.tp-plugback-page body > :not(.tp-overlay):not(.tp-plughost) {
     else if (ext === "asc") {
       const n = b[8], at = 9 + n + 19, ksa = ascii(b, 9 + n, at) === "ASM COMPILATION OF ";
       m = { title: ksa ? text8(b, at, at + 20) : "", artist: ksa && ascii(b, at + 20, at + 24) === " BY " ? text8(b, at + 24, at + 44) : "", format: "ASC", channels: 3, ay: true };
-    } else if (ext === "sqt") {
+    } else if (ext === "psg") m = { format: "PSG", channels: 3, ay: true };
+    else if (ext === "ay") m = { ...ayemulTags(b), format: "AY (Z80)", channels: 3, ay: true };
+    else if (ext === "vtx") m = { ...vtxTags(b), format: /^ym/i.test(ascii(b, 0, 2)) ? "VTX (YM)" : "VTX", channels: 3, ay: true };
+    else if (ext === "ym") m = { format: "YM", channels: 3, ay: true };
+    else if (ext === "ayc") m = { format: "AYC", channels: 3, ay: true };
+    else if (ext === "st1") m = { format: "ST1", channels: 3, ay: true };
+    else if (ext === "as0") m = { format: "AS0", channels: 3, ay: true };
+    else if (ext === "sqt") {
       const turbo = ascii(b, b.length - 4, b.length) === "02TS";
       m = { format: turbo ? "SQT TurboSound" : "SQT", channels: turbo ? 6 : 3, ay: true };
     }
@@ -1198,7 +1231,7 @@ html.tp-plugback-page body > :not(.tp-overlay):not(.tp-plughost) {
       else if (ascii(b, 0, 4) === "DSD " || ascii(b, 0, 4) === "FRM8") info = { format: (dsdHead(b) || {}).format };
       else if (ascii(b, 0, 4) === "OggS") info = oggTags(b);
       else if (ascii(b, 4, 8) === "ftyp") info = m4aTags(b);
-      else if (/\.(mod|xm|s3m|it|pt3|ts|pt2|pt1|stc|stp|st3|sqt|asc|tfc|saa)$/i.test(name)) info = moduleTags(b, name);
+      else if (/\.(mod|xm|s3m|it|pt3|ts|pt2|pt1|stc|stp|st3|sqt|asc|psg|ay|ym|vtx|ayc|st1|as0|tfc|saa)$/i.test(name)) info = moduleTags(b, name);
       else {
         const t = id3v2(b);
         info = Object.assign({}, t ? t.tags : {});
@@ -1301,8 +1334,8 @@ html.tp-plugback-page body > :not(.tp-overlay):not(.tp-plughost) {
   // link (size and length); 0 if neither
   const rateOf = (t) => (t.bitrate ? t.bitrate * 125 : t.guess);
   // tracker modules: small, downloaded whole, rendered by the engine (no <audio> fallback)
-  const TRACKER = /\.(mod|xm|s3m|it|pt3|ts|pt2|pt1|stc|stp|st3|sqt|asc)$/i;
-  const AY = /\.(pt3|ts|pt2|pt1|stc|stp|st3|sqt|asc)$/i;
+  const TRACKER = /\.(mod|xm|s3m|it|pt3|ts|pt2|pt1|stc|stp|st3|sqt|asc|psg|ay|ym|vtx|ayc|st1|as0)$/i;
+  const AY = /\.(pt3|ts|pt2|pt1|stc|stp|st3|sqt|asc|psg|ay|ym|vtx|ayc|st1|as0)$/i;
   // TFC (TurboFM, two YM2203) and E-Tracker (the SAM Coupé's SAA1099): small, whole, as
   // AY music, rendered at the chips' own rate; no patterns or registers to show: their
   // views are the ones of MP3
@@ -1314,10 +1347,10 @@ html.tp-plugback-page body > :not(.tp-overlay):not(.tp-plughost) {
   // DSD (DSF, DSDIFF): the same way, turned into PCM by the engine; a seek asks for its
   // head and the bytes from a seek unit a little before the time (the engine drops those)
   const DSD = /\.(dsf|dff)$/i;
-  // Ogg Vorbis: the same way; a seek asks for its head and the bytes from a little before
+  // Ogg Vorbis and Opus: the same way; a seek asks for its head and the bytes from a little before
   // the time (the engine finds a page there and drops up to the time); the length is the
   // last page's granule position, read from the file's tail
-  const OGG = /\.(ogg|oga)$/i;
+  const OGG = /\.(ogg|oga|opus)$/i;
   // VGM (OPL chips): a log of register writes, played as it downloads; a .vgz unpacked on
   // the way (DecompressionStream). A seek downloads it again from the start: the chips'
   // state at a time is what the commands before it made (the files are small)
@@ -1331,7 +1364,7 @@ html.tp-plugback-page body > :not(.tp-overlay):not(.tp-plughost) {
   const MIDI = /\.(mid|midi|kar)$/i;
   const whole = (url) => TRACKER.test(pathOf(url)) || TFC.test(pathOf(url)) || MIDI.test(pathOf(url));
   // the format the engine is told for AY music whose file doesn't say it (audiocore's ay::Format)
-  const AY_FORMATS = { pt2: 1, stc: 2, stp: 3, st3: 4, pt1: 5, sqt: 6, asc: 7, saa: 8 };
+  const AY_FORMATS = { pt2: 1, stc: 2, stp: 3, st3: 4, pt1: 5, sqt: 6, asc: 7, saa: 8, psg: 9, ay: 10, ym: 11, vtx: 12, ayc: 13, st1: 14, as0: 15 };
   const ayFormat = (url) => AY_FORMATS[(pathOf(url).match(/\.(\w+)$/) || [])[1]?.toLowerCase()] || 0;                 // AY music: it depends on the machine it plays as
   // the machines AY music plays as (audiocore's ay::Machine, in its order)
   const MACHINES = [{ id: "pentagon", name: "Pentagon" }, { id: "spectrum128", name: "Spectrum 128" }];
@@ -1472,7 +1505,7 @@ html.tp-plugback-page body > :not(.tp-overlay):not(.tp-plughost) {
         starved: false };                      // the worklet waits for a few seconds of it
       if (from) Object.assign(t, { rate: from.rate, total: from.total, bitrate: from.bitrate,
         start: from.start, padding: from.padding, size: from.size, file: from.file, seek: from.seek, block: from.block,
-        granule: from.granule, warm: from.warm });
+        granule: from.granule, warm: from.warm, chained: from.chained, dsti: from.dsti });
       return t;
     }
     function stop(t) {
@@ -1508,9 +1541,12 @@ html.tp-plugback-page body > :not(.tp-overlay):not(.tp-plughost) {
             cfg.cover(t.url, concat(m.parts).subarray(0, m.need));
           }
         } else t.meta = null;
-        // DSD: its tags are at the end (DSF: ID3v2, DSDIFF: DIIN or ID3 chunks): asked for
-        // once, as soon as the head says where
-        if (out === 0 && t.kind === "dsd" && cfg.tags) dsdTail(t, new Uint8Array(buf, 0, Math.min(buf.byteLength, 64 << 10)));
+        // DSD: its tags are at the end (DSF: ID3v2, DSDIFF: DIIN or ID3 chunks; DST: its
+        // index before them): asked for once, as soon as the head says where
+        if (out === 0 && t.kind === "dsd") {
+          const head = new Uint8Array(buf, 0, Math.min(buf.byteLength, 64 << 10));
+          if (cfg.tags || (dsdHead(head) || {}).dst) dsdTail(t, head);
+        }
         // Ogg: its length is at its end (the last page's granule position)
         if (out === 0 && t.kind === "ogg" && t.total <= 0) oggTail(t, new Uint8Array(buf, 0, Math.min(buf.byteLength, 64 << 10)));
         // MP4: its tags are in its `moov` box, which may be after the samples
@@ -1627,27 +1663,43 @@ html.tp-plugback-page body > :not(.tp-overlay):not(.tp-plughost) {
       const h = dsdHead(b);
       if (!h || !h.tags || !h.end || h.tags >= h.end) return;
       try {
+        let at = h.tags;
+        // DST: its index first, if it has one (`DSTI`: where each frame's chunk is, for
+        // exact seeks), the tags after it
+        if (h.dst) {
+          const res = await getBytes(t.url, at, at + 11, t.ctrl && t.ctrl.signal);
+          if (!res.ok) return;
+          const c = new Uint8Array(await res.arrayBuffer());
+          if (c.length === 12 && ascii(c, 0, 4) === "DSTI") {
+            const len = be64(c, 4);
+            t.dsti = { at: at + 12, n: Math.floor(len / 12) };
+            at += 12 + len + (len % 2);
+          }
+          if (!cfg.tags || at >= h.end) return;
+        }
         // the whole tag if its picture is wanted (at most COVER_MAX), else 1 MB of it
         const most = cfg.cover && cfg.coverWanted(t.url) ? COVER_MAX : 1 << 20;
-        const res = await getBytes(t.url, h.tags, Math.min(h.end, h.tags + most) - 1, t.ctrl && t.ctrl.signal);
+        const res = await getBytes(t.url, at, Math.min(h.end, at + most) - 1, t.ctrl && t.ctrl.signal);
         if (!res.ok) return;
         const tail = new Uint8Array(await res.arrayBuffer());
         cfg.tags(t.url, dsdTailTags(tail, h.dff));
         if (cfg.cover && ascii(tail, 0, 3) === "ID3") cfg.cover(t.url, tail);
       } catch { /* no tags: the file's name stays */ }
     }
-    // Ogg: the length, from the last page of its Vorbis stream (one request for the file's
+    // Ogg: the length, from the last page of its Vorbis or Opus stream (one request for the file's
     // last 64 KB once its size is known)
     async function oggTail(t, b) {
-      const serial = oggSerial(b);
-      if (serial === null || !t.size) return;
+      const head = oggSerial(b);
+      if (head === null || !t.size) return;
       try {
         const from = Math.max(0, t.size - (64 << 10));
         const res = await getBytes(t.url, from, t.size - 1, t.ctrl && t.ctrl.signal);
         if (!res.ok) return;
-        const g = oggLastGranule(new Uint8Array(await res.arrayBuffer()), serial);
-        if (g > 0 && !(t.total > 0)) {
-          t.total = g;
+        const g = oggLastGranule(new Uint8Array(await res.arrayBuffer()), head.serial);
+        // a chained file: no length (guessed from the bitrate), seeks from its start
+        if (g < 0) t.chained = true;
+        if (g > head.skip && !(t.total > 0)) {
+          t.total = g - head.skip;
           if (t === cur) fire("durationchange");
         }
       } catch { /* no length: it is guessed from the bitrate */ }
@@ -1871,9 +1923,11 @@ html.tp-plugback-page body > :not(.tp-overlay):not(.tp-plughost) {
           pump(cur, offset);
         } else if (cur.kind === "dsd") {
           // DSD: its head first, then the bytes from the seek unit (DSF: a group of blocks,
-          // DSDIFF: a frame) at least the filters' reach before the time; the engine
-          // drops the frames up to the time
-          let first = 0, skip = 0;
+          // DSDIFF: a frame, DST: a DST frame) at least the filters' reach before the
+          // time; the engine drops the frames up to the time. DST frames differ in size:
+          // the frame's place from the file's index (one small request), else guessed
+          // from the average size (the engine reads on to the next frame: near the time)
+          let first = 0, skip = 0, unit = -1;
           if (offset && from.start > 0 && from.block > 0 && from.granule > 0) {
             const target = Math.floor(at * from.rate);
             first = Math.floor(Math.max(0, target - from.warm) / from.granule) * from.granule;
@@ -1881,23 +1935,48 @@ html.tp-plugback-page body > :not(.tp-overlay):not(.tp-plughost) {
             offset = from.start + (first / from.granule) * from.block;
             cur.head = from.start;
             cur.seeking = true;
+            if (from.dsti && first / from.granule < from.dsti.n) unit = first / from.granule;
           } else offset = 0;
-          post({ t: "open", id: cur.id, kind: "dsd", first, skip, seek: !!offset });
-          post({ t: "play", id: cur.id });
-          pump(cur, offset);
+          const t = cur;
+          const go = (o) => {
+            if (cur !== t) return;
+            post({ t: "open", id: t.id, kind: "dsd", first, skip, seek: !!o });
+            post({ t: "play", id: t.id });
+            pump(t, o);
+          };
+          if (unit < 0) go(offset);
+          else {
+            // an entry: the chunk's place (8 bytes), its length (4); from 12 bytes before
+            // (the place may be the chunk's or its body's: the engine finds the chunk)
+            const e = from.dsti.at + 12 * unit;
+            getBytes(t.url, e, e + 11)
+              .then((res) => (res.ok ? res.arrayBuffer() : null))
+              .then((a) => {
+                const b = a && new Uint8Array(a);
+                const o = b && b.length === 12 ? be64(b, 0) - 12 : 0;
+                go(o >= from.start && o < (from.size || Infinity) ? o : offset);
+              }, () => go(offset));
+          }
         } else if (cur.kind === "ogg") {
-          // Ogg: its head first, then the bytes from about two seconds before the time (at
-          // the average bitrate); the engine finds the next page, learns where it is from
-          // its granule position and drops up to the time, and says where it landed
+          // Ogg: its head first, then the bytes from about four seconds before the time (at
+          // the average bitrate; a page may last two: an Opus decoder wants some of the
+          // stream before the time to settle); the engine finds the next page, learns
+          // where it is from its granule position and drops up to the time, and says
+          // where it landed
+          // (a chained file: from its start, the engine drops up to the time: its later
+          // links' heads are not where a guess lands)
           let target = 0;
-          if (offset && from.start > 0) {
+          if (offset && from.start > 0 && !from.chained) {
             target = Math.floor(at * from.rate);
             const d = duration(from);
-            offset = Math.floor(from.start + Math.max(0, at - 2) / d * body(from));
+            offset = Math.floor(from.start + Math.max(0, at - 4) / d * body(from));
             cur.head = from.start;
             cur.seeking = true;
-          } else offset = 0;
-          post({ t: "open", id: cur.id, kind: "ogg", target, seek: !!offset });
+          } else {
+            if (offset && from.chained) target = Math.floor(at * from.rate);
+            offset = 0;
+          }
+          post({ t: "open", id: cur.id, kind: "ogg", target, seek: !!offset || target > 0 });
           post({ t: "play", id: cur.id });
           pump(cur, offset);
         } else if (cur.kind === "aac") {

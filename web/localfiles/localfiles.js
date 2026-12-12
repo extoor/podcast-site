@@ -18,10 +18,10 @@
   "use strict";
 
   // the module's version (semver); every change raises it, see CHANGELOG.md
-  const VERSION = "0.7.0";
+  const VERSION = "0.8.0";
 
   // what the player plays
-  const PLAYABLE = /\.(mp3|flac|wav|dsf|dff|ogg|oga|aac|m4a|m4b|mp4|mod|xm|s3m|it|pt3|ts|pt2|pt1|stc|stp|st3|sqt|asc|tfc|saa|vgm|vgz|mid|midi|kar)$/i;
+  const PLAYABLE = /\.(mp3|flac|wav|dsf|dff|ogg|oga|opus|aac|m4a|m4b|mp4|mod|xm|s3m|it|pt3|ts|pt2|pt1|stc|stp|st3|sqt|asc|psg|ay|ym|vtx|ayc|st1|as0|tfc|saa|vgm|vgz|mid|midi|kar)$/i;
 
   // --- the remembered folder (IndexedDB keeps a directory handle) -------------------
   const DB = "localfiles", STORE = "folders", KEY = "folder";
@@ -85,7 +85,7 @@
   // start, on the page itself.
   function scanner() {
     const MODULE = /\.(mod|xm|s3m|it)$/i;
-    const AY = /\.(pt3|ts|pt2|pt1|stc|stp|st3|sqt|asc)$/i;
+    const AY = /\.(pt3|ts|pt2|pt1|stc|stp|st3|sqt|asc|psg|ay|ym|vtx|ayc|st1|as0)$/i;
     const TFC = /\.tfc$/i;                 // TurboFM: two YM2203
     const SAA = /\.saa$/i;                 // E-Tracker: the SAM Coupé's SAA1099
     // modules are small: read whole up to this (an MP3 only its head and tail)
@@ -242,6 +242,22 @@
         const n = b[8], at = 9 + n + 19, ksa = ascii(b, 9 + n, at) === "ASM COMPILATION OF ";
         return { title: ksa ? text8(b, at, at + 20) : "", artist: ksa && ascii(b, at + 20, at + 24) === " BY " ? text8(b, at + 24, at + 44) : "", format: "ASC", channels: 3 };
       }
+      if (ext === "psg") return { format: "PSG", channels: 3 };
+      if (["ym", "ayc", "st1", "as0"].includes(ext)) return { format: ext.toUpperCase(), channels: 3 };
+      if (ext === "vtx") {
+        // the title and the author after the header (16 bytes, 14 in the old one: capitals)
+        let at = /^(ay|ym)/.test(ascii(b, 0, 2)) ? 16 : 14;
+        const str = () => { const s = at; while (at < b.length && b[at]) at++; return text8(b, s, Math.min(at++, s + 254)); };
+        const title = str();
+        return { title, artist: str(), format: "VTX", channels: 3 };
+      }
+      if (ext === "ay" && ascii(b, 0, 8) === "ZXAYEMUL") {
+        // big-endian pointers relative to where they stand: the first song's name, the author
+        const rel = (at) => (at + 1 < b.length ? at + (((b[at] << 8) | b[at + 1]) << 16 >> 16) : -1);
+        const str = (at) => { if (at < 0 || at >= b.length) return ""; let e = at; while (e < b.length && b[e]) e++; return text8(b, at, Math.min(e, at + 256)); };
+        const songs = rel(18);
+        return { title: songs >= 0 ? str(rel(songs + 4 * Math.min(b[17], b[16]))) : "", artist: str(rel(12)), format: "AY", channels: 3 };
+      }
       if (ext === "sqt") {
         const turbo = ascii(b, b.length - 4, b.length) === "02TS";
         return { format: turbo ? "SQT TS" : "SQT", channels: turbo ? 6 : 3 };
@@ -259,7 +275,7 @@
           if (!w) w = (await globalThis.WebAssembly.instantiate(await (await globalThis.fetch(engine.wasm)).arrayBuffer(), {})).instance.exports;
           const ext = name.split(".").pop().toLowerCase();
           w.ay_machine(0);
-          w.ay_format({ pt2: 1, stc: 2, stp: 3, st3: 4, pt1: 5, sqt: 6, asc: 7, saa: 8 }[ext] || 0);
+          w.ay_format({ pt2: 1, stc: 2, stp: 3, st3: 4, pt1: 5, sqt: 6, asc: 7, saa: 8, psg: 9, ay: 10, ym: 11, vtx: 12, ayc: 13, st1: 14, as0: 15 }[ext] || 0);
           // the address first: asking for it may grow the memory (a new buffer)
           const at = w.input_buffer(bytes.length);
           new Uint8Array(w.memory.buffer, at, bytes.length).set(bytes);
@@ -377,8 +393,9 @@
       return info;
     }
     // DSD: DSF (little-endian; ID3v2 at the end, where the head points) and DSDIFF
-    // (big-endian IFF; DIIN with DITI and DIAR, or an ID3 chunk, after the samples):
-    // the head and the tail read, the samples skipped
+    // (big-endian IFF; DIIN with DITI and DIAR, or an ID3 chunk, after the samples; DST:
+    // the length from `FRTE`, its index skipped): the head and the tail read, the samples
+    // skipped
     async function readDsd(file) {
       const get = async (at, len) => new Uint8Array(await file.slice(at, at + len).arrayBuffer());
       const b = await get(0, 64 << 10);
@@ -403,7 +420,9 @@
               p += 12 + l + (l & 1);
             }
           } else if (id === "DSD " || id === "DST ") {
-            samples = channels ? Math.floor(len / channels) * 8 : 0;
+            // DST: the frames (1/75 s each) in its first chunk, `FRTE`
+            samples = id === "DST " ? (ascii(b, body, body + 4) === "FRTE" ? u32(body + 12, true) * rate / 75 : 0)
+              : channels ? Math.floor(len / channels) * 8 : 0;
             tags = body + len + (len & 1);
             break;
           }
@@ -415,6 +434,15 @@
       const name = rate % 44100 === 0 ? `DSD${rate / 44100}` : `DSD${rate / 48000} (48 kHz)`;
       const info = { column: name, secs: Math.floor(samples / rate),
         format: `${dff ? "DFF" : "DSF"}  ${name}  ${rate / 1e6} MHz  ${ch}${dst ? "  DST" : ""}  ${Math.round(rate * channels / 1000)} kbps` };
+      // DST: its index (`DSTI`, 12 bytes a frame) before the tags
+      if (dst && tags && tags + 12 <= file.size) {
+        const c = await get(tags, 12);
+        if (ascii(c, 0, 4) === "DSTI") {
+          const len = (((c[4] << 24) >>> 0) + (c[5] << 16) + (c[6] << 8) + c[7]) * 2 ** 32
+            + ((c[8] << 24) >>> 0) + (c[9] << 16) + (c[10] << 8) + c[11];
+          tags += 12 + len + (len % 2);
+        }
+      }
       if (tags && tags < file.size) {
         const t = await get(tags, Math.min(file.size - tags, 1 << 20));
         const id3 = (body) => {
@@ -441,8 +469,9 @@
       }
       return info;
     }
-    // Ogg Vorbis: the identification and comment headers from the first pages (format,
-    // tags), the length from the last page of the stream (its granule position)
+    // Ogg Vorbis and Opus: the identification and comment headers from the first pages
+    // (format, tags), the length from the last page of the stream (its granule position,
+    // Opus' pre-skip off; a chained file — another stream at the end — by the bitrate)
     async function readOgg(file) {
       const get = async (at, len) => new Uint8Array(await file.slice(at, at + len).arrayBuffer());
       const b = await get(0, 256 << 10);
@@ -453,7 +482,7 @@
       let serial = null, cur = [], len = 0;
       for (let at = 0; at + 27 <= b.length && packets.length < 2 && ascii(b, at, at + 4) === "OggS";) {
         const n = b[at + 26], body = at + 27 + n, s = u32(b, at + 14);
-        if (serial === null && b[at + 5] & 2 && ascii(b, body + 1, body + 7) === "vorbis") serial = s;
+        if (serial === null && b[at + 5] & 2 && (ascii(b, body + 1, body + 7) === "vorbis" || ascii(b, body, body + 8) === "OpusHead")) serial = s;
         let p = body;
         for (let i = 0; i < n && packets.length < 2; i++) {
           const lace = b[at + 27 + i];
@@ -470,11 +499,16 @@
         at = p;
       }
       const [ident, comment] = packets;
-      if (!ident || ident.length < 30 || ascii(ident, 1, 7) !== "vorbis") return {};
-      const channels = ident[11], rate = u32(ident, 12), nominal = u32(ident, 20) | 0;
-      const info = { column: "OGG" };
-      if (comment && ascii(comment, 1, 7) === "vorbis") {
-        const body = comment.subarray(7), utf8 = new TextDecoder();
+      if (!ident) return {};
+      const opus = ident.length >= 19 && ascii(ident, 0, 8) === "OpusHead";
+      if (!opus && (ident.length < 30 || ascii(ident, 1, 7) !== "vorbis")) return {};
+      // Opus always decodes at 48 kHz (its header's rate is the input's)
+      const channels = opus ? ident[9] : ident[11], rate = opus ? 48000 : u32(ident, 12);
+      const nominal = opus ? 0 : u32(ident, 20) | 0, skip = opus ? ident[10] | ident[11] << 8 : 0;
+      const info = { column: opus ? "OPUS" : "OGG" };
+      const tags = comment && (opus ? ascii(comment, 0, 8) === "OpusTags" : ascii(comment, 1, 7) === "vorbis");
+      if (tags) {
+        const body = comment.subarray(opus ? 8 : 7), utf8 = new TextDecoder();
         const want = { TITLE: "title", ARTIST: "artist", ALBUM: "album", DATE: "date" };
         let p = 4 + u32(body, 0);
         const n = u32(body, p);
@@ -489,13 +523,14 @@
       // the length: the last page of the stream, in the file's last 64 KB
       const tail = await get(Math.max(0, file.size - (64 << 10)), 64 << 10);
       for (let at = tail.length - 27; at >= 0; at--) {
-        if (tail[at] !== 0x4f || ascii(tail, at, at + 4) !== "OggS" || u32(tail, at + 14) !== serial) continue;
+        if (tail[at] !== 0x4f || ascii(tail, at, at + 4) !== "OggS") continue;
+        if (u32(tail, at + 14) !== serial) break;
         const g = u32(tail, at + 6) + u32(tail, at + 10) * 2 ** 32;
-        if (g > 0 && u32(tail, at + 10) < 0x80000000) { info.secs = Math.floor(g / rate); break; }
+        if (g > skip && u32(tail, at + 10) < 0x80000000) { info.secs = Math.floor((g - skip) / rate); break; }
       }
       const kbps = info.secs ? Math.round(file.size * 8 / info.secs / 1000) : Math.round(nominal / 1000);
       const ch = channels === 1 ? "Mono" : channels === 2 ? "Stereo" : `${channels} channels`;
-      info.format = `Ogg Vorbis  ${rate / 1000} kHz  ${ch}${kbps > 0 ? `  ${kbps} kbps` : ""}`;
+      info.format = `Ogg ${opus ? "Opus" : "Vorbis"}  ${rate / 1000} kHz  ${ch}${kbps > 0 ? `  ${kbps} kbps` : ""}`;
       return info;
     }
     // AAC: ADTS (the format and bitrate from the first frames' headers, the length from
@@ -641,7 +676,7 @@
       if (/\.flac$/i.test(file.name)) return readFlac(file);
       if (/\.wav$/i.test(file.name)) return readWav(file);
       if (/\.(dsf|dff)$/i.test(file.name)) return readDsd(file);
-      if (/\.(ogg|oga)$/i.test(file.name)) return readOgg(file);
+      if (/\.(ogg|oga|opus)$/i.test(file.name)) return readOgg(file);
       if (/\.(aac|m4a|m4b|mp4)$/i.test(file.name)) return readAac(file);
       if (/\.vg[mz]$/i.test(file.name)) return readVgm(file);
       if (/\.(mid|midi|kar)$/i.test(file.name)) return readMidi(file, length);

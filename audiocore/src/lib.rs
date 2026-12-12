@@ -8,7 +8,8 @@
 //! - [`flac::FlacStream`]: FLAC, the whole file decoded a frame at a time as it plays.
 //! - [`wav::WavPush`]: WAV (integer PCM, float), decoded as it downloads.
 //! - [`dsd::DsdPush`]: DSD (DSF, DSDIFF), turned into PCM at 88.2 or 96 kHz as it downloads.
-//! - [`ogg::OggPush`]: Ogg Vorbis (lewton), gapless by the granule positions, as it downloads.
+//! - [`ogg::OggPush`]: Ogg Vorbis (lewton) and Opus (opus-pure), chained files too, gapless by
+//!   the granule positions, as it downloads.
 //! - [`aac::AacPush`]: AAC-LC (ADTS, MP4), our own decoder, gapless by the edit list.
 //! - [`ay::AyStream`]: ZX Spectrum AY music (PT3 and SQT with TurboSound, PT2, PT1, STC and ST3, STP, ASC) on emulated
 //!   AY-3-8910 / YM2149 chips (`psg`).
@@ -32,9 +33,13 @@ pub mod asc;
 #[cfg(feature = "ay")]
 pub mod ay;
 #[cfg(feature = "ay")]
+pub mod ayemul;
+#[cfg(feature = "ay")]
 pub mod aypattern;
 #[cfg(feature = "dsd")]
 pub mod dsd;
+#[cfg(feature = "dsd")]
+pub mod dst;
 #[cfg(feature = "saa")]
 pub mod etracker;
 pub mod events;
@@ -42,13 +47,17 @@ pub mod events;
 pub mod flac;
 #[cfg(any(feature = "vgm", feature = "tfc"))]
 pub mod fm;
+#[cfg(feature = "ay")]
+pub mod framedump;
+#[cfg(feature = "ay")]
+pub mod lh5;
 #[cfg(feature = "midi")]
 pub mod midi;
 #[cfg(feature = "mp3")]
 pub mod mp3;
 #[cfg(feature = "aac")]
 pub mod mp4;
-#[cfg(feature = "ogg")]
+#[cfg(any(feature = "ogg", feature = "opus"))]
 pub mod ogg;
 #[cfg(feature = "modules")]
 pub mod pattern;
@@ -62,6 +71,8 @@ pub mod pt1;
 pub mod pt2;
 #[cfg(feature = "ay")]
 pub mod pt3;
+#[cfg(feature = "ay")]
+pub mod regdump;
 pub mod resample;
 #[cfg(feature = "ay")]
 pub mod rows;
@@ -87,6 +98,8 @@ pub mod tracker;
 pub mod vgm;
 #[cfg(feature = "wav")]
 pub mod wav;
+#[cfg(feature = "ay")]
+pub mod z80;
 
 #[cfg(target_arch = "wasm32")]
 mod wasm;
