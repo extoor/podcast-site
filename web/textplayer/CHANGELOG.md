@@ -5,6 +5,18 @@ MAJOR for incompatible changes to options, the API or the CSS variables, MINOR f
 features, PATCH for fixes. The version lives in one place, `VERSION` in `textplayer.js`;
 CI checks that every change to the file bumps it and that this file has an entry for it.
 
+## 0.24.0
+
+- Opus in Ogg (`.opus`, and `.ogg`/`.oga` with an Opus stream) through the engine, as Ogg
+  Vorbis: the format line (`Ogg Opus  48 kHz  stereo`), the tags (`OpusTags`), the length
+  from the last page less the pre-skip, seeks the same way.
+- Ogg seeks ask for the bytes from 4 s before the time, not 2: a page may last 2 s, and an
+  Opus decoder settles on what it decodes before the time (a 5.1 file's seek landed 6 ms
+  early and was off for half a second).
+- Chained Ogg files (one stream after another, Vorbis or Opus) play through; such a file
+  has no length from its last page (it is guessed from the bitrate) and seeks from its
+  start (the engine drops up to the time).
+
 ## 0.23.1
 
 - About (Ctrl+A): a line on the visualizer where there is one — milkviz, its version once

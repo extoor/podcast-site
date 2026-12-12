@@ -12,6 +12,11 @@ lto = true
 codegen-units = 1
 strip = true
 
+# The Opus decoder built for size: 70 KB less of the engine's module, 15–20% slower (still
+# 58–470 times real time in WebAssembly)
+[profile.release.package.opus-pure]
+opt-level = "s"
+
 # The audio libraries come from our own copies (the upstream history, synced when needed:
 # docs/dev.md), pinned to the commits their crates.io releases were built from.
 [patch.crates-io]

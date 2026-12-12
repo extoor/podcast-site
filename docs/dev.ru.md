@@ -312,6 +312,7 @@ git-источники только этого аккаунта):
 | ymfm (OPL) | github.com/aaronsgiles/ymfm (форк на GitHub) | github.com/extoor/ymfm | перенесён с `81aec25` |
 | rustysynth (MIDI) | github.com/sinshu/rustysynth (форк на GitHub) | github.com/extoor/rustysynth | `main` (`8aa60af`, 1.3.8) |
 | lewton (Ogg Vorbis) | github.com/RustAudio/lewton (форк на GitHub) | github.com/extoor/lewton | тег `0.10.2` (`9e377e1`) |
+| opus-pure (Opus) | github.com/stephenberry/opus-pure | пока нет: с crates.io, `=0.2.6` (`06c585e`) | — |
 
 ymfm написан на C++: это не зависимость, а перенос на Rust в `audiocore/src/fm/`
 (уведомление — в `mod.rs`); копия хранит исходник, по которому сделан перенос. Новая версия

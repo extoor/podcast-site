@@ -18,10 +18,10 @@
   "use strict";
 
   // the module's version (semver); every change raises it, see CHANGELOG.md
-  const VERSION = "0.7.0";
+  const VERSION = "0.8.0";
 
   // what the player plays
-  const PLAYABLE = /\.(mp3|flac|wav|dsf|dff|ogg|oga|aac|m4a|m4b|mp4|mod|xm|s3m|it|pt3|ts|pt2|pt1|stc|stp|st3|sqt|asc|tfc|saa|vgm|vgz|mid|midi|kar)$/i;
+  const PLAYABLE = /\.(mp3|flac|wav|dsf|dff|ogg|oga|opus|aac|m4a|m4b|mp4|mod|xm|s3m|it|pt3|ts|pt2|pt1|stc|stp|st3|sqt|asc|tfc|saa|vgm|vgz|mid|midi|kar)$/i;
 
   // --- the remembered folder (IndexedDB keeps a directory handle) -------------------
   const DB = "localfiles", STORE = "folders", KEY = "folder";
@@ -441,8 +441,9 @@
       }
       return info;
     }
-    // Ogg Vorbis: the identification and comment headers from the first pages (format,
-    // tags), the length from the last page of the stream (its granule position)
+    // Ogg Vorbis and Opus: the identification and comment headers from the first pages
+    // (format, tags), the length from the last page of the stream (its granule position,
+    // Opus' pre-skip off; a chained file — another stream at the end — by the bitrate)
     async function readOgg(file) {
       const get = async (at, len) => new Uint8Array(await file.slice(at, at + len).arrayBuffer());
       const b = await get(0, 256 << 10);
@@ -453,7 +454,7 @@
       let serial = null, cur = [], len = 0;
       for (let at = 0; at + 27 <= b.length && packets.length < 2 && ascii(b, at, at + 4) === "OggS";) {
         const n = b[at + 26], body = at + 27 + n, s = u32(b, at + 14);
-        if (serial === null && b[at + 5] & 2 && ascii(b, body + 1, body + 7) === "vorbis") serial = s;
+        if (serial === null && b[at + 5] & 2 && (ascii(b, body + 1, body + 7) === "vorbis" || ascii(b, body, body + 8) === "OpusHead")) serial = s;
         let p = body;
         for (let i = 0; i < n && packets.length < 2; i++) {
           const lace = b[at + 27 + i];
@@ -470,11 +471,16 @@
         at = p;
       }
       const [ident, comment] = packets;
-      if (!ident || ident.length < 30 || ascii(ident, 1, 7) !== "vorbis") return {};
-      const channels = ident[11], rate = u32(ident, 12), nominal = u32(ident, 20) | 0;
-      const info = { column: "OGG" };
-      if (comment && ascii(comment, 1, 7) === "vorbis") {
-        const body = comment.subarray(7), utf8 = new TextDecoder();
+      if (!ident) return {};
+      const opus = ident.length >= 19 && ascii(ident, 0, 8) === "OpusHead";
+      if (!opus && (ident.length < 30 || ascii(ident, 1, 7) !== "vorbis")) return {};
+      // Opus always decodes at 48 kHz (its header's rate is the input's)
+      const channels = opus ? ident[9] : ident[11], rate = opus ? 48000 : u32(ident, 12);
+      const nominal = opus ? 0 : u32(ident, 20) | 0, skip = opus ? ident[10] | ident[11] << 8 : 0;
+      const info = { column: opus ? "OPUS" : "OGG" };
+      const tags = comment && (opus ? ascii(comment, 0, 8) === "OpusTags" : ascii(comment, 1, 7) === "vorbis");
+      if (tags) {
+        const body = comment.subarray(opus ? 8 : 7), utf8 = new TextDecoder();
         const want = { TITLE: "title", ARTIST: "artist", ALBUM: "album", DATE: "date" };
         let p = 4 + u32(body, 0);
         const n = u32(body, p);
@@ -489,13 +495,14 @@
       // the length: the last page of the stream, in the file's last 64 KB
       const tail = await get(Math.max(0, file.size - (64 << 10)), 64 << 10);
       for (let at = tail.length - 27; at >= 0; at--) {
-        if (tail[at] !== 0x4f || ascii(tail, at, at + 4) !== "OggS" || u32(tail, at + 14) !== serial) continue;
+        if (tail[at] !== 0x4f || ascii(tail, at, at + 4) !== "OggS") continue;
+        if (u32(tail, at + 14) !== serial) break;
         const g = u32(tail, at + 6) + u32(tail, at + 10) * 2 ** 32;
-        if (g > 0 && u32(tail, at + 10) < 0x80000000) { info.secs = Math.floor(g / rate); break; }
+        if (g > skip && u32(tail, at + 10) < 0x80000000) { info.secs = Math.floor((g - skip) / rate); break; }
       }
       const kbps = info.secs ? Math.round(file.size * 8 / info.secs / 1000) : Math.round(nominal / 1000);
       const ch = channels === 1 ? "Mono" : channels === 2 ? "Stereo" : `${channels} channels`;
-      info.format = `Ogg Vorbis  ${rate / 1000} kHz  ${ch}${kbps > 0 ? `  ${kbps} kbps` : ""}`;
+      info.format = `Ogg ${opus ? "Opus" : "Vorbis"}  ${rate / 1000} kHz  ${ch}${kbps > 0 ? `  ${kbps} kbps` : ""}`;
       return info;
     }
     // AAC: ADTS (the format and bitrate from the first frames' headers, the length from
@@ -641,7 +648,7 @@
       if (/\.flac$/i.test(file.name)) return readFlac(file);
       if (/\.wav$/i.test(file.name)) return readWav(file);
       if (/\.(dsf|dff)$/i.test(file.name)) return readDsd(file);
-      if (/\.(ogg|oga)$/i.test(file.name)) return readOgg(file);
+      if (/\.(ogg|oga|opus)$/i.test(file.name)) return readOgg(file);
       if (/\.(aac|m4a|m4b|mp4)$/i.test(file.name)) return readAac(file);
       if (/\.vg[mz]$/i.test(file.name)) return readVgm(file);
       if (/\.(mid|midi|kar)$/i.test(file.name)) return readMidi(file, length);

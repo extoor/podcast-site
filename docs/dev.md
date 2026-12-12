@@ -313,6 +313,7 @@ allows git sources of this account only):
 | ymfm (OPL) | github.com/aaronsgiles/ymfm (a GitHub fork) | github.com/extoor/ymfm | ported from `81aec25` |
 | rustysynth (MIDI) | github.com/sinshu/rustysynth (a GitHub fork) | github.com/extoor/rustysynth | `main` (`8aa60af`, 1.3.8) |
 | lewton (Ogg Vorbis) | github.com/RustAudio/lewton (a GitHub fork) | github.com/extoor/lewton | the tag `0.10.2` (`9e377e1`) |
+| opus-pure (Opus) | github.com/stephenberry/opus-pure | not yet: from crates.io, `=0.2.6` (`06c585e`) | — |
 
 ymfm is C++: not a dependency but ported to Rust in `audiocore/src/fm/` (its notice in
 `mod.rs`); the copy keeps the source the port follows. A newer ymfm is brought in by

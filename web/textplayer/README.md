@@ -56,7 +56,7 @@ Taken from the link's `data-*` attributes. All of them are optional.
 What the page leaves out the player reads from the file itself, from the first bytes it
 downloads anyway (a module: the whole file), and sets on the link: ID3v2 and the first
 MPEG frame of MP3, STREAMINFO and the Vorbis comment of FLAC, `fmt ` and LIST INFO (or
-an `id3 ` chunk) of WAV, the head of DSD (its tags after the samples: one more request), the Vorbis comment of Ogg Vorbis (its length from the last page: one more request), the ADTS header or the MP4 sample entry and iTunes' `ilst` of AAC (a `moov` at the end: one more request), the GD3 tag of VGM, the header of a module or an AY piece. The page's attributes
+an `id3 ` chunk) of WAV, the head of DSD (its tags after the samples: one more request), the Vorbis comment of Ogg Vorbis and Opus (its length from the last page: one more request), the ADTS header or the MP4 sample entry and iTunes' `ilst` of AAC (a `moov` at the end: one more request), the GD3 tag of VGM, the header of a module or an AY piece. The page's attributes
 always win. Behind `<audio>` (no engine) the player asks for the file's first 64 KB
 itself, same origin only.
 
@@ -217,10 +217,14 @@ then the worklet converts that to the device's rate. A seek asks for the head an
 bytes from a seek unit a little before the time; the engine drops the frames up to it, so
 it lands on the sample. DSD64 is 5.6 Mbit/s: the 32 MB ahead are about 45 s of it.
 
-**Ogg Vorbis** (`.ogg`, `.oga`) plays as it downloads, gapless (the granule positions
-cut the encoder's lead-in and the tail exactly). A seek asks for the head and the bytes
-from about 2 s before the time at the average bitrate; the engine finds its place by the
-pages' granules and drops the frames up to it, exact to the sample. Opus is not played.
+**Ogg Vorbis and Opus** (`.ogg`, `.oga`, `.opus`) play as they download, gapless (the
+granule positions cut the encoder's lead-in, Opus' pre-skip and the tail exactly). A seek
+asks for the head and the bytes from about 4 s before the time at the average bitrate (a
+page may last 2 s, and an Opus decoder settles on what it decodes before the time); the
+engine finds its place by the pages' granules and drops the frames up to it, exact to the
+sample. A chained file (streams one after another) plays through; its length is guessed
+from the bitrate (the last page is another stream's) and a seek in it starts from the
+file's start.
 
 **AAC** (`.aac`, `.m4a`, `.m4b`, `.mp4`; AAC-LC, HE-AAC and HE-AAC v2, audiocore's own
 decoder) plays as it downloads, gapless (an MP4 file by its edit list). The engine may ask
