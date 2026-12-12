@@ -14,15 +14,15 @@ pub const MAX_SIZE: u64 = 64 << 20;
 
 /// Extensions of the module formats (lowercase).
 pub const EXT: &[&str] = &[
-    "mod", "xm", "s3m", "it", "pt3", "ts", "pt2", "stc", "stp", "st3", "pt1", "sqt", "asc", "tfc",
-    "saa",
+    "mod", "xm", "s3m", "it", "pt3", "ts", "pt2", "stc", "stp", "st3", "pt1", "sqt", "asc", "psg",
+    "tfc", "saa",
 ];
 
 /// ZX Spectrum music among them (AY, TurboFM's TFC, and the SAM Coupé's E-Tracker on
 /// the SAA1099): the site's ZX section.
 /// (`.ts`: PT3 TurboSound files are often named so.)
 pub const ZX_EXT: &[&str] = &[
-    "pt3", "ts", "pt2", "stc", "stp", "st3", "pt1", "sqt", "asc", "tfc", "saa",
+    "pt3", "ts", "pt2", "stc", "stp", "st3", "pt1", "sqt", "asc", "psg", "tfc", "saa",
 ];
 
 pub fn is_zx(name: &str) -> bool {
@@ -211,5 +211,17 @@ mod tests {
         assert!(probe(&[0xFF; 300], "a.pt1").is_none());
         assert!(probe(&[0x00; 300], "a.sqt").is_none());
         assert!(probe(&[0x00; 300], "a.asc").is_none());
+        assert!(probe(&[0x00; 300], "a.psg").is_none());
+    }
+
+    #[test]
+    fn a_psg_dump() {
+        // 500 frames: one with writes, then 0xFE 125 (the 499 after it, one with writes)
+        let mut b = b"PSG\x1a\x0a\x32".to_vec();
+        b.resize(16, 0);
+        b.extend_from_slice(&[0xFF, 8, 15, 0xFE, 125, 8, 0, 0xFD]);
+        let p = probe(&b, "a.psg").unwrap();
+        assert_eq!((p.info.format.as_str(), p.info.channels), ("PSG", 3));
+        assert_eq!(p.duration_secs, Some(10));
     }
 }

@@ -19,6 +19,7 @@ CI checks that every change to the file bumps it and that this file has an entry
 - DST-compressed DSDIFF plays (the engine decodes it): seeks take the frame's place from
   the file's `DSTI` index (read after the samples, before the tags; one request of 12
   bytes a seek), without one from the average frame; the tags after the index.
+- PSG register dumps (`.psg`) play through the engine as AY music (format `PSG (AY)`).
 
 ## 0.23.1
 

@@ -623,7 +623,8 @@
        с кодом Z80 — нужен эмулятор Z80); VGM для YM2203/OPN (чип уже есть — `fm::opn`) и других
        чипов ymfm (YM2612, YM2151, YM2608, YM2610); прочие ZX-трекеры: Global Tracker (GTR), Fast
        Tracker (FTC), Chip Tracker (CHI), Pro Sound Maker (PSM), Pro Sound Creator (PSC), Digital
-       Music Maker (DMM), Sample Tracker (STR) и т. п.; `.psg` (дамп регистров AY).
+       Music Maker (DMM), Sample Tracker (STR) и т. п.; `.psg` (дамп регистров AY) [x] —
+       `audiocore/src/regdump.rs`, `ay::Format::Psg` (`ay_format` 9 или подпись `PSG`).
        Итог (TODO, решено 06.12.2026: когда все форматы движка добавлены): полная сверка
        всех форматов с эталонами — одной командой (пример или скрипт), на наборе тестовых
        файлов каждого формата (MP3, FLAC, WAV, DSD, Ogg, VGM, MIDI, модули, AY, TFC, SAA, …):

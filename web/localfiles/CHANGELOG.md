@@ -13,6 +13,7 @@ and that this file starts with it.
   last page's of another stream (the player guesses it from the bitrate).
 - DST-compressed DSDIFF: the length from `FRTE` (not from the compressed size), and the
   tags after the `DSTI` index.
+- PSG register dumps (`.psg`) are in the list (column `PSG`).
 
 ## 0.7.0
 
