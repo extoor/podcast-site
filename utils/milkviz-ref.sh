@@ -144,8 +144,9 @@ assert s.count(old) == 1
 s = s.replace(old, "    if (m_activePreset && !std::getenv(\"PM_FRAME_STEP\"))\n    {\n        preset->DrawInitialImage(")
 open(p, "w").write("#include <cstdlib>\n" + s)
 # what is random in the shaders, as milkviz draws it (its example shader_randoms writes it):
-# the noise textures from PM_NOISE_DIR, and rand_frame, rand_preset and the 24 rotation
-# matrices of each frame from the file PM_SHADER_RANDOMS — a preset's shaders on its noise
+# the noise textures from PM_NOISE_DIR, and rand_frame, rand_preset and the rotation
+# matrices of each frame (the composite's own rot_rand1…4 too) from the file
+# PM_SHADER_RANDOMS — a preset's shaders on its noise
 # and random values can be compared pixel by pixel
 p = "src/libprojectM/Renderer/MilkdropNoise.cpp"
 s = open(p).read()
@@ -182,9 +183,11 @@ s = s.replace(old, old + """    if (const char* file = std::getenv("PM_SHADER_RA
             }
         }
         auto const n = static_cast<std::size_t>(presetState.renderContext.frame);
-        if (n < rows.size() && rows[n].size() == 8 + 24 * 12)
+        if (n < rows.size() && (rows[n].size() == 8 + 24 * 12 || rows[n].size() == 8 + 28 * 12))
         {
             auto const& v = rows[n];
+            // the composite's own rot_rand1…4 after the 24, if the file has them
+            int const comp = rows[n].size() == 8 + 28 * 12 && m_type == ShaderType::CompositeShader ? 4 : 0;
             m_shader.SetUniformFloat4("rand_frame", {v[0], v[1], v[2], v[3]});
             m_shader.SetUniformFloat4("rand_preset", {v[4], v[5], v[6], v[7]});
             static const char* const names[24] = {"rot_s1", "rot_s2", "rot_s3", "rot_s4", "rot_d1", "rot_d2", "rot_d3", "rot_d4",
@@ -200,7 +203,7 @@ s = s.replace(old, old + """    if (const char* file = std::getenv("PM_SHADER_RA
                 {
                     for (int r = 0; r < 4; r++)
                     {
-                        m[c][r] = v[8 + i * 12 + r * 3 + c];
+                        m[c][r] = v[8 + (i >= 20 ? i + comp : i) * 12 + r * 3 + c];
                     }
                 }
                 m_shader.SetUniformMat3x4(names[i], m);

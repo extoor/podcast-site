@@ -7,6 +7,8 @@ the file raises it and that this file starts with it.
 
 ## 0.3.0
 
+- The composite shader gets its own `rot_rand1`…`rot_rand4` (the engine's `mv_uniforms`
+  carries them last), as MilkDrop 2 draws them for each shader.
 - Presets that flash (marked `flash` in the list, a third column) are not shown by default:
   the filter "Presets" — all (but the flashing), MilkDrop 1, MilkDrop 2, and a fourth choice,
   "all, flashing too", which alone shows them. Broken presets stay out in every choice (they

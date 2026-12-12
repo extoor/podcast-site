@@ -136,10 +136,12 @@ s = open(p, encoding="latin-1").read()
 old = "    // bind float4's\n    if (p->rand_frame ) pCT->SetVector( lpDevice, p->rand_frame , &m_rand_frame );\n    if (p->rand_preset) pCT->SetVector( lpDevice, p->rand_preset, &pState->m_rand_preset );\n"
 if s.count(old) != 1: sys.exit("milkdropfs: rand_frame")
 s = s.replace(old, """    // bind float4's
-    extern bool mdw_randoms(int, float *);
+    extern int mdw_randoms(int, float *);
     extern void mdw_matrix(D3DMATRIX *, const float *);
-    float mdw_v[8 + 24 * 12];
-    bool mdw_have = mdw_randoms(GetFrame(), mdw_v);
+    float mdw_v[8 + 28 * 12];
+    int mdw_have = mdw_randoms(GetFrame(), mdw_v);
+    // the composite's own rot_rand1..4, if the file has them
+    int mdw_comp = mdw_have == 28 && (p == &m_shaders.comp.params || p == &m_OldShaders.comp.params) ? 4 : 0;
     D3DXVECTOR4 mdw_rf = mdw_have ? D3DXVECTOR4(mdw_v[0], mdw_v[1], mdw_v[2], mdw_v[3]) : m_rand_frame;
     D3DXVECTOR4 mdw_rp = mdw_have ? D3DXVECTOR4(mdw_v[4], mdw_v[5], mdw_v[6], mdw_v[7]) : pState->m_rand_preset;
     if (p->rand_frame ) pCT->SetVector( lpDevice, p->rand_frame , &mdw_rf );
@@ -147,7 +149,7 @@ s = s.replace(old, """    // bind float4's
 """)
 old = "            pCT->SetMatrix(lpDevice, p->rot_mat[i], &temp);\n"
 if s.count(old) != 2: sys.exit("milkdropfs: rot_mat")
-s = s.replace(old, "            if (mdw_have) mdw_matrix(&temp, mdw_v + 8 + i * 12);\n" + old)
+s = s.replace(old, "            if (mdw_have) mdw_matrix(&temp, mdw_v + 8 + (i >= 20 ? i + mdw_comp : i) * 12);\n" + old)
 open(p, "w", encoding="latin-1").write(s)
 # every other message MilkDrop shows over the picture (a preset's code that won't compile …):
 # to stderr too ("[error] …"), not drawn

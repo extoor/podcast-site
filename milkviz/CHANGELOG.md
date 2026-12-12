@@ -8,6 +8,9 @@ starts with it and that a change to the crate raises it.
 
 ## 0.3.0
 
+- `rot_rand1`…`rot_rand4` of the composite shader are its own, as MilkDrop 2 draws them anew
+  for each shader it hands values to (`ApplyShaderParams`): `md2::Uniforms::rot_comp`, after
+  the rest in `mv_uniforms`. No preset of either set reads them.
 - `band(a, b)` and `bor(a, b)` evaluate both sides, as functions of ns-eel ("these differ from
   _and/_or, they always evaluate both"); `&&` and `||` still skip the second. The rates of
   the sound's averages — two powers, as `AdjustRateToFPS` (a second's, then a frame's), and

@@ -59,7 +59,7 @@ it does with media and SoundFonts.
   and `pow` take the absolute value, as shader models 2 and 3 compute them (`rsq` and `log`
   do): `sqrt(-0.5)` is 0.7, not NaN.
 - `md2`: what the shaders read each frame (time, sound, blur ranges, roaming values,
-  q1…q32, random vectors, 24 rotation matrices), the default and fallback shaders, the
+  q1…q32, random vectors, 24 rotation matrices — the last four the composite's own), the default and fallback shaders, the
   blur passes, the composite grid and the six noise textures — from MilkDrop 2's source.
 - `wasm` and [`web/milkviz`](../web/milkviz/): the frame as a mesh, vertices and draw
   calls, the shaders as GLSL and their values; two frames drawn into in turn (the panel's own pixels, any shape; 512×512 on the test page),

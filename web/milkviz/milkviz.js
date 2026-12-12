@@ -201,7 +201,7 @@ void main() {
     ["noise_hq", 256, false], ["noisevol_lq", 32, true], ["noisevol_hq", 32, true]];
   // where the values of mv_uniforms start
   const U_C = 0, U_Q = 56, U_RAND_FRAME = 88, U_RAND_PRESET = 92, U_ROT = 96, U_BLUR = 384,
-    U_SHADE = 391, U_LEN = 403;
+    U_SHADE = 391, U_ROT_COMP = 403, U_LEN = 451;
   const ROT = ["s", "d", "f", "vf", "uf", "rand"].flatMap((k) => [1, 2, 3, 4].map((n) => `rot_${k}${n}`));
 
   // A program in two steps: begin() hands the sources to the driver and asks nothing back
@@ -491,7 +491,9 @@ void main() {
     }
 
     // a shader's uniforms and textures for this frame
-    function apply(sh, u, prev) {
+    // comp: the composite shader — its rot_rand1…4 are its own (MilkDrop draws them for
+    // each shader it hands values to)
+    function apply(sh, u, prev, comp) {
       const { p, u: loc } = sh.prog;
       gl.useProgram(p);
       for (let i = 0; i < 14; i++) if (loc[`_c${i}`]) gl.uniform4fv(loc[`_c${i}`], u.subarray(U_C + i * 4, U_C + i * 4 + 4));
@@ -502,7 +504,8 @@ void main() {
       if (loc.rand_frame) gl.uniform4fv(loc.rand_frame, u.subarray(U_RAND_FRAME, U_RAND_FRAME + 4));
       if (loc.rand_preset) gl.uniform4fv(loc.rand_preset, u.subarray(U_RAND_PRESET, U_RAND_PRESET + 4));
       for (const [i, name] of ROT.entries()) {
-        if (loc[name]) gl.uniformMatrix4x3fv(loc[name], false, u.subarray(U_ROT + i * 12, U_ROT + i * 12 + 12));
+        const at = comp && i >= 20 ? U_ROT_COMP + (i - 20) * 12 : U_ROT + i * 12;
+        if (loc[name]) gl.uniformMatrix4x3fv(loc[name], false, u.subarray(at, at + 12));
       }
       if (loc.u_shade) gl.uniform3fv(loc.u_shade, u.subarray(U_SHADE, U_SHADE + 12));
       // as the engine's mesh: the shorter side's share of the longer
@@ -840,7 +843,7 @@ void main() {
         if (sh) {
           // MilkDrop 2's composite reads the frame before this one's warp (m_lpVS[0]), with
           // this frame's motion vectors in it; projectM's reads the frame just drawn
-          apply(sh, uu, o.profile === "projectm" ? next : prev);
+          apply(sh, uu, o.profile === "projectm" ? next : prev, true);
           gl.bindVertexArray(gridVao);
           gl.drawElements(gl.TRIANGLES, gridIdx.length, gl.UNSIGNED_SHORT, 0);
           release(sh);

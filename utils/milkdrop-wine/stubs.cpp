@@ -147,12 +147,13 @@ void mdw_frame(int frame, const double *v, int n) {
   fclose(f);
 }
 // MDW_SHADER_RANDOMS: a line a frame (from the preset's first) — rand_frame (4), rand_preset
-// (4), the 24 rotations (an HLSL float4x3 row by row, 12 each); false: none for this frame
-bool mdw_randoms(int frame, float *v) {
+// (4), the 24 rotations (an HLSL float4x3 row by row, 12 each), then perhaps the composite's
+// own rot_rand1…4; v takes 8 + 28 · 12. Gives how many rotations (24 or 28), 0: none
+int mdw_randoms(int frame, float *v) {
   static std::vector<std::vector<float>> rows;
   static bool read = false;
   const char *file = getenv("MDW_SHADER_RANDOMS");
-  if (!file) return false;
+  if (!file) return 0;
   if (!read) {
     read = true;
     FILE *f = fopen(file, "r");
@@ -167,9 +168,11 @@ bool mdw_randoms(int frame, float *v) {
       fclose(f);
     }
   }
-  if (frame < 0 || frame >= (int)rows.size() || rows[frame].size() != 8 + 24 * 12) return false;
-  memcpy(v, rows[frame].data(), (8 + 24 * 12) * sizeof(float));
-  return true;
+  if (frame < 0 || frame >= (int)rows.size()) return 0;
+  size_t n = rows[frame].size();
+  if (n != 8 + 24 * 12 && n != 8 + 28 * 12) return 0;
+  memcpy(v, rows[frame].data(), n * sizeof(float));
+  return (int)(n - 8) / 12;
 }
 void mdw_matrix(D3DMATRIX *m, const float *v) {
   for (int r = 0; r < 4; r++) for (int c = 0; c < 4; c++) m->m[r][c] = c < 3 ? v[r * 3 + c] : (r == 3);
