@@ -1106,6 +1106,15 @@ html.tp-plugback-page body > :not(.tp-overlay):not(.tp-plughost) {
     }
     return info;
   }
+  // .ay (ZXAYEMUL): big-endian pointers relative to where they stand; the first song's
+  // name, the file's author
+  function ayemulTags(b) {
+    if (ascii(b, 0, 8) !== "ZXAYEMUL") return {};
+    const rel = (at) => (at + 1 < b.length ? at + (((b[at] << 8) | b[at + 1]) << 16 >> 16) : -1);
+    const str = (at) => { if (at < 0 || at >= b.length) return ""; let e = at; while (e < b.length && b[e]) e++; return text8(b, at, Math.min(e, at + 256)); };
+    const songs = rel(18), first = Math.min(b[17], b[16]);
+    return { title: songs >= 0 ? str(rel(songs + 4 * first)) : "", artist: str(rel(12)) };
+  }
   function moduleTags(b, name) {
     const ext = name.split(".").pop().toLowerCase();
     let m;
@@ -1136,6 +1145,7 @@ html.tp-plugback-page body > :not(.tp-overlay):not(.tp-plughost) {
       const n = b[8], at = 9 + n + 19, ksa = ascii(b, 9 + n, at) === "ASM COMPILATION OF ";
       m = { title: ksa ? text8(b, at, at + 20) : "", artist: ksa && ascii(b, at + 20, at + 24) === " BY " ? text8(b, at + 24, at + 44) : "", format: "ASC", channels: 3, ay: true };
     } else if (ext === "psg") m = { format: "PSG", channels: 3, ay: true };
+    else if (ext === "ay") m = { ...ayemulTags(b), format: "AY (Z80)", channels: 3, ay: true };
     else if (ext === "sqt") {
       const turbo = ascii(b, b.length - 4, b.length) === "02TS";
       m = { format: turbo ? "SQT TurboSound" : "SQT", channels: turbo ? 6 : 3, ay: true };
@@ -1208,7 +1218,7 @@ html.tp-plugback-page body > :not(.tp-overlay):not(.tp-plughost) {
       else if (ascii(b, 0, 4) === "DSD " || ascii(b, 0, 4) === "FRM8") info = { format: (dsdHead(b) || {}).format };
       else if (ascii(b, 0, 4) === "OggS") info = oggTags(b);
       else if (ascii(b, 4, 8) === "ftyp") info = m4aTags(b);
-      else if (/\.(mod|xm|s3m|it|pt3|ts|pt2|pt1|stc|stp|st3|sqt|asc|psg|tfc|saa)$/i.test(name)) info = moduleTags(b, name);
+      else if (/\.(mod|xm|s3m|it|pt3|ts|pt2|pt1|stc|stp|st3|sqt|asc|psg|ay|tfc|saa)$/i.test(name)) info = moduleTags(b, name);
       else {
         const t = id3v2(b);
         info = Object.assign({}, t ? t.tags : {});
@@ -1311,8 +1321,8 @@ html.tp-plugback-page body > :not(.tp-overlay):not(.tp-plughost) {
   // link (size and length); 0 if neither
   const rateOf = (t) => (t.bitrate ? t.bitrate * 125 : t.guess);
   // tracker modules: small, downloaded whole, rendered by the engine (no <audio> fallback)
-  const TRACKER = /\.(mod|xm|s3m|it|pt3|ts|pt2|pt1|stc|stp|st3|sqt|asc|psg)$/i;
-  const AY = /\.(pt3|ts|pt2|pt1|stc|stp|st3|sqt|asc|psg)$/i;
+  const TRACKER = /\.(mod|xm|s3m|it|pt3|ts|pt2|pt1|stc|stp|st3|sqt|asc|psg|ay)$/i;
+  const AY = /\.(pt3|ts|pt2|pt1|stc|stp|st3|sqt|asc|psg|ay)$/i;
   // TFC (TurboFM, two YM2203) and E-Tracker (the SAM Coupé's SAA1099): small, whole, as
   // AY music, rendered at the chips' own rate; no patterns or registers to show: their
   // views are the ones of MP3
@@ -1341,7 +1351,7 @@ html.tp-plugback-page body > :not(.tp-overlay):not(.tp-plughost) {
   const MIDI = /\.(mid|midi|kar)$/i;
   const whole = (url) => TRACKER.test(pathOf(url)) || TFC.test(pathOf(url)) || MIDI.test(pathOf(url));
   // the format the engine is told for AY music whose file doesn't say it (audiocore's ay::Format)
-  const AY_FORMATS = { pt2: 1, stc: 2, stp: 3, st3: 4, pt1: 5, sqt: 6, asc: 7, saa: 8, psg: 9 };
+  const AY_FORMATS = { pt2: 1, stc: 2, stp: 3, st3: 4, pt1: 5, sqt: 6, asc: 7, saa: 8, psg: 9, ay: 10 };
   const ayFormat = (url) => AY_FORMATS[(pathOf(url).match(/\.(\w+)$/) || [])[1]?.toLowerCase()] || 0;                 // AY music: it depends on the machine it plays as
   // the machines AY music plays as (audiocore's ay::Machine, in its order)
   const MACHINES = [{ id: "pentagon", name: "Pentagon" }, { id: "spectrum128", name: "Spectrum 128" }];

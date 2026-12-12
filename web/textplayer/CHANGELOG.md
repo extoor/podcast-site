@@ -20,6 +20,9 @@ CI checks that every change to the file bumps it and that this file has an entry
   the file's `DSTI` index (read after the samples, before the tags; one request of 12
   bytes a seek), without one from the average frame; the tags after the index.
 - PSG register dumps (`.psg`) play through the engine as AY music (format `PSG (AY)`).
+- `.ay` files (ZXAYEMUL, with their own Z80 player) play through the engine as AY music
+  (format `AY (Z80)`; `ay_format` 10): the title of the first song and the author from the
+  file.
 
 ## 0.23.1
 

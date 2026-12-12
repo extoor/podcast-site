@@ -14,6 +14,8 @@ and that this file starts with it.
 - DST-compressed DSDIFF: the length from `FRTE` (not from the compressed size), and the
   tags after the `DSTI` index.
 - PSG register dumps (`.psg`) are in the list (column `PSG`).
+- `.ay` files (ZXAYEMUL) are in the list (column `AY`): the first song's title and the
+  file's author.
 
 ## 0.7.0
 

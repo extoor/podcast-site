@@ -21,7 +21,7 @@
   const VERSION = "0.8.0";
 
   // what the player plays
-  const PLAYABLE = /\.(mp3|flac|wav|dsf|dff|ogg|oga|opus|aac|m4a|m4b|mp4|mod|xm|s3m|it|pt3|ts|pt2|pt1|stc|stp|st3|sqt|asc|psg|tfc|saa|vgm|vgz|mid|midi|kar)$/i;
+  const PLAYABLE = /\.(mp3|flac|wav|dsf|dff|ogg|oga|opus|aac|m4a|m4b|mp4|mod|xm|s3m|it|pt3|ts|pt2|pt1|stc|stp|st3|sqt|asc|psg|ay|tfc|saa|vgm|vgz|mid|midi|kar)$/i;
 
   // --- the remembered folder (IndexedDB keeps a directory handle) -------------------
   const DB = "localfiles", STORE = "folders", KEY = "folder";
@@ -85,7 +85,7 @@
   // start, on the page itself.
   function scanner() {
     const MODULE = /\.(mod|xm|s3m|it)$/i;
-    const AY = /\.(pt3|ts|pt2|pt1|stc|stp|st3|sqt|asc|psg)$/i;
+    const AY = /\.(pt3|ts|pt2|pt1|stc|stp|st3|sqt|asc|psg|ay)$/i;
     const TFC = /\.tfc$/i;                 // TurboFM: two YM2203
     const SAA = /\.saa$/i;                 // E-Tracker: the SAM Coupé's SAA1099
     // modules are small: read whole up to this (an MP3 only its head and tail)
@@ -243,6 +243,13 @@
         return { title: ksa ? text8(b, at, at + 20) : "", artist: ksa && ascii(b, at + 20, at + 24) === " BY " ? text8(b, at + 24, at + 44) : "", format: "ASC", channels: 3 };
       }
       if (ext === "psg") return { format: "PSG", channels: 3 };
+      if (ext === "ay" && ascii(b, 0, 8) === "ZXAYEMUL") {
+        // big-endian pointers relative to where they stand: the first song's name, the author
+        const rel = (at) => (at + 1 < b.length ? at + (((b[at] << 8) | b[at + 1]) << 16 >> 16) : -1);
+        const str = (at) => { if (at < 0 || at >= b.length) return ""; let e = at; while (e < b.length && b[e]) e++; return text8(b, at, Math.min(e, at + 256)); };
+        const songs = rel(18);
+        return { title: songs >= 0 ? str(rel(songs + 4 * Math.min(b[17], b[16]))) : "", artist: str(rel(12)), format: "AY", channels: 3 };
+      }
       if (ext === "sqt") {
         const turbo = ascii(b, b.length - 4, b.length) === "02TS";
         return { format: turbo ? "SQT TS" : "SQT", channels: turbo ? 6 : 3 };
@@ -260,7 +267,7 @@
           if (!w) w = (await globalThis.WebAssembly.instantiate(await (await globalThis.fetch(engine.wasm)).arrayBuffer(), {})).instance.exports;
           const ext = name.split(".").pop().toLowerCase();
           w.ay_machine(0);
-          w.ay_format({ pt2: 1, stc: 2, stp: 3, st3: 4, pt1: 5, sqt: 6, asc: 7, saa: 8, psg: 9 }[ext] || 0);
+          w.ay_format({ pt2: 1, stc: 2, stp: 3, st3: 4, pt1: 5, sqt: 6, asc: 7, saa: 8, psg: 9, ay: 10 }[ext] || 0);
           // the address first: asking for it may grow the memory (a new buffer)
           const at = w.input_buffer(bytes.length);
           new Uint8Array(w.memory.buffer, at, bytes.length).set(bytes);
