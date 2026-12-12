@@ -263,8 +263,8 @@ motion vectors from a half-float u/v texture of the warp, file pictures without 
 for outlines and motion vectors (`GL_LINE_SMOOTH` on Mesa), the frame's alpha kept by the
 warp from a start at 0 (textured shapes multiply by it).
 Checked against projectM as it is (`MILKVIZ_PROFILE=projectm utils/milkviz-ref.sh`; 201
-MilkDrop 1 and 117 MilkDrop 2 presets, median PSNR): frame 2 — MD1 42.7 → 47.3 dB, MD2 31.6
-→ 50.7; frame 60 with sound — MD1 26.9 → 32.0, MD2 19.9 → 27.7; none worse by more than 6
+MilkDrop 1 and 117 MilkDrop 2 presets, median PSNR): frame 2 — MD1 42.7 → 47.4 dB, MD2 31.6
+→ 50.8; frame 60 with sound — MD1 26.9 → 32.0, MD2 19.9 → 27.7; none worse by more than 6
 dB. Its sound levels agree with projectM's to the sixth digit.
 
 `MilkViz.attach` ([`web/milkviz`](../web/milkviz/milkviz.js)) is the plugin on its own: it

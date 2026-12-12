@@ -1260,8 +1260,9 @@ impl Engine {
     }
 
     /// Lines (`Lines` or `LineStrip`) as projectM draws them with `GL_LINE_SMOOTH` on Mesa:
-    /// each segment a quad reaching [`PM_LINE_REACH`] pixels to either side and half a pixel
-    /// past its ends, its coverage falling off across it (see [`SMOOTH`]).
+    /// each segment a quad reaching [`PM_LINE_REACH`] pixels to either side, ending where it
+    /// ends (closer to the reference than reaching past them, short motion vectors most),
+    /// its coverage falling off across it (see [`SMOOTH`]).
     fn push_smooth(&mut self, mode: Mode, flags: u32, verts: &[[f32; 8]]) {
         let (hw, hh) = (self.opts.width as f32 * 0.5, self.opts.height as f32 * 0.5);
         let reach = PM_LINE_REACH;
@@ -1281,16 +1282,16 @@ impl Engine {
                 (1.0, 0.0)
             };
             let (nx, ny) = (-ty, tx);
-            let corner = |v: [f32; 8], along: f32, side: f32| {
+            let corner = |v: [f32; 8], side: f32| {
                 let mut c = v;
-                c[0] += (tx * along + nx * side * reach) / hw;
-                c[1] += (ty * along + ny * side * reach) / hh;
+                c[0] += nx * side * reach / hw;
+                c[1] += ny * side * reach / hh;
                 c[6] = side * reach;
                 c[7] = reach;
                 c
             };
-            let (a0, a1) = (corner(a, -0.5, -1.0), corner(a, -0.5, 1.0));
-            let (b0, b1) = (corner(b, 0.5, -1.0), corner(b, 0.5, 1.0));
+            let (a0, a1) = (corner(a, -1.0), corner(a, 1.0));
+            let (b0, b1) = (corner(b, -1.0), corner(b, 1.0));
             tris.extend_from_slice(&[a0, a1, b1, a0, b1, b0]);
         }
         self.push(Mode::Triangles, flags, 1.0, &tris);

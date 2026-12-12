@@ -33,12 +33,13 @@ starts with it and that a change to the crate raises it.
     library draws the same numbers), multiplied in double — not a whole number of its own;
     the values of 61 frames now match projectM's in every preset with `rand` checked;
   - shapes' outlines and motion vectors smooth, as `GL_LINE_SMOOTH` on Mesa: a pixel's reach
-    to either side, the coverage falling off across (the `SMOOTH` draw flag).
+    to either side, the coverage falling off across (the `SMOOTH` draw flag), ending where
+    the line ends (closer to the reference than half a pixel past: short motion vectors).
   Against projectM as it is (201 MilkDrop 1 and 117 MilkDrop 2 presets; bit-exact / 30 dB
   or more / 15–30 / below 15, median): frame 2 — MD1 15 / 141 / 39 / 6, 42.7 dB → 15 / 173 /
-  13 / 0, 47.3; MD2 5 / 59 / 49 / 4, 31.6 → 7 / 107 / 3 / 0, 50.7; frame 60 (sound) — MD1
-  1 / 66 / 113 / 21, 26.9 → 1 / 127 / 67 / 6, 32.0; MD2 5 / 18 / 59 / 35, 19.9 → 6 / 46 / 51
-  / 14, 27.7. Worse by more than 6 dB: none.
+  13 / 0, 47.4; MD2 5 / 59 / 49 / 4, 31.6 → 7 / 107 / 3 / 0, 50.8; frame 60 (sound) — MD1
+  1 / 66 / 113 / 21, 26.9 → 1 / 129 / 66 / 5, 32.0; MD2 5 / 18 / 59 / 35, 19.9 → 6 / 46 / 51
+  / 14, 27.7. Worse by more than 5 dB: none.
 - The example `shader_randoms` writes each value as the shortest text that reads back as the
   same f32 (nine decimals lost bits of small values).
 
