@@ -24,7 +24,8 @@ CI checks that every change to the file bumps it and that this file has an entry
   (format `AY (Z80)`; `ay_format` 10): the title of the first song and the author from the
   file.
 - Register dumps YM (`.ym`), VTX (`.vtx`, the title and author from its header) and AYC
-  (`.ayc`) play through the engine as AY music (`ay_format` 11, 12, 13).
+  (`.ayc`) play through the engine as AY music (`ay_format` 11, 12, 13); so do Sound
+  Tracker 1.x (`.st1`, 14) and ASC Sound Master 0.x (`.as0`, 15).
 
 ## 0.23.1
 

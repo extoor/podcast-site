@@ -21,7 +21,7 @@
   const VERSION = "0.8.0";
 
   // what the player plays
-  const PLAYABLE = /\.(mp3|flac|wav|dsf|dff|ogg|oga|opus|aac|m4a|m4b|mp4|mod|xm|s3m|it|pt3|ts|pt2|pt1|stc|stp|st3|sqt|asc|psg|ay|ym|vtx|ayc|tfc|saa|vgm|vgz|mid|midi|kar)$/i;
+  const PLAYABLE = /\.(mp3|flac|wav|dsf|dff|ogg|oga|opus|aac|m4a|m4b|mp4|mod|xm|s3m|it|pt3|ts|pt2|pt1|stc|stp|st3|sqt|asc|psg|ay|ym|vtx|ayc|st1|as0|tfc|saa|vgm|vgz|mid|midi|kar)$/i;
 
   // --- the remembered folder (IndexedDB keeps a directory handle) -------------------
   const DB = "localfiles", STORE = "folders", KEY = "folder";
@@ -85,7 +85,7 @@
   // start, on the page itself.
   function scanner() {
     const MODULE = /\.(mod|xm|s3m|it)$/i;
-    const AY = /\.(pt3|ts|pt2|pt1|stc|stp|st3|sqt|asc|psg|ay|ym|vtx|ayc)$/i;
+    const AY = /\.(pt3|ts|pt2|pt1|stc|stp|st3|sqt|asc|psg|ay|ym|vtx|ayc|st1|as0)$/i;
     const TFC = /\.tfc$/i;                 // TurboFM: two YM2203
     const SAA = /\.saa$/i;                 // E-Tracker: the SAM Coupé's SAA1099
     // modules are small: read whole up to this (an MP3 only its head and tail)
@@ -243,7 +243,7 @@
         return { title: ksa ? text8(b, at, at + 20) : "", artist: ksa && ascii(b, at + 20, at + 24) === " BY " ? text8(b, at + 24, at + 44) : "", format: "ASC", channels: 3 };
       }
       if (ext === "psg") return { format: "PSG", channels: 3 };
-      if (ext === "ym" || ext === "ayc") return { format: ext.toUpperCase(), channels: 3 };
+      if (["ym", "ayc", "st1", "as0"].includes(ext)) return { format: ext.toUpperCase(), channels: 3 };
       if (ext === "vtx") {
         // the title and the author after the header (16 bytes, 14 in the old one: capitals)
         let at = /^(ay|ym)/.test(ascii(b, 0, 2)) ? 16 : 14;
@@ -275,7 +275,7 @@
           if (!w) w = (await globalThis.WebAssembly.instantiate(await (await globalThis.fetch(engine.wasm)).arrayBuffer(), {})).instance.exports;
           const ext = name.split(".").pop().toLowerCase();
           w.ay_machine(0);
-          w.ay_format({ pt2: 1, stc: 2, stp: 3, st3: 4, pt1: 5, sqt: 6, asc: 7, saa: 8, psg: 9, ay: 10, ym: 11, vtx: 12, ayc: 13 }[ext] || 0);
+          w.ay_format({ pt2: 1, stc: 2, stp: 3, st3: 4, pt1: 5, sqt: 6, asc: 7, saa: 8, psg: 9, ay: 10, ym: 11, vtx: 12, ayc: 13, st1: 14, as0: 15 }[ext] || 0);
           // the address first: asking for it may grow the memory (a new buffer)
           const at = w.input_buffer(bytes.length);
           new Uint8Array(w.memory.buffer, at, bytes.length).set(bytes);

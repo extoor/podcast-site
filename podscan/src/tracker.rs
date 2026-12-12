@@ -15,7 +15,7 @@ pub const MAX_SIZE: u64 = 64 << 20;
 /// Extensions of the module formats (lowercase).
 pub const EXT: &[&str] = &[
     "mod", "xm", "s3m", "it", "pt3", "ts", "pt2", "stc", "stp", "st3", "pt1", "sqt", "asc", "psg",
-    "ay", "ym", "vtx", "ayc", "tfc", "saa",
+    "ay", "ym", "vtx", "ayc", "st1", "as0", "tfc", "saa",
 ];
 
 /// ZX Spectrum music among them (AY — and the AY's dumps of other machines: YM of the
@@ -24,7 +24,7 @@ pub const EXT: &[&str] = &[
 /// (`.ts`: PT3 TurboSound files are often named so.)
 pub const ZX_EXT: &[&str] = &[
     "pt3", "ts", "pt2", "stc", "stp", "st3", "pt1", "sqt", "asc", "psg", "ay", "ym", "vtx", "ayc",
-    "tfc", "saa",
+    "st1", "as0", "tfc", "saa",
 ];
 
 pub fn is_zx(name: &str) -> bool {
