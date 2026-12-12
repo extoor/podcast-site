@@ -278,7 +278,16 @@ to `build/milkdrop-wine/`.
   from the example `shader_randoms`), `MDW_RAND_TEXTURES` — the pictures for `sampler_randNN`
   (the `.rand` the test page writes). `MDW_VALUES_LOG` — a file that gets each frame's time,
   fps and sound levels as the preset sees them (`VALUES <frame> <time> <fps> <bass> <mid>
-  <treb> <bass_att> <mid_att> <treb_att>`), for a check against the example `frame_values`.
+  <treb> <bass_att> <mid_att> <treb_att>`), for a check against the example `frame_values`;
+  `MDW_FRAME_LOG` — each frame's values after its equations and MilkDrop's range checks (the
+  motion, colours, borders, motion vectors, q1…q32: `FRAME <frame> <name>=<value> …`).
+- `values.sh <presets> <list> <sound> <frames> <out>` — milkviz's values against MilkDrop's,
+  frame by frame (those two logs against the example `frame_values` on the same sound): a line
+  a preset — `same`, or the first frame where a value differs (relatively more than 1e-5) and
+  which; all the cores, under `nice`; the starter set — about 10 minutes. Most of what
+  differs comes from the first frame with sound, where bass, mid and treb are equal but for
+  the last bit: on the stand that bit comes from Wine's `sinf` (the FFT's window), not from
+  MilkDrop's code, and presets that compare the bands with each other blow it up.
 - `compare.sh <presets> <list> <sound> <frames> <out>` — milkviz against MilkDrop: one frame
   of each preset of the list on the same sound, time and random values (ours from
   `utils/milkviz-test.mjs` with the stand's textures), PSNR and SSIM, the pictures side by side

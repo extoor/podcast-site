@@ -65,7 +65,7 @@ fn main() {
         );
         let values: Vec<String> = names
             .iter()
-            .map(|k| format!("{:.6}", engine.value(k).unwrap_or(f64::NAN)))
+            .map(|k| format!("{:.8e}", engine.value(k).unwrap_or(f64::NAN)))
             .collect();
         println!("VALUES {n} {}", values.join(" "));
     }

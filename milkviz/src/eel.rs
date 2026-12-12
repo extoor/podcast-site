@@ -130,11 +130,59 @@ pub struct Env {
     gmega: Vec<f64>,
     regs: [f64; REGS],
     rng: u64,
+    /// ns-eel's `rand`: a Mersenne Twister with its own fixed seed (MilkDrop's draws the same
+    /// numbers every run).
+    mt: Mt,
     /// Loop steps left; the caller sets it again (the engine: before each frame).
     pub budget: u32,
     /// `%` keeps the sign of its left side, as in projectM's expression library; MilkDrop's
     /// ns-eel never gives a negative (the engine's profile sets it).
     pub signed_mod: bool,
+}
+
+/// The Mersenne Twister (MT19937) of ns-eel's `nseel-cfunc.c`, seeded with 0x4141f00d.
+#[derive(Clone)]
+struct Mt {
+    mt: [u32; 624],
+    i: usize,
+}
+
+impl Mt {
+    fn new() -> Self {
+        Self::seeded(0x4141_f00d)
+    }
+
+    fn seeded(seed: u32) -> Self {
+        let mut mt = [0u32; 624];
+        mt[0] = seed;
+        for i in 1..624 {
+            mt[i] = 1_812_433_253u32
+                .wrapping_mul(mt[i - 1] ^ (mt[i - 1] >> 30))
+                .wrapping_add(i as u32);
+        }
+        // ns-eel seeds the state and then, mti being 624, generates the first block
+        Mt { mt, i: 624 }
+    }
+
+    fn next(&mut self) -> u32 {
+        const UPPER: u32 = 0x8000_0000;
+        const LOWER: u32 = 0x7fff_ffff;
+        const A: u32 = 0x9908_b0df;
+        if self.i >= 624 {
+            for k in 0..624 {
+                let y = (self.mt[k] & UPPER) | (self.mt[(k + 1) % 624] & LOWER);
+                self.mt[k] = self.mt[(k + 397) % 624] ^ (y >> 1) ^ if y & 1 != 0 { A } else { 0 };
+            }
+            self.i = 0;
+        }
+        let mut y = self.mt[self.i];
+        self.i += 1;
+        y ^= y >> 11;
+        y ^= (y << 7) & 0x9d2c_5680;
+        y ^= (y << 15) & 0xefc6_0000;
+        y ^= y >> 18;
+        y
+    }
 }
 
 impl Default for Env {
@@ -151,13 +199,22 @@ impl Env {
             gmega: Vec::new(),
             regs: [0.0; REGS],
             rng: seed | 1,
+            mt: Mt::new(),
             budget: BUDGET,
             signed_mod: false,
         }
     }
 
-    /// A random whole number below `n` (0 when `n` < 1).
+    /// `rand(n)`: ns-eel's (MilkDrop) — a number from 0 to floor(n), at least 1, not a whole
+    /// one (MilkDrop is built without NSEEL_EEL1_COMPAT_MODE), from the Mersenne Twister of
+    /// `nseel-cfunc.c`, multiplied in x87's 24 bits; the projectM profile's — a whole number
+    /// below `n` (0 when `n` < 1).
     fn rand(&mut self, n: f64) -> f64 {
+        if !self.signed_mod {
+            let x = n.floor().max(1.0);
+            let g = f64::from(self.mt.next());
+            return x87(x87(g * (1.0 / 4_294_967_295.0)) * x);
+        }
         // xorshift64*
         self.rng ^= self.rng >> 12;
         self.rng ^= self.rng << 25;
@@ -270,6 +327,9 @@ enum F2 {
     AboveEq,
     BelowEq,
     NotEq,
+    /// `band(a, b)` and `bor(a, b)` in MilkDrop's ns-eel: functions of both, not `&&`/`||`
+    BAnd,
+    BOr,
 }
 
 #[derive(Debug, Clone)]
@@ -847,7 +907,7 @@ impl Parser<'_> {
             Tok::Id(name) => {
                 if self.eat("(") {
                     let args = self.args()?;
-                    call(&name, args, at)
+                    call(&name, args, at, self.dialect)
                 } else {
                     Ok(match reg(&name) {
                         Some(r) => Node::Reg(r),
@@ -888,7 +948,7 @@ impl Parser<'_> {
     }
 }
 
-fn call(name: &str, mut a: Vec<Node>, at: usize) -> Result<Node, Error> {
+fn call(name: &str, mut a: Vec<Node>, at: usize, dialect: Dialect) -> Result<Node, Error> {
     let f1 = match name {
         "sin" => Some(F1::Sin),
         "cos" => Some(F1::Cos),
@@ -947,6 +1007,14 @@ fn call(name: &str, mut a: Vec<Node>, at: usize) -> Result<Node, Error> {
             want(3)?;
             let (c, x, y) = (a.remove(0), a.remove(0), a.remove(0));
             Node::If(b(c), b(x), b(y))
+        }
+        // ns-eel: "these differ from _and/_or, they always evaluate both" (a rand() in the
+        // second still draws); projectM's library skips the second
+        "band" | "bor" if dialect == Dialect::MilkDrop => {
+            want(2)?;
+            let y = a.remove(1);
+            let f = if name == "band" { F2::BAnd } else { F2::BOr };
+            Node::F2(f, b(a.remove(0)), b(y))
         }
         "band" => {
             want(2)?;
@@ -1178,6 +1246,8 @@ fn f2(f: F2, x: f64, y: f64) -> f64 {
         F2::AboveEq => flag(x >= y),
         F2::BelowEq => flag(x <= y),
         F2::NotEq => flag((x - y).abs() >= CLOSE),
+        F2::BAnd => flag(x.abs() > CLOSE && y.abs() > CLOSE),
+        F2::BOr => flag(x.abs() > CLOSE || y.abs() > CLOSE),
     }
 }
 
@@ -1471,15 +1541,30 @@ mod tests {
         assert_eq!(val("sigmoid(0,5)"), 0.5);
         assert_eq!(val("if(1, 2, 3) + if(0, 2, 3)"), 5.0);
         let r = val("rand(10)");
-        assert!((0.0..10.0).contains(&r) && r.fract() == 0.0);
-        assert_eq!(val("rand(0.5)"), 0.0);
+        assert!((0.0..=10.0).contains(&r));
+        let r = val("rand(0.5)");
+        assert!((0.0..=1.0).contains(&r) && r != 0.0);
     }
 
     #[test]
-    fn if_and_band_evaluate_only_what_they_need() {
+    fn rand_is_the_mersenne_twister() {
+        // MT19937's reference: seed 5489, the first and the 10 000th number
+        let mut mt = Mt::seeded(5489);
+        assert_eq!(mt.next(), 3_499_211_612);
+        let mut mt = Mt::seeded(5489);
+        let last = (0..10_000).map(|_| mt.next()).last();
+        assert_eq!(last, Some(4_123_659_995));
+    }
+
+    #[test]
+    fn if_and_the_logic_evaluate_only_what_they_need() {
         assert_eq!(var("if(1, a=1, b=1)", "b"), 0.0);
-        assert_eq!(var("band(0, c=1)", "c"), 0.0);
-        assert_eq!(var("bor(1, d=1)", "d"), 0.0);
+        assert_eq!(var("0 && (c=1)", "c"), 0.0);
+        assert_eq!(var("1 || (d=1)", "d"), 0.0);
+        // band and bor are functions in ns-eel: both sides run
+        assert_eq!(var("band(0, c=1)", "c"), 1.0);
+        assert_eq!(var("bor(1, d=1)", "d"), 1.0);
+        assert_eq!(val("band(2, 3) + bor(0, 0) + bor(0, -1)"), 2.0);
     }
 
     #[test]

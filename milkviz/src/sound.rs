@@ -86,7 +86,9 @@ impl Default for Sound {
 
 /// The equivalent of a per-frame rate tuned at `fps1` frames a second, at `fps`.
 pub fn rate_at(rate: f32, fps1: f32, fps: f32) -> f32 {
-    rate.powf(fps1 / fps.max(1.0))
+    // two powers, as MilkDrop's AdjustRateToFPS (a second's rate, then a frame's): the
+    // bands' last bits depend on it
+    rate.powf(fps1).powf(1.0 / fps.max(1.0))
 }
 
 impl Sound {
@@ -280,12 +282,13 @@ impl Fft {
             cossin.push((theta.cos(), theta.sin()));
             size <<= 1;
         }
-        let mult = std::f32::consts::TAU / samples_in as f32;
-        let envelope = (0..samples_in)
+        // as MilkDrop's InitEnvelopeTable: 1/n, then times 2π (its 6.2831853f is TAU as a float)
+        let mult = 1.0 / samples_in as f32 * std::f32::consts::TAU;
+        let envelope: Vec<f32> = (0..samples_in)
             .map(|i| 0.5 + 0.5 * (i as f32 * mult - std::f32::consts::FRAC_PI_2).sin())
             .collect();
         let half = n / 2;
-        let equalize = (0..half)
+        let equalize: Vec<f32> = (0..half)
             .map(|i| -0.02 * ((half - i) as f32 / half as f32).ln())
             .collect();
         Fft {

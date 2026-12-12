@@ -129,6 +129,23 @@ void mdw_values(const double *v) {
   fprintf(f, "\n");
   fclose(f);
 }
+// MDW_FRAME_LOG: a frame's values after its per-frame equations, appended (patches.py)
+static const char *mdw_frame_names[] = { "zoom", "zoomexp", "rot", "warp", "cx", "cy", "dx", "dy", "sx", "sy", "decay", "gamma", "echo_zoom", "echo_alpha", "wave_r", "wave_g", "wave_b", "wave_a", "wave_x", "wave_y", "wave_mystery", "wave_mode", "ob_size", "ob_r", "ob_g", "ob_b", "ob_a", "ib_size", "ib_r", "ib_g", "ib_b", "ib_a", "mv_x", "mv_y", "mv_dx", "mv_dy", "mv_l", "mv_r", "mv_g", "mv_b", "mv_a" };
+void mdw_frame(int frame, const double *v, int n) {
+  const char *file = getenv("MDW_FRAME_LOG");
+  if (!file) return;
+  FILE *f = fopen(file, "a");
+  if (!f) return;
+  fprintf(f, "FRAME %d", frame);
+  for (int i = 0; i < n; i++) {
+    char q[8];
+    int named = (int)(sizeof mdw_frame_names / sizeof *mdw_frame_names);
+    const char *name = i < named ? mdw_frame_names[i] : (snprintf(q, sizeof q, "q%d", i - named + 1), q);
+    fprintf(f, " %s=%.9g", name, v[i]);
+  }
+  fprintf(f, "\n");
+  fclose(f);
+}
 // MDW_SHADER_RANDOMS: a line a frame (from the preset's first) — rand_frame (4), rand_preset
 // (4), the 24 rotations (an HLSL float4x3 row by row, 12 each); false: none for this frame
 bool mdw_randoms(int frame, float *v) {

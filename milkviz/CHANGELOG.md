@@ -8,6 +8,18 @@ starts with it and that a change to the crate raises it.
 
 ## 0.3.0
 
+- `band(a, b)` and `bor(a, b)` evaluate both sides, as functions of ns-eel ("these differ from
+  _and/_or, they always evaluate both"); `&&` and `||` still skip the second. The rates of
+  the sound's averages — two powers, as `AdjustRateToFPS` (a second's, then a frame's), and
+  the FFT's window from `1/n · 6.2831853`, as `InitEnvelopeTable` writes them. Checked on the
+  stand frame by frame (`utils/milkdrop-wine/values.sh`): of the 863 presets of the starter
+  set, all values of 61 frames match in 802.
+- `rand(n)` as ns-eel's: the Mersenne Twister of `nseel-cfunc.c` with its fixed seed
+  0x4141f00d (real MilkDrop 2 draws the same numbers every run), a fraction from 0 to
+  floor(n), at least 1, in x87's 24 bits — MilkDrop is built without NSEEL_EEL1_COMPAT_MODE,
+  so it is not a whole number below `n`. Presets with `rand()` can now be checked against the
+  stand ("cyanred" at frame 3: 40.8 dB → the same bits). The projectM profile keeps a whole
+  number.
 - A shader body may end in a comma: MilkDrop puts its last line in place of the text's last
   `}` (and drops what follows), so the comma joins that line; `hlsl` does the same, and now
   translates every shader of both sets (16 378 of 16 378; "Royal - Mashup (287)" against real

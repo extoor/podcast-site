@@ -123,6 +123,12 @@ edit("vis_milk2/plugin.cpp", "    pNoiseTex->UnlockBox(0);",
 # a frame ("VALUES <frame> …", as the example frame_values prints ours) — stubs.cpp
 edit("vis_milk2/milkdropfs.cpp", "\t*pState->var_pf_frame\t\t= (double)GetFrame();",
      "\t*pState->var_pf_frame\t\t= (double)GetFrame();\n\t{ extern void mdw_values(const double *); double v[9] = { *pState->var_pf_frame, *pState->var_pf_time, *pState->var_pf_fps, *pState->var_pf_bass, *pState->var_pf_mid, *pState->var_pf_treb, *pState->var_pf_bass_att, *pState->var_pf_mid_att, *pState->var_pf_treb_att }; mdw_values(v); }")
+# MDW_FRAME_LOG: each frame's values after its equations and range checks, "FRAME <frame> <name>=<value> …"
+# (the motion values, colours, q1…q32), for a check against the example frame_values — stubs.cpp
+edit("vis_milk2/milkdropfs.cpp", "        *pState->var_pf_echo_zoom = max(0.001, min( 1000, *pState->var_pf_echo_zoom));",
+     "        *pState->var_pf_echo_zoom = max(0.001, min( 1000, *pState->var_pf_echo_zoom));\n"
+     "        { extern void mdw_frame(int, const double *, int); double v[41 + 32] = { *pState->var_pf_zoom, *pState->var_pf_zoomexp, *pState->var_pf_rot, *pState->var_pf_warp, *pState->var_pf_cx, *pState->var_pf_cy, *pState->var_pf_dx, *pState->var_pf_dy, *pState->var_pf_sx, *pState->var_pf_sy, *pState->var_pf_decay, *pState->var_pf_gamma, *pState->var_pf_echo_zoom, *pState->var_pf_echo_alpha, *pState->var_pf_wave_r, *pState->var_pf_wave_g, *pState->var_pf_wave_b, *pState->var_pf_wave_a, *pState->var_pf_wave_x, *pState->var_pf_wave_y, *pState->var_pf_wave_mystery, *pState->var_pf_wave_mode, *pState->var_pf_ob_size, *pState->var_pf_ob_r, *pState->var_pf_ob_g, *pState->var_pf_ob_b, *pState->var_pf_ob_a, *pState->var_pf_ib_size, *pState->var_pf_ib_r, *pState->var_pf_ib_g, *pState->var_pf_ib_b, *pState->var_pf_ib_a, *pState->var_pf_mv_x, *pState->var_pf_mv_y, *pState->var_pf_mv_dx, *pState->var_pf_mv_dy, *pState->var_pf_mv_l, *pState->var_pf_mv_r, *pState->var_pf_mv_g, *pState->var_pf_mv_b, *pState->var_pf_mv_a };"
+     " for (int k = 0; k < 32; k++) v[41 + k] = *pState->var_pf_q[k]; mdw_frame(GetFrame(), v, 41 + 32); }")
 edit("vis_milk2/plugin.cpp", "                        if (!PickRandomTexture(prefix, szRootName))",
      "                        extern bool mdw_rand_texture(int, wchar_t *);\n                        if (!mdw_rand_texture(rand_slot, szRootName) && !PickRandomTexture(prefix, szRootName))")
 p = os.path.join(root, "vis_milk2/milkdropfs.cpp")
