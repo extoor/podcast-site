@@ -35,7 +35,7 @@
   // samples a channel the engine takes
   const SAMPLES = 576;
   // draw flags (milkviz::engine)
-  const ADDITIVE = 1, TEXTURED = 2, BEFORE_WARP = 4;
+  const ADDITIVE = 1, TEXTURED = 2, BEFORE_WARP = 4, SMOOTH = 8;
 
   const WARP_VS = `#version 300 es
 in vec2 pos; in vec2 uv; in float alpha;
@@ -48,11 +48,13 @@ void main() { vUv = uv; vA = alpha; gl_Position = vec4(pos, 0.0, 1.0); }`;
   // wraps, the bottom right one when it is clamped
   const WARP_FS = `#version 300 es
 precision highp float;
-uniform sampler2D prev; uniform float decay;
+uniform sampler2D prev; uniform float decay; uniform bool keepAlpha;
 in vec2 vUv; in float vA; out vec4 color;
 void main() {
   vec2 t = abs(vUv.x) > 1.0e20 ? vec2(1.0, 0.0) : vUv;
-  color = vec4(texture(prev, t).rgb * decay, vA);
+  vec4 c = texture(prev, t);
+  // projectM's warp: (decay, decay, decay, 1) times the frame, so its alpha stays
+  color = vec4(c.rgb * decay, keepAlpha ? vA * c.a : vA);
 }`;
 
   const DRAW_VS = `#version 300 es
@@ -64,9 +66,11 @@ void main() { vColor = rgba; vUv = uv; gl_PointSize = pointSize; gl_Position = v
   // shapes, waves, borders: their color, times the previous frame for textured shapes
   const DRAW_FS = `#version 300 es
 precision mediump float;
-uniform sampler2D prev; uniform bool textured, texAlpha;
+uniform sampler2D prev; uniform bool textured, texAlpha, smoothLine;
 in vec4 vColor; in vec2 vUv; out vec4 color;
 void main() {
+  // projectM's smooth lines (the engine's SMOOTH): u across in pixels, v the reach
+  if (smoothLine) { color = vec4(vColor.rgb, vColor.a * clamp(vUv.y - abs(vUv.x), 0.0, 1.0)); return; }
   // MilkDrop: the alpha the vertex's only; projectM: times the frame's (texAlpha)
   vec4 t = texture(prev, vUv);
   color = textured ? vec4(t.rgb * vColor.rgb, vColor.a * (texAlpha ? t.a : 1.0)) : vColor;
@@ -291,6 +295,15 @@ void main() {
     const blur2 = compile(gl, BLUR_VS, BLUR2_FS);
     // what depends on the size and the mesh: made by setup()
     let fw = 0, fh = 0, meshX = 0, meshY = 0, frames = [], blurs = [], gridIdx = [];
+    // both frames to black, their alpha a
+    function clearFrames(a) {
+      gl.clearColor(0, 0, 0, a);
+      for (const t of frames) {
+        gl.bindFramebuffer(gl.FRAMEBUFFER, t.fb);
+        gl.clear(gl.COLOR_BUFFER_BIT);
+      }
+      gl.clearColor(0, 0, 0, 1);
+    }
 
     // how the shaders read their textures: repeat or clamp, smooth or not; pictures from
     // files have mipmaps (as MilkDrop loads them), frames and noise don't
@@ -598,6 +611,9 @@ void main() {
         fw = w;
         fh = h;
         frames = [target(gl, fw, fh), target(gl, fw, fh)];
+        // projectM's frame starts as a new texture: all 0, its alpha too (textured shapes
+        // multiply by it)
+        if (o.profile === "projectm") clearFrames(0);
         blurs = blurSizes(fw, fh).map(([bw, bh]) => target(gl, bw, bh));
         const n = x.mv_comp_grid(fw, fh);
         gridVerts = new Float32Array(x.memory.buffer, x.mv_out(), n).slice();
@@ -668,12 +684,7 @@ void main() {
       } else dropShaders();
       d = d || [describe(0), describe(1)];
       shaders = { warp: shader(0, d[0], jobs && jobs[0]), comp: shader(1, d[1], jobs && jobs[1]), passes: x.mv_blur_passes() };
-      if (!keep && !soft) {
-        for (const t of frames) {
-          gl.bindFramebuffer(gl.FRAMEBUFFER, t.fb);
-          gl.clear(gl.COLOR_BUFFER_BIT);
-        }
-      }
+      if (!keep && !soft) clearFrames(o.profile === "projectm" ? 0 : 1);
       loaded = true;
     }
 
@@ -738,6 +749,7 @@ void main() {
         if (!(flags & BEFORE_WARP) !== !before) continue;
         gl.blendFunc(gl.SRC_ALPHA, flags & ADDITIVE ? gl.ONE : gl.ONE_MINUS_SRC_ALPHA);
         gl.uniform1i(draw.u.textured, flags & TEXTURED ? 1 : 0);
+        gl.uniform1i(draw.u.smoothLine, flags & SMOOTH ? 1 : 0);
         gl.uniform1i(draw.u.texAlpha, o.profile === "projectm" ? 1 : 0);
         gl.uniform1f(draw.u.pointSize, new Float32Array(new Uint32Array([list[i + 4]]).buffer)[0]);
         gl.drawArrays(list[i], list[i + 2], list[i + 3]);
@@ -823,6 +835,7 @@ void main() {
           gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, wrap);
           gl.uniform1i(warp.u.prev, 0);
           gl.uniform1f(warp.u.decay, c[0]);
+          gl.uniform1i(warp.u.keepAlpha, o.profile === "projectm" && !blending ? 1 : 0);
           gl.drawElements(gl.TRIANGLES, meshX * meshY * 6, gl.UNSIGNED_SHORT, 0);
         }
       };

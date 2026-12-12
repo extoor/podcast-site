@@ -261,6 +261,13 @@ pub const ADDITIVE: u32 = 1;
 pub const TEXTURED: u32 = 2;
 /// Drawn into the previous frame, before the warp.
 pub const BEFORE_WARP: u32 = 4;
+/// A line drawn smooth, as projectM's `GL_LINE_SMOOTH` on Mesa: triangles around it, u the
+/// distance across from its middle in pixels, v how far the coverage reaches (its alpha times
+/// v − |u|, from 0 to 1).
+pub const SMOOTH: u32 = 8;
+
+/// How far from its middle a smooth line of projectM's covers, in pixels.
+const PM_LINE_REACH: f32 = 1.0;
 
 /// A draw call: `count` vertices of [`Frame::verts`] from `first`.
 #[derive(Debug, Clone, Copy, PartialEq)]
@@ -314,7 +321,7 @@ pub struct Frame {
 /// turned about the mirrored point, its main wave (16 modes, `main_wave_projectm`), custom
 /// waves and outlines, a blurring preset's first frame without shapes and waves, a negative
 /// zoom's power as Mesa's GLSL takes it (NaN), and its shader translation
-/// (`hlsl::translate_as`). Not repeated: its smoothed lines.
+/// (`hlsl::translate_as`), `rand` without x87, smooth outlines and motion vectors (`SMOOTH`).
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
 pub enum Profile {
     #[default]
@@ -483,7 +490,8 @@ fn rand_start(seed: u64) -> [f32; 4] {
 }
 
 impl Engine {
-    /// Gets a preset ready; `seed` makes its random numbers (`rand`, the hue). Starts as
+    /// Gets a preset ready; `seed` makes its random numbers (the hue, the shaders'; `rand` has
+    /// its own fixed seed, as ns-eel's and projectM's). Starts as
     /// MilkDrop's first preset does: no sound yet (its levels 0 in the init code), frame 0.
     pub fn new(preset: &Preset, opts: Options, seed: u64) -> Engine {
         Engine::start(preset, opts, seed, Sound::default(), 0, Vec::new())
@@ -671,7 +679,7 @@ impl Engine {
             monitor_init: 0.0,
             waves,
             shapes,
-            env: Env::new(seed),
+            env: Env::new(),
             sound,
             wave: [[0.0; SAMPLES]; 2],
             pm_wave: [[0.0; PM_WAVE]; 2],
@@ -1243,8 +1251,49 @@ impl Engine {
                     v
                 })
                 .collect();
-            self.push(mode, flags, size, &moved);
+            if flags & SMOOTH != 0 {
+                self.push_smooth(mode, flags, &moved);
+            } else {
+                self.push(mode, flags, size, &moved);
+            }
         }
+    }
+
+    /// Lines (`Lines` or `LineStrip`) as projectM draws them with `GL_LINE_SMOOTH` on Mesa:
+    /// each segment a quad reaching [`PM_LINE_REACH`] pixels to either side and half a pixel
+    /// past its ends, its coverage falling off across it (see [`SMOOTH`]).
+    fn push_smooth(&mut self, mode: Mode, flags: u32, verts: &[[f32; 8]]) {
+        let (hw, hh) = (self.opts.width as f32 * 0.5, self.opts.height as f32 * 0.5);
+        let reach = PM_LINE_REACH;
+        let pairs: Vec<(usize, usize)> = match mode {
+            Mode::Lines => (0..verts.len() / 2).map(|i| (2 * i, 2 * i + 1)).collect(),
+            _ => (1..verts.len()).map(|i| (i - 1, i)).collect(),
+        };
+        let mut tris = Vec::with_capacity(pairs.len() * 6);
+        for (i, j) in pairs {
+            let (a, b) = (verts[i], verts[j]);
+            // in pixels
+            let (dx, dy) = ((b[0] - a[0]) * hw, (b[1] - a[1]) * hh);
+            let len = (dx * dx + dy * dy).sqrt();
+            let (tx, ty) = if len > 0.0 {
+                (dx / len, dy / len)
+            } else {
+                (1.0, 0.0)
+            };
+            let (nx, ny) = (-ty, tx);
+            let corner = |v: [f32; 8], along: f32, side: f32| {
+                let mut c = v;
+                c[0] += (tx * along + nx * side * reach) / hw;
+                c[1] += (ty * along + ny * side * reach) / hh;
+                c[6] = side * reach;
+                c[7] = reach;
+                c
+            };
+            let (a0, a1) = (corner(a, -0.5, -1.0), corner(a, -0.5, 1.0));
+            let (b0, b1) = (corner(b, 0.5, -1.0), corner(b, 0.5, 1.0));
+            tris.extend_from_slice(&[a0, a1, b1, a0, b1, b0]);
+        }
+        self.push(Mode::Triangles, flags, 1.0, &tris);
     }
 
     /// The same as projectM finds it: from a texture of u/v (RG16F, the frame's size) that
@@ -1432,7 +1481,12 @@ impl Engine {
                 }
             }
         }
-        self.push(Mode::Lines, BEFORE_WARP, 1.0, &verts);
+        if self.projectm() {
+            // projectM draws them smooth (GL_LINE_SMOOTH)
+            self.push_smooth(Mode::Lines, BEFORE_WARP | SMOOTH, &verts);
+        } else {
+            self.push(Mode::Lines, BEFORE_WARP, 1.0, &verts);
+        }
     }
 
     fn custom_shapes(&mut self) {
@@ -1522,7 +1576,16 @@ impl Engine {
                         // projectM's thick outline: four times a pixel apart
                         let (xi, yi) =
                             (1.0 / self.opts.width as f32, -1.0 / self.opts.height as f32);
-                        self.push_offsets(Mode::LineStrip, flags, 1.0, &line, thick, xi, yi);
+                        // drawn smooth (GL_LINE_SMOOTH)
+                        self.push_offsets(
+                            Mode::LineStrip,
+                            flags | SMOOTH,
+                            1.0,
+                            &line,
+                            thick,
+                            xi,
+                            yi,
+                        );
                     } else {
                         self.push_lines(Mode::LineStrip, flags, 1.0, &line, thick);
                     }

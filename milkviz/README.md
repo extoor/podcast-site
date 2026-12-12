@@ -258,10 +258,13 @@ and `fmod` as GL's `mod`, `atan2` as `atan`, powers and roots of the absolute va
 `asin`/`acos` past ±1 on its curve), its main wave (16 modes, 512 samples smoothed in place),
 custom waves, shapes' outlines, a blurring preset's first frame without shapes and waves, a
 negative zoom's power as Mesa's GLSL takes it (NaN: the warp reads the frame's corner),
-motion vectors from a half-float u/v texture of the warp, file pictures without mip levels.
+motion vectors from a half-float u/v texture of the warp, file pictures without mip levels,
+`rand` from MilkDrop's own Mersenne Twister (projectM's draws the same numbers), smooth lines
+for outlines and motion vectors (`GL_LINE_SMOOTH` on Mesa), the frame's alpha kept by the
+warp from a start at 0 (textured shapes multiply by it).
 Checked against projectM as it is (`MILKVIZ_PROFILE=projectm utils/milkviz-ref.sh`; 201
-MilkDrop 1 and 117 MilkDrop 2 presets, median PSNR): frame 2 — MD1 42.7 → 45.7 dB, MD2 31.6
-→ 47.7; frame 60 with sound — MD1 26.9 → 30.0, MD2 19.9 → 24.4; none worse by more than 2.3
+MilkDrop 1 and 117 MilkDrop 2 presets, median PSNR): frame 2 — MD1 42.7 → 47.3 dB, MD2 31.6
+→ 50.7; frame 60 with sound — MD1 26.9 → 32.0, MD2 19.9 → 27.7; none worse by more than 6
 dB. Its sound levels agree with projectM's to the sixth digit.
 
 `MilkViz.attach` ([`web/milkviz`](../web/milkviz/milkviz.js)) is the plugin on its own: it

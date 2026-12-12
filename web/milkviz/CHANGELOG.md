@@ -11,6 +11,10 @@ the file raises it and that this file starts with it.
   shader's unit-0 sampler (the first of the frame's samplers by name) wrapping by bTexWrap,
   bilinear; the composite grid's u/v half a texel on; a warp triangle the engine marks NaN
   reads the frame's corner (the four blended when it wraps). `mv_translate` gets the profile.
+- The projectM profile's frame alpha as projectM's: the frames start at alpha 0 (a new
+  texture), and the warp keeps the last frame's alpha (it multiplies the frame by decay,
+  decay, decay, 1) — textured shapes multiply by it. Smooth lines (the engine's `SMOOTH`
+  flag): the alpha times the coverage across.
 
 ## 0.3.0
 
