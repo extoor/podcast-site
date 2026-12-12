@@ -21,7 +21,7 @@ podscan = { path = "../podscan" }
 rusqlite = { version = "0.41", features = ["bundled"] }
 serde = { version = "1.0.229", features = ["derive"] }
 serde_json = "1.0.154"
-sha2 = "0.10"
+sha2 = "0.11"
 sitegen = { path = "../sitegen" }
 # HTTPS to Google's token endpoint (rustls); webpki roots built in: no CA files needed in
 # the distroless image
