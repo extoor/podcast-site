@@ -330,7 +330,8 @@ plain repositories holding the upstream history. `podcast-site` in both is upstr
 which a git dependency doesn't have (crates.io releases get the same change when
 published), and a held XM note that faded out on its envelope's last point; in xmrs `B00`
 with `D63` on one row and ModPlug Tracker's and ChibiTracker's IT levels (13.12.2026,
-found by the full run, audiocore's RESULTS). Offering them upstream is still to do.
+found by the full run, audiocore's RESULTS), and IT patterns cut to their used channels on
+load (a 4.5 MB module took 270 MB, now 111). Offering them upstream is still to do.
 
 To sync a library when needed (here xmrsplayer, xmrs the same way; the others without the
 rebase, their branch is upstream's own):

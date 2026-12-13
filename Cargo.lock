@@ -22,7 +22,7 @@ checksum = "1505bd5d3d116872e7271a6d4e16d81d0c8570876c8de68093a09ac269d8aac0"
 
 [[package]]
 name = "audiocore"
-version = "0.13.2"
+version = "0.13.3"
 dependencies = [
  "claxon",
  "lewton",
@@ -1599,7 +1599,7 @@ checksum = "3ad82d2a33cdc9674dc7465672f271e096168fcdbe0f799d9e6db8c5892679dc"
 [[package]]
 name = "xmrs"
 version = "0.15.2"
-source = "git+https://github.com/extoor/xmrs?rev=87002b4d49d3a0f4b31380815c5b8c40d5c1a05b#87002b4d49d3a0f4b31380815c5b8c40d5c1a05b"
+source = "git+https://github.com/extoor/xmrs?rev=e6cff875497183de60025b5ef79780f1adb3bb14#e6cff875497183de60025b5ef79780f1adb3bb14"
 dependencies = [
  "ciborium",
  "oplon",
