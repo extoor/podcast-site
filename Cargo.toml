@@ -21,7 +21,7 @@ opt-level = "s"
 # docs/dev.md), pinned to the commits their crates.io releases were built from.
 [patch.crates-io]
 nanomp3 = { git = "https://github.com/extoor/nanomp3", rev = "bdf614a85c04bc81e80101ced397dae193da0d6c" }
-xmrs = { git = "https://github.com/extoor/xmrs", rev = "87002b4d49d3a0f4b31380815c5b8c40d5c1a05b" }
+xmrs = { git = "https://github.com/extoor/xmrs", rev = "e6cff875497183de60025b5ef79780f1adb3bb14" }
 xmrsplayer = { git = "https://github.com/extoor/xmrsplayer", rev = "490d3c711c177d8497d3b5a0a9ef2f680d61e55e" }
 claxon = { git = "https://github.com/extoor/claxon", rev = "2f053855d581cfe3b9e7cef67fed5b0b0ccc45aa" }
 rustysynth = { git = "https://github.com/extoor/rustysynth", rev = "8aa60afb3c14be0fd53d3ef40ef44a7ff8b72a45" }

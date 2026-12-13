@@ -664,7 +664,9 @@
        `build/test-media/modarchive/`, `vgm-opl/`, `midi/`, не в git): исправлены — длина
        TurboSound в виде Vortex (`WeBberTS.pt3`: длина более длинного чипа, `Pt3::frames`) и
        уровень OPL/OPL2 (вдвое выше шкалы ymfm, `vgm::OPL2_LEVEL`); в копии xmrs (ветка
-       `podcast-site`, `87002b4`, в `Cargo.toml`) — `B00` с `D63`
+       `podcast-site`, `e6cff87`, в `Cargo.toml`; там же — паттерны IT обрезаются до используемых
+       каналов: модуль на 4,5 МБ занимал при загрузке 270 МБ, скан сайта на нём падал по памяти
+       в поде) — `B00` с `D63`
        в одной строке (9 модулей кончались сразу или раньше времени; у PT/FT2 `Bxx` стирает
        строку `Dxx` из канала левее — `position_jump_resets_break_row`) и уровень IT от
        ModPlug Tracker и ChibiTracker (были в 2–3 раза громче: OpenMPT играет их со старыми
