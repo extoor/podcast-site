@@ -22,7 +22,7 @@ checksum = "1505bd5d3d116872e7271a6d4e16d81d0c8570876c8de68093a09ac269d8aac0"
 
 [[package]]
 name = "audiocore"
-version = "0.13.3"
+version = "0.13.4"
 dependencies = [
  "claxon",
  "lewton",
@@ -295,6 +295,17 @@ dependencies = [
 ]
 
 [[package]]
+name = "dlmalloc"
+version = "0.2.14"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "ad5208a115eaba24916f7456929832e310a81518c641f93fee4f89aa93aa3675"
+dependencies = [
+ "cfg-if",
+ "libc",
+ "windows-sys 0.61.2",
+]
+
+[[package]]
 name = "document-features"
 version = "0.2.12"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -448,6 +459,7 @@ name = "gopherd"
 version = "0.1.0"
 dependencies = [
  "anyhow",
+ "dlmalloc",
  "qlog",
  "tokio",
 ]
@@ -848,6 +860,7 @@ version = "0.1.0"
 dependencies = [
  "anyhow",
  "audiocore",
+ "dlmalloc",
  "flate2",
  "id3",
  "qlog",
@@ -1114,6 +1127,7 @@ dependencies = [
  "axum",
  "base64 0.22.1",
  "bytes",
+ "dlmalloc",
  "futures-core",
  "getrandom 0.3.4",
  "podscan",
@@ -1132,6 +1146,7 @@ name = "sitegen"
 version = "0.1.0"
 dependencies = [
  "anyhow",
+ "dlmalloc",
  "flate2",
  "podscan",
  "qlog",
@@ -1599,7 +1614,7 @@ checksum = "3ad82d2a33cdc9674dc7465672f271e096168fcdbe0f799d9e6db8c5892679dc"
 [[package]]
 name = "xmrs"
 version = "0.15.2"
-source = "git+https://github.com/extoor/xmrs?rev=e6cff875497183de60025b5ef79780f1adb3bb14#e6cff875497183de60025b5ef79780f1adb3bb14"
+source = "git+https://github.com/extoor/xmrs?rev=bc95f274a4ad822b855a75f6ca66d93f30538cc7#bc95f274a4ad822b855a75f6ca66d93f30538cc7"
 dependencies = [
  "ciborium",
  "oplon",

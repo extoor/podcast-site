@@ -131,7 +131,8 @@ nginx mainline на момент сборки (`nginx:alpine` с `--pull`; CI п
 
 Бинарники Rust кросс-компилируются на родной архитектуре машины сборки в статические
 musl-файлы через `cargo-zigbuild` (Zig компилирует и линкует C-части — SQLite и криптографию
-TLS в siteapp — для обеих целей; Zig и cargo-zigbuild закреплены по sha256) — без эмуляции. Наши образы — `distroless/static:nonroot`: без shell, не от root,
+TLS в siteapp — для обеих целей; Zig и cargo-zigbuild закреплены по sha256) — без эмуляции. Распределитель памяти у программ свой
+(dlmalloc, на Rust), не из libc: musl, который линкует Zig, держал на скане в 2,5 раза больше памяти. Наши образы — `distroless/static:nonroot`: без shell, не от root,
 несколько мегабайт. Генератор настраивается переменными `PODCAST_BASE_URL`, `GOPHER_HOST`,
 `GOPHER_PORT`; `gopherd --check <адрес>` — проверка живости.
 

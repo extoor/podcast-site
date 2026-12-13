@@ -133,7 +133,8 @@ rebuilds it weekly). The Dockerfile still has the Caddy target `web` (Caddy with
 The Rust binaries are cross-compiled on the build machine's own architecture into static
 musl executables with `cargo-zigbuild` (Zig compiles and links the C parts, siteapp's
 SQLite and TLS crypto, for both targets; Zig and cargo-zigbuild are pinned by sha256), so
-there is no emulation. Our images are
+there is no emulation. The programs bring their own memory allocator (dlmalloc, in Rust),
+not the libc's: the musl Zig links kept 2.5 times the memory on a scan. Our images are
 `distroless/static:nonroot`: no shell, a non-root user, a few megabytes. The generator is
 configured by `PODCAST_BASE_URL`, `GOPHER_HOST`, `GOPHER_PORT`; `gopherd --check <addr>`
 is its health check.
