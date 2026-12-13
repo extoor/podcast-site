@@ -288,6 +288,7 @@ mod tests {
             audio: None,
             module: None,
             lossless: None,
+            stream: None,
             date: None,
             size: 0,
             path: path.into(),

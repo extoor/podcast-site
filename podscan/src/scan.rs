@@ -8,6 +8,7 @@ use crate::filename;
 use crate::lossless;
 use crate::mpeg;
 use crate::podcasts::{PodcastRules, normalize};
+use crate::stream;
 use crate::text::{clean, encode_path, slugify, unique_slug};
 use crate::tracker;
 use anyhow::{Context, Result};
@@ -871,6 +872,9 @@ fn episode(
     }
     match crate::catalog::kind_of(name) {
         Some(kind @ ("flac" | "dsd")) => lossless_episode(file, kind, name, rel, size, base_url),
+        Some(kind @ ("wav" | "ogg" | "aac" | "vgm" | "midi")) => {
+            stream_episode(file, kind, name, rel, size, base_url)
+        }
         _ => mp3_episode(file, name, rel, size, base_url, rules, tails).map(|e| (e, None)),
     }
 }
@@ -951,6 +955,7 @@ fn mp3_episode(
         tagged,
         cover: None,
         lossless: None,
+        stream: None,
     })
 }
 
@@ -995,6 +1000,70 @@ fn lossless_episode(
         audio: None,
         module: None,
         lossless: Some(p.info),
+        stream: None,
+        size,
+        url: format!("{base_url}/{}", encode_path(rel)),
+        path: rel.to_owned(),
+        tagged,
+        cover: None,
+    };
+    Some((episode, p.tags.album_artist.as_deref().and_then(clean)))
+}
+
+/// A WAV, Ogg, AAC, VGM or MIDI file as an episode (see [`stream`]): as a FLAC file,
+/// title, artist and album from its tags, else the file name is the title.
+fn stream_episode(
+    file: &Path,
+    kind: &str,
+    name: &str,
+    rel: &str,
+    size: u64,
+    base_url: &str,
+) -> Option<(Episode, Option<String>)> {
+    let synth = matches!(kind, "vgm" | "midi");
+    if synth && size > stream::MAX_SYNTH {
+        warn(&format!(
+            "{rel}: больше {} МБ, пропущено",
+            stream::MAX_SYNTH >> 20
+        ));
+        return None;
+    }
+    let probe = (|| -> anyhow::Result<stream::Probe> {
+        if synth {
+            let bytes = fs::read(file)?;
+            return match kind {
+                "midi" => stream::midi(&bytes),
+                _ if bytes.starts_with(&[0x1f, 0x8b]) => stream::vgm(&stream::gunzip(&bytes)?),
+                _ => stream::vgm(&bytes),
+            };
+        }
+        let mut f = std::io::BufReader::with_capacity(16 << 10, fs::File::open(file)?);
+        match kind {
+            "wav" => stream::wav(&mut f, size),
+            "ogg" => stream::ogg(&mut f, size),
+            _ => stream::aac(&mut f, size),
+        }
+    })();
+    let p = match probe {
+        Ok(p) => p,
+        Err(e) => {
+            failed_read(rel, &format!("{e:#}"));
+            return None;
+        }
+    };
+    let title = p.tags.title.as_deref().and_then(clean);
+    let tagged = title.is_some();
+    let episode = Episode {
+        title: title.unwrap_or_else(|| clean(stem(name)).unwrap_or_else(|| name.to_owned())),
+        artist: p.tags.artist.as_deref().and_then(clean),
+        album: p.tags.album.as_deref().and_then(clean),
+        podcast: None,
+        duration_secs: p.duration_secs,
+        date: None,
+        audio: None,
+        module: None,
+        lossless: p.lossless,
+        stream: p.stream,
         size,
         url: format!("{base_url}/{}", encode_path(rel)),
         path: rel.to_owned(),
@@ -1061,6 +1130,7 @@ fn module_episode(
         tagged,
         cover: None,
         lossless: None,
+        stream: None,
     })
 }
 
@@ -1168,6 +1238,7 @@ mod tests {
             audio: None,
             module: None,
             lossless: None,
+            stream: None,
             date: None,
             size: 0,
             path: path.to_owned(),

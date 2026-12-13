@@ -908,6 +908,7 @@ fn folder(slug: &str, title: &str, tracks: &[Track], base_url: &str) -> Folder {
                 audio: None,
                 module: None,
                 lossless: None,
+                stream: None,
                 // not known before the stream: the player learns it from the bytes
                 size: 0,
                 url: format!("{base_url}/{path}"),

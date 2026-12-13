@@ -13,5 +13,6 @@ pub mod m3u;
 pub mod mpeg;
 pub mod podcasts;
 pub mod scan;
+pub mod stream;
 pub mod text;
 pub mod tracker;

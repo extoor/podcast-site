@@ -10,7 +10,9 @@ use crate::banner;
 use crate::engine::Engine;
 use crate::gopher::Server;
 use anyhow::{Context, Result};
-use podscan::catalog::{AudioInfo, Catalog, Episode, LosslessInfo, ModuleInfo, Section};
+use podscan::catalog::{
+    AudioInfo, Catalog, Episode, LosslessInfo, ModuleInfo, Section, StreamInfo,
+};
 use podscan::text::encode_path;
 use std::collections::HashMap;
 use std::fmt::Write;
@@ -293,6 +295,37 @@ fn lossless_column(l: &LosslessInfo) -> String {
     }
 }
 
+/// `Opus  128 kbit/s  48 kHz  Stereo`, `VGM  YMF262 (OPL3)`, `MIDI  SMF 1, 16 tr.` — the
+/// player's stream line for another stream.
+fn stream_line(s: &StreamInfo) -> String {
+    if s.sample_rate_hz == 0 {
+        return match &s.detail {
+            Some(d) => format!("{}  {d}", s.format),
+            None => s.format.clone(),
+        };
+    }
+    let mut line = s.format.clone();
+    if s.bitrate_kbps > 0 {
+        line += &format!("  {} kbit/s", s.bitrate_kbps);
+    }
+    line += &format!("  {} kHz", f64::from(s.sample_rate_hz) / 1000.0);
+    match s.channels {
+        0 => {} // a program config element says: not read here
+        1 => line += "  Mono",
+        2 => line += "  Stereo",
+        n => line += &format!("  {n} channels"),
+    }
+    line
+}
+
+/// Another stream in the list's narrow column: its bitrate (`128k`), or its format.
+fn stream_column(s: &StreamInfo) -> String {
+    match s.bitrate_kbps {
+        0 => s.format.clone(),
+        k => format!("{k}k"),
+    }
+}
+
 /// A module's format in the list's narrow column: `MOD`, `XM`, `PT3`, `TS` (TurboSound).
 fn format_column(m: &ModuleInfo) -> String {
     if m.format == "PT3 TS" {
@@ -311,7 +344,7 @@ fn format_line(ep: &Episode) -> String {
         (Some(a), _, _) => audio_line(a),
         (None, Some(m), _) => module_line(m),
         (None, None, Some(l)) => lossless_line(l),
-        (None, None, None) => String::new(),
+        (None, None, None) => ep.stream.as_ref().map(stream_line).unwrap_or_default(),
     }
 }
 
@@ -1391,7 +1424,9 @@ impl Layout {
                         (Some(a), _, _) => format!("{}k", a.bitrate_kbps),
                         (None, Some(m), _) => format_column(m),
                         (None, None, Some(l)) => lossless_column(l),
-                        (None, None, None) => String::new(),
+                        (None, None, None) => {
+                            ep.stream.as_ref().map(stream_column).unwrap_or_default()
+                        }
                     },
                 ));
                 if sized {
@@ -1664,6 +1699,7 @@ mod tests {
             audio: None,
             module: None,
             lossless: None,
+            stream: None,
             size: 0,
             url: String::new(),
             path: format!("lib/audius/{id}.mp3"),
@@ -1935,6 +1971,22 @@ mod tests {
         let dsd = l("DSD128", 5_644_800, 1);
         assert_eq!(lossless_line(&dsd), "DSD128 (DSF)  5.6448 MHz  Stereo");
         assert_eq!(lossless_column(&dsd), "DSD128");
+        let s = |format: &str, rate, kbps, detail: Option<&str>| StreamInfo {
+            format: format.into(),
+            sample_rate_hz: rate,
+            channels: 2,
+            bitrate_kbps: kbps,
+            detail: detail.map(Into::into),
+        };
+        let opus = s("Opus", 48_000, 128, None);
+        assert_eq!(
+            super::stream_line(&opus),
+            "Opus  128 kbit/s  48 kHz  Stereo"
+        );
+        assert_eq!(super::stream_column(&opus), "128k");
+        let vgm = s("VGM", 0, 0, Some("YMF262 (OPL3)"));
+        assert_eq!(super::stream_line(&vgm), "VGM  YMF262 (OPL3)");
+        assert_eq!(super::stream_column(&vgm), "VGM");
     }
 
     #[test]

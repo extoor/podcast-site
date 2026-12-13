@@ -118,7 +118,7 @@ pub fn flac(f: &mut (impl Read + Seek)) -> Result<Probe> {
 }
 
 /// The fields of a Vorbis comment (`TITLE=…`; names in any case), the first of each.
-fn vorbis_comment(b: &[u8]) -> Tags {
+pub(crate) fn vorbis_comment(b: &[u8]) -> Tags {
     let mut tags = Tags::default();
     let mut at = 0usize;
     let take = |at: &mut usize| -> Option<&[u8]> {

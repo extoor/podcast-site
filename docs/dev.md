@@ -235,7 +235,8 @@ builds the site into `build/`; `--engine` puts the player's WebAssembly engine o
 (without it MP3 plays through `<audio>`, and modules not at all). Rebuild the engine
 whenever `audiocore` or the worklet changes. gopherd and nginx take the same defaults
 (`/media/podcasts`, `/media/trackers`, `/media/ay`). `--library <id>=<dir>` (repeatable,
-or lines `<id>=<dir>` in `$LIBRARIES`) adds a library of albums (FLAC, DSF, DFF, MP3): a folder
+or lines `<id>=<dir>` in `$LIBRARIES`) adds a library of albums (MP3, FLAC, DSF, DFF, and whatever else the engine plays: WAV,
+Ogg Vorbis and Opus, AAC and M4A, VGM, MIDI, modules, ZX music): a folder
 with files is an album, `CD1`/`Disc 2` folders are its discs, a folder of folders is an
 artist; its files are at `/lib/<id>/…` and only in sections that name it (admin pages).
 siteapp's `--audius <app name>` (or `$AUDIUS_APP_NAME`) adds Audius as the library

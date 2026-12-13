@@ -475,6 +475,7 @@ mod tests {
             audio: None,
             module: None,
             lossless: None,
+            stream: None,
             size: 1,
             url: String::new(),
             path: path.to_owned(),
@@ -698,7 +699,7 @@ mod tests {
         defs[0].access = crate::catalog::Access::SignedIn;
         assert_eq!(check_sections(&defs), Err(("mp3".into(), "root-hidden")));
         defs[0].access = crate::catalog::Access::All;
-        defs[1].kinds = vec!["wav".into()];
+        defs[1].kinds = vec!["webm".into()];
         assert_eq!(check_sections(&defs), Err(("trackers".into(), "kinds")));
         defs[1].kinds = vec!["trackers".into()];
         defs[1].label = "<b>".into();

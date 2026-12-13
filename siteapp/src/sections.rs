@@ -32,6 +32,7 @@ pub fn can_see(d: &SectionDef, viewer: Option<(i64, bool)>) -> bool {
             (_, None) => false,
             (Access::SignedIn, Some(_)) => true,
             (Access::Users, Some((id, _))) => d.users.contains(&id),
+            (Access::Admins, Some((_, admin))) => admin,
         }
 }
 
@@ -393,7 +394,7 @@ fn form(
             &format!(r#"<div class="list">{rows}</div>"#),
         )
     };
-    let access: String = [Access::All, Access::SignedIn, Access::Users]
+    let access: String = [Access::All, Access::SignedIn, Access::Users, Access::Admins]
         .iter()
         .zip(&st.access[1..])
         .map(|(a, name)| {
@@ -401,6 +402,7 @@ fn form(
                 Access::All => "all",
                 Access::SignedIn => "signed-in",
                 Access::Users => "users",
+                Access::Admins => "admins",
             };
             format!(
                 r#"<label><input type="radio" name="access" value="{v}"{}> {}</label>"#,
@@ -555,6 +557,7 @@ fn from_form(fields: &[(String, String)]) -> (String, SectionDef) {
         access: match one("access").as_str() {
             "signed-in" => Access::SignedIn,
             "users" => Access::Users,
+            "admins" => Access::Admins,
             _ => Access::All,
         },
         users: all("user").iter().filter_map(|u| u.parse().ok()).collect(),
