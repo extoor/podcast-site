@@ -5,6 +5,12 @@ All notable changes to milkviz.js, which draws MilkDrop presets with WebGL2 (the
 The version lives in one place, `VERSION` in `milkviz.js`; CI checks that every change to
 the file raises it and that this file starts with it.
 
+## 0.5.0
+
+- The plugin starts with the preset that played last (kept in localStorage, `<storage>.last`),
+  not with `first` every time: `first` only when none played before, or the last one is no
+  longer in the list or the filter hides it.
+
 ## 0.4.0
 
 - The projectM profile as projectM 4 draws: picture files without mip levels; the warp

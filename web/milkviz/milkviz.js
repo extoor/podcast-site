@@ -26,7 +26,7 @@
   "use strict";
 
   // the module's version (semver); every change raises it, see CHANGELOG.md
-  const VERSION = "0.4.0";
+  const VERSION = "0.5.0";
 
   // the frame drawn into is this many pixels a side (the canvas shows it scaled), and the
   // cells of the warp mesh across and down, unless the options say otherwise
@@ -1045,7 +1045,8 @@ void main() { color = texture(text, vUv); }`;
   //     presets: "/milkdrop/presets/",  // where the presets are
   //     list: "starter.txt",            // their paths there, a line each (or an array)
   //     first: "own/a.milk\t2",         // optional: the preset to start with (a line as in
-  //                                     // the list; added to it if it is not there)
+  //                                     // the list; added to it if it is not there) when
+  //                                     // none played before (the last one is kept)
   //     lang: "ru",                     // en, ru, uk
   //     font: "monospace",              // the menu's font (CSS)
   //     storage: "milkviz" });          // the localStorage key of the settings
@@ -1091,8 +1092,13 @@ void main() { color = texture(text, vUv); }`;
       return { p: p.trim(), v: Number(v) || 0, flash: (f || "").trim() === "flash" };
     };
     const every = lines.map((l) => String(l).trim()).filter((l) => l && !l.startsWith("#")).map(line);
-    // the preset to start with: once, when the plugin opens (if the filter lets it through)
+    // the preset to start with: once, when the plugin opens (if the filter lets it through),
+    // the one that played last before it, kept in localStorage (`<storage>.last`); none —
+    // `first`, then one in turn
     const first = o.first ? line(o.first) : null;
+    const LAST = `${o.storage}.last`;
+    let last = "";
+    try { last = win.localStorage.getItem(LAST) || ""; } catch { /* none */ }
     if (first && first.p && !every.some((x) => x.p === first.p)) every.unshift(first);
     // the presets the filter lets through (the setting "kind": all, 1, 2 — none of them
     // flashing — or every)
@@ -1135,6 +1141,10 @@ void main() { color = texture(text, vUv); }`;
             at = k;
             text = body;
             failed = 0;
+            if (p !== last) {
+              last = p;
+              try { win.localStorage.setItem(LAST, p); } catch { /* private mode */ }
+            }
             await viz.load(text, { blend, keep: true });
             schedule();
             if (S.name === "change") flash(title(p), 3);
@@ -1490,7 +1500,10 @@ void main() { color = texture(text, vUv); }`;
       }
       if (built !== frameDims().join("x")) rebuild();
       // the first preset (not again and again when none comes)
-      if (at < 0 && !loading && list.length && failed < 5) go(first && !failed && list.includes(first.p) ? list.indexOf(first.p) : pick());
+      if (at < 0 && !loading && list.length && failed < 5) {
+        const start = failed ? "" : [last, first && first.p].find((x) => x && list.includes(x));
+        go(start ? list.indexOf(start) : pick());
+      }
       // the FPS corner: frames drawn / the browser's own frames (each call is one of its
       // animation frames: it falls when the page can't keep up), over the last second
       ticks++;
