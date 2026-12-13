@@ -22,11 +22,23 @@ SILK/гібрид/CELT, AAC в MP4 і ADTS; усі, крім MP3, ще й 5.1) �
 (`/media/ay`) і тестових файлів еталона, і приклад `render` проти рендерів еталона
 (`$ZXTUNE`, zxtune123): його тестові файли AY, зразки VGM, TFC і E-Tracker, кожен модуль із
 `$MOD_DIR` (`/media/trackers`) і згенерований твір MIDI проти FluidSynth на тому самому
-SoundFont (`$SF2`, FluidR3_GM). Файли з інших джерел долучаються, якщо вони є (завантажені
+SoundFont (`$SF2`, FluidR3_GM); VGM ще й проти C++ ymfm (`ymfm-ref.sh`). Файли з інших джерел долучаються, якщо вони є (завантажені
 вручну, ніколи не в git): `build/test-media/modarchive/` (S3M, IT, XM), `vgm-opl/` (VGM для
 OPL3), `midi/` (твори MIDI). Логи — у `<куди>/logs/`, числа — у `<куди>/summary.md`
 (типово `build/audiocore-results/<дата>/`). Частина без своїх файлів чи програм
 пропускається. Година й більше: запускати з `build/queue/`.
+
+## ymfm-ref.sh: VGM проти C++ ymfm, побітово
+
+```sh
+utils/ymfm-ref.sh a.vgm b.vgz …    # OUT=<тека> для raw-файлів (типово build/ymfm/raw)
+```
+
+Клонує нашу копію ymfm (`github.com/extoor/ymfm`, на коміті, за яким іде порт audiocore
+`src/fm/`) у `build/ymfm/`, збирає з нею `utils/ymfm-ref.cpp` — VGM чипів OPL, зіграний так,
+як його грає audiocore: на частоті чипа, команда — коли час чипа до неї дійде, один запис у
+регістр на семпл чипа, — пише семпли чипа кожного файлу (16 біт стерео) і запускає на них
+тест `matches_ymfm_bit_for_bit`. `audiocore-results.sh` запускає його на своїх VGM.
 
 ## player-test.mjs: тестова сторінка плеєра
 
