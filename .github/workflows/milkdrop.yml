@@ -41,7 +41,9 @@ jobs:
         run: |
           apt-get update
           apt-get install -y --no-install-recommends git ca-certificates curl unzip imagemagick
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false   # the token stays out of .git: no step pushes
       - name: preset repositories
         run: |
           for set in original cream; do
@@ -80,7 +82,7 @@ jobs:
             fi
             echo "не совпадает с values (без тега — только проверка)"
           fi
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with:
           name: milkdrop
           path: out/*.tar.gz
@@ -94,7 +96,7 @@ jobs:
     permissions:
       contents: write
     steps:
-      - uses: actions/download-artifact@v4
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
         with:
           name: milkdrop
           path: out

@@ -48,7 +48,7 @@
 | [`nginx`](nginx/) | Конфіг вебсервера (nginx): сторінки, плейлисти, аудіо з Range-запитами (перемотування), заголовки, ліміти. |
 | [`caddy/Caddyfile`](caddy/Caddyfile) | Те саме на Caddy, яким було 07.12.2026: більше не підтримується й не збирається, залишене на випадок повернення. |
 | [`web/textplayer`](web/textplayer/) | Аудіоплеєр у стилі DOS; окремий модуль без залежностей, годиться й для інших проєктів. |
-| [`audiocore`](audiocore/) | Звуковий рушій плеєра (Rust → WebAssembly): потоковий MP3 з безшовним відтворенням, трекерні модулі (MOD, XM, S3M, IT, на xmrsplayer) і AY-музика (PT3, зокрема TurboSound); sitegen кладе його на сайт як `player/audiocore.<геш>.wasm`. |
+| [`audiocore`](audiocore/) | Звуковий рушій плеєра (Rust → WebAssembly), безшовно, файли завантажуються шматками (маленькі файли чипів і модулів — цілком): MP3, FLAC, WAV, DSD (DSF, DFF, DST), Ogg Vorbis і Opus, AAC (LC, HE-AAC v1 і v2); трекерні модулі (MOD, XM, S3M, IT, на xmrsplayer), AY-музика ZX Spectrum (PT3 і TurboSound, PT2, PT1, STC, ST3, ST1, STP, SQT, ASC, AS0, `.ay` з його кодом Z80, дампи PSG, YM, VTX, AYC), TFC, E-Tracker (SAA1099), VGM для чипів OPL, MIDI на SoundFont; звірений з еталонними декодерами й плеєрами ([результати](audiocore/RESULTS.uk.md)); sitegen кладе його на сайт як `player/audiocore.<геш>.wasm`. |
 | [`milkviz`](milkviz/README.uk.md) | Візуалізатор, що грає пресети MilkDrop (Rust → WebAssembly), для панелі плеєра; пресети MilkDrop 1 і 2 (шейдери перекладаються в GLSL), плавна зміна пресетів, наші пресети; у плеєрі — плагін `M` (у вікні, тлом сторінки чи на весь екран, `Shift+M`). |
 | [`web/keynav`](web/keynav/) | Навігація сторінками з клавіатури: ↑↓ — вибір, Enter — відкрити або грати, Backspace — назад. |
 
@@ -178,7 +178,8 @@ GitHub Actions (`.github/workflows/`):
   інтеграційними тестами (`gopherd/tests/server.rs`).
 - nginx віддає з медіатек лише аудіофайли (модулі — завжди як
   `application/octet-stream`, не за вмістом) і надсилає Content Security Policy, яка
-  дозволяє лише файли самого сайту (шрифти теж: без CDN) і вбудований код сторінок. Адреса
+  дозволяє лише файли самого сайту (шрифти теж: без CDN): вбудовані скрипти не виконуються
+  (дані сторінки — JSON-блок, його читає скрипт сайту), вбудованими можуть бути лише стилі. Адреса
   відвідувача (`X-Real-IP`) приймається лише від довірених проксі (`TRUSTED_PROXIES`, у чарті
   `web.trustedProxies`, типово `private_ranges`) і стоїть першою в рядку журналу доступу.
   Журнал — у форматі Combined. Кожне налаштування перевіряється, перш ніж потрапити в конфіг

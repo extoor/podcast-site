@@ -449,7 +449,8 @@ AUDIOCORE_SF2=$PWD/a.sf2 AUDIOCORE_MIDI=$PWD/a.mid cargo test --release -p audio
   file with PNS: another noise); damaged and cut copies end without a panic.
 - `matches_ymfm_bit_for_bit`: the chip's samples of a VGM against C++ ymfm driven the
   same way (`a.raw`: 16-bit stereo at the chip's rate, left then right; one register
-  write a chip sample, a command at the chip's exact time).
+  write a chip sample, a command at the chip's exact time). `utils/ymfm-ref.sh a.vgm …`
+  builds ymfm (our copy) with `utils/ymfm-ref.cpp`, makes the raw files and runs the test.
 
 VGM is checked against a reference render of the same file: the same level and, sample by
 sample, the same wave (a correlation of about 0.9). TFC too (`cargo run --release -p audiocore
@@ -541,6 +542,16 @@ the MPEG-4 conformance streams (ISO/IEC 14496-26), on a par with FFmpeg: AAC-LC 
 103.8–132.8 dB (at all 12 rates), LTP 123.5–129.7 dB, 960-sample frames 121.8–123.1 dB
 (12 rates), coupling channels 112.8–116.1 dB, SBR and PS 95.9–127.5 dB. Every file
 and number: [RESULTS.md](RESULTS.md).
+
+All of it by one command, `utils/audiocore-results.sh` (described in
+[utils/README.md](../utils/README.md)): the test files made from a piece of music, every
+comparison above, the reference player's register dumps of a whole AY library, and the
+synthesised formats against reference renders through the `render` example (`cargo run
+--release -p audiocore --example render -- a.mod ours.wav [reference.wav]`: modules, AY music,
+VGM, TFC, E-Tracker, MIDI with `AUDIOCORE_SF2`; ours at 44.1 kHz, and against a reference
+WAV the lengths, the loudness, how it follows the reference's in 20 and 200 ms blocks, the
+waveforms' correlation at the best lag and the speed); the numbers go to a summary that
+RESULTS.md is written from.
 
 ## Versions
 

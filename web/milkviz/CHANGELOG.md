@@ -5,6 +5,21 @@ All notable changes to milkviz.js, which draws MilkDrop presets with WebGL2 (the
 The version lives in one place, `VERSION` in `milkviz.js`; CI checks that every change to
 the file raises it and that this file starts with it.
 
+## 0.4.0
+
+- The projectM profile as projectM 4 draws: picture files without mip levels; the warp
+  shader's unit-0 sampler (the first of the frame's samplers by name) wrapping by bTexWrap,
+  bilinear; the composite grid's u/v half a texel on; a warp triangle the engine marks NaN
+  reads the frame's corner (the four blended when it wraps). `mv_translate` gets the profile.
+- The projectM profile's frame alpha as projectM's: the frames start at alpha 0 (a new
+  texture), and the warp keeps the last frame's alpha (it multiplies the frame by decay,
+  decay, decay, 1) — textured shapes multiply by it. Smooth lines (the engine's `SMOOTH`
+  flag): the alpha times the coverage across.
+- The projectM profile's blur levels as projectM's passes (`Blur1/Blur2FragmentShaderGlsl330`):
+  a pixel's centre in GL, the vertical pass not moved a texel to the right, and the
+  horizontal passes a texel up (the first) or down (the rest, which projectM runs on the
+  picture upside down). blur1 and blur3 of a test preset: 31 → 47 dB and 44 → 49 dB.
+
 ## 0.3.0
 
 - The composite shader gets its own `rot_rand1`…`rot_rand4` (the engine's `mv_uniforms`

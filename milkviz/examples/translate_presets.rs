@@ -3,10 +3,12 @@
 //! every result is written there as `<n>_<warp|comp>.frag` (and `index.tsv`: file and
 //! preset), to check with a GLSL compiler:
 //!
-//!   cargo run --release -p milkviz --example translate_presets -- <folder>... [--out dir]
+//!   cargo run --release -p milkviz --example translate_presets -- <folder>... [--out dir] [--projectm]
+//!
+//! `--projectm`: as projectM's translator writes them (`hlsl::translate_as`).
 //!   glslangValidator <dir>/*.frag   (in batches; it reads `#version 300 es`)
 
-use milkviz::hlsl::{Stage, translate};
+use milkviz::hlsl::{Stage, translate_as};
 use milkviz::preset::Preset;
 use std::collections::BTreeMap;
 use std::io::Write;
@@ -31,6 +33,8 @@ fn walk(dir: &Path, out: &mut Vec<PathBuf>) {
 
 fn main() {
     let mut args: Vec<String> = std::env::args().skip(1).collect();
+    let projectm = args.iter().any(|a| a == "--projectm");
+    args.retain(|a| a != "--projectm");
     let out = args.iter().position(|a| a == "--out").map(|i| {
         let v = args.get(i + 1).cloned().unwrap_or_default();
         args.drain(i..(i + 2).min(args.len()));
@@ -63,7 +67,7 @@ fn main() {
                 continue;
             }
             n += 1;
-            match translate(text, stage) {
+            match translate_as(text, stage, projectm) {
                 Ok(g) => {
                     ok += 1;
                     if let (Some(o), Some(ix)) = (&out, index.as_mut()) {

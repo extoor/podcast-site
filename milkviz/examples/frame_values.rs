@@ -29,7 +29,7 @@ fn main() {
             std::process::exit(1);
         })
     };
-    let preset = Preset::parse(&read(&args[1]));
+    let preset = Preset::parse_as(&read(&args[1]), projectm);
     let bytes = read(&args[2]);
     let frames: usize = args[3].parse().unwrap_or(0);
     let names: Vec<&str> = args[4].split(',').collect();

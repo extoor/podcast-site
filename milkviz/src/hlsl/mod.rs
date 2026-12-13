@@ -105,8 +105,13 @@ const INCLUDE: &[&str] = &[
     "sampler_PW_main sampler_pw_main",
 ];
 
-/// Translates a preset's warp or composite shader.
+/// Translates a preset's warp or composite shader, as Direct3D 9 runs it (MilkDrop).
 pub fn translate(src: &str, stage: Stage) -> Result<Glsl, String> {
+    translate_as(src, stage, false)
+}
+
+/// The same; `projectm`: as projectM's translator writes it (see `emit::Em::projectm`).
+pub fn translate_as(src: &str, stage: Stage, projectm: bool) -> Result<Glsl, String> {
     let mut pp = pp::Pp::new();
     for d in INCLUDE {
         pp.define(d)?;
@@ -142,7 +147,7 @@ pub fn translate(src: &str, stage: Stage) -> Result<Glsl, String> {
         }
     }
     let tree = parse::parse(&toks)?;
-    let out = emit::emit(&tree, stage, dims3)?;
+    let out = emit::emit(&tree, stage, dims3, projectm)?;
     Ok(Glsl {
         text: out.glsl,
         samplers: out.samplers,
