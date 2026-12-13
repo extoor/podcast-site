@@ -14,6 +14,10 @@
   переходом, `deploy/local/` копируется вручную).
 - Окружение для разработки целиком (контейнер, медиатеки, user-юниты rclone, запуск) —
   `docs/dev.md` / `docs/dev.ru.md`.
+- Репозиторий движка `extoor/audiocore` (с 13.12.2026) пока клонирован в `build/audiocore/` (в
+  контейнере сохраняется только папка сайта). TODO (просьба владельца, 13.12.2026): вынести его
+  наружу так же, как podcast-site, — свой клон на хосте (на обоих dev-серверах) и монтирование в
+  `/workspaces/audiocore` (`mounts` в `.devcontainer/devcontainer.json`), описать в `docs/dev.md`.
 - Разработка идёт в dev-контейнере (`.devcontainer/`, образ `mcr.microsoft.com/devcontainers/rust`),
   подключение из VS Code через Remote-SSH. Установка инструментов — `.devcontainer/post-create.sh`
   (Caddy из официального репозитория — для `dev/preview`, Chromium, musl-цели Rust, cargo-audit/deny, GPG);
