@@ -8,6 +8,9 @@ description = "Site generator: catalog.json → gophermap menus (and HTML pages)
 
 [dependencies]
 anyhow = "1.0.105"
+# the memory allocator (Doug Lea's, in Rust; the one std uses in WebAssembly): the image's
+# musl from Zig keeps freed memory far longer — 292 MB against 117 on the same scan
+dlmalloc = { version = "0.2.14", features = ["global"] }
 # the icons' PNG data (zlib); pure Rust
 flate2 = { version = "1.1.11", default-features = false, features = ["rust_backend"] }
 podscan = { path = "../podscan" }
