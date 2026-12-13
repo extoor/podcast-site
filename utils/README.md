@@ -302,3 +302,8 @@ to `build/milkdrop-wine/`.
   others a variable used before it is set, `pow` as a name, `double`) and are drawn with the
   default shaders — those can't be compared here. `MDW_SHADER_FLAGS` hands the compiler
   `D3DCOMPILE_*` flags (none by default; optimisation levels change none of the 47).
+- Mip levels of picture files: MilkDrop loads them with all levels and D3DX's default filter
+  (box on Windows); Wine's `d3dx9` builds them by point sampling, so a preset that shrinks a
+  picture a lot (polar coordinates: «Op illusions», «Planet escher») differs from the stand
+  at level 1 and below — at level 0 the same (`tex2Dlod`: 16.5 → 37.9 dB). milkviz keeps
+  averaged levels, as Windows does.
