@@ -15,7 +15,7 @@
 
   // Semantic version of this module, its only copy: the title and TextPlayer.version
   // show it. Bump it with every change and add a CHANGELOG.md entry (CI checks).
-  const VERSION = "0.27.0";
+  const VERSION = "0.28.0";
 
   const DEFAULTS = {
     links: "a[data-tp]",                 // CSS selector or an array of <a> elements
@@ -97,7 +97,7 @@
         ["A", "show / hide the analyzer"],
         ["V  Shift+V", "next / previous analyzer mode"],
         ["T  Shift+T", "next / previous analyzer theme"],
-        ["O", "options: window, output, cast, gapless, cover, analyzer, its mode and theme, plugin, MIDI SoundFont, AY machine, chip and stereo"],
+        ["O", "options: window, output (its own page: the device, cast), gapless, cover, analyzer, its mode and theme, plugin, MIDI SoundFont, ZX Spectrum (its own page: AY machine, chip and stereo)"],
         ["M  Shift+M", "show / hide the plugin (MilkDrop) / where: in the analyzer's place, the page's background, full screen; a click on it gives it the keys: M its menu, N B next / previous preset, L lock the preset"],
         ["H  Shift+H", "this help / what the analyzer mode shows"],
         ["Ctrl+A", "about the player (or a click on the title)"],
@@ -118,7 +118,7 @@
         ["A", "показать / спрятать анализатор"],
         ["V  Shift+V", "следующий / предыдущий режим анализатора"],
         ["T  Shift+T", "следующая / предыдущая тема анализатора"],
-        ["O", "настройки: окно, выход, трансляция, бесшовность, обложка, анализатор, его режим и тема, плагин, SoundFont для MIDI, машина, чип и стерео AY"],
+        ["O", "настройки: окно, выход (своя страница: устройство, трансляция), бесшовность, обложка, анализатор, его режим и тема, плагин, SoundFont для MIDI, ZX Spectrum (своя страница: машина, чип и стерео AY)"],
         ["M  Shift+M", "показать / спрятать плагин (MilkDrop) / где: вместо анализатора, фоном страницы, на весь экран; клик по нему отдаёт ему клавиши: M его меню, N B следующий / предыдущий пресет, L закрепить пресет"],
         ["H  Shift+H", "эта справка / что показывает режим анализатора"],
         ["Ctrl+A", "о плеере (или клик по заголовку окна)"],
@@ -139,7 +139,7 @@
         ["A", "показати / сховати аналізатор"],
         ["V  Shift+V", "наступний / попередній режим аналізатора"],
         ["T  Shift+T", "наступна / попередня тема аналізатора"],
-        ["O", "налаштування: вікно, вихід, трансляція, безшовність, обкладинка, аналізатор, його режим і тема, плагін, SoundFont для MIDI, машина, чип і стерео AY"],
+        ["O", "налаштування: вікно, вихід (своя сторінка: пристрій, трансляція), безшовність, обкладинка, аналізатор, його режим і тема, плагін, SoundFont для MIDI, ZX Spectrum (своя сторінка: машина, чип і стерео AY)"],
         ["M  Shift+M", "показати / сховати плагін (MilkDrop) / де: замість аналізатора, тлом сторінки, на весь екран; клік по ньому віддає йому клавіші: M його меню, N B наступний / попередній пресет, L закріпити пресет"],
         ["H  Shift+H", "ця довідка / що показує режим аналізатора"],
         ["Ctrl+A", "про плеєр (або клік по заголовку вікна)"],
@@ -239,7 +239,7 @@
   // The O key options, in the page's language.
   const OPTIONS = {
     en: { title: "Options", font: "MIDI SoundFont", machine: "AY machine", chip: "AY chip", stereo: "AY stereo", gapless: "Gapless playback", spectrum: "Analyzer", mode: "Analyzer mode", theme: "Analyzer theme", fullscreen: "Full screen on open", look: "Window", cover: "Cover",
-      output: "Output", system: "system default", device: "a device", list: "Enter: list the devices", gone: "not connected",
+      output: "Output", outDevice: "Device", system: "system default", device: "a device", list: "Enter: list the devices", gone: "not connected",
       cast: "Play on", castPick: "Enter: Chromecast / AirPlay", casting: "the device", castNo: "not in this browser",
       castFail: "The device couldn't play this file. Files of closed sections need a sign-in, which a device can't do yet.",
       castSkip: "This file is for the player only (the device can't play it): it plays here.",
@@ -249,9 +249,9 @@
       sinkFetch: "Files to the device", sinkItself: "it downloads", sinkBrowser: "via the browser", sinkVis: "Analyzer from the device",
       plugin: "Plugin", panel: "Plugin panel", view: "Plugin view", views: ["in the window", "page background", "full screen"], none: "none", plugFail: "the plugin did not start",
       on: "on", off: "off", shown: "shown", hidden: "hidden", na: "not available",
-      keys: "↑↓ select   ←→ Space change   O Esc close" },
+      keys: "↑↓ select   ←→ Space change   O Esc close", keysSub: "↑↓ select   ←→ Space change   Esc back", zx: "ZX Spectrum" },
     ru: { title: "Настройки", font: "SoundFont для MIDI", machine: "Машина для AY", chip: "Чип AY", stereo: "Стерео AY", gapless: "Бесшовное воспроизведение", spectrum: "Анализатор", mode: "Режим анализатора", theme: "Тема анализатора", fullscreen: "Открывать на весь экран", look: "Окно", cover: "Обложка",
-      output: "Выход", system: "по умолчанию в системе", device: "устройство", list: "Enter: список устройств", gone: "не подключено",
+      output: "Выход", outDevice: "Устройство", system: "по умолчанию в системе", device: "устройство", list: "Enter: список устройств", gone: "не подключено",
       cast: "Играть на", castPick: "Enter: Chromecast / AirPlay", casting: "устройстве", castNo: "нет в этом браузере",
       castFail: "Устройство не смогло сыграть этот файл. Файлам закрытых разделов нужен вход, а устройство пока так не умеет.",
       castSkip: "Этот файл играет только сам плеер (устройство его не сыграет): он звучит здесь.",
@@ -261,9 +261,9 @@
       sinkFetch: "Файлы на устройство", sinkItself: "качает само", sinkBrowser: "через браузер", sinkVis: "Анализатор с устройства",
       plugin: "Плагин", panel: "Панель плагина", view: "Вид плагина", views: ["в окне", "фон страницы", "весь экран"], none: "нет", plugFail: "плагин не запустился",
       on: "вкл", off: "выкл", shown: "показан", hidden: "скрыт", na: "недоступно",
-      keys: "↑↓ выбор   ←→ пробел изменить   O Esc закрыть" },
+      keys: "↑↓ выбор   ←→ пробел изменить   O Esc закрыть", keysSub: "↑↓ выбор   ←→ пробел изменить   Esc назад", zx: "ZX Spectrum" },
     uk: { title: "Налаштування", font: "SoundFont для MIDI", machine: "Машина для AY", chip: "Чип AY", stereo: "Стерео AY", gapless: "Безшовне відтворення", spectrum: "Аналізатор", mode: "Режим аналізатора", theme: "Тема аналізатора", fullscreen: "Відкривати на весь екран", look: "Вікно", cover: "Обкладинка",
-      output: "Вихід", system: "типовий у системі", device: "пристрій", list: "Enter: список пристроїв", gone: "не підключено",
+      output: "Вихід", outDevice: "Пристрій", system: "типовий у системі", device: "пристрій", list: "Enter: список пристроїв", gone: "не підключено",
       cast: "Грати на", castPick: "Enter: Chromecast / AirPlay", casting: "пристрої", castNo: "немає в цьому браузері",
       castFail: "Пристрій не зміг зіграти цей файл. Файлам закритих розділів потрібен вхід, а пристрій поки так не вміє.",
       castSkip: "Цей файл грає лише сам плеєр (пристрій його не зіграє): він звучить тут.",
@@ -273,7 +273,7 @@
       sinkFetch: "Файли на пристрій", sinkItself: "качає сам", sinkBrowser: "через браузер", sinkVis: "Аналізатор з пристрою",
       plugin: "Плагін", panel: "Панель плагіна", view: "Вид плагіна", views: ["у вікні", "тло сторінки", "весь екран"], none: "немає", plugFail: "плагін не запустився",
       on: "увімк", off: "вимк", shown: "показано", hidden: "приховано", na: "недоступно",
-      keys: "↑↓ вибір   ←→ пробіл змінити   O Esc закрити" },
+      keys: "↑↓ вибір   ←→ пробіл змінити   O Esc закрити", keysSub: "↑↓ вибір   ←→ пробіл змінити   Esc назад", zx: "ZX Spectrum" },
   };
   OPTIONS.ua = OPTIONS.uk;
   // The window's looks, switched in the options: the grey DOS window, or dark neon glass
@@ -2511,6 +2511,7 @@ html.tp-plugback-page body > :not(.tp-overlay):not(.tp-plughost) {
     let helpShown = false;                 // the H key: the help instead of the key line;
                                            // "viz": Shift+H, what the analyzer's mode shows
     let optsShown = false, optsAt = 0;     // the O key: the options instead of it, the row picked
+    let optsPage = "", optsMainAt = 0;    // a page of them ("output", "zx"; "" the main one) and the main row to go back to
     const BROWSER = browserName();
     let cur = -1;
     // detached (D): the Picture-in-Picture window the player is in, or null; the frames
@@ -2887,7 +2888,7 @@ html.tp-plugback-page body > :not(.tp-overlay):not(.tp-plughost) {
         // with a plugin shown and neither open, no key line (and no line above it): the
         // plugin's picture down to the frame
         ...(plugVisible() ? [] : [
-        sepWith(helpShown === "viz" ? `${vizHelp.title}: ${spec.viz.name}` : helpShown === "about" ? about.title : helpShown ? help.title : optsShown ? optsText.title : "",
+        sepWith(helpShown === "viz" ? `${vizHelp.title}: ${spec.viz.name}` : helpShown === "about" ? about.title : helpShown ? help.title : optsShown ? optsPageTitle() : "",
           spec.on && spec.shown && spec.named ? spec.flash : "", helpShown || optsShown ? "Escape" : "")]),
         // Esc is in the help: the line has no room left for it next to O
         ...(helpShown ? helpRows() : optsShown ? optsRows() : plugVisible() ? [] : [row(...keys(["Spc", "next", "Space"], ["P", "prev", "KeyP"],
@@ -3990,7 +3991,7 @@ html.tp-plugback-page body > :not(.tp-overlay):not(.tp-plughost) {
     // The options: each with its current value; ←→ (or Space, Enter) change the one
     // picked with ↑↓. Every change is kept in a cookie, like the A and T keys.
     const optsText = OPTIONS[lang] || OPTIONS.en;
-    const optsList = () => [
+    const optsMain = () => [
       { label: optsText.look, can: () => true,
         value: () => `‹ ${LOOKS[look].name} ›`,
         change: (back) => {
@@ -4004,37 +4005,10 @@ html.tp-plugback-page body > :not(.tp-overlay):not(.tp-plughost) {
           autoFull = !autoFull;
           writeCookie(o.fullscreenCookie, autoFull ? "1" : "0");
         } }] : []),
-      // the output: the system's or a device the browser names; none named yet, Enter
-      // asks the browser for them
-      // and the devices of quasar-sink the extension knows ("?": ask the browser for its own)
-      ...(canSink || (canEngine && sinkBridge.there()) ? [{ label: optsText.output, can: () => !cast,
-        value: () => (sinks.length || sinkDevices.length || !canSink ? `‹ ${sinkName()} ›` : `${sinkName()} (${optsText.list})`),
-        change: (back) => {
-          const ids = ["", ...sinkDevices.map((x) => `qs:${x.id}`), ...sinks.map((x) => x.id),
-            ...(canSink && !sinks.length ? ["?"] : [])];
-          const i = Math.max(0, ids.indexOf(sink)), id = ids[(i + (back ? ids.length - 1 : 1)) % ids.length];
-          if (id === "?") sinkAsk(); else if (id !== sink || sinkDevice(id)) sinkSet(id);
-        } },
-      // quasar-sink picked: who downloads the files (the device itself, by their links, or
-      // the page, sending it their bytes) and whether its sound comes back for the analyzer
-      { label: optsText.sinkFetch, can: () => sinkDevice(sink),
-        value: () => `‹ ${engineCfg.sinkFetch ? optsText.sinkItself : optsText.sinkBrowser} ›`,
-        change: () => {
-          engineCfg.sinkFetch = !engineCfg.sinkFetch;
-          if ("sinkFetch" in audio) audio.sinkFetch = engineCfg.sinkFetch;
-          writeCookie(o.sinkFetchCookie, engineCfg.sinkFetch ? "1" : "0");
-        } },
-      { label: optsText.sinkVis, can: () => sinkDevice(sink),
-        value: () => (engineCfg.sinkVis ? `[■] ${optsText.on}` : `[ ] ${optsText.off}`),
-        change: () => {
-          engineCfg.sinkVis = !engineCfg.sinkVis;
-          if ("sinkVis" in audio) audio.sinkVis = engineCfg.sinkVis;
-          writeCookie(o.sinkVisCookie, engineCfg.sinkVis ? "1" : "0");
-        } }] : []),
-      // cast: the browser's device picker for the track playing (a file a device plays)
-      ...(canCast ? [{ label: optsText.cast, can: () => !!cast || (cur >= 0 && castable(links[cur].href)),
-        value: () => (cast ? `[■] ${optsText.casting}` : castNote || optsText.castPick),
-        change: () => castStart() }] : []),
+      // the output and all that goes with it: a page of its own
+      ...(canSink || (canEngine && sinkBridge.there()) || canCast ? [{ label: optsText.output, sub: "output", can: () => true,
+        value: () => (cast ? optsText.casting : sinkName()),
+        change: () => optsOpen("output") }] : []),
       { label: optsText.gapless, can: () => "gapless" in audio,
         value: () => (audio.gapless ? `[■] ${optsText.on}` : `[ ] ${optsText.off}`),
         change: () => {
@@ -4074,6 +4048,50 @@ html.tp-plugback-page body > :not(.tp-overlay):not(.tp-plughost) {
           audio.midiFont = (audio.midiFont + (back ? n - 1 : 1)) % n;
           writeCookie(o.soundfontCookie, audio.fonts[audio.midiFont].id);
         } },
+      // the music of the ZX Spectrum (AY): a page of its own
+      { label: optsText.zx, sub: "zx", can: () => "ayMachine" in audio,
+        value: () => `${MACHINES[audio.ayMachine].name}, ${CHIPS[audio.ayChip].name}, ${STEREOS[audio.ayStereo].name}`,
+        change: () => optsOpen("zx") },
+    ];
+    // the options' pages: the output (the device, quasar-sink's ways, cast) and the ZX
+    // Spectrum's (AY); the first row of each goes back to the main page
+    const optsBackRow = () => ({ label: `◄ ${optsText.title}`, can: () => true, value: () => "", change: () => optsBack() });
+    const optsOutput = () => [
+      optsBackRow(),
+      // the output: the system's or a device the browser names; none named yet, Enter
+      // asks the browser for them
+      // and the devices of quasar-sink the extension knows ("?": ask the browser for its own)
+      ...(canSink || (canEngine && sinkBridge.there()) ? [{ label: optsText.outDevice, can: () => !cast,
+        value: () => (sinks.length || sinkDevices.length || !canSink ? `‹ ${sinkName()} ›` : `${sinkName()} (${optsText.list})`),
+        change: (back) => {
+          const ids = ["", ...sinkDevices.map((x) => `qs:${x.id}`), ...sinks.map((x) => x.id),
+            ...(canSink && !sinks.length ? ["?"] : [])];
+          const i = Math.max(0, ids.indexOf(sink)), id = ids[(i + (back ? ids.length - 1 : 1)) % ids.length];
+          if (id === "?") sinkAsk(); else if (id !== sink || sinkDevice(id)) sinkSet(id);
+        } },
+      // quasar-sink picked: who downloads the files (the device itself, by their links, or
+      // the page, sending it their bytes) and whether its sound comes back for the analyzer
+      { label: optsText.sinkFetch, can: () => sinkDevice(sink),
+        value: () => `‹ ${engineCfg.sinkFetch ? optsText.sinkItself : optsText.sinkBrowser} ›`,
+        change: () => {
+          engineCfg.sinkFetch = !engineCfg.sinkFetch;
+          if ("sinkFetch" in audio) audio.sinkFetch = engineCfg.sinkFetch;
+          writeCookie(o.sinkFetchCookie, engineCfg.sinkFetch ? "1" : "0");
+        } },
+      { label: optsText.sinkVis, can: () => sinkDevice(sink),
+        value: () => (engineCfg.sinkVis ? `[■] ${optsText.on}` : `[ ] ${optsText.off}`),
+        change: () => {
+          engineCfg.sinkVis = !engineCfg.sinkVis;
+          if ("sinkVis" in audio) audio.sinkVis = engineCfg.sinkVis;
+          writeCookie(o.sinkVisCookie, engineCfg.sinkVis ? "1" : "0");
+        } }] : []),
+      // cast: the browser's device picker for the track playing (a file a device plays)
+      ...(canCast ? [{ label: optsText.cast, can: () => !!cast || (cur >= 0 && castable(links[cur].href)),
+        value: () => (cast ? `[■] ${optsText.casting}` : castNote || optsText.castPick),
+        change: () => castStart() }] : []),
+    ];
+    const optsZx = () => [
+      optsBackRow(),
       { label: optsText.machine, can: () => "ayMachine" in audio,
         value: () => `‹ ${MACHINES[audio.ayMachine].name} ›`,
         change: () => {
@@ -4093,22 +4111,38 @@ html.tp-plugback-page body > :not(.tp-overlay):not(.tp-plughost) {
           writeCookie(o.ayStereoCookie, STEREOS[audio.ayStereo].id);
         } },
     ];
+    const optsList = () => (optsPage === "output" ? optsOutput() : optsPage === "zx" ? optsZx() : optsMain());
+    const optsPageTitle = () => {
+      const x = optsMain().find((y) => y.sub === optsPage);
+      return x ? `${optsText.title} › ${x.label}` : optsText.title;
+    };
+    function optsOpen(page) {
+      optsMainAt = optsAt;
+      optsPage = page;
+      optsAt = 1;                         // the first option, past the way back
+    }
+    function optsBack() {
+      optsPage = "";
+      optsAt = optsMainAt;
+    }
     function optsRows() {
       const list = optsList(), lw = Math.min(40, Math.max(...list.map((x) => textCols(x.label))));
-      const lines = [];
+      const lines = [], vw = W - 2 - 2 - lw - 3;
+      if (optsAt >= list.length) optsAt = 0;
       list.forEach((x, i) => {
         // the picked row: a marker and the label highlighted; the value three columns on
         const mark = i === optsAt ? "► " : "  ";
         // a click on the row picks it and changes its value
         const at = `data-opt="${i}"`;
         lines.push(row(seg(mark, "tp-va", at), seg(fit(x.label, lw), i === optsAt ? "tp-ttl" : "tp-lb", at),
-          seg(" ".repeat(lw - Math.min(lw, textCols(x.label)) + 3), "", at), seg(fit(x.can() ? x.value() : optsText.na, W - 2 - 2 - lw - 3), "tp-va", at)));
+          seg(" ".repeat(lw - Math.min(lw, textCols(x.label)) + 3), "", at), seg(!x.can() ? fit(optsText.na, vw) : x.sub ? `${fit(x.value(), vw - 2)} ►` : fit(x.value(), vw), "tp-va", at)));
       });
-      lines.push(row(seg("")), row(seg(optsText.keys, "tp-help")));   // the keys, a line apart
+      lines.push(row(seg("")), row(seg(optsPage ? optsText.keysSub : optsText.keys, "tp-help")));   // the keys, a line apart
       return lines;
     }
     function optsToggle(on = !optsShown) {
       optsShown = on;
+      if (optsPage) optsBack();           // opened again: on the main page
       if (on) helpShown = false;
       render();
       plugStart();
@@ -4491,8 +4525,9 @@ html.tp-plugback-page body > :not(.tp-overlay):not(.tp-plughost) {
 
     // What a key does (KeyboardEvent.code); the key hints run the same.
     function action(code, shift) {
-      // Esc / Backspace close an open panel (help, options) first, then the player
-      const back = () => (helpShown ? helpToggle(false) : optsShown ? optsToggle(false) : close());
+      // Esc / Backspace close an open panel (help, options; a page of the options goes back
+      // to the main one) first, then the player
+      const back = () => (helpShown ? helpToggle(false) : optsShown && optsPage ? (optsBack(), render()) : optsShown ? optsToggle(false) : close());
       return {
         Space: () => open(cur + 1), KeyP: () => open(cur - 1), KeyS: toggle, KeyA: specToggle, KeyT: () => specTheme(shift), KeyV: () => specMode(shift), KeyH: () => (shift ? spec.on && helpToggle(helpShown === "viz" ? false : "viz") : helpToggle(helpShown !== true)),
         KeyO: () => optsToggle(), KeyM: () => (shift ? plugViewNext() : plugToggle()), KeyD: () => detachToggle(), KeyF: () => fullscreen(!isFull()), Escape: back, Backspace: back,

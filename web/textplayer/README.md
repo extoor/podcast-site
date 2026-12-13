@@ -203,7 +203,7 @@ with MP3. `<audio>` can't play modules, so they need the engine.
 
 And **AY music** of the ZX Spectrum: Pro Tracker 3 modules (`.pt3`, `.ts`), TurboSound
 (two AY chips) too, Pro Tracker 2 (`.pt2`), Pro Tracker 1 (`.pt1`), Sound Tracker (`.stc`, its KSA compilation `.st3` and version 1.x `.st1`), Sound Tracker Pro (`.stp`), SQ-Tracker (`.sqt`, TurboSound too), Sound Master (`.asc`, and 0.x `.as0`), `.ay` files (their own Z80 player, run by the engine) and the register dumps PSG, YM, VTX and AYC (`.psg`, `.ym`, `.vtx`, `.ayc`; the chip's and the frames' rates from the file), on emulated AY-3-8910s with ABC stereo, played the same way. A module does
-not say which machine it was written for: the option "AY machine" (`O`) picks the
+not say which machine it was written for: the option "AY machine" (`O`, the page ZX Spectrum) picks the
 Pentagon (48.83 Hz, AY at 1.75 MHz) or the Spectrum 128 (50 Hz, 1.7734 MHz; the default),
 which changes the tempo by 2.4 % and the pitch by a quarter of a semitone. "AY chip"
 picks the AY-3-8910 or the YM2149 (its envelope has 32 steps: smoother), "AY stereo" the
@@ -301,8 +301,9 @@ touch screen the `[↗]` in the top border is this button, as a phone can't deta
 keeps the player open), `Shift+H` — in the same
 place, what the analyzer's current mode shows (its own text for each mode; it follows a
 change of mode), `O` — the options in its
-  place: the window (Grey or a dark neon look: Synthwave, Cyberpunk, Acid, Sunset, Midnight, Black edge), the output and casting (see below), gapless playback, the cover, the analyzer, its mode and theme, the plugin and its panel (`M`, see below), the MIDI SoundFont, the AY machine, chip and stereo (see the engine above), full screen on open (touch screens only) (`↑↓` pick, `←→` / Space / Enter
-  change; each choice is kept in a cookie), `Esc` or
+  place: the window (Grey or a dark neon look: Synthwave, Cyberpunk, Acid, Sunset, Midnight, Black edge), **Output** — a page of its own (the device, quasar-sink's ways, casting; see below), gapless playback, the cover, the analyzer, its mode and theme, the plugin and its panel (`M`, see below), the MIDI SoundFont, **ZX Spectrum** — a page of its own (the AY machine, chip and stereo; see the engine above), full screen on open (touch screens only) (`↑↓` pick, `←→` / Space / Enter
+  change, on a page's row: open it; each choice is kept in a cookie; a page goes back to the
+  main options by its first row `◄ Options`, `Esc` or Backspace), `Esc` or
   Backspace — close (with the help open: close the help). Keys are matched by `e.code`, so they
   work in any keyboard layout. Back to the browser (from another app or tab), the focus is
   on the player again, not on the page under it.
@@ -348,7 +349,7 @@ in a cookie; full screen is not (a browser enters it on a key or a click only). 
 
 ## Output and casting
 
-**Output** (in the options, `O`): the sound goes to the system's default output, or to one
+**Output** (in the options, `O`, a page of its own: the row **Device**): the sound goes to the system's default output, or to one
 the visitor picks — a USB DAC, headphones, HDMI (`setSinkId`: Chrome, Edge, Firefox; kept
 in the `outputCookie` cookie). A browser names its outputs only to a page allowed to: in
 Firefox, Enter on the option opens the browser's own dialog to pick one; in Chrome and Edge
@@ -383,7 +384,7 @@ The analyzer and the plugin show the device's sound: a program that can (quasar-
 its hello says `vis`) sends back what the DAC got, at most 48 kHz (DSD through the engine's
 filters), while they are shown, and the page plays it silently into its analysers at the
 moment it is heard (by the program's position reports; the DAC's buffer ahead); an older
-program — nothing to show. Two options, shown while a device is the output, choose the way:
+program — nothing to show. Two options of the Output page, while a device is the output, choose the way:
 **Files to the device** — `‹ it downloads ›` (as above) or `‹ via the browser ›` (the page
 fetches everything and sends it the bytes; cookie `tp_sink_fetch`), and **Analyzer from the
 device** — on, or off (no sound back: the analyzer and the plugin stay still; cookie

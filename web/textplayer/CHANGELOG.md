@@ -5,6 +5,15 @@ MAJOR for incompatible changes to options, the API or the CSS variables, MINOR f
 features, PATCH for fixes. The version lives in one place, `VERSION` in `textplayer.js`;
 CI checks that every change to the file bumps it and that this file has an entry for it.
 
+## 0.28.0
+
+- The options (O) have pages: **Output** (the device, quasar-sink's "Files to the device"
+  and "Analyzer from the device", cast) and **ZX Spectrum** (the AY machine, chip and
+  stereo) open in place of the list, the main row showing what is picked (`Pi ►`,
+  `Spectrum 128, AY-3-8910, ABC ►`); a page's title is `Options › Output`, its first row
+  `◄ Options` goes back, as do Esc and Backspace (on the main page they close the options,
+  as before); the options open again on the main page.
+
 ## 0.27.0
 
 - Two options while a quasar-sink device is the output, to pick the way that works:
