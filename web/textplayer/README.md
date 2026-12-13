@@ -117,6 +117,8 @@ the options (`O`) turns it off (then no metadata is kept).
 | `cover`        | `true`                  | with the engine: the picture the file carries beside the analyzer (see below) |
 | `coverCookie`  | `"tp_cover"`            | cookie that keeps the choice made in the options (`O`); it wins over `cover` |
 | `outputCookie` | `"tp_output"`           | cookie that keeps the audio output picked in the options (a device id; none: the system's) |
+| `sinkFetchCookie` | `"tp_sink_fetch"` | quasar-sink: `"0"` — the page sends the device the files' bytes, though it can download them itself |
+| `sinkVisCookie` | `"tp_sink_vis"` | quasar-sink: `"0"` — no sound back for the analyzer |
 | `plugins`      | `null`                  | visualizer plugins by id, `{ milkdrop: { script, wasm, presets, list, textures, first } }`: URLs of `milkviz.js`, its engine, the presets' folder, their list, the shaders' pictures (see below); `first` — the preset to start with |
 | `plugin`       | `"milkdrop"`            | the plugin picked until the visitor picks another in the options (`""`: none) |
 | `pluginCookie` | `"tp_plugin"`           | cookie that keeps the plugin picked in the options (`-`: none) |
@@ -381,7 +383,11 @@ The analyzer and the plugin show the device's sound: a program that can (quasar-
 its hello says `vis`) sends back what the DAC got, at most 48 kHz (DSD through the engine's
 filters), while they are shown, and the page plays it silently into its analysers at the
 moment it is heard (by the program's position reports; the DAC's buffer ahead); an older
-program — nothing to show.
+program — nothing to show. Two options, shown while a device is the output, choose the way:
+**Files to the device** — `‹ it downloads ›` (as above) or `‹ via the browser ›` (the page
+fetches everything and sends it the bytes; cookie `tp_sink_fetch`), and **Analyzer from the
+device** — on, or off (no sound back: the analyzer and the plugin stay still; cookie
+`tp_sink_vis`); both change at once, also for the track playing.
 
 The codec line says whether the rate is converted: `Out: 44.1→48 kHz` — the track's rate to
 the device's, once, by the engine; `Out: 48 kHz direct` — the same rate, not converted. Beside

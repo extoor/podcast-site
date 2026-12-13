@@ -15,7 +15,7 @@
 
   // Semantic version of this module, its only copy: the title and TextPlayer.version
   // show it. Bump it with every change and add a CHANGELOG.md entry (CI checks).
-  const VERSION = "0.26.0";
+  const VERSION = "0.27.0";
 
   const DEFAULTS = {
     links: "a[data-tp]",                 // CSS selector or an array of <a> elements
@@ -59,6 +59,8 @@
     cover: true,                         // with the engine: the file's own picture (ID3, FLAC) beside the analyzer
     coverCookie: "tp_cover",             // cookie that keeps the choice in the options
     outputCookie: "tp_output",           // the audio output picked in the options (a device id; none: the system's)
+    sinkFetchCookie: "tp_sink_fetch",    // quasar-sink: "0" — the page sends it the files' bytes, though it can download them itself
+    sinkVisCookie: "tp_sink_vis",        // quasar-sink: "0" — no sound back for the analyzer (it stays still)
     plugins: null,                       // visualizer plugins by id: { milkdrop: { script, wasm, presets, list, textures, first } }
                                          // (URLs: milkviz.js, its engine, the presets' folder, their list, pictures);
                                          // the plugin keeps its own settings, the player only picks and shows it
@@ -244,6 +246,7 @@
       sinkLost: "{name} is not answering: the sound plays here, in the browser. Pick it in Options (O) again to retry.",
       sinkDenied: "{name} refused the connection: its token in the quasar-sink extension is not the device's.",
       sinkSkip: "{name} doesn't play this kind of file: it plays here, in the browser.",
+      sinkFetch: "Files to the device", sinkItself: "it downloads", sinkBrowser: "via the browser", sinkVis: "Analyzer from the device",
       plugin: "Plugin", panel: "Plugin panel", view: "Plugin view", views: ["in the window", "page background", "full screen"], none: "none", plugFail: "the plugin did not start",
       on: "on", off: "off", shown: "shown", hidden: "hidden", na: "not available",
       keys: "↑↓ select   ←→ Space change   O Esc close" },
@@ -255,6 +258,7 @@
       sinkLost: "{name} не отвечает: звук играет здесь, в браузере. Чтобы попробовать снова, выберите его в настройках (O).",
       sinkDenied: "{name} не пустил: токен в расширении quasar-sink не тот, что на устройстве.",
       sinkSkip: "{name} не играет такие файлы: этот звучит здесь, в браузере.",
+      sinkFetch: "Файлы на устройство", sinkItself: "качает само", sinkBrowser: "через браузер", sinkVis: "Анализатор с устройства",
       plugin: "Плагин", panel: "Панель плагина", view: "Вид плагина", views: ["в окне", "фон страницы", "весь экран"], none: "нет", plugFail: "плагин не запустился",
       on: "вкл", off: "выкл", shown: "показан", hidden: "скрыт", na: "недоступно",
       keys: "↑↓ выбор   ←→ пробел изменить   O Esc закрыть" },
@@ -266,6 +270,7 @@
       sinkLost: "{name} не відповідає: звук грає тут, у браузері. Щоб спробувати знову, виберіть його в налаштуваннях (O).",
       sinkDenied: "{name} не пустив: токен у розширенні quasar-sink не той, що на пристрої.",
       sinkSkip: "{name} не грає такі файли: цей звучить тут, у браузері.",
+      sinkFetch: "Файли на пристрій", sinkItself: "качає сам", sinkBrowser: "через браузер", sinkVis: "Аналізатор з пристрою",
       plugin: "Плагін", panel: "Панель плагіна", view: "Вид плагіна", views: ["у вікні", "тло сторінки", "весь екран"], none: "немає", plugFail: "плагін не запустився",
       on: "увімк", off: "вимк", shown: "показано", hidden: "приховано", na: "недоступно",
       keys: "↑↓ вибір   ←→ пробіл змінити   O Esc закрити" },
@@ -1518,9 +1523,11 @@ html.tp-plugback-page body > :not(.tp-overlay):not(.tp-plughost) {
     const remote = cfg.remote || null;
     let link = null, out = null;          // remote: the connection, and the DAC's format ("out")
     let fetches = false;                 // remote: the device downloads by a link (its hello says)
+    let viaDevice = cfg.sinkFetch !== false;   // ... and the visitor lets it (else the page sends the bytes)
     // remote: the device's sound back (its `vis` pieces) for the analysers, played silently
     // on this context when it is heard; where the hearing is (its last `time`, on this clock)
     let shadow = null, visAsked = false, visId = 0, visNext = -1, visEnd = 0;
+    let visWanted = cfg.sinkVis !== false, visTapped = false;   // the visitor's choice; an analyser listens
     const visSrcs = new Set();
     let heard = { id: 0, frames: 0, at: 0 };
     if (remote) {
@@ -1780,7 +1787,7 @@ html.tp-plugback-page body > :not(.tp-overlay):not(.tp-plughost) {
         const epoch = t.epoch;
         // quasar-sink downloads the rest itself (see wasmAudio): past the first request and
         // the picture's bytes (a seek's from the start: no tags read there), by the file's link
-        if (remote && fetches && !t.feed && (t.asked || offset) && !t.meta) {
+        if (remote && fetches && viaDevice && !t.feed && (t.asked || offset) && !t.meta) {
           const g = await sinkGet(t, pos, pos + chunkOf(t) - 1);
           if (ctrl.signal.aborted) return;
           if (g.cancelled) continue;                      // asked elsewhere meanwhile (`want`)
@@ -2373,6 +2380,17 @@ html.tp-plugback-page body > :not(.tp-overlay):not(.tp-plughost) {
       get outputRate() { return remote ? (out && out.rate) || 0 : ctx.sampleRate; },
       // quasar-sink's: the DAC's format ({ format, rate, dop }, once a track opened it)
       get remote() { return remote ? { out } : null; },
+      // quasar-sink: whether it downloads the files itself (when it can; else the page
+      // sends their bytes) and sends its sound back for the analyzer; both at once
+      get sinkFetch() { return viaDevice; },
+      set sinkFetch(on) { viaDevice = cfg.sinkFetch = !!on; },
+      get sinkVis() { return visWanted; },
+      set sinkVis(on) {
+        visWanted = cfg.sinkVis = !!on;
+        if (!remote) return;
+        if (visWanted && visTapped && !visAsked) { visAsked = true; post({ t: "vis", on: true }); }
+        if (!visWanted && visAsked) { visAsked = false; post({ t: "vis", on: false }); visQuiet(); }
+      },
       // the rate the track's samples come at, once decoding says it (0 before): another
       // than outputRate is converted by the engine
       get sourceRate() { return cur ? cur.rate : 0; },
@@ -2450,7 +2468,8 @@ html.tp-plugback-page body > :not(.tp-overlay):not(.tp-plughost) {
         // quasar-sink: the device's sound, once asked for (only while something shows it)
         if (shadow) {
           shadow.connect(an);
-          if (!visAsked) { visAsked = true; post({ t: "vis", on: true }); }
+          visTapped = true;
+          if (!visAsked && visWanted) { visAsked = true; post({ t: "vis", on: true }); }
         } else if (node) node.connect(an);
         else taps.push(an);
       },
@@ -2525,6 +2544,8 @@ html.tp-plugback-page body > :not(.tp-overlay):not(.tp-plughost) {
       // the visitor's choice from the options (cookie) over the page's default
       wasm: o.engine.wasm, worklet: o.engine.worklet, silence: o.engine.silence,
       gapless: readCookie(o.gaplessCookie) ? readCookie(o.gaplessCookie) === "1" : o.gapless,
+      sinkFetch: readCookie(o.sinkFetchCookie) !== "0",
+      sinkVis: readCookie(o.sinkVisCookie) !== "0",
       buffering: new Buffering(),
       // a file's bytes a second by its link (size and length), before decoding says it
       rate: (url) => {
@@ -3993,6 +4014,22 @@ html.tp-plugback-page body > :not(.tp-overlay):not(.tp-plughost) {
             ...(canSink && !sinks.length ? ["?"] : [])];
           const i = Math.max(0, ids.indexOf(sink)), id = ids[(i + (back ? ids.length - 1 : 1)) % ids.length];
           if (id === "?") sinkAsk(); else if (id !== sink || sinkDevice(id)) sinkSet(id);
+        } },
+      // quasar-sink picked: who downloads the files (the device itself, by their links, or
+      // the page, sending it their bytes) and whether its sound comes back for the analyzer
+      { label: optsText.sinkFetch, can: () => sinkDevice(sink),
+        value: () => `‹ ${engineCfg.sinkFetch ? optsText.sinkItself : optsText.sinkBrowser} ›`,
+        change: () => {
+          engineCfg.sinkFetch = !engineCfg.sinkFetch;
+          if ("sinkFetch" in audio) audio.sinkFetch = engineCfg.sinkFetch;
+          writeCookie(o.sinkFetchCookie, engineCfg.sinkFetch ? "1" : "0");
+        } },
+      { label: optsText.sinkVis, can: () => sinkDevice(sink),
+        value: () => (engineCfg.sinkVis ? `[■] ${optsText.on}` : `[ ] ${optsText.off}`),
+        change: () => {
+          engineCfg.sinkVis = !engineCfg.sinkVis;
+          if ("sinkVis" in audio) audio.sinkVis = engineCfg.sinkVis;
+          writeCookie(o.sinkVisCookie, engineCfg.sinkVis ? "1" : "0");
         } }] : []),
       // cast: the browser's device picker for the track playing (a file a device plays)
       ...(canCast ? [{ label: optsText.cast, can: () => !!cast || (cur >= 0 && castable(links[cur].href)),

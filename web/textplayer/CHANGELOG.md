@@ -5,6 +5,15 @@ MAJOR for incompatible changes to options, the API or the CSS variables, MINOR f
 features, PATCH for fixes. The version lives in one place, `VERSION` in `textplayer.js`;
 CI checks that every change to the file bumps it and that this file has an entry for it.
 
+## 0.27.0
+
+- Two options while a quasar-sink device is the output, to pick the way that works:
+  "Files to the device" — the device downloads them itself (the default, as in 0.26.0) or
+  the page fetches everything and sends it the bytes (cookie `tp_sink_fetch`, `"0"`), and
+  "Analyzer from the device" — its sound back for the analyzer and the plugin, or none
+  (`{t: "vis", on: false}`; cookie `tp_sink_vis`, `"0"`). Both take effect at once, for the
+  track playing too.
+
 ## 0.26.0
 
 - quasar-sink downloads the files itself: a device that can (its hello says `fetch`) is
