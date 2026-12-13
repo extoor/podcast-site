@@ -42,6 +42,8 @@
   в `ci.yml`; Dependabot шлёт PR в `beta`). Порядок работы: рабочая ветка → слияние в `beta`
   (напрямую, это выпуск на beta) → PR `beta` → `main`: `gh pr create --base main --head beta`,
   `gh pr merge --merge --auto` (merge, не squash: иначе история `beta` и `main` разойдётся).
+  Если PR уже `CLEAN` (все проверки прошли), `--auto` не ставится (13.12.2026: PR #69 так и
+  висел) — после команды проверить `autoMergeRequest` (`gh pr view`), пусто — `gh pr merge --merge`.
   Перед PR — влить `main` в `beta` (`git fetch github`, `git merge github/main`, push `beta`):
   каждое слияние PR оставляет в `main` merge-коммит от GitHub (committer `GitHub`, его подпись),
   которого нет в `beta`, а ruleset требует актуальную ветку (strict) — без этого PR висит
