@@ -115,7 +115,9 @@ drifts) and "glow", MilkDrop 2 (the warp shader traces the field with a camera t
 round it, glowing smoke over the peaks; the composite adds a glow on the bass, stars and
 scan lines; its shaders are `ps_3_0` — the trace is a loop that breaks, more than `ps_2_0`
 allows with Microsoft's compiler — and real MilkDrop 2 draws it as we do, checked with `utils/milkdrop-wine`). Both are written by [`cubes.py`](presets/quasar/cubes.py), which describes how
-they work; change the script, not the files:
+they work; change the script, not the files. The site opens the plugin with "glow" the
+first time; after that it starts with the preset that played last (`milkviz.js` keeps it in
+the browser).
 
 ```sh
 python3 milkviz/presets/quasar/cubes.py
