@@ -26,6 +26,8 @@
  * { t: "end", id }, { t: "play", id }, { t: "next", id }, { t: "drop", id }, { t: "jump", id, at }
  * (AAC: the bytes that come next start at file offset `at`),
  * { t: "seek", id, at } (modules), { t: "pause" }, { t: "resume" }, { t: "gapless", on },
+ * { t: "skip", id, frames } (that many frames of the stream decoded and dropped, a few
+ * thousand a block: a silent copy that catches up with what is heard elsewhere),
  * { t: "prime", id, seconds, bytes } (how many seconds of the stream it waits for — 0: none,
  * it plays as the bytes come — and how many bytes those are, a guess before its bitrate is
  * known: a stream starts, after a seek or a stall goes on, only once it has that much in,
@@ -184,6 +186,9 @@ class TextPlayerProcessor extends AudioWorkletProcessor {
       case "pause": this.paused = true; break;
       case "resume": this.paused = false; break;
       case "gapless": this.gapless = !!m.on; break;
+      case "skip":
+        if (st) st.drain = Math.max(0, Math.min(m.frames | 0, 1 << 22));
+        break;
       case "ay":
         if (this.w.ay_chip) { this.w.ay_chip(m.chip | 0); this.w.ay_stereo(m.stereo | 0); }
         break;
@@ -415,6 +420,15 @@ class TextPlayerProcessor extends AudioWorkletProcessor {
             this.waiting = st.id;
             break;
           }
+        }
+        // frames to drop (skip): a few thousand a block, so a long skip doesn't stall it
+        for (let left = 4096; st.drain > 0 && left > 0;) {
+          const a = this.scratch || (this.scratch = [new Float32Array(1024), new Float32Array(1024)]);
+          const n = Math.min(st.drain, left, 1024), got = this.fill(st, a[0].subarray(0, n), a[1].subarray(0, n), 0);
+          if (!got) break;
+          st.frames += got;
+          st.drain -= got;
+          left -= got;
         }
         const got = this.fill(st, L, R, off);
         off += got;

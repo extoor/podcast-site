@@ -5,6 +5,16 @@ MAJOR for incompatible changes to options, the API or the CSS variables, MINOR f
 features, PATCH for fixes. The version lives in one place, `VERSION` in `textplayer.js`;
 CI checks that every change to the file bumps it and that this file has an entry for it.
 
+## 0.30.0
+
+- quasar-sink: **Analyzer sound** (was "Analyzer from the device", on/off) chooses where the
+  analyzer's and the plugin's sound comes from: `‹ from the device ›` (what the DAC got, sent
+  back) or `‹ in the browser ›` — a second, silent worklet decodes the very bytes the page
+  sends the device, held to where the device is heard: it waits when ahead and drops frames
+  when behind (the worklet's new `{t: "skip", id, frames}`), within ~20 ms; off, the analyzer
+  stood still. With the device downloading the files itself the page has no bytes: the option
+  says `(empty: files go direct)`. A device too old to send its sound uses it too.
+
 ## 0.29.0
 
 - A FLAC seek asks for 42 bytes of the file's head — `fLaC` and STREAMINFO, made the last

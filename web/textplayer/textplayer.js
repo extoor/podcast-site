@@ -15,7 +15,7 @@
 
   // Semantic version of this module, its only copy: the title and TextPlayer.version
   // show it. Bump it with every change and add a CHANGELOG.md entry (CI checks).
-  const VERSION = "0.29.0";
+  const VERSION = "0.30.0";
 
   const DEFAULTS = {
     links: "a[data-tp]",                 // CSS selector or an array of <a> elements
@@ -60,7 +60,7 @@
     coverCookie: "tp_cover",             // cookie that keeps the choice in the options
     outputCookie: "tp_output",           // the audio output picked in the options (a device id; none: the system's)
     sinkFetchCookie: "tp_sink_fetch",    // quasar-sink: "0" — the page sends it the files' bytes, though it can download them itself
-    sinkVisCookie: "tp_sink_vis",        // quasar-sink: "0" — no sound back for the analyzer (it stays still)
+    sinkVisCookie: "tp_sink_vis",        // quasar-sink: "0" — the analyzer decodes the bytes here (not the device's sound back)
     plugins: null,                       // visualizer plugins by id: { milkdrop: { script, wasm, presets, list, textures, first } }
                                          // (URLs: milkviz.js, its engine, the presets' folder, their list, pictures);
                                          // the plugin keeps its own settings, the player only picks and shows it
@@ -246,7 +246,7 @@
       sinkLost: "{name} is not answering: the sound plays here, in the browser. Pick it in Options (O) again to retry.",
       sinkDenied: "{name} refused the connection: its token in the quasar-sink extension is not the device's.",
       sinkSkip: "{name} doesn't play this kind of file: it plays here, in the browser.",
-      sinkFetch: "Files to the device", sinkItself: "it downloads", sinkBrowser: "via the browser", sinkVis: "Analyzer from the device",
+      sinkFetch: "Files to the device", sinkItself: "it downloads", sinkBrowser: "via the browser", sinkVis: "Analyzer sound", sinkVisDevice: "from the device", sinkVisLocal: "in the browser", sinkVisNone: "(empty: files go direct)",
       plugin: "Plugin", panel: "Plugin panel", view: "Plugin view", views: ["in the window", "page background", "full screen"], none: "none", plugFail: "the plugin did not start",
       on: "on", off: "off", shown: "shown", hidden: "hidden", na: "not available",
       keys: "↑↓ select   ←→ Space change   O Esc close", keysSub: "↑↓ select   ←→ Space change   Esc back", zx: "ZX Spectrum" },
@@ -258,7 +258,7 @@
       sinkLost: "{name} не отвечает: звук играет здесь, в браузере. Чтобы попробовать снова, выберите его в настройках (O).",
       sinkDenied: "{name} не пустил: токен в расширении quasar-sink не тот, что на устройстве.",
       sinkSkip: "{name} не играет такие файлы: этот звучит здесь, в браузере.",
-      sinkFetch: "Файлы на устройство", sinkItself: "качает само", sinkBrowser: "через браузер", sinkVis: "Анализатор с устройства",
+      sinkFetch: "Файлы на устройство", sinkItself: "качает само", sinkBrowser: "через браузер", sinkVis: "Звук анализатора", sinkVisDevice: "с устройства", sinkVisLocal: "в браузере", sinkVisNone: "(пусто: файлы мимо)",
       plugin: "Плагин", panel: "Панель плагина", view: "Вид плагина", views: ["в окне", "фон страницы", "весь экран"], none: "нет", plugFail: "плагин не запустился",
       on: "вкл", off: "выкл", shown: "показан", hidden: "скрыт", na: "недоступно",
       keys: "↑↓ выбор   ←→ пробел изменить   O Esc закрыть", keysSub: "↑↓ выбор   ←→ пробел изменить   Esc назад", zx: "ZX Spectrum" },
@@ -270,7 +270,7 @@
       sinkLost: "{name} не відповідає: звук грає тут, у браузері. Щоб спробувати знову, виберіть його в налаштуваннях (O).",
       sinkDenied: "{name} не пустив: токен у розширенні quasar-sink не той, що на пристрої.",
       sinkSkip: "{name} не грає такі файли: цей звучить тут, у браузері.",
-      sinkFetch: "Файли на пристрій", sinkItself: "качає сам", sinkBrowser: "через браузер", sinkVis: "Аналізатор з пристрою",
+      sinkFetch: "Файли на пристрій", sinkItself: "качає сам", sinkBrowser: "через браузер", sinkVis: "Звук аналізатора", sinkVisDevice: "з пристрою", sinkVisLocal: "у браузері", sinkVisNone: "(порожньо: файли повз)",
       plugin: "Плагін", panel: "Панель плагіна", view: "Вид плагіна", views: ["у вікні", "тло сторінки", "весь екран"], none: "немає", plugFail: "плагін не запустився",
       on: "увімк", off: "вимк", shown: "показано", hidden: "приховано", na: "недоступно",
       keys: "↑↓ вибір   ←→ пробіл змінити   O Esc закрити", keysSub: "↑↓ вибір   ←→ пробіл змінити   Esc назад", zx: "ZX Spectrum" },
@@ -1532,6 +1532,19 @@ html.tp-plugback-page body > :not(.tp-overlay):not(.tp-plughost) {
     let visWanted = cfg.sinkVis !== false, visTapped = false;   // the visitor's choice; an analyser listens
     const visSrcs = new Set();
     let heard = { id: 0, frames: 0, at: 0 };
+    let devVis = true;                   // the device can send its sound back (its hello says)
+    // remote: the analysers from here when the device's sound isn't wanted (or it can't send
+    // it) and the page sends it the bytes: a second worklet decodes the same messages
+    // silently into them, held back to where the device is heard (it starts as soon as it
+    // has bytes, the device seconds later: it waits); not to the sample like the device's
+    // own sound — up to a report (~0.1 s) behind
+    let local = null, localPort = null, localOut = null, localRun = false, localWait = 0, localSkip = 0;
+    let localHeard = { id: 0, frames: 0, at: 0 };
+    const localQueue = [];
+    const lpost = (m, transfer = []) => (localPort ? localPort.postMessage(m, transfer) : localQueue.push([m, transfer]));
+    // the page is where the device's bytes come from (else the local worklet has none)
+    const localFed = () => !(fetches && viaDevice);
+    const localShown = () => visTapped && (!visWanted || !devVis) && localFed();
     if (remote) {
       shadow = ctx.createGain();
       const mute = ctx.createGain();
@@ -1541,7 +1554,13 @@ html.tp-plugback-page body > :not(.tp-overlay):not(.tp-plughost) {
     }
     const gets = new Map();              // remote: a range it fetches, by stream: what waits for its "got"
     const queue = [];                    // messages sent before the worklet is up
-    const post = (m, transfer = []) => (port ? port.postMessage(m, transfer) : queue.push([m, transfer]));
+    const post = (m, transfer = []) => {
+      // the same to the local worklet (its bytes copied: these go on), but its pause and
+      // resume are its own (localSync), and what only the device does stays there
+      if (local && m.t !== "pause" && m.t !== "resume" && m.t !== "vis" && m.t !== "fetch"
+        && (m.t !== "data" || localFed())) lpost(m.t === "data" ? Object.assign({}, m, { buf: m.buf.slice(0) }) : m);
+      return port ? port.postMessage(m, transfer) : queue.push([m, transfer]);
+    };
     const taps = [];                     // analysers waiting for the node
     let engineVersion = "";              // what the worklet says (About)
     const ready = remote ? remote.connect().then((c) => {
@@ -1564,6 +1583,59 @@ html.tp-plugback-page body > :not(.tp-overlay):not(.tp-plughost) {
       port.onmessage = (e) => message(e.data);
       for (const [m, t] of queue.splice(0)) port.postMessage(m, t);
     })();
+    if (remote && cfg.wasm && cfg.worklet) {
+      local = true;                      // its messages are kept from now on
+      (async () => {
+        const res = await fetch(cfg.wasm);
+        if (!res.ok) throw new Error(`${cfg.wasm}: ${res.status}`);
+        const module = await WebAssembly.compile(await res.arrayBuffer());
+        await ctx.audioWorklet.addModule(cfg.worklet);
+        if (dead) return;
+        local = new global.AudioWorkletNode(ctx, "textplayer", {
+          numberOfInputs: 0, outputChannelCount: [2], processorOptions: { module, gapless: cfg.gapless },
+        });
+        localOut = ctx.createGain();
+        localOut.gain.value = 0;
+        local.connect(localOut);
+        localOut.connect(shadow);
+        localPort = local.port;
+        localPort.onmessage = (e) => {
+          if (e.data && e.data.t === "time") {
+            localHeard = { id: e.data.id, frames: e.data.frames, at: ctx.currentTime };
+            localSync();
+          }
+        };
+        localPort.postMessage({ t: "pause" });
+        for (const [m, t] of localQueue.splice(0)) localPort.postMessage(m, t);
+        localSync();
+      })().catch((e) => {
+        global.console.warn(`textplayer: the local analyser: ${e && e.message}`);
+        local = null;
+        localQueue.length = 0;
+      });
+    }
+    // the local worklet plays while the device is heard playing the same track, and waits
+    // when it is ahead of it
+    function localSync() {
+      if (!localPort) return;
+      localOut.gain.value = localShown() ? 1 : 0;
+      global.clearTimeout(localWait);
+      let run = false;
+      if (!paused && cur && heard.id === cur.id && heard.frames > 0 && localShown()) {
+        const now = ctx.currentTime;
+        const dev = heard.frames / (cur.rate || 44100) + (now - heard.at);
+        const own = localHeard.id === cur.id ? localHeard.frames / ctx.sampleRate + (localRun ? now - localHeard.at : 0) : 0;
+        if (own <= dev + 0.04) run = true;
+        else localWait = global.setTimeout(localSync, Math.min(10000, (own - dev) * 1000));
+        // behind (it starts on the device's first report; the device plays out its
+        // buffer after a pause): the frames between dropped, once its last skip is done
+        if (run && localRun && own < dev - 0.03 && now - localSkip > 0.5) {
+          localSkip = now;
+          localPort.postMessage({ t: "skip", id: cur.id, frames: Math.round((dev - own) * ctx.sampleRate) });
+        }
+      }
+      if (run !== localRun) { localRun = run; localPort.postMessage({ t: run ? "resume" : "pause" }); }
+    }
     ready.catch((e) => {
       if (dead) return;
       if (remote) remote.lost("gone", e && e.message);
@@ -2227,6 +2299,7 @@ html.tp-plugback-page body > :not(.tp-overlay):not(.tp-plughost) {
       switch (m.t) {
         case "hello":
           fetches = !!m.fetch;
+          devVis = !!m.vis;
           break;
         case "vis":
           visPiece(m.buf);
@@ -2268,7 +2341,7 @@ html.tp-plugback-page body > :not(.tp-overlay):not(.tp-plughost) {
           // the bytes it holds are its own, a seek or not: a FLAC seek decodes (and drops)
           // up to a seek point's distance before a sound, and the page must see them go
           if (cur && m.id === cur.id) cur.pending = m.pending;
-          if (remote) heard = { id: m.id, frames: m.frames, at: ctx.currentTime };
+          if (remote) { heard = { id: m.id, frames: m.frames, at: ctx.currentTime }; localSync(); }
           if (next && m.nextId === next.id) next.pending = m.nextPending;
           ticks.splice(0).forEach((r) => r());
           fire("timeupdate");
@@ -2396,13 +2469,19 @@ html.tp-plugback-page body > :not(.tp-overlay):not(.tp-plughost) {
       // quasar-sink: whether it downloads the files itself (when it can; else the page
       // sends their bytes) and sends its sound back for the analyzer; both at once
       get sinkFetch() { return viaDevice; },
-      set sinkFetch(on) { viaDevice = cfg.sinkFetch = !!on; },
+      set sinkFetch(on) { viaDevice = cfg.sinkFetch = !!on; localSync(); },
+      // where the analysers' sound comes from: "device", "local" (decoded here) or "" (none:
+      // the device's own sound not wanted, and it downloads the files itself)
+      get sinkVisFrom() {
+        return !remote ? "" : visWanted && devVis ? "device" : localFed() ? "local" : "";
+      },
       get sinkVis() { return visWanted; },
       set sinkVis(on) {
         visWanted = cfg.sinkVis = !!on;
         if (!remote) return;
         if (visWanted && visTapped && !visAsked) { visAsked = true; post({ t: "vis", on: true }); }
         if (!visWanted && visAsked) { visAsked = false; post({ t: "vis", on: false }); visQuiet(); }
+        localSync();
       },
       // the rate the track's samples come at, once decoding says it (0 before): another
       // than outputRate is converted by the engine
@@ -2465,6 +2544,7 @@ html.tp-plugback-page body > :not(.tp-overlay):not(.tp-plughost) {
         if (ended && cur) start(cur.url, 0);
         paused = false;
         post({ t: "resume" });
+        localSync();
         if (keep) keep.play().catch(() => {});
         fire("play");
         return Promise.all([ctx.resume(), ready]).then(() => {});
@@ -2473,6 +2553,7 @@ html.tp-plugback-page body > :not(.tp-overlay):not(.tp-plughost) {
         paused = true;
         post({ t: "pause" });
         if (shadow) visQuiet();
+        localSync();
         if (keep) keep.pause();
         fire("pause");
       },
@@ -2483,6 +2564,7 @@ html.tp-plugback-page body > :not(.tp-overlay):not(.tp-plughost) {
           shadow.connect(an);
           visTapped = true;
           if (!visAsked && visWanted) { visAsked = true; post({ t: "vis", on: true }); }
+          localSync();
         } else if (node) node.connect(an);
         else taps.push(an);
       },
@@ -2494,6 +2576,8 @@ html.tp-plugback-page body > :not(.tp-overlay):not(.tp-plughost) {
       },
       destroy() {
         dead = true;
+        global.clearTimeout(localWait);
+        if (localPort) localPort.close();
         if (keep) { keep.pause(); keep.removeAttribute("src"); }
         stop(cur);
         stop(next);
@@ -4092,7 +4176,8 @@ html.tp-plugback-page body > :not(.tp-overlay):not(.tp-plughost) {
           writeCookie(o.sinkFetchCookie, engineCfg.sinkFetch ? "1" : "0");
         } },
       { label: optsText.sinkVis, can: () => sinkDevice(sink),
-        value: () => (engineCfg.sinkVis ? `[■] ${optsText.on}` : `[ ] ${optsText.off}`),
+        value: () => `‹ ${engineCfg.sinkVis ? optsText.sinkVisDevice : optsText.sinkVisLocal} ›`
+          + (audio.sinkVisFrom === "" && !engineCfg.sinkVis ? ` ${optsText.sinkVisNone}` : ""),
         change: () => {
           engineCfg.sinkVis = !engineCfg.sinkVis;
           if ("sinkVis" in audio) audio.sinkVis = engineCfg.sinkVis;
