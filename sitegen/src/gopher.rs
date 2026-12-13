@@ -322,7 +322,13 @@ fn episode_menu<'a>(
                     let dsd = l.format.starts_with("DSD");
                     if dsd { "DSD" } else { l.format.as_str() }.to_owned()
                 }
-                (None, None, None) => String::new(),
+                (None, None, None) => ep.stream.as_ref().map_or_else(String::new, |s| {
+                    if s.bitrate_kbps > 0 {
+                        format!("{}k", s.bitrate_kbps)
+                    } else {
+                        s.format.clone()
+                    }
+                }),
             },
         );
         m.binary(

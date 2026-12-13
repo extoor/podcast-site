@@ -69,10 +69,10 @@ move a section); `◆` marks a section not open to everyone. A section's form:
 | label | the name in the switcher, up to 16 characters |
 | banner | two lines of the pixel font, up to 12 characters each |
 | show on the site | a hidden section is in no switcher and answers «not found» to everyone |
-| access | everyone; signed-in visitors; only the users ticked (administrators too only when ticked) |
+| access | everyone; signed-in visitors; only the users ticked (administrators too only when ticked); only administrators (all of them, nobody to tick) |
 | users | with «only the users ticked»: who sees the section and its files |
 | source | the libraries, or the visitor's own folder (played in the browser, nothing is uploaded) |
-| files | the kinds of files the section takes |
+| files | the kinds of files the section takes: MP3, tracker modules, ZX Spectrum music, FLAC, DSD, WAV, Ogg (Vorbis, Opus), AAC (M4A), VGM (OPL), MIDI |
 | libraries | where the files come from; none ticked — the built-in ones |
 | folders | a finer choice: only the folders ticked; none — every folder of those libraries |
 | group by podcast | episodes under podcasts as well as under folders |
@@ -92,7 +92,8 @@ what it had, the **Libraries** frame says why the last scan failed, and the scan
 again in 10 minutes. A library emptied on purpose: **Rescan** takes it as it is.
 
 A library added to the deployment gets a section of its own after its first scan: closed,
-with nobody ticked, so nobody sees it until users are ticked here. It is made once: a deleted
+with nobody ticked, so nobody sees it until users are ticked here (or it is opened to the
+administrators, as a section for testing the site and the player would be). It is made once: a deleted
 one does not come back.
 
 ## 4 Player

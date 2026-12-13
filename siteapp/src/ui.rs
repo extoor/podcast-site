@@ -694,8 +694,9 @@ pub struct SecText {
     /// `{chars}`: the characters the banner font has.
     pub banner_hint: &'static str,
     pub visible: &'static str,
-    /// Who sees the section: the field, then everyone, signed-in, the users ticked.
-    pub access: [&'static str; 4],
+    /// Who sees the section: the field, then everyone, signed-in, the users ticked, the
+    /// administrators.
+    pub access: [&'static str; 5],
     pub users: &'static str,
     pub users_hint: &'static str,
     /// In place of the users when there are none yet.
@@ -704,7 +705,8 @@ pub struct SecText {
     pub from_libraries: &'static str,
     pub local: &'static str,
     pub kinds: &'static str,
-    /// MP3, tracker modules, ZX music, FLAC, DSD (`KINDS` order).
+    /// MP3, tracker modules, ZX music, FLAC, DSD, WAV, Ogg, AAC, VGM, MIDI (`KINDS`
+    /// order).
     pub kind_names: [&'static str; podscan::catalog::KINDS.len()],
     pub libraries: &'static str,
     /// Under the libraries and under the folders: what nothing ticked means.
@@ -871,6 +873,7 @@ pub const TEXTS: [Text; 3] = [
                 "everyone",
                 "signed-in visitors",
                 "only the users ticked",
+                "only administrators",
             ],
             users: "users",
             users_hint: "who sees the section and its files (administrators too: only when ticked); everyone else gets «not found»",
@@ -879,7 +882,18 @@ pub const TEXTS: [Text; 3] = [
             from_libraries: "from the libraries",
             local: "the visitor's own folder (LOCAL)",
             kinds: "files",
-            kind_names: ["MP3", "tracker modules", "ZX Spectrum music", "FLAC", "DSD"],
+            kind_names: [
+                "MP3",
+                "tracker modules",
+                "ZX Spectrum music",
+                "FLAC",
+                "DSD",
+                "WAV",
+                "Ogg (Vorbis, Opus)",
+                "AAC (M4A)",
+                "VGM (OPL)",
+                "MIDI",
+            ],
             libraries: "libraries",
             libs_hint: "where the files come from: media — podcasts, modules — tracker music, ay — ZX Spectrum music, the others — albums added at start (--library); none ticked — media, modules and ay",
             folders_hint: "a finer choice than the libraries: the section gets only the folders (podcasts, authors, albums) ticked here; none ticked — every folder of the libraries above",
@@ -1058,6 +1072,7 @@ pub const TEXTS: [Text; 3] = [
                 "усім",
                 "тим, хто ввійшов",
                 "лише позначеним користувачам",
+                "лише адміністраторам",
             ],
             users: "користувачі",
             users_hint: "хто бачить розділ і його файли (адміністратори теж — лише позначені); решта отримує «не знайдено»",
@@ -1072,6 +1087,11 @@ pub const TEXTS: [Text; 3] = [
                 "музика ZX Spectrum",
                 "FLAC",
                 "DSD",
+                "WAV",
+                "Ogg (Vorbis, Opus)",
+                "AAC (M4A)",
+                "VGM (OPL)",
+                "MIDI",
             ],
             libraries: "медіатеки",
             libs_hint: "звідки беруться файли: media — подкасти, modules — трекерна музика, ay — музика ZX Spectrum, інші — альбоми, додані під час запуску (--library); нічого не позначено — media, modules і ay",
@@ -1251,6 +1271,7 @@ pub const TEXTS: [Text; 3] = [
                 "всем",
                 "вошедшим",
                 "только отмеченным пользователям",
+                "только администраторам",
             ],
             users: "пользователи",
             users_hint: "кто видит раздел и его файлы (администраторы тоже — только отмеченные); остальные получают «не найдено»",
@@ -1265,6 +1286,11 @@ pub const TEXTS: [Text; 3] = [
                 "музыка ZX Spectrum",
                 "FLAC",
                 "DSD",
+                "WAV",
+                "Ogg (Vorbis, Opus)",
+                "AAC (M4A)",
+                "VGM (OPL)",
+                "MIDI",
             ],
             libraries: "медиатеки",
             libs_hint: "откуда берутся файлы: media — подкасты, modules — трекерная музыка, ay — музыка ZX Spectrum, остальные — альбомы, добавленные при запуске (--library); ничего не отмечено — media, modules и ay",
