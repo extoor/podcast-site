@@ -209,6 +209,10 @@ struct Em {
     /// Samplers used with tex3D in the source.
     dims3: BTreeSet<String>,
     depth: usize,
+    /// As projectM's translator (hlslparser) writes it, not as Direct3D 9 runs it: `/`
+    /// plain, `%` and `fmod` as GL's `mod`, `atan2` as `atan`, `pow(x, 1)` as x, `asin` and
+    /// `acos` past ±1 on its curve, `*=` plain.
+    projectm: bool,
 }
 
 const ROT: [&str; 24] = [
@@ -257,7 +261,7 @@ pub const BUILTIN_SAMPLERS: [(&str, u8); 14] = [
 ];
 
 impl Em {
-    fn new(stage: Stage, dims3: BTreeSet<String>) -> Em {
+    fn new(stage: Stage, dims3: BTreeSet<String>, projectm: bool) -> Em {
         let mut g = HashMap::new();
         // a uniform is read through a variable `k<name>` (copied in main): HLSL lets
         // presets assign to uniforms, as to a local copy
@@ -315,6 +319,7 @@ impl Em {
             ret: None,
             dims3,
             depth: 1,
+            projectm,
         };
         for (s, d) in BUILTIN_SAMPLERS {
             em.add_sampler(s, d);
@@ -625,6 +630,10 @@ impl Em {
             _ => {
                 // + - * / %
                 let t = self.unify(&a.ty, &b.ty, Sc::Int)?;
+                if op == "%" && t.kind() == Some(Sc::Float) && self.projectm {
+                    let (x, y) = (self.conv(&a, &t)?, self.conv(&b, &t)?);
+                    return Ok(Val::new(format!("mod({x}, {y})"), t));
+                }
                 if op == "%" && t.kind() == Some(Sc::Float) {
                     self.helpers.insert("fmod");
                     let (x, y) = (self.conv(&a, &t)?, self.conv(&b, &t)?);
@@ -635,7 +644,7 @@ impl Em {
                     let (x, y) = (self.conv(&a, &t)?, self.conv(&b, &t)?);
                     return Ok(Val::new(format!("_mul({x}, {y})"), t));
                 }
-                if op == "/" && zero_div(&t, &b) {
+                if op == "/" && !self.projectm && zero_div(&t, &b) {
                     self.helpers.insert("div");
                     let (x, y) = (self.conv(&a, &t)?, self.conv(&b, &t)?);
                     return Ok(Val::new(format!("_div({x}, {y})"), t));
@@ -667,15 +676,18 @@ impl Em {
                 }
                 format!("({} = {})", l.s, self.conv(&r, &t)?)
             }
+            "%=" if t.kind() == Some(Sc::Float) && self.projectm => {
+                format!("({0} = mod({0}, {1}))", l.s, self.conv(&r, &t)?)
+            }
             "%=" if t.kind() == Some(Sc::Float) => {
                 self.helpers.insert("fmod");
                 format!("({0} = _fmod({0}, {1}))", l.s, self.conv(&r, &t)?)
             }
-            "*=" if zero_mul(&t, &l, &r) => {
+            "*=" if !self.projectm && zero_mul(&t, &l, &r) => {
                 self.helpers.insert("mul");
                 format!("({0} = _mul({0}, {1}))", l.s, self.conv(&r, &t)?)
             }
-            "/=" if zero_div(&t, &r) => {
+            "/=" if !self.projectm && zero_div(&t, &r) => {
                 self.helpers.insert("div");
                 format!("({0} = _div({0}, {1}))", l.s, self.conv(&r, &t)?)
             }
@@ -871,8 +883,6 @@ impl Em {
             "sin",
             "cos",
             "tan",
-            "asin",
-            "acos",
             "sinh",
             "cosh",
             "tanh",
@@ -901,6 +911,19 @@ impl Em {
             return Ok(Val::new(format!("{g}({})", s[0]), t));
         }
         match name {
+            // plain in GL (NaN past ±1); projectM's translator carries them on past ±1 on
+            // a curve of its own (hlslparser: "a rough match" of what Direct3D 9 gives)
+            "asin" | "acos" => {
+                argc(1)?;
+                let (t, s) = self.same_float(vals)?;
+                if self.projectm {
+                    self.helpers
+                        .insert(if name == "asin" { "pm_asin" } else { "pm_acos" });
+                    Ok(Val::new(format!("_{name}({})", s[0]), t))
+                } else {
+                    Ok(Val::new(format!("{name}({})", s[0]), t))
+                }
+            }
             // D3D's y goes down the screen, GL's up
             "ddy" => {
                 argc(1)?;
@@ -936,7 +959,24 @@ impl Em {
             // Direct3D 9), 0 to a negative power infinite
             "pow" => {
                 argc(2)?;
+                // projectM's translator: a literal 1 for the power is the base as it is (a
+                // negative one too), any other power of the base's absolute value
+                let one = vals[1]
+                    .lit
+                    .as_deref()
+                    .and_then(|l| l.trim_end_matches(['f', 'F', 'h', 'H']).parse::<f64>().ok())
+                    == Some(1.0);
                 let (t, s) = self.same_float(vals)?;
+                if self.projectm {
+                    return Ok(Val::new(
+                        if one {
+                            format!("({})", s[0])
+                        } else {
+                            format!("pow(abs({}), {})", s[0], s[1])
+                        },
+                        t,
+                    ));
+                }
                 self.helpers.insert("pow");
                 Ok(Val::new(format!("_pow({}, {})", s[0], s[1]), t))
             }
@@ -944,6 +984,8 @@ impl Em {
                 argc(2)?;
                 let (t, s) = self.same_float(vals)?;
                 let g = match name {
+                    "atan2" | "atan" if self.projectm => "atan",
+                    "fmod" if self.projectm => "mod",
                     "atan2" | "atan" => {
                         // GL leaves atan(0, 0) undefined (NaN, or ±pi/2 on some drivers);
                         // Direct3D 9's atan2 is min/max times a reciprocal, 0 * inf = 0: 0
@@ -1607,6 +1649,14 @@ impl Em {
                            vec4 _tex2Dproj(sampler2D s, vec4 t) { return texture(s, _fy(t.xy / t.w)); }\n\
                            vec4 _tex3Dlod(sampler3D s, vec4 t) { return textureLod(s, t.xyz, t.w); }\n\
                            vec4 _tex3Dbias(sampler3D s, vec4 t) { return texture(s, t.xyz, t.w); }\n",
+                "pm_asin" => "float _asin(float x) { return abs(x) > 1.0 ? 0.39269908169872415 * sign(x) * (abs(x) - 3.0) * (abs(x) - 3.0) : asin(x); }\n\
+                              vec2 _asin(vec2 x) { return vec2(_asin(x.x), _asin(x.y)); }\n\
+                              vec3 _asin(vec3 x) { return vec3(_asin(x.x), _asin(x.y), _asin(x.z)); }\n\
+                              vec4 _asin(vec4 x) { return vec4(_asin(x.x), _asin(x.y), _asin(x.z), _asin(x.w)); }\n",
+                "pm_acos" => "float _acos(float x) { return abs(x) > 1.0 ? 0.39269908169872415 * (4.0 - sign(x) * (abs(x) - 3.0) * (abs(x) - 3.0)) : acos(x); }\n\
+                              vec2 _acos(vec2 x) { return vec2(_acos(x.x), _acos(x.y)); }\n\
+                              vec3 _acos(vec3 x) { return vec3(_acos(x.x), _acos(x.y), _acos(x.z)); }\n\
+                              vec4 _acos(vec4 x) { return vec4(_acos(x.x), _acos(x.y), _acos(x.z), _acos(x.w)); }\n",
                 "flip" => "vec2 _fy(vec2 v) { return vec2(v.x, 1.0 - v.y); }\n",
                 _ => "void _clip(float x) { if (x < 0.0) discard; }\n\
                       void _clip(vec2 x) { if (any(lessThan(x, vec2(0.0)))) discard; }\n\
@@ -1616,10 +1666,18 @@ impl Em {
         }
         g.push_str(&decls);
         g.push_str(&funcs);
+        // a warp vertex projectM leaves NaN (the engine marks its u, `engine::NAN_UV`): its
+        // GL reads a NaN coordinate at the frame's bottom right corner (all four blended when
+        // the sampler wraps); the shader gets that corner for uv
+        let nan = if self.projectm && self.stage == Stage::Warp {
+            "  if (abs(_uv.x) > 1.0e20) _uv.xy = vec2(1.0);\n"
+        } else {
+            ""
+        };
         let _ = write!(
             g,
             "void _init() {{\n{init}}}\nvec3 _body() {{\n  vec3 ret = vec3(0.0);\n{body}  return ret;\n}}\n\
-             void main() {{\n  _vDiffuse = v_diffuse;\n  _uv = v_uv;\n  _rad_ang = v_rad_ang;\n{copies}  _init();\n\
+             void main() {{\n  _vDiffuse = v_diffuse;\n  _uv = v_uv;\n{nan}  _rad_ang = v_rad_ang;\n{copies}  _init();\n\
              \x20 o_color = vec4(_body(), _vDiffuse.w);\n}}\n"
         );
         Ok(Out {
@@ -1715,6 +1773,6 @@ pub fn sampler_texture(name: &str) -> (Texture, bool, bool) {
 }
 
 /// Writes the shader as GLSL. `dims3`: samplers the source passes to tex3D.
-pub fn emit(sh: &Shader, stage: Stage, dims3: BTreeSet<String>) -> R<Out> {
-    Em::new(stage, dims3).program(sh)
+pub fn emit(sh: &Shader, stage: Stage, dims3: BTreeSet<String>, projectm: bool) -> R<Out> {
+    Em::new(stage, dims3, projectm).program(sh)
 }

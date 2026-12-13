@@ -6,6 +6,27 @@ WebAssembly functions (the worklet depends on them), MINOR for new features (for
 functions), PATCH for fixes. The version is the one in `Cargo.toml`; CI checks that this
 file starts with it and that a change to the crate raises it.
 
+## 0.13.1
+
+- `examples/render.rs`: any synthesised format (modules, AY music, VGM, TFC, E-Tracker,
+  MIDI on a SoundFont) rendered as the player hears it, at 44.1 kHz, and against a
+  reference WAV: the lengths, the loudness, how it follows the reference's in 20 and 200 ms
+  blocks (each about its own mean: a chip's DC wanders with its volume), the waveforms'
+  correlation at the best lag, the speed. `utils/audiocore-results.sh` runs it with every
+  other comparison for RESULTS.md.
+- PT3: the length of a Vortex Tracker TurboSound module (one module, byte 98) is its
+  longer chip's: `WeBberTS.pt3` played its first chip's 66.12 s, the reference 75.86 (the
+  second chip's). `02TS`/`03TS` files keep the first chip's, as the reference plays them
+  (checked on the library's 940 TurboSound modules: the 36 whose chips differ in length,
+  4 of Vortex's form, all now as the reference).
+- STP: an ornament set without a note goes on from the old one's step instead of starting
+  over (a step beyond a shorter new ornament's end adds nothing, then its loop), and a
+  sample of 33 lines or more plays its 33rd line (the cursor reaches 128, which counted as a
+  silent channel): against the reference's register dumps 88 of 89 files match (were 80).
+- VGM: OPL and OPL2 at twice ymfm's output scale (their output is shifted down a bit more
+  than the OPL3's): an OPL2 piece played at half the reference render's level, now 0.99;
+  the chip's samples are still ymfm's bit for bit (`matches_ymfm_bit_for_bit` scales back).
+
 ## 0.13.0
 
 - AAC Main: backward-adaptive prediction (the lattice predictors of every line, rounded

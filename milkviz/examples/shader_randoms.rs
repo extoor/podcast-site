@@ -90,7 +90,9 @@ fn main() {
                 .chain(u.rot.iter().flatten())
                 .chain(u.rot_comp.iter().flatten());
             for (k, v) in all.enumerate() {
-                let _ = write!(text, "{}{v:.9}", if k > 0 { " " } else { "" });
+                // the shortest text that reads back as the same f32 (a fixed 9 decimals lost bits
+                // of small values: rand_frame * 64 showed it)
+                let _ = write!(text, "{}{v}", if k > 0 { " " } else { "" });
             }
         }
         text.push('\n');

@@ -77,8 +77,8 @@ impl Default for Sound {
             // of the first preset sees 0
             imm_rel: [0.0; 3],
             avg_rel: [0.0; 3],
-            fft: Fft::new(SAMPLES, FREQS),
-            fft_projectm: Fft::new(DRAWN, FREQS),
+            fft: Fft::new(SAMPLES, FREQS, false),
+            fft_projectm: Fft::new(DRAWN, FREQS, true),
             old: [[[0.0; SAMPLES]; OCTAVES]; 2],
         }
     }
@@ -251,6 +251,8 @@ fn align(wave: &mut [f32; SAMPLES], old: &mut [[f32; SAMPLES]; OCTAVES]) {
 #[derive(Clone)]
 struct Fft {
     n: usize,
+    /// projectM's own arithmetic (its `MilkdropFFT`): the magnitude by `hypot`.
+    projectm: bool,
     envelope: Vec<f32>,
     equalize: Vec<f32>,
     bitrev: Vec<usize>,
@@ -260,7 +262,9 @@ struct Fft {
 }
 
 impl Fft {
-    fn new(samples_in: usize, samples_out: usize) -> Fft {
+    /// `projectm`: the tables and the magnitude as projectM's `MilkdropFFT` computes them
+    /// (its last bits differ from MilkDrop's).
+    fn new(samples_in: usize, samples_out: usize, projectm: bool) -> Fft {
         let n = samples_out * 2;
         let mut bitrev: Vec<usize> = (0..n).collect();
         let mut j = 0;
@@ -283,16 +287,30 @@ impl Fft {
             size <<= 1;
         }
         // as MilkDrop's InitEnvelopeTable: 1/n, then times 2π (its 6.2831853f is TAU as a float)
-        let mult = 1.0 / samples_in as f32 * std::f32::consts::TAU;
+        let mult = if projectm {
+            // 1/n · 2 · π, two products
+            1.0 / samples_in as f32 * 2.0 * std::f32::consts::PI
+        } else {
+            1.0 / samples_in as f32 * std::f32::consts::TAU
+        };
         let envelope: Vec<f32> = (0..samples_in)
             .map(|i| 0.5 + 0.5 * (i as f32 * mult - std::f32::consts::FRAC_PI_2).sin())
             .collect();
         let half = n / 2;
+        let inv_half = 1.0 / half as f32;
         let equalize: Vec<f32> = (0..half)
-            .map(|i| -0.02 * ((half - i) as f32 / half as f32).ln())
+            .map(|i| {
+                if projectm {
+                    // times the reciprocal, as projectM
+                    -0.02 * ((half - i) as f32 * inv_half).ln()
+                } else {
+                    -0.02 * ((half - i) as f32 / half as f32).ln()
+                }
+            })
             .collect();
         Fft {
             n,
+            projectm,
             envelope,
             equalize,
             bitrev,
@@ -338,7 +356,13 @@ impl Fft {
             t += 1;
         }
         for (i, o) in out.iter_mut().enumerate().take(n / 2) {
-            *o = self.equalize[i] * (self.re[i] * self.re[i] + self.im[i] * self.im[i]).sqrt();
+            // projectM: std::abs of a complex<float>, hypotf
+            let m = if self.projectm {
+                self.re[i].hypot(self.im[i])
+            } else {
+                (self.re[i] * self.re[i] + self.im[i] * self.im[i]).sqrt()
+            };
+            *o = self.equalize[i] * m;
         }
     }
 }
@@ -355,7 +379,7 @@ mod tests {
 
     #[test]
     fn a_tone_lands_in_its_bin() {
-        let mut fft = Fft::new(SAMPLES, FREQS);
+        let mut fft = Fft::new(SAMPLES, FREQS, false);
         let mut out = [0.0; FREQS];
         // bin k is k/1024 of the sample rate
         let wave: Vec<f32> = sine(100.0 * 44100.0 / 1024.0, 44100.0, 100.0);

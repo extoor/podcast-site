@@ -48,7 +48,7 @@ never per request; the servers only read files.
 | [`nginx`](nginx/) | Web server config (nginx): pages, playlists, audio with Range requests (seeking), headers, limits. |
 | [`caddy/Caddyfile`](caddy/Caddyfile) | The same on Caddy, as it was on 07.12.2026: no longer maintained or built, kept for a possible return. |
 | [`web/textplayer`](web/textplayer/) | The DOS-style audio player; a standalone module with no dependencies, usable in other projects. |
-| [`audiocore`](audiocore/) | The player's audio engine (Rust → WebAssembly): streaming MP3 with gapless playback, tracker modules (MOD, XM, S3M, IT, on xmrsplayer) and AY music (PT3, TurboSound too); sitegen puts it on the site as `player/audiocore.<hash>.wasm`. |
+| [`audiocore`](audiocore/) | The player's audio engine (Rust → WebAssembly), gapless, files downloaded in chunks (the small ones of chips and modules whole): MP3, FLAC, WAV, DSD (DSF, DFF, DST), Ogg Vorbis and Opus, AAC (LC, HE-AAC v1 and v2); tracker modules (MOD, XM, S3M, IT, on xmrsplayer), AY music of the ZX Spectrum (PT3 and TurboSound, PT2, PT1, STC, ST3, ST1, STP, SQT, ASC, AS0, `.ay` with its Z80 code, the dumps PSG, YM, VTX, AYC), TFC, E-Tracker (SAA1099), VGM of the OPL chips, MIDI on a SoundFont; checked against reference decoders and players ([results](audiocore/RESULTS.md)); sitegen puts it on the site as `player/audiocore.<hash>.wasm`. |
 | [`milkviz`](milkviz/) | A visualizer that plays MilkDrop presets (Rust → WebAssembly) for the player's panel; MilkDrop 1 and 2 presets (the shaders translated to GLSL), soft preset changes, our own presets; in the player as the plugin `M` (in its window, as the page's background or full screen, `Shift+M`). |
 | [`web/keynav`](web/keynav/) | Keyboard navigation for the pages: ↑↓ to select, Enter to open or play, Backspace to go back. |
 
@@ -180,8 +180,8 @@ GitHub Actions (`.github/workflows/`):
   Attacks are covered by integration tests (`gopherd/tests/server.rs`).
 - nginx serves only audio files from the media libraries (modules always as
   `application/octet-stream`, never by their contents) and sends a Content Security Policy
-  that allows only the site's own files (the fonts too: no CDN) and the pages' inline
-  code. The visitor's address (`X-Real-IP`) is believed only from trusted proxies
+  that allows only the site's own files (the fonts too: no CDN): no inline script runs (a
+  page's data is a JSON block read by the site's script), only styles may be inline. The visitor's address (`X-Real-IP`) is believed only from trusted proxies
   (`TRUSTED_PROXIES`, in the chart `web.trustedProxies`, default `private_ranges`) and
   goes first in the access log line. The log is in the Combined Log Format. Every setting
   is checked before it goes into the configuration (`nginx/entrypoint.sh`); the `Server`

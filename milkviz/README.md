@@ -252,12 +252,22 @@ out), `%` with
 the left side's sign, arithmetic in full double precision with a divisor under 0.00001
 giving 0, the warp waves' y, the main wave's mode and flags and the
 composite's echo, gamma and filters from the preset file only, the hue on every preset
-without shader, decay not cut to a byte, the motion vectors, a textured shape's alpha.
-Checked against projectM as it is (`MILKVIZ_PROFILE=projectm utils/milkviz-ref.sh`): the
-projectM profile comes 6–12 dB closer to it than the MilkDrop one on 8 of 10 presets. With
-sound (11.12.2026) its levels agree with projectM's to the sixth digit; a preset whose zoom
-goes negative (Brakefreak) parts, as projectM takes the zoom's power in GLSL, undefined
-below 0 (Mesa's is NaN).
+without shader, decay not cut to a byte, the motion vectors, a textured shape's alpha; and (12.12.2026) the
+shaders as projectM's translator writes them (`hlsl::translate_as`: `/` and `*=` plain, `%`
+and `fmod` as GL's `mod`, `atan2` as `atan`, powers and roots of the absolute value,
+`asin`/`acos` past ±1 on its curve), its main wave (16 modes, 512 samples smoothed in place),
+custom waves, shapes' outlines, a blurring preset's first frame without shapes and waves, a
+negative zoom's power as Mesa's GLSL takes it (NaN: the warp reads the frame's corner),
+motion vectors from a half-float u/v texture of the warp, file pictures without mip levels,
+`rand` from MilkDrop's own Mersenne Twister (projectM's draws the same numbers), smooth lines
+for outlines and motion vectors (`GL_LINE_SMOOTH` on Mesa; none longer than 2^15 pixels), the frame's alpha kept by the
+warp from a start at 0 (textured shapes multiply by it), the blur levels as its passes, the
+spectrum with its FFT's arithmetic and the file read as it reads it (a name ends at a space or `=`).
+Checked against projectM as it is (`MILKVIZ_PROFILE=projectm utils/milkviz-ref.sh`; 201
+MilkDrop 1 and 117 MilkDrop 2 presets, median PSNR): frame 2 — MD1 42.7 → 47.4 dB, MD2 31.6
+→ 51.1; frame 60 with sound — MD1 26.9 → 32.0, MD2 19.9 → 29.1; none worse by more than 6
+dB. The values of every frame (sound levels, the preset's variables) match projectM's in all
+checked presets.
 
 `MilkViz.attach` ([`web/milkviz`](../web/milkviz/milkviz.js)) is the plugin on its own: it
 plays the presets of a list in turn and keeps its settings in `localStorage`; a profile

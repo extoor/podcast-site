@@ -129,7 +129,6 @@ pub struct Env {
     own: usize,
     gmega: Vec<f64>,
     regs: [f64; REGS],
-    rng: u64,
     /// ns-eel's `rand`: a Mersenne Twister with its own fixed seed (MilkDrop's draws the same
     /// numbers every run).
     mt: Mt,
@@ -187,45 +186,34 @@ impl Mt {
 
 impl Default for Env {
     fn default() -> Self {
-        Self::new(0x9e37_79b9_7f4a_7c15)
+        Self::new()
     }
 }
 
 impl Env {
-    pub fn new(seed: u64) -> Self {
+    pub fn new() -> Self {
         Env {
             megas: vec![Vec::new()],
             own: 0,
             gmega: Vec::new(),
             regs: [0.0; REGS],
-            rng: seed | 1,
             mt: Mt::new(),
             budget: BUDGET,
             signed_mod: false,
         }
     }
 
-    /// `rand(n)`: ns-eel's (MilkDrop) — a number from 0 to floor(n), at least 1, not a whole
-    /// one (MilkDrop is built without NSEEL_EEL1_COMPAT_MODE), from the Mersenne Twister of
-    /// `nseel-cfunc.c`, multiplied in x87's 24 bits; the projectM profile's — a whole number
-    /// below `n` (0 when `n` < 1).
+    /// `rand(n)`: a number from 0 to floor(n), at least 1, not a whole one, from the Mersenne
+    /// Twister of ns-eel's `nseel-cfunc.c` (MilkDrop is built without
+    /// NSEEL_EEL1_COMPAT_MODE). MilkDrop multiplies in x87's 24 bits; projectM's expression
+    /// library draws from the same twister and seed but multiplies in double.
     fn rand(&mut self, n: f64) -> f64 {
-        if !self.signed_mod {
-            let x = n.floor().max(1.0);
-            let g = f64::from(self.mt.next());
-            return x87(x87(g * (1.0 / 4_294_967_295.0)) * x);
+        let x = n.floor().max(1.0);
+        let g = f64::from(self.mt.next());
+        if self.signed_mod {
+            return g * (1.0 / 4_294_967_295.0) * x;
         }
-        // xorshift64*
-        self.rng ^= self.rng >> 12;
-        self.rng ^= self.rng << 25;
-        self.rng ^= self.rng >> 27;
-        let r = self.rng.wrapping_mul(0x2545_f491_4f6c_dd1d);
-        let n = n.floor();
-        if n >= 1.0 {
-            (r % (n.min(u32::MAX as f64) as u64)) as f64
-        } else {
-            0.0
-        }
+        x87(x87(g * (1.0 / 4_294_967_295.0)) * x)
     }
 
     fn buf(&mut self, global: bool) -> &mut Vec<f64> {

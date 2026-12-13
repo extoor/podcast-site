@@ -29,6 +29,11 @@ impl Shaders {
     /// runs a shader, its text or, if it has none, the one MilkDrop writes from the
     /// preset's values).
     pub fn of(p: &Preset) -> Shaders {
+        Shaders::of_as(p, false)
+    }
+
+    /// The same, `projectm`: translated as projectM's translator writes them.
+    pub fn of_as(p: &Preset, projectm: bool) -> Shaders {
         let (warp_v, comp_v) = p.shader_versions();
         let v = |k: &str, d: f64| p.value(k, d);
         let flag = |k: &str| v(k, 0.0).trunc() != 0.0;
@@ -39,7 +44,7 @@ impl Shaders {
             } else {
                 p.warp.clone()
             };
-            s.warp = Some(match hlsl::translate(&text, Stage::Warp) {
+            s.warp = Some(match hlsl::translate_as(&text, Stage::Warp, projectm) {
                 Ok(g) => g,
                 Err(e) => {
                     s.warp_error = Some(e);
@@ -63,7 +68,7 @@ impl Shaders {
             } else {
                 p.comp.clone()
             };
-            s.comp = Some(match hlsl::translate(&text, Stage::Comp) {
+            s.comp = Some(match hlsl::translate_as(&text, Stage::Comp, projectm) {
                 Ok(g) => g,
                 Err(e) => {
                     s.comp_error = Some(e);

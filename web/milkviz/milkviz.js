@@ -26,7 +26,7 @@
   "use strict";
 
   // the module's version (semver); every change raises it, see CHANGELOG.md
-  const VERSION = "0.3.0";
+  const VERSION = "0.4.0";
 
   // the frame drawn into is this many pixels a side (the canvas shows it scaled), and the
   // cells of the warp mesh across and down, unless the options say otherwise
@@ -35,7 +35,7 @@
   // samples a channel the engine takes
   const SAMPLES = 576;
   // draw flags (milkviz::engine)
-  const ADDITIVE = 1, TEXTURED = 2, BEFORE_WARP = 4;
+  const ADDITIVE = 1, TEXTURED = 2, BEFORE_WARP = 4, SMOOTH = 8;
 
   const WARP_VS = `#version 300 es
 in vec2 pos; in vec2 uv; in float alpha;
@@ -43,11 +43,19 @@ out vec2 vUv; out float vA;
 void main() { vUv = uv; vA = alpha; gl_Position = vec4(pos, 0.0, 1.0); }`;
 
   // the previous frame where the mesh says, darkened by decay
+  // a triangle projectM's warp leaves NaN (marked by the engine with a huge u, NAN_UV): Mesa
+  // reads a NaN coordinate at the frame's corner — the four corners blended when the frame
+  // wraps, the bottom right one when it is clamped
   const WARP_FS = `#version 300 es
-precision mediump float;
-uniform sampler2D prev; uniform float decay;
+precision highp float;
+uniform sampler2D prev; uniform float decay; uniform bool keepAlpha;
 in vec2 vUv; in float vA; out vec4 color;
-void main() { color = vec4(texture(prev, vUv).rgb * decay, vA); }`;
+void main() {
+  vec2 t = abs(vUv.x) > 1.0e20 ? vec2(1.0, 0.0) : vUv;
+  vec4 c = texture(prev, t);
+  // projectM's warp: (decay, decay, decay, 1) times the frame, so its alpha stays
+  color = vec4(c.rgb * decay, keepAlpha ? vA * c.a : vA);
+}`;
 
   const DRAW_VS = `#version 300 es
 in vec2 pos; in vec4 rgba; in vec2 uv;
@@ -58,9 +66,11 @@ void main() { vColor = rgba; vUv = uv; gl_PointSize = pointSize; gl_Position = v
   // shapes, waves, borders: their color, times the previous frame for textured shapes
   const DRAW_FS = `#version 300 es
 precision mediump float;
-uniform sampler2D prev; uniform bool textured, texAlpha;
+uniform sampler2D prev; uniform bool textured, texAlpha, smoothLine;
 in vec4 vColor; in vec2 vUv; out vec4 color;
 void main() {
+  // projectM's smooth lines (the engine's SMOOTH): u across in pixels, v the reach
+  if (smoothLine) { color = vec4(vColor.rgb, vColor.a * clamp(vUv.y - abs(vUv.x), 0.0, 1.0)); return; }
   // MilkDrop: the alpha the vertex's only; projectM: times the frame's (texAlpha)
   vec4 t = texture(prev, vUv);
   color = textured ? vec4(t.rgb * vColor.rgb, vColor.a * (texAlpha ? t.a : 1.0)) : vColor;
@@ -141,18 +151,25 @@ void main() { gl_Position = vec4(pos, 0.0, 1.0); }`;
   // MilkDrop 2's blur passes (data/blur1_ps.fx, blur2_ps.fx: Nullsoft, BSD-3-Clause):
   // a long horizontal pass, then a short vertical one. uv as Direct3D 9 gave it: a
   // pixel's corner, v up the screen (MilkDrop draws the quad upside down, so each pass
-  // turns the picture over, and two passes put it back).
+  // turns the picture over, and two passes put it back). pm 1 and 2: as projectM's
+  // (Blur1/Blur2FragmentShaderGlsl330): uv in GL, a pixel's centre, the vertical pass not
+  // moved a texel to the right; its first pass turns the picture over and the rest work on
+  // it upside down (its composite reads the levels so), so in our frame the horizontal
+  // passes move a texel up (1, the first) or down (2, the rest).
   const BLUR_HEAD = `#version 300 es
 precision highp float;
-uniform sampler2D src; uniform vec4 srctexsize; uniform vec2 dst;
+uniform sampler2D src; uniform vec4 srctexsize; uniform vec2 dst; uniform int pm;
 out vec4 color;
-vec3 at(vec2 uv) { return texture(src, vec2(uv.x, 1.0 - uv.y)).rgb; }
-vec2 corner() { return vec2((gl_FragCoord.x - 0.5) / dst.x, (gl_FragCoord.y + 0.5) / dst.y); }
+vec3 at(vec2 uv) { return texture(src, pm == 0 ? vec2(uv.x, 1.0 - uv.y) : uv).rgb; }
+vec2 corner() {
+  if (pm == 0) return vec2((gl_FragCoord.x - 0.5) / dst.x, (gl_FragCoord.y + 0.5) / dst.y);
+  return gl_FragCoord.xy / dst;
+}
 `;
   const BLUR1_FS = BLUR_HEAD + `
 uniform vec4 w; uniform vec4 d; uniform vec3 sbw;
 void main() {
-  vec2 uv2 = corner() + srctexsize.zw;
+  vec2 uv2 = corner() + srctexsize.zw * vec2(1.0, pm == 2 ? -1.0 : 1.0);
   vec2 s = vec2(srctexsize.z, 0.0);
   vec3 b = (at(uv2 + d.x * s) + at(uv2 - d.x * s)) * w.x
     + (at(uv2 + d.y * s) + at(uv2 - d.y * s)) * w.y
@@ -164,7 +181,7 @@ void main() {
 uniform vec4 c5; uniform vec4 c6;
 void main() {
   vec2 uv = corner();
-  vec2 uv2 = uv + srctexsize.zw * vec2(1.0, 0.0);
+  vec2 uv2 = uv + srctexsize.zw * vec2(pm == 0 ? 1.0 : 0.0, 0.0);
   vec2 s = vec2(0.0, srctexsize.w);
   vec3 b = (at(uv2 + c5.z * s) + at(uv2 - c5.z * s)) * c5.x
     + (at(uv2 + c5.w * s) + at(uv2 - c5.w * s)) * c5.y;
@@ -285,6 +302,15 @@ void main() {
     const blur2 = compile(gl, BLUR_VS, BLUR2_FS);
     // what depends on the size and the mesh: made by setup()
     let fw = 0, fh = 0, meshX = 0, meshY = 0, frames = [], blurs = [], gridIdx = [];
+    // both frames to black, their alpha a
+    function clearFrames(a) {
+      gl.clearColor(0, 0, 0, a);
+      for (const t of frames) {
+        gl.bindFramebuffer(gl.FRAMEBUFFER, t.fb);
+        gl.clear(gl.COLOR_BUFFER_BIT);
+      }
+      gl.clearColor(0, 0, 0, 1);
+    }
 
     // how the shaders read their textures: repeat or clamp, smooth or not; pictures from
     // files have mipmaps (as MilkDrop loads them), frames and noise don't
@@ -347,7 +373,7 @@ void main() {
     gl.vertexAttribPointer(3, 1, gl.FLOAT, false, 4, 0);
     gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, gridIdxBuf);
     gl.bindVertexArray(null);
-    let gridVerts = new Float32Array(0), gridAlpha = new Float32Array(0), gridBlended = false;
+    let gridVerts = new Float32Array(0), gridAlpha = new Float32Array(0), gridBlended = false, gridProfile = null;
 
     // the mesh: vertices change each frame, the triangles only with its size
     const meshBuf = gl.createBuffer(), meshIdx = gl.createBuffer();
@@ -493,7 +519,11 @@ void main() {
     // a shader's uniforms and textures for this frame
     // comp: the composite shader — its rot_rand1…4 are its own (MilkDrop draws them for
     // each shader it hands values to)
-    function apply(sh, u, prev, comp) {
+    // `wrap`: the warp pass's bTexWrap (the projectM profile's unit-0 sampler)
+    function apply(sh, u, prev, comp, wrap) {
+      const unit0 = wrap === undefined ? null
+        : ["sampler_main", ...sh.samplers.filter((sm) => sm.tex === "main").map((sm) => sm.name)]
+          .map((n) => [n.replace(/^sampler_/, ""), n]).sort((a, b) => (a[0] < b[0] ? -1 : a[0] > b[0] ? 1 : 0))[0][1];
       const { p, u: loc } = sh.prog;
       gl.useProgram(p);
       for (let i = 0; i < 14; i++) if (loc[`_c${i}`]) gl.uniform4fv(loc[`_c${i}`], u.subarray(U_C + i * 4, U_C + i * 4 + 4));
@@ -514,7 +544,13 @@ void main() {
         const t = texture(sm, prev) || (sm.dim === 3 ? blank3 : blank2);
         gl.activeTexture(gl.TEXTURE0 + unit);
         gl.bindTexture(t.vol ? gl.TEXTURE_3D : gl.TEXTURE_2D, t.tex);
-        gl.bindSampler(unit, samplers[`${t.mip ? "m" : ""}${sm.wrap}${sm.bilinear}`]);
+        // projectM loads picture files without their mip levels; its warp pass binds its own
+        // sampler on unit 0 (the first of the frame's samplers by name, "main" counted
+        // always): wrapping by bTexWrap, bilinear
+        const pm = o.profile === "projectm";
+        const mip = t.mip && !pm ? "m" : "";
+        if (pm && wrap !== undefined && sm.name === unit0) gl.bindSampler(unit, samplers[`${!!wrap}true`]);
+        else gl.bindSampler(unit, samplers[`${mip}${sm.wrap}${sm.bilinear}`]);
         gl.uniform1i(loc[sm.name], unit);
         // texsize_<name>: of a texture the shader names by its file
         const size = loc[`texsize_${sm.name.replace(/^sampler_/, "").replace(/^(fw|fc|pw|pc)_/i, "")}`];
@@ -553,6 +589,7 @@ void main() {
         gl.uniform1i(pr.u.src, 0);
         gl.uniform4f(pr.u.srctexsize, src.w, src.h, 1 / src.w, 1 / src.h);
         gl.uniform2f(pr.u.dst, dst.w, dst.h);
+        gl.uniform1i(pr.u.pm, o.profile !== "projectm" ? 0 : i === 0 ? 1 : 2);
         if (i % 2 === 0) {
           gl.uniform4fv(pr.u.w, B1);
           gl.uniform4fv(pr.u.d, B1D);
@@ -574,7 +611,7 @@ void main() {
       for (const k of ["width", "height", "meshX", "meshY", "profile", "seed"]) if (opts[k] !== undefined) o[k] = opts[k];
       const w = Math.max(16, Math.min(4096, o.width | 0)), h = Math.max(16, Math.min(4096, o.height | 0));
       const mx = Math.max(8, Math.min(192, o.meshX | 0)), my = Math.max(8, Math.min(144, (o.meshY | 0) & ~1));
-      if (w !== fw || h !== fh) {
+      if (w !== fw || h !== fh || gridProfile !== o.profile) {
         for (const t of [...frames, ...blurs]) {
           gl.deleteTexture(t.tex);
           gl.deleteFramebuffer(t.fb);
@@ -582,9 +619,21 @@ void main() {
         fw = w;
         fh = h;
         frames = [target(gl, fw, fh), target(gl, fw, fh)];
+        // projectM's frame starts as a new texture: all 0, its alpha too (textured shapes
+        // multiply by it)
+        if (o.profile === "projectm") clearFrames(0);
         blurs = blurSizes(fw, fh).map(([bw, bh]) => target(gl, bw, bh));
         const n = x.mv_comp_grid(fw, fh);
         gridVerts = new Float32Array(x.memory.buffer, x.mv_out(), n).slice();
+        // projectM keeps the Direct3D 9 half texel in its composite grid's u/v (in GL it
+        // moves a point-sampled picture by a pixel)
+        if (o.profile === "projectm") {
+          for (let i = 0; i < n; i += 6) {
+            gridVerts[i + 2] += 0.5 / fw;
+            gridVerts[i + 3] += 0.5 / fh;
+          }
+        }
+        gridProfile = o.profile;
         gridAlpha = new Float32Array(n / 6).fill(1);
         gridBlended = false;
         gl.bindBuffer(gl.ARRAY_BUFFER, gridAlphaBuf);
@@ -643,12 +692,7 @@ void main() {
       } else dropShaders();
       d = d || [describe(0), describe(1)];
       shaders = { warp: shader(0, d[0], jobs && jobs[0]), comp: shader(1, d[1], jobs && jobs[1]), passes: x.mv_blur_passes() };
-      if (!keep && !soft) {
-        for (const t of frames) {
-          gl.bindFramebuffer(gl.FRAMEBUFFER, t.fb);
-          gl.clear(gl.COLOR_BUFFER_BIT);
-        }
-      }
+      if (!keep && !soft) clearFrames(o.profile === "projectm" ? 0 : 1);
       loaded = true;
     }
 
@@ -670,7 +714,7 @@ void main() {
         return pictures(samplersOf(shaders.warp, shaders.comp, oldShaders.warp, oldShaders.comp));
       }
       put(bytes);
-      x.mv_translate(bytes.length);
+      x.mv_translate(bytes.length, o.profile === "projectm" ? 1 : 0);
       const d = [describe(2), describe(3)];
       const jobs = d.map((sd, stage) => (sd ? begin(gl, vertexOf(stage), sd.glsl) : null));
       const pics = base ? (pickFiles(d), pictures(samplersOf(...d))) : null;
@@ -713,6 +757,7 @@ void main() {
         if (!(flags & BEFORE_WARP) !== !before) continue;
         gl.blendFunc(gl.SRC_ALPHA, flags & ADDITIVE ? gl.ONE : gl.ONE_MINUS_SRC_ALPHA);
         gl.uniform1i(draw.u.textured, flags & TEXTURED ? 1 : 0);
+        gl.uniform1i(draw.u.smoothLine, flags & SMOOTH ? 1 : 0);
         gl.uniform1i(draw.u.texAlpha, o.profile === "projectm" ? 1 : 0);
         gl.uniform1f(draw.u.pointSize, new Float32Array(new Uint32Array([list[i + 4]]).buffer)[0]);
         gl.drawArrays(list[i], list[i + 2], list[i + 3]);
@@ -782,7 +827,7 @@ void main() {
       const half = meshX * meshY * 3;
       const warpPass = (sh, uu) => {
         if (sh) {
-          apply(sh, uu, prev);
+          apply(sh, uu, prev, false, o.profile === "projectm" ? !!c[1] : undefined);
           // in two halves, for the angle's seam along the left of the middle row
           gl.uniform1f(sh.prog.u.u_seam, -Math.PI);
           gl.drawElements(gl.TRIANGLES, half, gl.UNSIGNED_SHORT, 0);
@@ -798,6 +843,7 @@ void main() {
           gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, wrap);
           gl.uniform1i(warp.u.prev, 0);
           gl.uniform1f(warp.u.decay, c[0]);
+          gl.uniform1i(warp.u.keepAlpha, o.profile === "projectm" && !blending ? 1 : 0);
           gl.drawElements(gl.TRIANGLES, meshX * meshY * 6, gl.UNSIGNED_SHORT, 0);
         }
       };
