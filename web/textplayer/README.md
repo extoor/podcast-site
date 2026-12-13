@@ -377,7 +377,11 @@ the track goes on here from where it was (picking the device again retries); the
 another player: the device's own words (`ЦАП занят: mpd`) and a pause. The codec line says
 what the DAC got: `Out: Pi 96 kHz bit-perfect` (FLAC, WAV: the file's samples), `Out: Pi
 44.1 kHz direct` (decoded: MP3, Ogg, AAC), `Out: Pi DSD64 DoP`, `Out: Pi DSD256 native`.
-The analyzer has nothing to show then (the sound is not here).
+The analyzer and the plugin show the device's sound: a program that can (quasar-sink 0.4.0,
+its hello says `vis`) sends back what the DAC got, at most 48 kHz (DSD through the engine's
+filters), while they are shown, and the page plays it silently into its analysers at the
+moment it is heard (by the program's position reports; the DAC's buffer ahead); an older
+program — nothing to show.
 
 The codec line says whether the rate is converted: `Out: 44.1→48 kHz` — the track's rate to
 the device's, once, by the engine; `Out: 48 kHz direct` — the same rate, not converted. Beside

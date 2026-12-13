@@ -1518,6 +1518,18 @@ html.tp-plugback-page body > :not(.tp-overlay):not(.tp-plughost) {
     const remote = cfg.remote || null;
     let link = null, out = null;          // remote: the connection, and the DAC's format ("out")
     let fetches = false;                 // remote: the device downloads by a link (its hello says)
+    // remote: the device's sound back (its `vis` pieces) for the analysers, played silently
+    // on this context when it is heard; where the hearing is (its last `time`, on this clock)
+    let shadow = null, visAsked = false, visId = 0, visNext = -1, visEnd = 0;
+    const visSrcs = new Set();
+    let heard = { id: 0, frames: 0, at: 0 };
+    if (remote) {
+      shadow = ctx.createGain();
+      const mute = ctx.createGain();
+      mute.gain.value = 0;
+      shadow.connect(mute);
+      mute.connect(ctx.destination);
+    }
     const gets = new Map();              // remote: a range it fetches, by stream: what waits for its "got"
     const queue = [];                    // messages sent before the worklet is up
     const post = (m, transfer = []) => (port ? port.postMessage(m, transfer) : queue.push([m, transfer]));
@@ -1613,8 +1625,50 @@ html.tp-plugback-page body > :not(.tp-overlay):not(.tp-plughost) {
         post({ t: "fetch", id: t.id, url: t.link.url, from, to });
       });
     }
+    // quasar-sink: a piece of the sound the DAC got (see vis.rs there), played silently into
+    // the analysers when it is heard: the device's position now is its last report and the
+    // time since; a piece that follows the last one goes on right after it (no gaps or
+    // overlaps from the report's jitter) unless that drifted more than 80 ms off; the next
+    // track's first piece follows the last one of the track before (the device plays them
+    // so)
+    function visPiece(buf) {
+      if (!shadow || paused || !(buf instanceof ArrayBuffer) || buf.byteLength < 28) return;
+      const h = new DataView(buf);
+      const id = h.getUint32(4, true), srate = h.getUint32(8, true), rate = h.getUint32(12, true);
+      const pos = Number(h.getBigUint64(16, true)), n = (buf.byteLength - 24) >> 2;
+      if (!byId(id) || !srate || rate < 3000 || rate > 384000 || !n) return;
+      const now = ctx.currentTime;
+      const on = heard.id === id ? now + (pos - heard.frames - (now - heard.at) * srate) / srate : now + 0.1;
+      let when;
+      if (id === visId && Math.abs(pos - visNext) <= 2) when = visEnd;
+      else if (next && id === next.id && visId && pos < srate / 5) when = visEnd;
+      else visQuiet();
+      if (when === undefined || (heard.id === id && Math.abs(when - on) > 0.08)) when = on;
+      const dur = n / rate;
+      visId = id;
+      visNext = pos + n * srate / rate;
+      visEnd = when + dur;
+      if (when + dur <= now) return;                      // heard already
+      const ab = ctx.createBuffer(2, n, rate), s = new Int16Array(buf, 24, n * 2);
+      const L = ab.getChannelData(0), R = ab.getChannelData(1);
+      for (let i = 0; i < n; i++) { L[i] = s[2 * i] / 32768; R[i] = s[2 * i + 1] / 32768; }
+      const src = ctx.createBufferSource();
+      src.buffer = ab;
+      src.connect(shadow);
+      src.onended = () => visSrcs.delete(src);
+      visSrcs.add(src);
+      src.start(Math.max(when, now), Math.max(0, now - when));
+    }
+    // the pieces waiting to be heard dropped (a pause, a seek, another track)
+    function visQuiet() {
+      for (const src of visSrcs) { try { src.stop(); } catch { /* not started */ } }
+      visSrcs.clear();
+      visId = 0;
+      visNext = -1;
+    }
     function stop(t) {
       if (!t) return;
+      if (shadow && t.id === visId) visQuiet();
       if (t.ctrl) t.ctrl.abort();
       post({ t: "drop", id: t.id });
     }
@@ -2154,6 +2208,9 @@ html.tp-plugback-page body > :not(.tp-overlay):not(.tp-plughost) {
         case "hello":
           fetches = !!m.fetch;
           break;
+        case "vis":
+          visPiece(m.buf);
+          break;
         case "got": {
           const end = gets.get(m.id);
           if (end) end(m);
@@ -2191,6 +2248,7 @@ html.tp-plugback-page body > :not(.tp-overlay):not(.tp-plughost) {
           // the bytes it holds are its own, a seek or not: a FLAC seek decodes (and drops)
           // up to a seek point's distance before a sound, and the page must see them go
           if (cur && m.id === cur.id) cur.pending = m.pending;
+          if (remote) heard = { id: m.id, frames: m.frames, at: ctx.currentTime };
           if (next && m.nextId === next.id) next.pending = m.nextPending;
           ticks.splice(0).forEach((r) => r());
           fire("timeupdate");
@@ -2383,11 +2441,19 @@ html.tp-plugback-page body > :not(.tp-overlay):not(.tp-plughost) {
       pause() {
         paused = true;
         post({ t: "pause" });
+        if (shadow) visQuiet();
         if (keep) keep.pause();
         fire("pause");
       },
       // the analyser listens to the worklet's output (before the volume)
-      tap(an) { if (node) node.connect(an); else taps.push(an); },
+      tap(an) {
+        // quasar-sink: the device's sound, once asked for (only while something shows it)
+        if (shadow) {
+          shadow.connect(an);
+          if (!visAsked) { visAsked = true; post({ t: "vis", on: true }); }
+        } else if (node) node.connect(an);
+        else taps.push(an);
+      },
       // what the module playing is at, for the tracker views; null for MP3
       tracker() {
         if (!cur || cur.kind !== "mod" || !cur.view) return null;

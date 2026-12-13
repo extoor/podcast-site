@@ -16,6 +16,12 @@ CI checks that every change to the file bumps it and that this file has an entry
   URL, `POST {path}` → `{url, until}`; asked anew before its time is past, and once more
   when the site refuses it); any other file of the site its own address; a local file,
   or a link refused, and the page fetches the rest itself, as before.
+- The analyzer and the plugin show the sound a quasar-sink device plays: one that can (its
+  hello says `vis`) is asked for it while they are shown (`{t: "vis", on: true}`) and sends
+  back what its DAC got, at most 48 kHz; the page plays each piece silently into its
+  analysers at the moment it is heard there — by the device's position (`time`) and the
+  time since, one piece right after the other unless that drifts more than 80 ms — and
+  drops what waits on a pause, a seek or another track.
 
 ## 0.25.0
 
