@@ -18,6 +18,9 @@ Kubernetes ([deploy.md](deploy.md)); the host only develops.
 - for the MilkDrop visualizer: glslang (checks the shaders translated to GLSL), ImageMagick
   and unzip (the texture archive, `utils/milkviz-textures.sh`), cmake, the EGL and GL
   headers, glm and ffmpeg (the check against a reference, `utils/milkviz-ref.sh`);
+- for the audio engine's check against reference players (`utils/audiocore-results.sh`):
+  ffmpeg, mpv and FluidSynth with its General MIDI SoundFont (zxtune123, the reference of the
+  chip formats, is built by hand into `build/zxtune/`: without it those parts are skipped);
 - Docker of its own (docker-in-docker), for building the images with `docker buildx`.
 
 `.devcontainer/post-create.sh` installs all that. Ports 7070 (Gopher) and 8080 (HTTP)

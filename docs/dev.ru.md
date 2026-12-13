@@ -18,6 +18,9 @@ Kubernetes ([deploy.ru.md](deploy.ru.md)); хост — только для ра
 - для визуализатора MilkDrop: glslang (проверяет шейдеры, переведённые в GLSL), ImageMagick
   и unzip (архив картинок, `utils/milkviz-textures.sh`), cmake, заголовки EGL и GL, glm и
   ffmpeg (сверка с эталоном, `utils/milkviz-ref.sh`);
+- для сверки звукового движка с эталонными плеерами (`utils/audiocore-results.sh`): ffmpeg,
+  mpv и FluidSynth с его SoundFont General MIDI (zxtune123, эталон форматов чипов, собирается
+  вручную в `build/zxtune/`: без него эти части пропускаются);
 - свой Docker (docker-in-docker) для сборки образов через `docker buildx`.
 
 Всё это ставит `.devcontainer/post-create.sh`. Порты 7070 (Gopher) и 8080 (HTTP)

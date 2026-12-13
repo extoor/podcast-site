@@ -24,6 +24,9 @@ sudo DEBIAN_FRONTEND=noninteractive apt-get install -y -q glslang-tools imagemag
 # Its check against a reference (utils/milkviz-ref.sh): libprojectM built from source as a
 # tool, drawn without a window (EGL), the sound decoded by ffmpeg.
 sudo DEBIAN_FRONTEND=noninteractive apt-get install -y -q cmake libegl-dev libgl-dev libglm-dev ffmpeg
+# The audio engine's check against reference players (utils/audiocore-results.sh): mpv
+# (DSD) and FluidSynth (MIDI); ffmpeg is above.
+sudo DEBIAN_FRONTEND=noninteractive apt-get install -y -q mpv fluidsynth
 # The access log's Combined format needs the transform-encoder plugin, the rate limits
 # caddy-ratelimit (the web image builds Caddy with both, see docker/Dockerfile). An apt
 # upgrade of caddy drops them again: run this line once more after one.

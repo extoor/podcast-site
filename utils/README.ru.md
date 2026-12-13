@@ -4,6 +4,28 @@
 
 Небольшие вспомогательные скрипты проекта. В сборку сайта они не входят.
 
+## audiocore-results.sh: все форматы движка против эталонов
+
+Полная сверка audiocore одной командой, для `audiocore/RESULTS.md`:
+
+```sh
+utils/audiocore-results.sh [<музыка> [<куда>]]    # PARTS="decoders dsd ay chips modules midi"
+```
+
+Из 30 с `<музыки>` (любой файл, который читает FFmpeg; по умолчанию
+`build/test-media/sound.mp3`) делает тестовые файлы кодерами FFmpeg (WAV, FLAC, MP3
+MPEG-1/2/2.5 CBR и VBR, Vorbis, Opus SILK/гибрид/CELT, AAC в MP4 и ADTS; все, кроме MP3, ещё и 5.1) и
+`dsd_encode` (DSF, DSDIFF), дальше запускает `ffmpeg_compare` (FFmpeg, libvorbis, libopus;
+потоки AAC ISO/IEC 14496-26 против их эталонных волн и образцы FATE от FFmpeg, если они есть
+в `build/test-media/iso/`, `fate/`), `dsd_compare` (точный фильтр, FFmpeg, mpv),
+`dst_compare` (потоки DST ISO), тест AY `matches_psg_dumps` на дампах регистров эталонного
+плеера для каждого файла AY из `$AY_DIR` (`/media/ay`) и тестовых файлов эталона, и пример
+`render` против рендеров эталона (`$ZXTUNE`, zxtune123): его тестовые файлы AY, образцы VGM,
+TFC и E-Tracker, каждый модуль из `$MOD_DIR` (`/media/trackers`) и сгенерированную вещь MIDI
+против FluidSynth на том же SoundFont (`$SF2`, FluidR3_GM). Логи — в `<куда>/logs/`, числа — в
+`<куда>/summary.md` (по умолчанию `build/audiocore-results/<дата>/`). Часть без своих файлов
+или программ пропускается. Час и больше: запускать из `build/queue/`.
+
 ## player-test.mjs: тестовая страница плеера
 
 Только для разработки. Отдаёт страницу со всеми файлами папки: те, что плеер умеет
