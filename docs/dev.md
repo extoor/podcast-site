@@ -193,7 +193,9 @@ same setup again.
    steps of “The audio libraries on the host” and “Commit signing”. Copy `rclone.conf` and
    the units from the old host with `scp`, never through git: the configuration holds the
    `crypt` keys.
-2. Clone the repository and reopen it in the container (VS Code over Remote-SSH, then
+2. Clone the repository, and beside it (the same parent folder) the engine's,
+   `git clone https://github.com/extoor/audiocore.git` — the container mounts it as
+   `/workspaces/audiocore` and does not start without it; then reopen it in the container (VS Code over Remote-SSH, then
    “Dev Containers: Reopen in Container”).
 3. Copy by hand what git does not carry: `deploy/local/`, and the container's named volumes
    if you need them: `podcast-site-claude` (Claude Code's settings and memory) —
