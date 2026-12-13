@@ -133,7 +133,7 @@ jobs:
         run: python3 utils/player-svg.py --check
       - name: JavaScript modules parse and can be inlined
         run: |
-          for f in web/*/*.js; do
+          for f in web/*/*.js sitegen/src/*.js; do
             node --check "$f"
             # sitegen inlines them into <script>: a closing tag would end the script early
             if grep -qi '</script' "$f"; then echo "$f: closing script tag" >&2; exit 1; fi

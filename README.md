@@ -180,8 +180,8 @@ GitHub Actions (`.github/workflows/`):
   Attacks are covered by integration tests (`gopherd/tests/server.rs`).
 - nginx serves only audio files from the media libraries (modules always as
   `application/octet-stream`, never by their contents) and sends a Content Security Policy
-  that allows only the site's own files (the fonts too: no CDN) and the pages' inline
-  code. The visitor's address (`X-Real-IP`) is believed only from trusted proxies
+  that allows only the site's own files (the fonts too: no CDN): no inline script runs (a
+  page's data is a JSON block read by the site's script), only styles may be inline. The visitor's address (`X-Real-IP`) is believed only from trusted proxies
   (`TRUSTED_PROXIES`, in the chart `web.trustedProxies`, default `private_ranges`) and
   goes first in the access log line. The log is in the Combined Log Format. Every setting
   is checked before it goes into the configuration (`nginx/entrypoint.sh`); the `Server`

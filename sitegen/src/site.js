@@ -1,0 +1,159 @@
+// The site's own script, on every page (sitegen puts it in <head>): the language cookie,
+// the build time in the browser's time zone, the search box, the account button and the
+// section switcher, and the page's modules started with their options. What a page needs
+// is in its data block, <script type="application/json" id="page-data">: a page has no
+// inline script of its own, so its CSP allows only the site's script files.
+(function () {
+"use strict";
+var d = document;
+function store() { try { return sessionStorage; } catch (e) { return null; } }
+
+// The language: a page's URL is the same in every language, the web server serves the
+// page of the language in the cookie (else the browser's). A click on the switcher sets
+// the cookie and loads the page again; a page of another language than the cookie's
+// (from the back-forward cache, or the cookie changed in another tab) loads again too,
+// once: a server that does not pick by the cookie must not loop.
+var LANG = "lang", here = d.documentElement.lang;
+function wanted() { var m = d.cookie.match(/(?:^|; )lang=([a-z]+)/); return m && m[1]; }
+function check() {
+  var w = wanted(), s = store();
+  if (!w || w === here || !s) return;
+  try {
+    if (s.getItem("lang_reload") === w + location.pathname) return;
+    s.setItem("lang_reload", w + location.pathname);
+  } catch (e) { return; }
+  location.reload();
+}
+check();
+addEventListener("pageshow", function (e) { if (e.persisted) check(); });
+d.addEventListener("click", function (e) {
+  var a = e.target.closest && e.target.closest(".lang a[hreflang]");
+  if (!a) return;
+  e.preventDefault();
+  d.cookie = LANG + "=" + a.hreflang + "; path=/; max-age=31536000; SameSite=Lax";
+  try { store().removeItem("lang_reload"); } catch (e2) { /* nothing kept */ }
+  location.reload();
+});
+
+// The catalog's build time: UTC in the page, the browser's local time here.
+function built() {
+  d.querySelectorAll("time.built").forEach(function (t) {
+    var at = new Date(t.dateTime), p = function (n) { return (n < 10 ? "0" : "") + n; };
+    if (!isNaN(at)) t.textContent = p(at.getDate()) + "." + p(at.getMonth() + 1) + "." + at.getFullYear() + " " + p(at.getHours()) + ":" + p(at.getMinutes());
+  });
+}
+
+// A section's search box: the words go into the path (no address of the site has a
+// query); characters a path cannot have plainly become spaces.
+function search() {
+  d.querySelectorAll("form.search").forEach(function (f) {
+    f.addEventListener("submit", function (e) {
+      e.preventDefault();
+      var q = f.q.value.replace(/[\/\\%#?;.]/g, " ").replace(/\s+/g, " ").trim();
+      if (q) location.href = f.dataset.at + encodeURIComponent(q) + "/";
+    });
+  });
+}
+
+// The page's modules, only these, with the options in the data block.
+var MODULES = ["TextPlayer", "LocalFiles", "KeyNav"];
+
+function ready() {
+  var el = d.getElementById("page-data"), data;
+  built();
+  search();
+  try { data = JSON.parse(el.textContent); } catch (e) { return; }
+  (data.attach || []).forEach(function (a) {
+    var m = MODULES.indexOf(a[0]) < 0 ? null : window[a[0]];
+    if (m && m.attach) m.attach(a[1]);
+  });
+  if (data.account) account(data.account);
+}
+
+// The account button in the nav row, drawn from /auth/me of the site application (the
+// pages are the same for everyone): signed out — [☺ sign in]; signed in — [☺ name ▾],
+// a menu over the page. Keys: L — sign in or the menu, ↑↓ in it, Enter, Esc; G — the
+// admin pages. Without the application (a static site: 404): nothing.
+function account(T) {
+
+var el=d.getElementById("acct");if(!el||!window.fetch)return;
+var me=null,menu=null;
+function paused(){return!!d.querySelector(".tp-overlay:not([hidden])")||d.documentElement.hasAttribute("data-tp-detached")}
+function google(){location.href="/auth/google"}
+function b64(b){var s="",a=new Uint8Array(b);for(var i=0;i<a.length;i++)s+=String.fromCharCode(a[i]);
+return btoa(s).replace(/\+/g,"-").replace(/\//g,"_").replace(/=+$/,"")}
+function unb64(s){var r=atob(s.replace(/-/g,"+").replace(/_/g,"/")),a=new Uint8Array(r.length);
+for(var i=0;i<r.length;i++)a[i]=r.charCodeAt(i);return a}
+function post(u,body){return fetch(u,{method:"POST",credentials:"same-origin",headers:{"Content-Type":"application/json"},body:body?JSON.stringify(body):"{}"})}
+function passkey(){close(false);
+post("/auth/passkey/options").then(function(r){if(!r.ok)throw 0;return r.json()}).then(function(o){
+return navigator.credentials.get({publicKey:{challenge:unb64(o.challenge),rpId:o.rpId,userVerification:"preferred",timeout:120000}})})
+.then(function(c){var r=c.response;return post("/auth/passkey/login",{id:b64(c.rawId),clientDataJSON:b64(r.clientDataJSON),
+authenticatorData:b64(r.authenticatorData),signature:b64(r.signature),userHandle:r.userHandle?b64(r.userHandle):null,lang:d.documentElement.lang})})
+.then(function(r){if(r.ok){location.reload();return}
+if(r.status==403){location.href="/auth/blocked";return}
+return r.json().catch(function(){return{}}).then(function(j){fail(j.error||T.failed)})},
+function(e){if(e&&(e.name=="NotAllowedError"||e.name=="AbortError"))return;
+if(window.console)console.warn("passkey",e);fail(T.failed+(e&&e.name?" ("+e.name+")":""))})}
+function fail(text){var show=function(){TextPlayer.message({title:T.passkey,text:text,ok:"OK"})};
+if(window.TextPlayer&&TextPlayer.message){show();return}
+var sc=d.createElement("script");sc.src=T.player;sc.onload=show;sc.onerror=function(){alert(text)};d.head.append(sc)}
+var canPasskey=!!(window.PublicKeyCredential&&navigator.credentials);
+function go(u){location.href=u}
+function logout(){var back=function(){location.reload()};
+fetch("/auth/logout",{method:"POST",credentials:"same-origin",redirect:"manual",
+headers:{"Content-Type":"application/x-www-form-urlencoded"},body:"csrf="+encodeURIComponent(me.csrf)}).then(back,back)}
+function btn(text,fn){var b=d.createElement("button");b.type="button";b.className="acct-btn";
+b.textContent=text;b.onclick=fn;return b}
+function line(t){var s=d.createElement("span");s.className="acct-line";s.textContent=t;return s}
+function close(focus){if(!menu)return;menu.remove();menu=null;draw();if(focus)el.querySelector("button").focus({preventScroll:true})}
+function open(){var items;
+if(me){items=[[T.profile,function(){go("/account")}]];
+if(me.admin)items.push([T.admin,function(){go("/admin")}]);
+items.push([T.out,logout])}
+else{items=[[T.google,google,"G","ic-g"]];if(canPasskey)items.push([T.passkey,passkey,"\ud83d\udddd\ufe0e","ic-k"])}
+var w=0,ic=items.some(function(i){return i[2]});items.forEach(function(i){w=Math.max(w,i[0].length+(ic?3:0))});
+menu=d.createElement("span");menu.className="acct-menu";menu.setAttribute("role","menu");
+var rule=new Array(w+3).join("─");
+menu.append(line("┌"+rule+"┐"));
+items.forEach(function(i){var row=d.createElement("span");row.className="acct-line";
+var b=btn(" "+i[0]+new Array(w-i[0].length+2).join(" "),i[1]);b.setAttribute("role","menuitem");
+if(ic){var g=d.createElement("span"),m=d.createElement("span");g.className="acct-ic "+(i[3]||"");m.textContent=i[2]||"";g.append(m);g.setAttribute("aria-hidden","true");
+b.textContent=" "+i[0]+new Array(w-i[0].length-3+2).join(" ");b.prepend(" ",g)}
+row.append("│",b,"│");menu.append(row)});
+menu.append(line("└"+rule+"┘"));
+el.append(menu);draw();menu.querySelector("button").focus({preventScroll:true})}
+function toggle(){if(menu)close(true);else open()}
+function draw(){var b=el.querySelector(":scope > button");
+if(!b){b=btn("",toggle);b.title="L";el.prepend(b)}
+b.textContent="[☺ "+(me?(me.name.length>24?me.name.slice(0,23)+"…":me.name):T["in"])+(menu?" ▴]":" ▾]");
+b.setAttribute("aria-haspopup","menu");b.setAttribute("aria-expanded",menu?"true":"false");
+el.hidden=false}
+function sections(list){var nav=d.querySelector("nav.sections");if(!nav||!list||!list.length)return;
+var cur=nav.getAttribute("data-cur");nav.textContent="";
+list.forEach(function(s,i){if(i){var p=d.createElement("span");p.className="sep";p.textContent=" | ";nav.append(p)}
+var a;if(s.id==cur){a=d.createElement("span");a.className="cur";a.setAttribute("aria-current","true")}
+else{a=d.createElement("a");a.href="/"+s.path}a.textContent=s.label;nav.append(a)});
+nav.hidden=list.length<2;nav.classList.remove("pending")}
+function keep(list){try{sessionStorage.setItem("sections",JSON.stringify(list||[]))}catch(e){}}
+try{var nav0=d.querySelector("nav.sections"),kept=JSON.parse(sessionStorage.getItem("sections")||"null");
+if(nav0&&kept&&kept.some(function(s){return s.id==nav0.getAttribute("data-cur")}))sections(kept)}catch(e){}
+fetch("/auth/me",{credentials:"same-origin",cache:"no-store"}).then(function(r){
+if(r.status==200)return r.json().then(function(j){me=j;draw();keep(j.sections);sections(j.sections)});
+if(r.status==401)return r.json().then(function(j){draw();keep(j.sections);sections(j.sections)},function(){draw()})}).catch(function(){});
+d.addEventListener("click",function(e){if(menu&&e.composedPath().indexOf(el)<0)close(false)});
+d.addEventListener("keydown",function(e){
+if(el.hidden||e.ctrlKey||e.metaKey||e.altKey||e.defaultPrevented||paused())return;
+if(menu){var bs=[].slice.call(menu.querySelectorAll("button")),i=bs.indexOf(d.activeElement);
+if(e.key=="Escape"||e.code=="KeyL"){e.preventDefault();e.stopPropagation();close(true);return}
+if(e.key=="ArrowDown"||e.key=="ArrowUp"){e.preventDefault();e.stopPropagation();
+i=e.key=="ArrowDown"?Math.min(bs.length-1,i+1):Math.max(0,i<0?0:i-1);bs[i].focus({preventScroll:true});return}
+if(e.key=="Backspace"){e.preventDefault();e.stopPropagation();close(true);return}
+return}
+var t=e.target;if(t&&(t.isContentEditable||/^(INPUT|TEXTAREA|SELECT)$/.test(t.tagName)))return;
+if(e.code=="KeyL"){e.preventDefault();open()}
+else if(e.code=="KeyG"&&me&&me.admin){e.preventDefault();go("/admin")}},true)}
+
+if (d.readyState === "loading") d.addEventListener("DOMContentLoaded", ready);
+else ready();
+})();

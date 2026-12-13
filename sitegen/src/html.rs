@@ -211,130 +211,26 @@ fn script_tag(url: &str) -> String {
     format!(r#"<script src="{}"></script>"#, esc(url))
 }
 
-/// Cookie that keeps the language picked in the switcher.
-const LANG_COOKIE: &str = "lang";
-
-/// The language switcher's script. A page's URL is the same in every language: the web
-/// server serves the page of the language in the cookie (else the browser's). A click on
-/// the switcher sets the cookie and loads the page again; a page of another language than
-/// the cookie's (from the back-forward cache, or the cookie changed in another tab) loads
-/// again too, once: a server that does not pick by the cookie must not loop.
-fn remember_lang(lang: &Lang) -> String {
+/// The page's data block, read by the site's script (`site.js`): the modules it starts
+/// with their options (`attach`: name, options) and the account button's texts. JSON in a
+/// non-script `<script>`: the CSP lets no inline script run, and this one is never run;
+/// a `<` is escaped, so nothing in it closes the element.
+fn page_data(lang: &Lang, attach: &[(&str, serde_json::Value)]) -> String {
+    let [sign_in, profile, admin, sign_out, google, passkey, failed] = lang.account;
+    let data = serde_json::json!({
+        "attach": attach.iter().map(|(m, o)| serde_json::json!([m, o])).collect::<Vec<_>>(),
+        "account": {
+            "in": sign_in, "profile": profile, "admin": admin, "out": sign_out,
+            "google": google, "passkey": passkey, "failed": failed,
+            // the player's file: its message window shows what went wrong
+            "player": crate::assets::assets().textplayer.url,
+        },
+    });
     format!(
-        "<script>(function(){{var k=\"{LANG_COOKIE}\",me=\"{code}\",s=sessionStorage;\
-         function want(){{var m=document.cookie.match(/(?:^|; ){LANG_COOKIE}=([a-z]+)/);return m&&m[1]}}\
-         function check(){{var w=want();if(!w||w===me)return;\
-         try{{if(s.getItem(\"lang_reload\")===w+location.pathname)return;s.setItem(\"lang_reload\",w+location.pathname)}}catch(e){{return}}\
-         location.reload()}}\
-         check();addEventListener(\"pageshow\",function(e){{if(e.persisted)check()}});\
-         document.addEventListener(\"click\",function(e){{\
-         var a=e.target.closest&&e.target.closest(\".lang a[hreflang]\");if(!a)return;e.preventDefault();\
-         document.cookie=k+\"=\"+a.hreflang+\"; path=/; max-age=31536000; SameSite=Lax\";\
-         try{{s.removeItem(\"lang_reload\")}}catch(e){{}}location.reload()}});}})();</script>",
-        code = lang.code
+        r#"<script type="application/json" id="page-data">{}</script>"#,
+        data.to_string().replace('<', "\\u003c")
     )
 }
-
-/// The account button in the nav row, drawn from `/auth/me` of the site application (the
-/// pages are the same for everyone): signed out — `[☺ sign in]`; signed in — `[☺ name ▾]`,
-/// which drops a menu over the page (nothing moves), framed in box-drawing characters like
-/// the player: profile, admin (administrators), sign out (text only: a symbol from another
-/// font would break the frame's columns). Keys: L — sign in or the menu,
-/// ↑↓ in it, Enter, Esc; G — the admin pages. Without the application (a static site: 404)
-/// or without JS: nothing.
-fn account_script(lang: &Lang) -> String {
-    let [sign_in, profile, admin, sign_out, google, passkey, failed] = lang.account;
-    // JSON inside a script: "<" would let a "</script" through
-    let text = serde_json::json!({
-        "in": sign_in, "profile": profile, "admin": admin, "out": sign_out,
-        "google": google, "passkey": passkey, "failed": failed,
-        // the player's file: its message window shows what went wrong
-        "player": crate::assets::assets().textplayer.url,
-    })
-    .to_string()
-    .replace('<', "\\u003c");
-    // no "</script" can come in: the script is fixed, the texts have "<" escaped
-    format!("<script>{}</script>", ACCOUNT_JS.replace("__TEXT__", &text))
-}
-
-const ACCOUNT_JS: &str = r#"(function(){
-var T=__TEXT__,d=document,el=d.getElementById("acct");if(!el||!window.fetch)return;
-var me=null,menu=null;
-function paused(){return!!d.querySelector(".tp-overlay:not([hidden])")||d.documentElement.hasAttribute("data-tp-detached")}
-function google(){location.href="/auth/google"}
-function b64(b){var s="",a=new Uint8Array(b);for(var i=0;i<a.length;i++)s+=String.fromCharCode(a[i]);
-return btoa(s).replace(/\+/g,"-").replace(/\//g,"_").replace(/=+$/,"")}
-function unb64(s){var r=atob(s.replace(/-/g,"+").replace(/_/g,"/")),a=new Uint8Array(r.length);
-for(var i=0;i<r.length;i++)a[i]=r.charCodeAt(i);return a}
-function post(u,body){return fetch(u,{method:"POST",credentials:"same-origin",headers:{"Content-Type":"application/json"},body:body?JSON.stringify(body):"{}"})}
-function passkey(){close(false);
-post("/auth/passkey/options").then(function(r){if(!r.ok)throw 0;return r.json()}).then(function(o){
-return navigator.credentials.get({publicKey:{challenge:unb64(o.challenge),rpId:o.rpId,userVerification:"preferred",timeout:120000}})})
-.then(function(c){var r=c.response;return post("/auth/passkey/login",{id:b64(c.rawId),clientDataJSON:b64(r.clientDataJSON),
-authenticatorData:b64(r.authenticatorData),signature:b64(r.signature),userHandle:r.userHandle?b64(r.userHandle):null,lang:d.documentElement.lang})})
-.then(function(r){if(r.ok){location.reload();return}
-if(r.status==403){location.href="/auth/blocked";return}
-return r.json().catch(function(){return{}}).then(function(j){fail(j.error||T.failed)})},
-function(e){if(e&&(e.name=="NotAllowedError"||e.name=="AbortError"))return;
-if(window.console)console.warn("passkey",e);fail(T.failed+(e&&e.name?" ("+e.name+")":""))})}
-function fail(text){var show=function(){TextPlayer.message({title:T.passkey,text:text,ok:"OK"})};
-if(window.TextPlayer&&TextPlayer.message){show();return}
-var sc=d.createElement("script");sc.src=T.player;sc.onload=show;sc.onerror=function(){alert(text)};d.head.append(sc)}
-var canPasskey=!!(window.PublicKeyCredential&&navigator.credentials);
-function go(u){location.href=u}
-function logout(){var back=function(){location.reload()};
-fetch("/auth/logout",{method:"POST",credentials:"same-origin",redirect:"manual",
-headers:{"Content-Type":"application/x-www-form-urlencoded"},body:"csrf="+encodeURIComponent(me.csrf)}).then(back,back)}
-function btn(text,fn){var b=d.createElement("button");b.type="button";b.className="acct-btn";
-b.textContent=text;b.onclick=fn;return b}
-function line(t){var s=d.createElement("span");s.className="acct-line";s.textContent=t;return s}
-function close(focus){if(!menu)return;menu.remove();menu=null;draw();if(focus)el.querySelector("button").focus({preventScroll:true})}
-function open(){var items;
-if(me){items=[[T.profile,function(){go("/account")}]];
-if(me.admin)items.push([T.admin,function(){go("/admin")}]);
-items.push([T.out,logout])}
-else{items=[[T.google,google,"G","ic-g"]];if(canPasskey)items.push([T.passkey,passkey,"\ud83d\udddd\ufe0e","ic-k"])}
-var w=0,ic=items.some(function(i){return i[2]});items.forEach(function(i){w=Math.max(w,i[0].length+(ic?3:0))});
-menu=d.createElement("span");menu.className="acct-menu";menu.setAttribute("role","menu");
-var rule=new Array(w+3).join("─");
-menu.append(line("┌"+rule+"┐"));
-items.forEach(function(i){var row=d.createElement("span");row.className="acct-line";
-var b=btn(" "+i[0]+new Array(w-i[0].length+2).join(" "),i[1]);b.setAttribute("role","menuitem");
-if(ic){var g=d.createElement("span"),m=d.createElement("span");g.className="acct-ic "+(i[3]||"");m.textContent=i[2]||"";g.append(m);g.setAttribute("aria-hidden","true");
-b.textContent=" "+i[0]+new Array(w-i[0].length-3+2).join(" ");b.prepend(" ",g)}
-row.append("│",b,"│");menu.append(row)});
-menu.append(line("└"+rule+"┘"));
-el.append(menu);draw();menu.querySelector("button").focus({preventScroll:true})}
-function toggle(){if(menu)close(true);else open()}
-function draw(){var b=el.querySelector(":scope > button");
-if(!b){b=btn("",toggle);b.title="L";el.prepend(b)}
-b.textContent="[☺ "+(me?(me.name.length>24?me.name.slice(0,23)+"…":me.name):T["in"])+(menu?" ▴]":" ▾]");
-b.setAttribute("aria-haspopup","menu");b.setAttribute("aria-expanded",menu?"true":"false");
-el.hidden=false}
-function sections(list){var nav=d.querySelector("nav.sections");if(!nav||!list||!list.length)return;
-var cur=nav.getAttribute("data-cur");nav.textContent="";
-list.forEach(function(s,i){if(i){var p=d.createElement("span");p.className="sep";p.textContent=" | ";nav.append(p)}
-var a;if(s.id==cur){a=d.createElement("span");a.className="cur";a.setAttribute("aria-current","true")}
-else{a=d.createElement("a");a.href="/"+s.path}a.textContent=s.label;nav.append(a)});
-nav.hidden=list.length<2;nav.classList.remove("pending")}
-function keep(list){try{sessionStorage.setItem("sections",JSON.stringify(list||[]))}catch(e){}}
-try{var nav0=d.querySelector("nav.sections"),kept=JSON.parse(sessionStorage.getItem("sections")||"null");
-if(nav0&&kept&&kept.some(function(s){return s.id==nav0.getAttribute("data-cur")}))sections(kept)}catch(e){}
-fetch("/auth/me",{credentials:"same-origin",cache:"no-store"}).then(function(r){
-if(r.status==200)return r.json().then(function(j){me=j;draw();keep(j.sections);sections(j.sections)});
-if(r.status==401)return r.json().then(function(j){draw();keep(j.sections);sections(j.sections)},function(){draw()})}).catch(function(){});
-d.addEventListener("click",function(e){if(menu&&e.composedPath().indexOf(el)<0)close(false)});
-d.addEventListener("keydown",function(e){
-if(el.hidden||e.ctrlKey||e.metaKey||e.altKey||e.defaultPrevented||paused())return;
-if(menu){var bs=[].slice.call(menu.querySelectorAll("button")),i=bs.indexOf(d.activeElement);
-if(e.key=="Escape"||e.code=="KeyL"){e.preventDefault();e.stopPropagation();close(true);return}
-if(e.key=="ArrowDown"||e.key=="ArrowUp"){e.preventDefault();e.stopPropagation();
-i=e.key=="ArrowDown"?Math.min(bs.length-1,i+1):Math.max(0,i<0?0:i-1);bs[i].focus({preventScroll:true});return}
-if(e.key=="Backspace"){e.preventDefault();e.stopPropagation();close(true);return}
-return}
-var t=e.target;if(t&&(t.isContentEditable||/^(INPUT|TEXTAREA|SELECT)$/.test(t.tagName)))return;
-if(e.code=="KeyL"){e.preventDefault();open()}
-else if(e.code=="KeyG"&&me&&me.admin){e.preventDefault();go("/admin")}},true)})();"#;
 
 /// `MPEG-1 Layer III  192 kbps CBR  44.1 kHz  Stereo` — the player's stream line.
 fn audio_line(a: &AudioInfo) -> String {
@@ -773,30 +669,25 @@ pub const LANGS: [Lang; 3] = [
     },
 ];
 
-/// The player's SoundFont list as a script literal: `[{ id, name, url }]`. File names
-/// are checked by `Soundfont::parse`; titles go through JSON, and `<` becomes `\u003c`
-/// so no title can close the script element.
 /// The player's `plugins` option: MilkDrop, its files and where the presets are.
-fn plugins_js(m: &crate::engine::Milkdrop) -> String {
+fn plugins_option(m: &crate::engine::Milkdrop) -> serde_json::Value {
     use crate::engine::{FIRST, PRESETS_URL, TEXTURES_URL};
-    let config = serde_json::json!({
-        "script": m.script_url,
-        "wasm": m.wasm_url,
-        "presets": PRESETS_URL,
-        "list": m.list_url,
-        "textures": TEXTURES_URL,
-        "first": FIRST,
-    });
-    // as a script's text: `</` must not close the element
-    format!(
-        ", plugins: {{ milkdrop: {} }}",
-        config.to_string().replace("</", "<\\/")
-    )
+    serde_json::json!({
+        "milkdrop": {
+            "script": m.script_url,
+            "wasm": m.wasm_url,
+            "presets": PRESETS_URL,
+            "list": m.list_url,
+            "textures": TEXTURES_URL,
+            "first": FIRST,
+        }
+    })
 }
 
-fn soundfonts_json(list: &[crate::engine::Soundfont]) -> String {
-    let v: Vec<serde_json::Value> = list
-        .iter()
+/// The player's SoundFont list: `[{ id, name, url }]`. File names are checked by
+/// `Soundfont::parse`; the page's data block escapes every `<` (`page_data`).
+fn soundfonts_option(list: &[crate::engine::Soundfont]) -> serde_json::Value {
+    list.iter()
         .map(|f| {
             serde_json::json!({
                 "id": f.file.trim_end_matches(".sf2"),
@@ -804,10 +695,7 @@ fn soundfonts_json(list: &[crate::engine::Soundfont]) -> String {
                 "url": format!("/soundfonts/{}", f.file),
             })
         })
-        .collect();
-    serde_json::Value::from(v)
-        .to_string()
-        .replace('<', "\\u003c")
+        .collect()
 }
 
 /// Pages: path relative to the www root → contents.
@@ -843,16 +731,17 @@ impl Renderer {
     pub fn new(catalog: Catalog, gopher: &Server, engine: Option<&Engine>) -> Result<Self> {
         let mut layout = Layout::new(gopher)?;
         if let Some(e) = engine {
-            // URLs made by sitegen itself (content names): nothing to escape
-            layout.engine = format!(
-                r#", engine: {{ wasm: "{}", worklet: "{}", silence: "{}", soundfonts: {} }}"#,
-                e.wasm_url,
-                e.worklet_url,
-                e.silence_url,
-                soundfonts_json(&e.soundfonts)
+            layout.player.insert(
+                "engine".into(),
+                serde_json::json!({
+                    "wasm": e.wasm_url,
+                    "worklet": e.worklet_url,
+                    "silence": e.silence_url,
+                    "soundfonts": soundfonts_option(&e.soundfonts),
+                }),
             );
             if let Some(m) = &e.milkdrop {
-                layout.engine.push_str(&plugins_js(m));
+                layout.player.insert("plugins".into(), plugins_option(m));
             }
         }
         layout.built = built_time(catalog.generated_at);
@@ -1005,9 +894,10 @@ impl Renderer {
         self.layout.drawn_switcher = on;
         // and the player's download settings from it too (the admin pages, "Player"): a
         // change needs no page written
-        const BUFFERING: &str = r#", buffering: "/auth/player""#;
-        if on && !self.layout.engine.is_empty() && !self.layout.engine.ends_with(BUFFERING) {
-            self.layout.engine.push_str(BUFFERING);
+        if on && self.layout.player.contains_key("engine") {
+            self.layout
+                .player
+                .insert("buffering".into(), "/auth/player".into());
         }
     }
 
@@ -1074,8 +964,14 @@ impl Renderer {
             body.push_str("</ul>");
         }
         body.push_str(&layout.keynav);
-        body.push_str(r#"<script>KeyNav.attach({ items: "ul li > a:first-child" });</script>"#);
-        layout.page(lang, sec, &layout.title(sec.id), &body)
+        let keynav = serde_json::json!({ "items": "ul li > a:first-child" });
+        layout.page(
+            lang,
+            sec,
+            &layout.title(sec.id),
+            &body,
+            &[("KeyNav", keynav)],
+        )
     }
 }
 
@@ -1146,12 +1042,12 @@ fn list_row(out: &mut String, href: &str, name: &str, n: usize, playlist: &str) 
 }
 
 /// A section's search box (`at`: the section's path; `term`: the words searched for):
-/// the page of the words is `/<at>search/<words>/`, made by the script (a form would put
+/// the page of the words is `/<at>search/<words>/`, made by `site.js` (a form would put
 /// them in a query; none of the site's addresses has one); characters a path cannot have
 /// plainly (slashes, `% # ? ;` and dots) become spaces.
 fn search_form(lang: &Lang, at: &str, term: &str) -> String {
     format!(
-        r#"<form class="search" data-at="/{at}search/"><span class="brk">[</span><input name="q" value="{term}" maxlength="100" autocomplete="off" spellcheck="false" aria-label="{label}"><span class="brk">]</span> <button class="lf-btn">[{find}]</button></form><script>document.querySelectorAll("form.search").forEach(f=>f.addEventListener("submit",e=>{{e.preventDefault();const q=f.q.value.replace(/[\/\\%#?;.]/g," ").replace(/\s+/g," ").trim();if(q)location.href=f.dataset.at+encodeURIComponent(q)+"/"}}))</script>"#,
+        r#"<form class="search" data-at="/{at}search/"><span class="brk">[</span><input name="q" value="{term}" maxlength="100" autocomplete="off" spellcheck="false" aria-label="{label}"><span class="brk">]</span> <button class="lf-btn">[{find}]</button></form>"#,
         at = esc(at),
         term = esc(term),
         label = esc(lang.search[0]),
@@ -1160,7 +1056,7 @@ fn search_form(lang: &Lang, at: &str, term: &str) -> String {
 }
 
 /// The catalog's build time, right under the version: UTC in the page (shown as is
-/// without JS), turned into the browser's local time by a script, in the same
+/// without JS), turned into the browser's local time by `site.js`, in the same
 /// `DD.MM.YYYY` as the episode dates. Nothing for an unknown time (0).
 fn built_time(unix: u64) -> String {
     if unix == 0 {
@@ -1170,11 +1066,7 @@ fn built_time(unix: u64) -> String {
     let (h, min) = (unix % 86_400 / 3600, unix % 3600 / 60);
     format!(
         "<time class=\"built\" datetime=\"{y:04}-{m:02}-{d:02}T{h:02}:{min:02}:00Z\">\
-         {d:02}.{m:02}.{y:04} {h:02}:{min:02} UTC</time>\
-         <script>document.querySelectorAll(\"time.built\").forEach(function(t){{\
-         var d=new Date(t.dateTime),p=function(n){{return(n<10?\"0\":\"\")+n}};\
-         if(!isNaN(d))t.textContent=p(d.getDate())+\".\"+p(d.getMonth()+1)+\".\"+d.getFullYear()+\
-         \" \"+p(d.getHours())+\":\"+p(d.getMinutes())}})</script>"
+         {d:02}.{m:02}.{y:04} {h:02}:{min:02} UTC</time>"
     )
 }
 
@@ -1198,8 +1090,9 @@ struct Layout {
     localfiles: String,
     /// When the catalog was built (`built_time`), after the version in the footer.
     built: String,
-    /// The engine option of `TextPlayer.attach` (`, engine: {...}`), or nothing.
-    engine: String,
+    /// The player's options for the whole site (`engine`, `plugins`, `buffering`), added
+    /// to each page's own in `TextPlayer.attach` and `LocalFiles.attach`.
+    player: serde_json::Map<String, serde_json::Value>,
     /// The switcher drawn by the account script alone (`Renderer::drawn_switcher`).
     drawn_switcher: bool,
 }
@@ -1218,7 +1111,7 @@ impl Layout {
             keynav: script_tag(&crate::assets::assets().keynav.url),
             localfiles: script_tag(&crate::assets::assets().localfiles.url),
             built: String::new(),
-            engine: String::new(),
+            player: serde_json::Map::new(),
             drawn_switcher: false,
         })
     }
@@ -1317,7 +1210,14 @@ impl Layout {
     /// A whole page of section `sec`. Its URL is the same in every language: the language
     /// switcher sets the language cookie and loads it again (`/lang/<code>` without
     /// scripts: the web server sets the cookie and comes back to the page it came from).
-    fn page(&self, lang: &Lang, sec: Sec, title: &str, body: &str) -> String {
+    fn page(
+        &self,
+        lang: &Lang,
+        sec: Sec,
+        title: &str,
+        body: &str,
+        attach: &[(&str, serde_json::Value)],
+    ) -> String {
         // the account buttons (drawn by `account_script` when sign-in is there), languages
         let mut switch = String::from(
             r#"<span class="navr"><span class="acct" id="acct" hidden></span><nav class="lang" aria-label="Language">"#,
@@ -1341,8 +1241,8 @@ impl Layout {
             }
         }
         switch.push_str("</nav></span>");
-        let account = account_script(lang);
-        let remember = remember_lang(lang);
+        let data = page_data(lang, attach);
+        let site = &crate::assets::assets().site.url;
         let fonts = crate::fonts::stylesheet_url();
         let css = &crate::assets::assets().css.url;
         let crate::icon::Urls {
@@ -1380,7 +1280,7 @@ impl Layout {
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta name="robots" content="noindex, nofollow, noarchive, nosnippet, noimageindex">
 <title>{title}</title>
-{remember}
+<script src="{site}"></script>
 <link rel="stylesheet" href="{fonts}">
 <link rel="icon" href="{favicon}" sizes="16x16 32x32 48x48">
 <link rel="icon" type="image/png" href="{icon_192}" sizes="192x192">
@@ -1392,7 +1292,7 @@ impl Layout {
 {banner}{switcher}{body}
 {footer}
 </main>
-{account}
+{data}
 </body>
 </html>
 "#,
@@ -1405,6 +1305,17 @@ impl Layout {
                 .map_or("", |(_, b)| b.as_str()),
             switcher = self.switcher(sec),
         )
+    }
+
+    /// The player's options: its help in the page's language (the same code as `<html
+    /// lang>`), the site's icon as the artwork of the system's "now playing" (media keys),
+    /// and the site's own (`player`).
+    fn player_options(&self, lang: &Lang) -> serde_json::Map<String, serde_json::Value> {
+        let mut o = serde_json::Map::new();
+        o.insert("lang".into(), lang.code.into());
+        o.insert("artwork".into(), crate::icon::urls().icon_192.into());
+        o.extend(self.player.clone());
+        o
     }
 
     /// The local section: a folder of the visitor's computer, listed and played in the
@@ -1426,21 +1337,18 @@ impl Layout {
         );
         body.push_str(&self.textplayer);
         body.push_str(&self.localfiles);
-        // the texts as JSON, inside a script: a "<" never closes it
-        let text = serde_json::to_string(&text)?.replace('<', "\\u003c");
-        let _ = write!(
-            body,
-            r##"<script>LocalFiles.attach({{ list: "ol.episodes", pick: "#lf-pick", other: "#lf-other", close: "#lf-close", hints: ".lf-note", status: "#lf-status", text: {text}, player: {{ lang: "{}", artwork: "{}"{} }} }});</script>"##,
-            lang.code,
-            crate::icon::urls().icon_192,
-            self.engine
-        );
         body.push_str(&self.keynav);
+        let files = serde_json::json!({
+            "list": "ol.episodes", "pick": "#lf-pick", "other": "#lf-other",
+            "close": "#lf-close", "hints": ".lf-note", "status": "#lf-status",
+            "text": text, "player": self.player_options(lang),
+        });
         // the tracks and the folders' headers (keynav opens and closes those: → ←)
-        body.push_str(
-            r#"<script>KeyNav.attach({ items: "ol.episodes a[data-file], ol.episodes a.lf-dir", back: "/" });</script>"#,
-        );
-        Ok(self.page(lang, sec, &self.title(sec.id), &body))
+        let keynav = serde_json::json!({
+            "items": "ol.episodes a[data-file], ol.episodes a.lf-dir", "back": "/",
+        });
+        let attach = [("LocalFiles", files), ("KeyNav", keynav)];
+        Ok(self.page(lang, sec, &self.title(sec.id), &body, &attach))
     }
 
     /// A list of episodes played by the text-mode player.
@@ -1565,23 +1473,13 @@ impl Layout {
         }
         body.push_str("</ol>");
         body.push_str(&self.textplayer);
-        // the player's help in the page's language: the same code as <html lang>
-        let _ = write!(
-            body,
-            // artwork: the site's icon in the system's "now playing" (media keys)
-            r#"<script>TextPlayer.attach({{ links: "ol.episodes a[data-file]", lang: "{}", artwork: "{}"{} }});</script>"#,
-            lang.code,
-            crate::icon::urls().icon_192,
-            self.engine
-        );
         body.push_str(&self.keynav);
-        let _ = write!(
-            body,
-            r#"<script>KeyNav.attach({{ items: "ol.episodes a[data-file]", back: "{}" }});</script>"#,
-            esc(&home)
-        );
+        let mut player = self.player_options(lang);
+        player.insert("links".into(), "ol.episodes a[data-file]".into());
+        let keynav = serde_json::json!({ "items": "ol.episodes a[data-file]", "back": home });
+        let attach = [("TextPlayer", player.into()), ("KeyNav", keynav)];
         let full = format!("{title} — {}", self.title(sec.id));
-        self.page(lang, sec, &full, &body)
+        self.page(lang, sec, &full, &body, &attach)
     }
 }
 
@@ -1590,28 +1488,45 @@ mod tests {
     use super::*;
 
     #[test]
-    fn soundfont_list_is_safe_in_a_script() {
+    fn page_data_is_safe_in_a_page() {
         let list = [crate::engine::Soundfont {
             file: "GeneralUser-GS.sf2".into(),
-            title: "A \"B\" </script>".into(),
+            title: "A \"B\" </script><!--".into(),
         }];
-        let js = soundfonts_json(&list);
         assert_eq!(
-            js,
-            r#"[{"id":"GeneralUser-GS","name":"A \"B\" \u003c/script>","url":"/soundfonts/GeneralUser-GS.sf2"}]"#
+            soundfonts_option(&list).to_string(),
+            r#"[{"id":"GeneralUser-GS","name":"A \"B\" </script><!--","url":"/soundfonts/GeneralUser-GS.sf2"}]"#
         );
-        assert_eq!(soundfonts_json(&[]), "[]");
+        assert_eq!(soundfonts_option(&[]).to_string(), "[]");
         let m = crate::engine::Milkdrop {
             script_url: "/player/milkviz.1.js".into(),
             wasm_url: "/player/milkviz.2.wasm".into(),
             list_url: "/player/milkdrop.3.txt".into(),
         };
-        let js = plugins_js(&m);
-        assert!(js.starts_with(", plugins: { milkdrop: {"), "{js}");
+        let js = plugins_option(&m).to_string();
+        assert!(js.starts_with(r#"{"milkdrop":{"#), "{js}");
         assert!(js.contains(r#""presets":"/milkdrop/presets/""#), "{js}");
         assert!(
             js.contains(r#""first":"quasar/extoor + Claude - spectrum cubes glow.milk\t2""#),
             "{js}"
+        );
+        // in the page: no "<" at all, so nothing closes the data block or opens a comment
+        let data = page_data(
+            &LANGS[0],
+            &[(
+                "TextPlayer",
+                serde_json::json!({ "soundfonts": soundfonts_option(&list) }),
+            )],
+        );
+        let inner = data
+            .strip_prefix(r#"<script type="application/json" id="page-data">"#)
+            .and_then(|d| d.strip_suffix("</script>"))
+            .unwrap();
+        assert!(!inner.contains('<'), "{inner}");
+        let v: serde_json::Value = serde_json::from_str(inner).unwrap();
+        assert_eq!(
+            v["attach"][0][1]["soundfonts"][0]["name"],
+            "A \"B\" </script><!--"
         );
     }
 
@@ -1638,8 +1553,9 @@ mod tests {
         for l in &LANGS {
             let page = layout.episode_page(l, MP3, "x", Some("playlists/x.m3u8"), &[], "");
             assert!(page.contains(&format!(r#"<html lang="{}">"#, l.code)));
+            only_script_files(&page);
             assert!(
-                page.contains(&format!(r#"lang: "{}","#, l.code)),
+                page.contains(&format!(r#""lang":"{}""#, l.code)),
                 "{}",
                 l.code
             );
@@ -1869,15 +1785,11 @@ mod tests {
             );
             assert!(page.contains(r#"<span class="cur" aria-current="true">LOCAL</span>"#));
             assert!(page.contains(r#"<ol class="episodes"></ol>"#));
-            assert!(page.contains("LocalFiles.attach({ list:"));
-            assert!(page.contains(&format!(r#"lang: "{}""#, l.code)));
+            assert!(page.contains(r##""attach":[["LocalFiles",{"close":"#lf-close","##));
+            assert!(page.contains(&format!(r#""lang":"{}""#, l.code)));
             assert!(page.contains(&esc(l.local.open)));
             assert!(page.contains(".pt3, .ts"), "the formats, {}", l.code);
-            // every script closed
-            assert_eq!(
-                page.matches("<script").count(),
-                page.matches("</script>").count()
-            );
+            only_script_files(&page);
         }
         // the language switcher stays on the same URL: only the cookie changes
         let page = layout.local_page(&LANGS[2], local).unwrap();
@@ -1928,6 +1840,24 @@ mod tests {
         assert_eq!(LANGS[0].prefix, "", "the main language is at the root");
     }
 
+    /// The page's CSP lets no inline script run: every `<script>` of a page is a file of
+    /// the site's or the data block.
+    fn only_script_files(page: &str) {
+        for tag in page.split("<script").skip(1) {
+            let open = &tag[..tag.find('>').unwrap()];
+            assert!(
+                open.starts_with(r#" src="/player/"#)
+                    || open == r#" type="application/json" id="page-data""#,
+                "an inline script: <script{open}>"
+            );
+        }
+        assert_eq!(
+            page.matches("<script").count(),
+            page.matches("</script>").count()
+        );
+        assert!(!page.contains(" onclick=") && !page.contains("javascript:"));
+    }
+
     #[test]
     fn language_is_remembered() {
         let page = Layout::new(&Server {
@@ -1935,14 +1865,23 @@ mod tests {
             port: 70,
         })
         .unwrap()
-        .page(&LANGS[2], MP3, "t", "<!--nav-->");
-        // one URL for every language: the switcher sets the cookie (`/lang/<code>` without JS)
-        assert!(page.contains(r#"me="ru""#));
-        assert!(page.contains("document.cookie=k+"));
+        .page(&LANGS[2], MP3, "t", "<!--nav-->", &[]);
+        // one URL for every language: the switcher sets the cookie (`/lang/<code>` without
+        // JS), the site's script in <head> checks it before the page is drawn
+        assert!(page.contains(r#"<html lang="ru">"#));
+        let head = &page[..page.find("</head>").unwrap()];
+        assert!(head.contains(&format!(
+            r#"<script src="{}"></script>"#,
+            crate::assets::assets().site.url
+        )));
+        assert!(SITE_JS_FOR_TESTS.contains("d.cookie = LANG + \"=\" + a.hreflang"));
         assert!(page.contains(r#"<a href="/lang/en" hreflang="en" lang="en">"#));
         assert!(!page.contains("/ru/") && !page.contains("/ua/"));
         assert!(!page.contains(r#"rel="alternate""#));
+        only_script_files(&page);
     }
+
+    const SITE_JS_FOR_TESTS: &str = include_str!("site.js");
 
     #[test]
     fn account_buttons() {
@@ -1951,14 +1890,13 @@ mod tests {
             port: 70,
         })
         .unwrap()
-        .page(&LANGS[2], MP3, "t", "<!--nav-->");
+        .page(&LANGS[2], MP3, "t", "<!--nav-->", &[]);
         assert!(page.contains(r#"<span class="acct" id="acct" hidden></span><nav class="lang""#));
         assert!(page.contains(
-            r#"var T={"admin":"админка","failed":"passkey: не получилось","google":"Google","in":"войти","out":"выйти","passkey":"Passkey","player":"/player/textplayer."#
+            r#""account":{"admin":"админка","failed":"passkey: не получилось","google":"Google","in":"войти","out":"выйти","passkey":"Passkey","player":"/player/textplayer."#
         ));
         assert!(page.contains(r#".js","profile":"профиль"}"#));
-        let js = account_script(&LANGS[0]);
-        assert!(js.ends_with("</script>") && js.matches("</script").count() == 1);
+        only_script_files(&page);
     }
 
     #[test]
@@ -1967,11 +1905,10 @@ mod tests {
         assert_eq!(qlog::civil_date(11_016), (2000, 2, 29));
         assert_eq!(qlog::civil_date(20_785), (2026, 11, 28));
         let t = built_time(1_795_865_100);
-        assert!(
-            t.contains(r#"datetime="2026-11-28T11:25:00Z">28.11.2026 11:25 UTC</time>"#),
-            "{t}"
+        assert_eq!(
+            t,
+            r#"<time class="built" datetime="2026-11-28T11:25:00Z">28.11.2026 11:25 UTC</time>"#
         );
-        assert!(t.ends_with("</script>") && t.matches("</script").count() == 1);
         assert_eq!(built_time(0), "");
     }
 
