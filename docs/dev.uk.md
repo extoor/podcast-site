@@ -308,7 +308,7 @@ git-джерела лише цього акаунта):
 | Бібліотека | Вихідна | Наша копія | Гілка |
 |------------|----------|------------|-------|
 | nanomp3 | github.com/robbie01/nanomp3 (форк на GitHub) | github.com/extoor/nanomp3 | `master` |
-| xmrs | codeberg.org/sbechet/xmrs | github.com/extoor/xmrs | `main` |
+| xmrs | codeberg.org/sbechet/xmrs | github.com/extoor/xmrs | `podcast-site` |
 | xmrsplayer | codeberg.org/sbechet/xmrsplayer | github.com/extoor/xmrsplayer | `podcast-site` |
 | claxon (FLAC) | github.com/ruuda/claxon (форк на GitHub) | github.com/extoor/claxon | `master` (мітка `v0.4.3`) |
 | ymfm (OPL) | github.com/aaronsgiles/ymfm (форк на GitHub) | github.com/extoor/ymfm | перенесено з `81aec25` |
@@ -322,11 +322,14 @@ ymfm переноситься вручну — різниця між двома 
 (`AUDIOCORE_VGM_REF`, README audiocore).
 
 xmrs і xmrsplayer живуть на Codeberg, звідти GitHub форкнути не вміє: їхні копії — звичайні
-репозиторії з історією вихідних. `podcast-site` у xmrsplayer — його `main` і ще один
-коміт: xmrs за версією, а не за сусіднім шляхом `../xmrs`, якого в git-залежності немає
-(у релізах на crates.io те саме робиться під час публікації).
+репозиторії з історією вихідних. `podcast-site` в обох — `main` вихідної і наші коміти: у
+xmrsplayer — xmrs за версією, а не за сусіднім шляхом `../xmrs`, якого в git-залежності немає
+(у релізах на crates.io те саме робиться під час публікації), і утримувана нота XM, що
+затухала на останній точці обвідної; у xmrs — `B00` з `D63` в одному рядку і рівні IT від
+ModPlug Tracker і ChibiTracker (13.12.2026, знайдено повним прогоном, RESULTS audiocore).
+Запропонувати їх вихідним — ще зробити.
 
-Синхронізувати бібліотеку, коли потрібно (тут xmrsplayer; в інших без rebase — їхня
+Синхронізувати бібліотеку, коли потрібно (тут xmrsplayer, xmrs так само; в інших без rebase — їхня
 гілка та сама, що й у вихідної):
 
 ```sh
