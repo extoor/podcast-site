@@ -46,6 +46,22 @@ fn some(v: &str) -> Option<String> {
     (!v.is_empty()).then(|| v.to_owned())
 }
 
+/// Skips `n` bytes ahead. Through rclone without a cache a seek is another request
+/// (a fifth of a second and more); a short gap (a seek table, a picture before the
+/// tags) is read through instead, on the same request.
+fn skip(f: &mut (impl Read + Seek), n: u64) -> Result<()> {
+    const READ_THROUGH: u64 = 4 << 20;
+    if n <= READ_THROUGH {
+        let got = std::io::copy(&mut f.by_ref().take(n), &mut std::io::sink())?;
+        if got < n {
+            bail!("короткий файл");
+        }
+    } else {
+        f.seek(SeekFrom::Current(i64::try_from(n)?))?;
+    }
+    Ok(())
+}
+
 /// Reads a FLAC file's metadata blocks.
 pub fn flac(f: &mut (impl Read + Seek)) -> Result<Probe> {
     let mut magic = [0u8; 10];
@@ -57,7 +73,7 @@ pub fn flac(f: &mut (impl Read + Seek)) -> Result<Probe> {
             .iter()
             .fold(0u64, |s, &b| s << 7 | u64::from(b & 0x7f));
         let footer = if magic[5] & 0x10 != 0 { 10 } else { 0 };
-        f.seek(SeekFrom::Start(10 + size + footer))?;
+        skip(f, size + footer)?;
         f.read_exact(&mut magic[..4]).context("короткий файл")?;
     }
     if &magic[..4] != b"fLaC" {
@@ -74,7 +90,7 @@ pub fn flac(f: &mut (impl Read + Seek)) -> Result<Probe> {
             0 if len >= 18 => {
                 let mut s = [0u8; 18];
                 f.read_exact(&mut s).context("оборван STREAMINFO")?;
-                f.seek(SeekFrom::Current(len as i64 - 18))?;
+                skip(f, len - 18)?;
                 let rate = u32::from(s[10]) << 12 | u32::from(s[11]) << 4 | u32::from(s[12]) >> 4;
                 let channels = (s[12] >> 1 & 7) + 1;
                 let bits = ((s[12] & 1) << 4 | s[13] >> 4) + 1;
@@ -87,9 +103,7 @@ pub fn flac(f: &mut (impl Read + Seek)) -> Result<Probe> {
                 f.read_exact(&mut b).context("оборван комментарий Vorbis")?;
                 tags = Some(vorbis_comment(&b));
             }
-            _ => {
-                f.seek(SeekFrom::Current(len as i64))?;
-            }
+            _ => skip(f, len)?,
         }
         // both read: the rest (a picture of hundreds of KB, padding) is another request
         // through rclone, not needed

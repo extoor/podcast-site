@@ -8,6 +8,9 @@ description = "Read-only Gopher server for the generated menus, playlists and au
 
 [dependencies]
 anyhow = "1.0.105"
+# the memory allocator (Doug Lea's, in Rust; the one std uses in WebAssembly): the image's
+# musl from Zig keeps freed memory far longer — 292 MB against 117 on the same scan
+dlmalloc = { version = "0.2.14", features = ["global"] }
 tokio = { version = "1.54.1", default-features = false, features = ["rt-multi-thread", "net", "io-util", "time", "fs", "sync", "macros", "signal"] }
 # log lines: UTC time, a sign, the message
 qlog = { path = "../qlog" }

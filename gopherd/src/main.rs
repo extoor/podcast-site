@@ -2,6 +2,12 @@
 
 #![forbid(unsafe_code)]
 
+// One allocator everywhere, not the libc's: the static musl the image links (from Zig)
+// held 2.5 times the memory of glibc or dlmalloc on a scan of tracker modules, and the
+// application ran out of its pod's limit.
+#[global_allocator]
+static ALLOC: dlmalloc::GlobalDlmalloc = dlmalloc::GlobalDlmalloc;
+
 use anyhow::{Context, Result, bail};
 use gopherd::server::{self, Config};
 use std::sync::Arc;

@@ -16,7 +16,8 @@ use id3::TagLike;
 use serde::{Deserialize, Serialize};
 use std::collections::{HashMap, HashSet};
 use std::fs;
-use std::path::Path;
+use std::path::{Path, PathBuf};
+use std::sync::Mutex;
 use std::time::UNIX_EPOCH;
 
 /// What a scan learned of each file it read, for the next one: a file of the same size
@@ -118,6 +119,78 @@ struct Files {
     read: usize,
     /// Files met (audio, read or from the cache).
     met: usize,
+    /// Files of the folder being scanned read ahead of their turn ([`read_ahead`]).
+    ahead: HashMap<String, Ahead>,
+}
+
+/// A file of a folder: its path, name, site path, size, time of change.
+type ListedFile = (PathBuf, String, String, u64, Option<(u64, u32)>);
+
+/// A file read ahead of its turn: what [`episode`] gave, the tails it parsed, how many
+/// reads failed (counted on its own thread).
+struct Ahead {
+    got: Option<(Episode, Option<String>)>,
+    tails: HashMap<String, String>,
+    failed: usize,
+}
+
+/// How many files a folder reads at once. Through rclone a file is a few requests of a
+/// fifth of a second each, mostly waiting: a library's first scan (thousands of albums)
+/// took an hour one by one.
+const READ_AHEAD: usize = 8;
+
+/// Read ahead only the formats read in pieces (a header, the tags): kilobytes each.
+/// Those read whole (modules, VGM, MIDI, AY music) go one by one: a big module takes
+/// tens of megabytes to parse, eight at once would not fit the application's memory.
+fn read_in_pieces(name: &str) -> bool {
+    !tracker::is_module(name)
+        && matches!(
+            crate::catalog::kind_of(name),
+            Some("mp3" | "flac" | "dsd" | "wav" | "ogg" | "aac")
+        )
+}
+
+/// Reads the files of a folder that the cache does not have as they are now, several at
+/// once, before the folder takes them in order ([`cached_episode`] finds them here).
+/// `list`: path, name, site path, size, time of change.
+fn read_ahead(files: &mut Files, list: &[ListedFile], base_url: &str, rules: &PodcastRules) {
+    let todo: Vec<_> = list
+        .iter()
+        .filter(|(_, name, rel, size, mtime)| {
+            read_in_pieces(name)
+                && !files
+                    .old
+                    .get(rel)
+                    .is_some_and(|c| c.size == *size && Some(c.mtime) == *mtime)
+        })
+        .collect();
+    if todo.len() < 2 {
+        return;
+    }
+    let next = std::sync::atomic::AtomicUsize::new(0);
+    let done = Mutex::new(Vec::with_capacity(todo.len()));
+    std::thread::scope(|scope| {
+        for _ in 0..READ_AHEAD.min(todo.len()) {
+            scope.spawn(|| {
+                loop {
+                    let i = next.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+                    let Some((file, name, rel, size, _)) = todo.get(i) else {
+                        break;
+                    };
+                    let before = FAILED.get();
+                    let mut tails = HashMap::new();
+                    let got = episode(file, name, rel, *size, base_url, rules, &mut tails);
+                    let failed = FAILED.get() - before;
+                    done.lock()
+                        .unwrap_or_else(|e| e.into_inner())
+                        .push((rel.clone(), Ahead { got, tails, failed }));
+                }
+            });
+        }
+    });
+    files
+        .ahead
+        .extend(done.into_inner().unwrap_or_else(|e| e.into_inner()));
 }
 
 thread_local! {
@@ -188,6 +261,7 @@ pub fn scan_cached(
         tails: HashMap::new(),
         read: 0,
         met: 0,
+        ahead: HashMap::new(),
     };
     for (root, &had) in roots.iter().zip(&had) {
         let started = std::time::Instant::now();
@@ -440,18 +514,18 @@ fn add_album(
             }
         }
         files.sort();
-        for (name, size, mtime) in files {
-            let rel = format!("{}/{sub}/{name}", root.prefix);
-            if let Some((mut ep, album_artist)) = cached_episode(
-                scanned,
-                &path.join(&name),
-                &name,
-                &rel,
-                size,
-                mtime,
-                base_url,
-                rules,
-            ) {
+        let list: Vec<_> = files
+            .into_iter()
+            .map(|(name, size, mtime)| {
+                let rel = format!("{}/{sub}/{name}", root.prefix);
+                (path.join(&name), name, rel, size, mtime)
+            })
+            .collect();
+        read_ahead(scanned, &list, base_url, rules);
+        for (file, name, rel, size, mtime) in list {
+            if let Some((mut ep, album_artist)) =
+                cached_episode(scanned, &file, &name, &rel, size, mtime, base_url, rules)
+            {
                 // an album has no podcast, whatever its file names say
                 ep.podcast = None;
                 album_artists.extend(album_artist);
@@ -787,10 +861,16 @@ fn scan_folder(
     }
     files.sort();
 
-    let mut episodes = Vec::with_capacity(files.len());
-    for (name, size, mtime) in files {
-        let rel = format!("{dir}/{name}");
-        let file = path.join(&name);
+    let list: Vec<_> = files
+        .into_iter()
+        .map(|(name, size, mtime)| {
+            let rel = format!("{dir}/{name}");
+            (path.join(&name), name, rel, size, mtime)
+        })
+        .collect();
+    read_ahead(scanned, &list, base_url, rules);
+    let mut episodes = Vec::with_capacity(list.len());
+    for (file, name, rel, size, mtime) in list {
         if let Some((ep, _)) =
             cached_episode(scanned, &file, &name, &rel, size, mtime, base_url, rules)
         {
@@ -840,7 +920,14 @@ fn cached_episode(
         rel.clone_into(&mut p.current);
         p.since = Some(std::time::Instant::now());
     });
-    let got = episode(file, name, rel, size, base_url, rules, &mut files.tails);
+    let got = match files.ahead.remove(rel) {
+        Some(a) => {
+            files.tails.extend(a.tails);
+            FAILED.set(FAILED.get() + a.failed);
+            a.got
+        }
+        None => episode(file, name, rel, size, base_url, rules, &mut files.tails),
+    };
     set_progress(|p| p.since = None);
     let got = got?;
     if let Some(mtime) = mtime {
