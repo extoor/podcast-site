@@ -18,7 +18,9 @@ pub struct Catalog {
 }
 
 /// The kinds of files: a section takes some of them (see [`kind_of`]).
-pub const KINDS: &[&str] = &["mp3", "trackers", "zx", "flac", "dsd"];
+pub const KINDS: &[&str] = &[
+    "mp3", "trackers", "zx", "flac", "dsd", "wav", "ogg", "aac", "vgm", "midi",
+];
 
 /// The built-in libraries (scan roots), by the prefix of their paths on the site. Others
 /// are given at the start (`--library <id>=<dir>`): their files are under `lib/<id>/`,
@@ -125,8 +127,10 @@ pub enum Access {
     All,
     /// Signed-in visitors (not blocked).
     SignedIn,
-    /// The section's `users` and the administrators.
+    /// The section's `users` (administrators too: only when ticked).
     Users,
+    /// The site's administrators, all of them.
+    Admins,
 }
 
 /// The sections the site starts with: MP3 podcasts at the root, tracker modules, ZX
@@ -248,11 +252,27 @@ pub fn kind_of(name: &str) -> Option<&'static str> {
         Some("trackers")
     } else {
         let ext = std::path::Path::new(name).extension()?.to_str()?;
-        ["mp3", "flac", "dsf", "dff"]
-            .into_iter()
-            .zip(["mp3", "flac", "dsd", "dsd"])
-            .find(|(e, _)| ext.eq_ignore_ascii_case(e))
-            .map(|(_, kind)| kind)
+        [
+            ("mp3", "mp3"),
+            ("flac", "flac"),
+            ("dsf", "dsd"),
+            ("dff", "dsd"),
+            ("wav", "wav"),
+            ("ogg", "ogg"),
+            ("oga", "ogg"),
+            ("opus", "ogg"),
+            ("aac", "aac"),
+            ("m4a", "aac"),
+            ("m4b", "aac"),
+            ("mp4", "aac"),
+            ("vgm", "vgm"),
+            ("vgz", "vgm"),
+            ("mid", "midi"),
+            ("midi", "midi"),
+        ]
+        .into_iter()
+        .find(|(e, _)| ext.eq_ignore_ascii_case(e))
+        .map(|(_, kind)| kind)
     }
 }
 
@@ -364,9 +384,13 @@ pub struct Episode {
     /// Tracker module info (MOD, XM, S3M, IT); `None` for MP3.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub module: Option<ModuleInfo>,
-    /// A FLAC or DSD stream (see `podscan::lossless`).
+    /// A FLAC, DSD or WAV stream (see `podscan::lossless`, `podscan::stream`).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub lossless: Option<LosslessInfo>,
+    /// Another stream the player's engine plays: Ogg (Vorbis, Opus), AAC, VGM, MIDI (see
+    /// `podscan::stream`).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub stream: Option<StreamInfo>,
     /// File size in bytes.
     pub size: u64,
     /// Path on the site, without the leading `/`: the library's prefix, the folder and
@@ -407,6 +431,23 @@ pub struct LosslessInfo {
     /// Bits per sample (1 for DSD).
     pub bits: u32,
     pub channels: u32,
+}
+
+/// An Ogg, AAC, VGM or MIDI file (see `podscan::stream`).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct StreamInfo {
+    /// `Vorbis`, `Opus`, `AAC`, `HE-AAC`, `VGM`, `MIDI`.
+    pub format: String,
+    /// Hz; 0 for VGM and MIDI (synthesised).
+    pub sample_rate_hz: u32,
+    /// 0 for VGM and MIDI.
+    pub channels: u32,
+    /// Over the file, kbit/s; 0 for VGM and MIDI.
+    pub bitrate_kbps: u32,
+    /// What else the format says: VGM's chip (`YMF262 (OPL3)`), MIDI's file format
+    /// (`SMF 1, 16 tracks`).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub detail: Option<String>,
 }
 
 /// A tracker module (see `podscan::tracker`).

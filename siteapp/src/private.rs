@@ -309,6 +309,10 @@ fn content_type(path: &str) -> &'static str {
     match ext.as_str() {
         "mp3" => "audio/mpeg",
         "flac" => "audio/flac",
+        "wav" => "audio/wav",
+        "ogg" | "oga" | "opus" => "audio/ogg",
+        "m4a" | "m4b" | "mp4" => "audio/mp4",
+        "aac" => "audio/aac",
         _ => "application/octet-stream",
     }
 }
@@ -488,6 +492,8 @@ mod tests {
         assert!(plain_file("lib/hi/A B/01 - x (live).flac"));
         assert_eq!(content_type("lib/x/a.FLAC"), "audio/flac");
         assert_eq!(content_type("lib/x/a.dsf"), "application/octet-stream");
+        assert_eq!(content_type("lib/x/a.Opus"), "audio/ogg");
+        assert_eq!(content_type("lib/x/a.mid"), "application/octet-stream");
     }
 
     #[test]
