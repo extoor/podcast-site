@@ -9,6 +9,7 @@
 pub mod audius;
 pub mod auth;
 pub mod db;
+pub mod links;
 pub mod passkey;
 pub mod player;
 pub mod private;

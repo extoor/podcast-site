@@ -85,6 +85,7 @@ the options (`O`) turns it off (then no metadata is kept).
 | `playingClass` | `"tp-playing"`          | class of the current track, to highlight it in the list |
 | `width`        | `70`                    | inner width of the window, in characters |
 | `bufferTarget` | `60`                    | seconds buffered ahead of the playhead shown as a full `Buf` bar (`<audio>`; with the engine the full bar is its reserve) |
+| `signer`       | `null`                  | with quasar-sink: a URL that signs a link to a file of the site (`POST {"path": "/lib/…"}` → `{"url": "/sig/…", "until": <Unix seconds>}`; 401 — not signed in: the file's own address) for the device to download a closed section's file itself |
 | `buffering`    | `null`                  | with the engine: a URL of the site's download settings (JSON `{ all: {...}, flac: {...}, ... }`, the `Buffering` class in `textplayer.js` describes every parameter: reserve, first request, request size, waiting before the sound — per kind of file); without it, or until it comes, the defaults (2 min ahead at most, 32 MB, 8 s after a start or a seek, a 4 s first request, 3 s waited for) |
 | `spectrum`     | `true`                  | spectrum analyzer under the progress line: LED-style bars of `▂▂` segments, from 50 Hz to 16 kHz (Web Audio) |
 | `spectrumRows` | `18`                    | segments per bar (a segment takes about a third of a line) |
@@ -359,9 +360,14 @@ page can't do that: it takes a native player).
 [quasar-sink](https://github.com/extoor/audiocore/tree/main/sink) (a program that plays on a
 DAC exclusively, bit for bit: a Raspberry Pi in the home network, say), the output also lists
 the devices the extension knows, by the names given there (`‹ Pi ›`), kept in the same cookie
-(`qs:<id>`). The page still downloads every file (its Range requests, its sign-in) and
-hands the bytes, by the worklet's protocol, to the program, which decodes them with the same
-engine natively and plays each track at its own rate, PCM as it is, DSD natively or as DoP,
+(`qs:<id>`). The page talks to the program by the worklet's protocol; a program that can
+(quasar-sink 0.4.0) downloads the files itself, each range the page asks for, from the
+site's link of the file — signed by the site for a closed section's file (the `signer`
+option; the link dies with the visitor's session) — so a track goes from the site to the
+device once; the page still fetches a track's first request, its picture and the small
+parts it reads (the tags and the cover are shown as before), and a local file, an older
+program or a link refused and it hands the program the bytes itself. The program decodes
+them with the same engine natively and plays each track at its own rate, PCM as it is, DSD natively or as DoP,
 no volume of its own (the DAC's). MP3, FLAC, WAV, DSD, Ogg and AAC go there; the other files
 (modules, AY music, VGM, MIDI) play here, in the browser, and the next one goes back; gapless
 playback stays within each side. The extension opens the connection itself (a page on HTTPS

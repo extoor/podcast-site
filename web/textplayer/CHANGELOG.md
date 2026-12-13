@@ -5,6 +5,18 @@ MAJOR for incompatible changes to options, the API or the CSS variables, MINOR f
 features, PATCH for fixes. The version lives in one place, `VERSION` in `textplayer.js`;
 CI checks that every change to the file bumps it and that this file has an entry for it.
 
+## 0.26.0
+
+- quasar-sink downloads the files itself: a device that can (its hello says `fetch`) is
+  handed the file's link and fetches each range from the site, so a track goes from the
+  site to the device once, not through the computer. The page still fetches a track's
+  first request and its picture (the tags and the cover are read here) and the small parts
+  it reads itself (a seek's head, DSD and Ogg tails); it paces the device's requests as
+  its own. A closed section's file gets a link the site signs (the new `signer` option: a
+  URL, `POST {path}` → `{url, until}`; asked anew before its time is past, and once more
+  when the site refuses it); any other file of the site its own address; a local file,
+  or a link refused, and the page fetches the rest itself, as before.
+
 ## 0.25.0
 
 - Bit for bit on a DAC: the output (Options, `O`) also lists the devices of the quasar-sink

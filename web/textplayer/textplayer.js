@@ -15,7 +15,7 @@
 
   // Semantic version of this module, its only copy: the title and TextPlayer.version
   // show it. Bump it with every change and add a CHANGELOG.md entry (CI checks).
-  const VERSION = "0.25.0";
+  const VERSION = "0.26.0";
 
   const DEFAULTS = {
     links: "a[data-tp]",                 // CSS selector or an array of <a> elements
@@ -26,6 +26,8 @@
     width: 70,                           // inner width of the window, in columns
     bufferTarget: 60,                    // seconds buffered ahead that count as a full "Buf" (<audio>)
     buffering: null,                     // with the engine: a URL of the site's Buffering settings (JSON), else the defaults
+    signer: null,                        // with quasar-sink: a URL that signs a link to a file of the site (POST {path} →
+                                         // {url, until}): the device downloads a closed section's file itself
     spectrum: true,                      // spectrum analyzer under "Buf" (same-origin audio only)
     spectrumRows: 18,                    // segments per bar (a segment is about a third of a line)
     spectrumCookie: "tp_spectrum",       // cookie that keeps the A key choice (shown / hidden)
@@ -1484,8 +1486,13 @@ html.tp-plugback-page body > :not(.tp-overlay):not(.tp-plughost) {
 
   // cfg: { wasm, worklet, silence, gapless, buffering, machine, chip, stereo, sink, next(),
   // rate(url), fail(), head(url, bytes), cover(url, bytes), coverWanted(url), remote }; with
-  // `remote` ({ connect(): Promise<{ port, close() }>, lost(why, text), notice(text) }) the
-  // worklet is quasar-sink's, through the extension: no wasm here, the sound is on its DAC
+  // `remote` ({ connect(): Promise<{ port, close() }>, lost(why, text), notice(text),
+  // link(url): Promise<{ url, until } | null> }) the worklet is quasar-sink's, through the
+  // extension: no wasm here, the sound is on its DAC. A device that downloads (its hello
+  // says `fetch`) gets the link of a file (`link`: signed for a closed section's) and
+  // fetches each range itself (`fetch` → `got`), past the file's first request and its
+  // picture, which the page still fetches (the tags and the cover are read here); a link
+  // refused, or none, and the page fetches the rest itself, as before
   function wasmAudio(cfg) {
     const ev = new EventTarget();
     const fire = (type) => ev.dispatchEvent(new Event(type));
@@ -1510,6 +1517,8 @@ html.tp-plugback-page body > :not(.tp-overlay):not(.tp-plughost) {
     let node = null, port = null, dead = false;
     const remote = cfg.remote || null;
     let link = null, out = null;          // remote: the connection, and the DAC's format ("out")
+    let fetches = false;                 // remote: the device downloads by a link (its hello says)
+    const gets = new Map();              // remote: a range it fetches, by stream: what waits for its "got"
     const queue = [];                    // messages sent before the worklet is up
     const post = (m, transfer = []) => (port ? port.postMessage(m, transfer) : queue.push([m, transfer]));
     const taps = [];                     // analysers waiting for the node
@@ -1587,6 +1596,22 @@ html.tp-plugback-page body > :not(.tp-overlay):not(.tp-plughost) {
         start: from.start, padding: from.padding, size: from.size, file: from.file, seek: from.seek, block: from.block,
         granule: from.granule, warm: from.warm, chained: from.chained, dsti: from.dsti });
       return t;
+    }
+    // quasar-sink: bytes `from`..`to` of `t`'s file, fetched by the device from the file's
+    // link (asked anew when a third of its time is left); its "got" ({ status, size, n,
+    // error, cancelled }); no link — { status: 0 } (the page fetches)
+    async function sinkGet(t, from, to) {
+      if (!t.link || t.link.until - Date.now() / 1000 < 300) {
+        t.link = await remote.link(t.url).catch(() => null);
+        if (!t.link) return { status: 0, error: "no link" };
+      }
+      if (t.ctrl.signal.aborted) return { cancelled: true };
+      return new Promise((done) => {
+        const end = (g) => { gets.delete(t.id); done(g); };
+        gets.set(t.id, end);
+        t.ctrl.signal.addEventListener("abort", () => end({ cancelled: true }), { once: true });
+        post({ t: "fetch", id: t.id, url: t.link.url, from, to });
+      });
     }
     function stop(t) {
       if (!t) return;
@@ -1699,6 +1724,30 @@ html.tp-plugback-page body > :not(.tp-overlay):not(.tp-plughost) {
         // AAC in MP4: the bytes from where the engine asked (`want`); it was told (`jump`)
         if (t.jump >= 0) { pos = out = t.jump; t.jump = -1; }
         const epoch = t.epoch;
+        // quasar-sink downloads the rest itself (see wasmAudio): past the first request and
+        // the picture's bytes (a seek's from the start: no tags read there), by the file's link
+        if (remote && fetches && !t.feed && (t.asked || offset) && !t.meta) {
+          const g = await sinkGet(t, pos, pos + chunkOf(t) - 1);
+          if (ctrl.signal.aborted) return;
+          if (g.cancelled) continue;                      // asked elsewhere meanwhile (`want`)
+          if (g.status === 416) break;
+          if (g.status === 206 || (g.status === 200 && !pos)) {
+            t.asked++;
+            if (g.size) t.size = g.size;
+            const n = g.n || 0;
+            pos += n; out += n; t.received += n; t.pending += n;
+            tries = 0;
+            if (t === cur) fire("progress");
+            if (!n || (t.size && pos >= t.size)) break;
+            continue;
+          }
+          // the link's time is past (or its session's): a new one, once; else the page
+          // fetches the rest as before
+          if (g.status === 403 && !t.relinked) { t.relinked = true; t.link = null; continue; }
+          global.console.warn(`textplayer: quasar-sink: ${t.url} from byte ${pos}: ${g.error || `HTTP ${g.status}`}; fetched here`);
+          t.feed = true;
+          continue;
+        }
         try {
           const res = await getBytes(t.url, pos, pos + chunkOf(t) - 1, ctrl.signal);
           t.asked++;
@@ -2102,6 +2151,14 @@ html.tp-plugback-page body > :not(.tp-overlay):not(.tp-plughost) {
     }
     function message(m) {
       switch (m.t) {
+        case "hello":
+          fetches = !!m.fetch;
+          break;
+        case "got": {
+          const end = gets.get(m.id);
+          if (end) end(m);
+          break;
+        }
         case "engine":
           engineVersion = m.version || "";
           break;
@@ -2208,6 +2265,7 @@ html.tp-plugback-page body > :not(.tp-overlay):not(.tp-plughost) {
           break;
         case "denied":
         case "gone":
+          for (const end of [...gets.values()]) end({ cancelled: true });
           if (remote && !dead) remote.lost(m.t);
           break;
         case "ended":
@@ -2479,7 +2537,29 @@ html.tp-plugback-page body > :not(.tp-overlay):not(.tp-plughost) {
         engineAgain(at, playing);
       },
       notice: (text) => message({ title: sinkLabel(`qs:${id}`), text, lookCookie: o.lookCookie }),
+      link: sinkLink,
     });
+    // the link of a file for quasar-sink to download: a closed section's signed by the site
+    // (`signer`: the device has no session; the link dies with the visitor's), any other
+    // file of the site as it is; null — a local file (blob:), another site's: the page
+    // fetches it
+    async function sinkLink(url) {
+      let u;
+      try { u = new URL(url, global.location.href); } catch { return null; }
+      if (!/^https?:$/.test(u.protocol) || u.origin !== global.location.origin) return null;
+      const plain = { url: u.href, until: Infinity };
+      if (!o.signer || !u.pathname.startsWith("/lib/")) return plain;
+      const r = await global.fetch(o.signer, {
+        method: "POST", credentials: "same-origin", cache: "no-store",
+        headers: { "Content-Type": "application/json" }, body: JSON.stringify({ path: u.pathname }),
+      });
+      // not signed in: the file's own address (an open section's plays so); a site
+      // without the application: the same
+      if (r.status === 401 || r.status === 404) return plain;
+      if (!r.ok) return null;
+      const j = await r.json();
+      return typeof j.url === "string" && j.url.startsWith("/") ? { url: new URL(j.url, global.location.href).href, until: Number(j.until) || 0 } : null;
+    }
     sinkBridge.watch((list) => {
       sinkDevices = list;
       if (optsShown && !overlay.hidden) render();

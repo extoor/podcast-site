@@ -448,7 +448,7 @@ pub fn cookie(headers: &HeaderMap, name: &str) -> Option<String> {
         .filter(|v| !v.is_empty())
 }
 
-fn constant_eq(a: &[u8], b: &[u8]) -> bool {
+pub fn constant_eq(a: &[u8], b: &[u8]) -> bool {
     a.len() == b.len() && a.iter().zip(b).fold(0u8, |acc, (x, y)| acc | (x ^ y)) == 0
 }
 
@@ -573,6 +573,7 @@ mod tests {
             ip: String::new(),
             agent: String::new(),
             last_seen: 1,
+            row: 1,
         };
         let mut h = HeaderMap::new();
         assert!(!a.form_ok(&h, &s, "c"), "no origin");
