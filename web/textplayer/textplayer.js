@@ -15,7 +15,7 @@
 
   // Semantic version of this module, its only copy: the title and TextPlayer.version
   // show it. Bump it with every change and add a CHANGELOG.md entry (CI checks).
-  const VERSION = "0.24.1";
+  const VERSION = "0.25.0";
 
   const DEFAULTS = {
     links: "a[data-tp]",                 // CSS selector or an array of <a> elements
@@ -239,6 +239,9 @@
       cast: "Play on", castPick: "Enter: Chromecast / AirPlay", casting: "the device", castNo: "not in this browser",
       castFail: "The device couldn't play this file. Files of closed sections need a sign-in, which a device can't do yet.",
       castSkip: "This file is for the player only (the device can't play it): it plays here.",
+      sinkLost: "{name} is not answering: the sound plays here, in the browser. Pick it in Options (O) again to retry.",
+      sinkDenied: "{name} refused the connection: its token in the quasar-sink extension is not the device's.",
+      sinkSkip: "{name} doesn't play this kind of file: it plays here, in the browser.",
       plugin: "Plugin", panel: "Plugin panel", view: "Plugin view", views: ["in the window", "page background", "full screen"], none: "none", plugFail: "the plugin did not start",
       on: "on", off: "off", shown: "shown", hidden: "hidden", na: "not available",
       keys: "↑↓ select   ←→ Space change   O Esc close" },
@@ -247,6 +250,9 @@
       cast: "Играть на", castPick: "Enter: Chromecast / AirPlay", casting: "устройстве", castNo: "нет в этом браузере",
       castFail: "Устройство не смогло сыграть этот файл. Файлам закрытых разделов нужен вход, а устройство пока так не умеет.",
       castSkip: "Этот файл играет только сам плеер (устройство его не сыграет): он звучит здесь.",
+      sinkLost: "{name} не отвечает: звук играет здесь, в браузере. Чтобы попробовать снова, выберите его в настройках (O).",
+      sinkDenied: "{name} не пустил: токен в расширении quasar-sink не тот, что на устройстве.",
+      sinkSkip: "{name} не играет такие файлы: этот звучит здесь, в браузере.",
       plugin: "Плагин", panel: "Панель плагина", view: "Вид плагина", views: ["в окне", "фон страницы", "весь экран"], none: "нет", plugFail: "плагин не запустился",
       on: "вкл", off: "выкл", shown: "показан", hidden: "скрыт", na: "недоступно",
       keys: "↑↓ выбор   ←→ пробел изменить   O Esc закрыть" },
@@ -255,6 +261,9 @@
       cast: "Грати на", castPick: "Enter: Chromecast / AirPlay", casting: "пристрої", castNo: "немає в цьому браузері",
       castFail: "Пристрій не зміг зіграти цей файл. Файлам закритих розділів потрібен вхід, а пристрій поки так не вміє.",
       castSkip: "Цей файл грає лише сам плеєр (пристрій його не зіграє): він звучить тут.",
+      sinkLost: "{name} не відповідає: звук грає тут, у браузері. Щоб спробувати знову, виберіть його в налаштуваннях (O).",
+      sinkDenied: "{name} не пустив: токен у розширенні quasar-sink не той, що на пристрої.",
+      sinkSkip: "{name} не грає такі файли: цей звучить тут, у браузері.",
       plugin: "Плагін", panel: "Панель плагіна", view: "Вид плагіна", views: ["у вікні", "тло сторінки", "весь екран"], none: "немає", plugFail: "плагін не запустився",
       on: "увімк", off: "вимк", shown: "показано", hidden: "приховано", na: "недоступно",
       keys: "↑↓ вибір   ←→ пробіл змінити   O Esc закрити" },
@@ -1421,7 +1430,63 @@ html.tp-plugback-page body > :not(.tp-overlay):not(.tp-plughost) {
       abort: () => { w.abort().catch(() => {}); },
     };
   }
-  function wasmAudio(cfg) {             // cfg: { wasm, worklet, silence, gapless, buffering, machine, chip, stereo, sink, next(), rate(url), fail(), head(url, bytes), cover(url, bytes), coverWanted(url) }
+  // quasar-sink: a program that plays on a DAC bit for bit (a Raspberry Pi in the home
+  // network, see github.com/extoor/audiocore, sink/). It takes the worklet's messages and
+  // bytes, so the engine below drives it as it drives its worklet. A page on HTTPS may not
+  // open ws:// into the local network (mixed content): the browser extension of
+  // quasar-sink does. Its content script marks the page (data-quasar-sink on <html>) and
+  // answers window messages { quasarSink: ... } of the page's own origin: "devices" (the
+  // names the visitor gave, no addresses or tokens), "connect" (a hidden frame of the
+  // extension opens the WebSocket, says the token and hands the page a MessagePort),
+  // "close". The port carries the worklet's protocol both ways; the frame says "hello"
+  // once in, "denied" for a wrong token, "gone" when the connection ends.
+  const sinkBridge = (() => {
+    const doc = global.document, KEY = "quasarSink";
+    const there = () => !!doc && doc.documentElement.hasAttribute("data-quasar-sink");
+    let list = [], asked = false, seq = 0;
+    const watchers = new Set(), waiting = new Map();
+    global.addEventListener("message", (e) => {
+      const m = e.data;
+      if (e.source !== global || e.origin !== global.location.origin || !m || typeof m[KEY] !== "string") return;
+      if (m[KEY] === "devices" && Array.isArray(m.list)) {
+        list = m.list.filter((d) => d && typeof d.id === "string" && typeof d.name === "string")
+          .map((d) => ({ id: d.id, name: d.name.slice(0, 40) }));
+        watchers.forEach((f) => f(list));
+      } else if (m[KEY] === "port" && waiting.has(m.n)) {
+        const w = waiting.get(m.n);
+        waiting.delete(m.n);
+        if (e.ports && e.ports[0]) w.ok(e.ports[0]); else w.no(new Error(String(m.error || "no port")));
+      }
+    });
+    const ask = (what, extra) => global.postMessage(Object.assign({ [KEY]: what }, extra), global.location.origin);
+    return {
+      there,
+      // the devices now, and each new list (the extension's options changed)
+      watch(f) {
+        if (!there()) return;
+        watchers.add(f);
+        if (!asked) { asked = true; ask("devices"); } else global.queueMicrotask(() => f(list));
+      },
+      // a connection to a device: { port, close() }
+      connect(id) {
+        const n = ++seq;
+        return new Promise((ok, no) => {
+          waiting.set(n, { ok, no });
+          ask("connect", { n, device: id });
+          global.setTimeout(() => { if (waiting.delete(n)) no(new Error("the extension did not answer")); }, 5000);
+        }).then((port) => ({ port, close: () => { port.close(); ask("close", { n }); } }));
+      },
+    };
+  })();
+  // the files quasar-sink plays (the others play in the browser, by the engine there)
+  const SINK_PLAYS = (url) => /\.mp3$/i.test(pathOf(url)) || FLAC.test(pathOf(url)) || WAV.test(pathOf(url))
+    || DSD.test(pathOf(url)) || OGG.test(pathOf(url)) || AAC.test(pathOf(url));
+
+  // cfg: { wasm, worklet, silence, gapless, buffering, machine, chip, stereo, sink, next(),
+  // rate(url), fail(), head(url, bytes), cover(url, bytes), coverWanted(url), remote }; with
+  // `remote` ({ connect(): Promise<{ port, close() }>, lost(why, text), notice(text) }) the
+  // worklet is quasar-sink's, through the extension: no wasm here, the sound is on its DAC
+  function wasmAudio(cfg) {
     const ev = new EventTarget();
     const fire = (type) => ev.dispatchEvent(new Event(type));
     const AC = global.AudioContext || global.webkitAudioContext;
@@ -1443,11 +1508,19 @@ html.tp-plugback-page body > :not(.tp-overlay):not(.tp-plughost) {
     const keep = cfg.silence ? new Audio(cfg.silence) : null;
     if (keep) keep.loop = true;
     let node = null, port = null, dead = false;
+    const remote = cfg.remote || null;
+    let link = null, out = null;          // remote: the connection, and the DAC's format ("out")
     const queue = [];                    // messages sent before the worklet is up
     const post = (m, transfer = []) => (port ? port.postMessage(m, transfer) : queue.push([m, transfer]));
     const taps = [];                     // analysers waiting for the node
     let engineVersion = "";              // what the worklet says (About)
-    const ready = (async () => {
+    const ready = remote ? remote.connect().then((c) => {
+      link = c;
+      if (dead) { c.close(); return; }
+      port = c.port;
+      port.onmessage = (e) => message(e.data);
+      for (const [m, t] of queue.splice(0)) port.postMessage(m, t);
+    }) : (async () => {
       const res = await fetch(cfg.wasm);
       if (!res.ok) throw new Error(`${cfg.wasm}: ${res.status}`);
       const module = await WebAssembly.compile(await res.arrayBuffer());
@@ -1461,7 +1534,14 @@ html.tp-plugback-page body > :not(.tp-overlay):not(.tp-plughost) {
       port.onmessage = (e) => message(e.data);
       for (const [m, t] of queue.splice(0)) port.postMessage(m, t);
     })();
-    ready.catch(() => { if (!dead) { api.destroy(); cfg.fail(); } });
+    ready.catch((e) => {
+      if (dead) return;
+      if (remote) remote.lost("gone", e && e.message);
+      else { api.destroy(); cfg.fail(); }
+    });
+    // frames a second of `t`'s position: the context's (the engine converts every stream
+    // to it), or quasar-sink's: it plays each stream at its own rate
+    const fps = (t) => (remote ? (t && t.rate) || 44100 : ctx.sampleRate);
 
     // A track: one download of one file into one worklet stream. A seek is a new track
     // of the same file that starts at `base` seconds; it keeps the file's format.
@@ -1481,7 +1561,7 @@ html.tp-plugback-page body > :not(.tp-overlay):not(.tp-plughost) {
     // the seconds to have ahead now (see Buffering): only what plays grows it, so a track
     // fetched ahead for a gapless change gets `initial`
     const goal = (t) => {
-      const p = params(t), played = t === cur && !t.seeking ? t.frames / ctx.sampleRate : 0;
+      const p = params(t), played = t === cur && !t.seeking ? t.frames / fps(t) : 0;
       return Math.min(p.reserve, Math.max(p.initial, p.growth * played));
     };
     // the bytes of the next request: `first` seconds after a start or a seek, then `chunk`
@@ -2097,16 +2177,39 @@ html.tp-plugback-page body > :not(.tp-overlay):not(.tp-plughost) {
           if (cur && m.id === cur.id) { Object.assign(cur, { base: m.at, frames: 0, seeking: false }); fire("timeupdate"); }
           break;
         case "unsupported":
+          // quasar-sink: not its format (a track ahead is just not preloaded); the one
+          // playing plays in the browser
+          if (remote) {
+            if (next && m.id === next.id) { stop(next); next = null; } else if (!dead) remote.lost("unsupported");
+            break;
+          }
           // the engine was built without this format: the browser's <audio> plays it all
           global.console.warn(`textplayer: the engine has no ${m.kind}, playing with <audio>`);
           if (!dead) { api.destroy(); cfg.fail(); }
           break;
         case "error": {
+          // quasar-sink: what went wrong, in its words (the DAC busy: who has it); it
+          // stops there
+          if (remote) {
+            if (m.message) remote.notice(String(m.message));
+            if (m.busy !== undefined || !byId(m.id) || byId(m.id) === cur) api.pause();
+            break;
+          }
           // a file the engine can't play: it ends at once (the next track follows)
           const t = byId(m.id);
           if (t) global.console.warn(`textplayer: ${t.url}: not a module the engine can play`);
           break;
         }
+        // quasar-sink: the DAC opened for the track (its format, rate, DoP); the connection
+        // refused (the token) or ended
+        case "out":
+          out = { format: String(m.format || ""), rate: Number(m.rate) || 0, dop: !!m.dop };
+          fire("timeupdate");
+          break;
+        case "denied":
+        case "gone":
+          if (remote && !dead) remote.lost(m.t);
+          break;
         case "ended":
           if (!cur || m.id !== cur.id) break;
           if (m.next !== null && next && m.next === next.id) {
@@ -2116,7 +2219,7 @@ html.tp-plugback-page body > :not(.tp-overlay):not(.tp-plughost) {
             fire("durationchange");
             preload();
           } else {
-            cur.frames = Math.round(((duration(cur) || 0) - cur.base) * ctx.sampleRate);
+            cur.frames = Math.round(((duration(cur) || 0) - cur.base) * fps(cur));
             ended = true;
             fire("ended");
           }
@@ -2134,13 +2237,14 @@ html.tp-plugback-page body > :not(.tp-overlay):not(.tp-plughost) {
       get paused() { return paused; },
       get ended() { return ended; },
       get duration() { return duration(cur); },
-      get currentTime() { return cur ? cur.base + cur.frames / ctx.sampleRate : 0; },
+      get currentTime() { return cur ? cur.base + cur.frames / fps(cur) : 0; },
       set currentTime(t) {
         const d = duration(cur);
         if (cur && isFinite(d)) start(cur.url, Math.max(0, Math.min(d - 0.05, t)));
       },
-      get volume() { return gain.gain.value; },
-      set volume(v) { gain.gain.value = v; fire("volumechange"); },
+      // quasar-sink keeps the samples as they are: the volume is the DAC's own
+      get volume() { return remote ? 1 : gain.gain.value; },
+      set volume(v) { if (!remote) gain.gain.value = v; fire("volumechange"); },
       get buffered() {
         const t = cur, end = t ? (t.done ? duration(t) : t.base + (t.bitrate ? t.received / (t.bitrate * 125) : 0)) : 0;
         return { length: t ? 1 : 0, start: () => (t ? t.base : 0), end: () => end || 0 };
@@ -2150,7 +2254,9 @@ html.tp-plugback-page body > :not(.tp-overlay):not(.tp-plughost) {
       // the site's Buffering settings came: downloads waiting go on by them
       buffering(json) { cfg.buffering.set(json); ticks.splice(0).forEach((r) => r()); },
       // the rate the browser plays at (the device's; the engine converts every stream to it)
-      get outputRate() { return ctx.sampleRate; },
+      get outputRate() { return remote ? (out && out.rate) || 0 : ctx.sampleRate; },
+      // quasar-sink's: the DAC's format ({ format, rate, dop }, once a track opened it)
+      get remote() { return remote ? { out } : null; },
       // the rate the track's samples come at, once decoding says it (0 before): another
       // than outputRate is converted by the engine
       get sourceRate() { return cur ? cur.rate : 0; },
@@ -2178,7 +2284,7 @@ html.tp-plugback-page body > :not(.tp-overlay):not(.tp-plughost) {
         cfg.font = f;
         if (next && MIDI.test(pathOf(next.url))) { stop(next); next = null; preload(); }
         if (cur && MIDI.test(pathOf(cur.url)) && !ended) {
-          const at = cur.base + cur.frames / ctx.sampleRate, file = cur.file;
+          const at = cur.base + cur.frames / fps(cur), file = cur.file;
           stop(cur);
           cur = track(cur.url, at);
           cur.file = file;
@@ -2196,7 +2302,7 @@ html.tp-plugback-page body > :not(.tp-overlay):not(.tp-plughost) {
         cfg.machine = m;
         if (next && AY.test(pathOf(next.url))) { stop(next); next = null; preload(); }
         if (cur && AY.test(pathOf(cur.url)) && !ended) {
-          const at = (cur.base + cur.frames / ctx.sampleRate) * old / MACHINES_RATE[m], file = cur.file;
+          const at = (cur.base + cur.frames / fps(cur)) * old / MACHINES_RATE[m], file = cur.file;
           stop(cur);
           cur = track(cur.url, at);
           cur.file = file;                        // the bytes are kept: nothing to download
@@ -2236,6 +2342,7 @@ html.tp-plugback-page body > :not(.tp-overlay):not(.tp-plughost) {
         stop(cur);
         stop(next);
         cur = next = null;
+        if (link) link.close();
         ctx.close().catch(() => {});
       },
       addEventListener: (...a) => ev.addEventListener(...a),
@@ -2306,7 +2413,12 @@ html.tp-plugback-page body > :not(.tp-overlay):not(.tp-plughost) {
       fonts: (o.engine.soundfonts || []).filter((f) => f && f.url),
       font: Math.max(0, (o.engine.soundfonts || []).filter((f) => f && f.url)
         .findIndex((f) => f.id === (readCookie(o.soundfontCookie) || o.soundfont))),
-      next: () => (cur + 1 < links.length ? links[cur + 1].href : null),
+      // the next track, fetched ahead for a gapless change: only one the same engine plays
+      // (quasar-sink or this browser)
+      next: () => {
+        const u = cur + 1 < links.length ? links[cur + 1].href : null;
+        return u && sinkWanted(u) === !!(audio && audio.remote) ? u : null;
+      },
       head: (url, bytes) => learn(url, bytes),
       tags: (url, info) => learn(url, null, info),
       // the file's picture: its metadata, once, while the option shows covers
@@ -2326,9 +2438,52 @@ html.tp-plugback-page body > :not(.tp-overlay):not(.tp-plughost) {
     };
     // The engine, on the output picked; made again for another output (its context's
     // rate is the device's), with the choices the old one had
-    const makeEngine = (prev) => wasmAudio(Object.assign({}, engineCfg, { sink },
+    const makeEngine = (prev, url) => wasmAudio(Object.assign({}, engineCfg,
+      url && sinkWanted(url) ? { sink: "", remote: sinkRemote(sink.slice(3)) } : { sink: sinkDevice(sink) ? "" : sink },
       prev && "gapless" in prev ? { gapless: prev.gapless, machine: prev.ayMachine, chip: prev.ayChip,
         stereo: prev.ayStereo, font: "midiFont" in prev ? prev.midiFont : engineCfg.font } : {}));
+    // quasar-sink (see sinkBridge): an output "qs:<id>" of the devices the extension knows;
+    // the files it plays go there, the others play here. One that stopped answering is
+    // left until picked again.
+    let sinkDevices = [], sinkDown = "";
+    const sinkDevice = (id) => /^qs:/.test(id);
+    const sinkRefused = new Set();       // files it said it doesn't play
+    const sinkWanted = (url) => canEngine && sinkDevice(sink) && sink !== sinkDown && SINK_PLAYS(url) && !sinkRefused.has(url);
+    const sinkLabel = (id) => {
+      const d = sinkDevices.find((x) => `qs:${x.id}` === id);
+      return d ? d.name : "quasar-sink";
+    };
+    // the DAC's format for the codec line, longest first: "Pi 96 kHz bit-perfect" (FLAC,
+    // WAV: the samples as in the file; other kinds "direct": decoded, at their own rate),
+    // "Pi DSD64 DoP", "Pi DSD256 native"; before the DAC opened, the name alone
+    const sinkOut = (out, name) => {
+      if (!out || !out.rate) return [name];
+      const k = +(out.rate / 1000).toFixed(1), bits = /^DSD_U(8|16|32)/.exec(out.format);
+      if (out.dop || bits) {
+        const n = Math.round(out.rate * (out.dop ? 16 : Number(bits[1])) / 44100);
+        return [`${name} DSD${n} ${out.dop ? "DoP" : "native"}`, `${name} DSD${n}`, name];
+      }
+      const exact = cur >= 0 && (FLAC.test(pathOf(links[cur].href)) || WAV.test(pathOf(links[cur].href)));
+      return [`${name} ${k} kHz ${exact ? "bit-perfect" : "direct"}`, `${name} ${k} kHz`, name];
+    };
+    // what the engine of quasar-sink is given: the connection through the extension; when
+    // it fails, the track goes on here (from where it was) with a word why
+    const sinkRemote = (id) => ({
+      connect: () => sinkBridge.connect(id),
+      lost: (why) => {
+        const at = audio.currentTime, playing = !audio.paused, name = sinkLabel(`qs:${id}`);
+        if (why === "unsupported" && cur >= 0) sinkRefused.add(links[cur].href);
+        else sinkDown = `qs:${id}`;
+        const text = why === "unsupported" ? optsText.sinkSkip : why === "denied" ? optsText.sinkDenied : optsText.sinkLost;
+        message({ title: "quasar-sink", text: text.replace("{name}", name), lookCookie: o.lookCookie });
+        engineAgain(at, playing);
+      },
+      notice: (text) => message({ title: sinkLabel(`qs:${id}`), text, lookCookie: o.lookCookie }),
+    });
+    sinkBridge.watch((list) => {
+      sinkDevices = list;
+      if (optsShown && !overlay.hidden) render();
+    });
     let audio = canEngine ? makeEngine() : new Audio();
     audio.preload = "auto";
     // the site's Buffering settings (the engine only): until they come, the defaults
@@ -2518,8 +2673,8 @@ html.tp-plugback-page body > :not(.tp-overlay):not(.tp-plughost) {
         // and on the right, with the engine, the rate it all leaves the browser at
         ...(() => {
           const codec = a.format || (kbps ? `${kbps} kbps` : "");
-          const hz = audio.tap && audio.outputRate;
-          if (!hz && !cast) return [row(L("Codec:   "), V(fit(codec, W - 11)))];
+          const hz = audio.tap && audio.outputRate, far = audio.tap && audio.remote;
+          if (!hz && !cast && !far) return [row(L("Codec:   "), V(fit(codec, W - 11)))];
           // under "Vol:" (its label, a bar of 13, " " and 5 for the dB): the same column;
           // short of room, the fields one space apart, not two; still short, at the end.
           // The engine's rate, and whether the track's own is converted to it: "44.1→48
@@ -2527,7 +2682,8 @@ html.tp-plugback-page body > :not(.tp-overlay):not(.tp-plughost) {
           // A long codec keeps its text: the rate's shorter forms first ("→48 kHz" or
           // "direct": the track's own rate is in the codec), the codec cut only past them.
           const k = (x) => +(x / 1000).toFixed(1), from = hz && audio.sourceRate;
-          const forms = cast ? ["cast"] : from && from !== hz ? [`${k(from)}→${k(hz)} kHz`, `→${k(hz)} kHz`]
+          const forms = cast ? ["cast"] : far ? sinkOut(far.out, sinkLabel(sink).slice(0, 12))
+            : from && from !== hz ? [`${k(from)}→${k(hz)} kHz`, `→${k(hz)} kHz`]
             : from ? [`${k(hz)} kHz direct`, "direct"] : [`${k(hz)} kHz`];
           const roomFor = (out) => W - 2 - 9 - 2 - 5 - out.length;
           const squeeze = (n) => (codec.length > n ? codec.replace(/ {2,}/g, " ") : codec);
@@ -3618,6 +3774,8 @@ html.tp-plugback-page body > :not(.tp-overlay):not(.tp-plughost) {
         getBytes(url, 0, 65535).then((r) => (r.ok ? r.arrayBuffer() : null))
           .then((b) => b && learn(url, new Uint8Array(b))).catch(() => {});
       }
+      // quasar-sink plays its files, the browser the others: the engine for this one
+      if (audio.tap && sinkWanted(links[i].href) !== !!audio.remote) engineFresh(links[i].href);
       if (cur >= 0) itemOf(links[cur]).classList.remove(o.playingClass);
       cur = i;
       itemOf(links[cur]).classList.add(o.playingClass);
@@ -3681,12 +3839,14 @@ html.tp-plugback-page body > :not(.tp-overlay):not(.tp-plughost) {
         } }] : []),
       // the output: the system's or a device the browser names; none named yet, Enter
       // asks the browser for them
-      ...(canSink ? [{ label: optsText.output, can: () => !cast,
-        value: () => (sinks.length ? `‹ ${sinkName()} ›` : `${sinkName()} (${optsText.list})`),
+      // and the devices of quasar-sink the extension knows ("?": ask the browser for its own)
+      ...(canSink || (canEngine && sinkBridge.there()) ? [{ label: optsText.output, can: () => !cast,
+        value: () => (sinks.length || sinkDevices.length || !canSink ? `‹ ${sinkName()} ›` : `${sinkName()} (${optsText.list})`),
         change: (back) => {
-          if (!sinks.length) { sinkAsk(); return; }
-          const ids = ["", ...sinks.map((x) => x.id)], i = Math.max(0, ids.indexOf(sink));
-          sinkSet(ids[(i + (back ? ids.length - 1 : 1)) % ids.length]);
+          const ids = ["", ...sinkDevices.map((x) => `qs:${x.id}`), ...sinks.map((x) => x.id),
+            ...(canSink && !sinks.length ? ["?"] : [])];
+          const i = Math.max(0, ids.indexOf(sink)), id = ids[(i + (back ? ids.length - 1 : 1)) % ids.length];
+          if (id === "?") sinkAsk(); else if (id !== sink || sinkDevice(id)) sinkSet(id);
         } }] : []),
       // cast: the browser's device picker for the track playing (a file a device plays)
       ...(canCast ? [{ label: optsText.cast, can: () => !!cast || (cur >= 0 && castable(links[cur].href)),
@@ -3963,24 +4123,33 @@ html.tp-plugback-page body > :not(.tp-overlay):not(.tp-plughost) {
     // an element (no engine, or a cast ended) to the output; through the analyser too
     function sinkElement() {
       if (!canSink || audio.tap) return;
-      if (audio.setSinkId) audio.setSinkId(sink).catch(() => {});
-      if (spec.ctx && spec.ctx.setSinkId) spec.ctx.setSinkId(sink).catch(() => {});
+      const id = sinkDevice(sink) ? "" : sink;
+      if (audio.setSinkId) audio.setSinkId(id).catch(() => {});
+      if (spec.ctx && spec.ctx.setSinkId) spec.ctx.setSinkId(id).catch(() => {});
     }
     // another output picked: the engine is made again on it (its rate the device's) and
     // goes on where it was; an element is just sent there
     function sinkSet(id) {
       sink = id;
+      sinkDown = "";                      // picked again: tried again
       writeCookie(o.outputCookie, sink);
       if (cast) return;                   // the cast's device plays it: the output waits
       if (!audio.tap) { sinkElement(); return; }
-      const at = audio.currentTime, playing = !audio.paused;
+      engineAgain(audio.currentTime, !audio.paused);
+    }
+    // the engine made again (another output; quasar-sink or this browser for the track),
+    // the track going on where it was
+    function engineAgain(at, playing) {
+      engineFresh(cur >= 0 ? links[cur].href : null);
+      if (cur >= 0) resumeAt(cur, at, playing);
+    }
+    function engineFresh(url) {
       const prev = audio;
       prev.destroy();
-      audio = makeEngine(prev);
+      audio = makeEngine(prev, url);
       audio.preload = "auto";
       bind(audio);
       if (spec.an) Object.assign(spec, { an: null, ctx: null });   // rebuilt on the new context
-      if (cur >= 0) resumeAt(cur, at, playing);
     }
     // the track opened again at a time: the time is set once its length is known
     function resumeAt(i, at, playing) {
@@ -4000,6 +4169,10 @@ html.tp-plugback-page body > :not(.tp-overlay):not(.tp-plughost) {
     }
     const sinkName = () => {
       if (!sink) return optsText.system;
+      if (sinkDevice(sink)) {
+        return !sinkDevices.some((x) => `qs:${x.id}` === sink) ? `quasar-sink: ${optsText.gone}`
+          : sink === sinkDown ? `${sinkLabel(sink)}: ${optsText.gone}` : sinkLabel(sink);
+      }
       const s = sinks.find((x) => x.id === sink);
       return s ? s.label || optsText.device : sinks.length ? optsText.gone : optsText.device;
     };

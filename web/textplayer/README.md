@@ -355,6 +355,24 @@ context again on that device, so that its rate is the device's (the track goes o
 was). The sound still goes through the system's mixer: not exclusive, not bit for bit (a
 page can't do that: it takes a native player).
 
+**Bit for bit: quasar-sink.** With the engine and the browser extension of
+[quasar-sink](https://github.com/extoor/audiocore/tree/main/sink) (a program that plays on a
+DAC exclusively, bit for bit: a Raspberry Pi in the home network, say), the output also lists
+the devices the extension knows, by the names given there (`‹ Pi ›`), kept in the same cookie
+(`qs:<id>`). The page still downloads every file (its Range requests, its sign-in) and
+hands the bytes, by the worklet's protocol, to the program, which decodes them with the same
+engine natively and plays each track at its own rate, PCM as it is, DSD natively or as DoP,
+no volume of its own (the DAC's). MP3, FLAC, WAV, DSD, Ogg and AAC go there; the other files
+(modules, AY music, VGM, MIDI) play here, in the browser, and the next one goes back; gapless
+playback stays within each side. The extension opens the connection itself (a page on HTTPS
+may not reach into the local network) and gives the page only the names of the devices, not
+their addresses or tokens. A device that doesn't answer or refuses the token: a message, and
+the track goes on here from where it was (picking the device again retries); the DAC taken by
+another player: the device's own words (`ЦАП занят: mpd`) and a pause. The codec line says
+what the DAC got: `Out: Pi 96 kHz bit-perfect` (FLAC, WAV: the file's samples), `Out: Pi
+44.1 kHz direct` (decoded: MP3, Ogg, AAC), `Out: Pi DSD64 DoP`, `Out: Pi DSD256 native`.
+The analyzer has nothing to show then (the sound is not here).
+
 The codec line says whether the rate is converted: `Out: 44.1→48 kHz` — the track's rate to
 the device's, once, by the engine; `Out: 48 kHz direct` — the same rate, not converted. Beside
 a long codec the shorter forms: `Out: →48 kHz` and `Out: direct` (the track's own rate is

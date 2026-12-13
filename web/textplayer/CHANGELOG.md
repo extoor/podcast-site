@@ -5,6 +5,20 @@ MAJOR for incompatible changes to options, the API or the CSS variables, MINOR f
 features, PATCH for fixes. The version lives in one place, `VERSION` in `textplayer.js`;
 CI checks that every change to the file bumps it and that this file has an entry for it.
 
+## 0.25.0
+
+- Bit for bit on a DAC: the output (Options, `O`) also lists the devices of the quasar-sink
+  browser extension (`‹ Pi ›`, kept as `qs:<id>` in the output cookie). The page still
+  downloads the files and hands their bytes to the device by the worklet's protocol, through
+  a MessagePort the extension gives it (a page on HTTPS can't open `ws://` into the local
+  network); the device decodes them with the same engine and plays them at their own rate.
+  MP3, FLAC, WAV, DSD, Ogg and AAC go there, other files play in the browser (the engine is
+  made again per track when the side changes; gapless within a side). A device that doesn't
+  answer or refuses its token: a message and the track goes on here from where it was; its
+  own errors (the DAC busy: who has it) as messages, with a pause. The codec line: `Out: Pi
+  96 kHz bit-perfect`, `Out: Pi 44.1 kHz direct`, `Out: Pi DSD64 DoP`, `Out: Pi DSD256
+  native`. No volume there (the DAC's) and no analyzer (the sound is not in the page).
+
 ## 0.24.1
 
 - About (Ctrl+A) names every format the engine plays: DST, ST1, AS0, AY files (their own
