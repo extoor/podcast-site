@@ -5,6 +5,14 @@ MAJOR for incompatible changes to options, the API or the CSS variables, MINOR f
 features, PATCH for fixes. The version lives in one place, `VERSION` in `textplayer.js`;
 CI checks that every change to the file bumps it and that this file has an entry for it.
 
+## 0.29.0
+
+- A FLAC seek asks for 42 bytes of the file's head — `fLaC` and STREAMINFO, made the last
+  block — not for the whole of it: the decoder needs nothing else, and the rest (a picture
+  of a few MB, tags) was downloaded again at each seek, and on quasar-sink waited for
+  before a sound (a seek there took seconds with a large cover). A head that doesn't look
+  so is asked for whole, as before. Checked: the same sound bit for bit after either head.
+
 ## 0.28.0
 
 - The options (O) have pages: **Output** (the device, quasar-sink's "Files to the device"

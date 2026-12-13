@@ -15,7 +15,7 @@
 
   // Semantic version of this module, its only copy: the title and TextPlayer.version
   // show it. Bump it with every change and add a CHANGELOG.md entry (CI checks).
-  const VERSION = "0.28.0";
+  const VERSION = "0.29.0";
 
   const DEFAULTS = {
     links: "a[data-tp]",                 // CSS selector or an array of <a> elements
@@ -1485,6 +1485,8 @@ html.tp-plugback-page body > :not(.tp-overlay):not(.tp-plughost) {
       },
     };
   })();
+  // "fLaC" and the STREAMINFO block (its 4-byte header and 34 bytes): a FLAC's seek head
+  const FLAC_INFO = 42;
   // the files quasar-sink plays (the others play in the browser, by the engine there)
   const SINK_PLAYS = (url) => /\.mp3$/i.test(pathOf(url)) || FLAC.test(pathOf(url)) || WAV.test(pathOf(url))
     || DSD.test(pathOf(url)) || OGG.test(pathOf(url)) || AAC.test(pathOf(url));
@@ -1747,11 +1749,22 @@ html.tp-plugback-page body > :not(.tp-overlay):not(.tp-plughost) {
       };
       // FLAC, WAV or DSD from the middle (a seek): the file's head first, the bytes from
       // `offset` on after it (not counted: the download goes on from `offset`)
+      // A FLAC's head is only its STREAMINFO (the first block, 42 bytes with "fLaC"), made
+      // the last one: the decoder needs nothing else, and the rest — a picture of a few MB,
+      // tags — was fetched again at each seek (and sent on to quasar-sink, which waited
+      // for all of it before a sound); a head that doesn't look so, as it is
+      let short = t.kind === "flac" && t.head > FLAC_INFO;
       while ((t.kind === "flac" || t.kind === "wav" || t.kind === "dsd" || t.kind === "ogg") && t.head && !ctrl.signal.aborted) {
         try {
-          const res = await getBytes(t.url, 0, t.head - 1, ctrl.signal);
+          const res = await getBytes(t.url, 0, (short ? FLAC_INFO : t.head) - 1, ctrl.signal);
           if (!res.ok) throw new Error(`HTTP ${res.status}`);
           const buf = await res.arrayBuffer();
+          if (short) {
+            const b = new Uint8Array(buf);
+            if (b.length === FLAC_INFO && b[0] === 0x66 && b[1] === 0x4c && b[2] === 0x61 && b[3] === 0x43
+              && (b[4] & 0x7f) === 0 && b[5] === 0 && b[6] === 0 && b[7] === 34) b[4] |= 0x80;
+            else { short = false; continue; }        // not as expected: the whole head
+          }
           post({ t: "data", id: t.id, buf }, [buf]);
           break;
         } catch (e) {
