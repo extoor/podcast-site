@@ -5,6 +5,11 @@ MAJOR for incompatible changes to options, the API or the CSS variables, MINOR f
 features, PATCH for fixes. The version lives in one place, `VERSION` in `textplayer.js`;
 CI checks that every change to the file bumps it and that this file has an entry for it.
 
+## 0.24.1
+
+- About (Ctrl+A) names every format the engine plays: DST, ST1, AS0, AY files (their own
+  Z80 code), the register dumps YM, VTX, AYC and PSG, VGZ.
+
 ## 0.24.0
 
 - Opus in Ogg (`.opus`, and `.ogg`/`.oga` with an Opus stream) through the engine, as Ogg

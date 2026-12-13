@@ -48,7 +48,7 @@
 | [`nginx`](nginx/) | Конфиг веб-сервера (nginx): страницы, плейлисты, аудио с Range-запросами (перемотка), заголовки, лимиты. |
 | [`caddy/Caddyfile`](caddy/Caddyfile) | То же на Caddy, каким было 07.12.2026: больше не поддерживается и не собирается, оставлено на случай возврата. |
 | [`web/textplayer`](web/textplayer/) | Аудиоплеер в стиле DOS; отдельный модуль без зависимостей, годится и для других проектов. |
-| [`audiocore`](audiocore/) | Звуковой движок плеера (Rust → WebAssembly): потоковый MP3 с бесшовным воспроизведением, трекерные модули (MOD, XM, S3M, IT, на xmrsplayer) и AY-музыка (PT3, в том числе TurboSound); sitegen кладёт его на сайт как `player/audiocore.<хеш>.wasm`. |
+| [`audiocore`](audiocore/) | Звуковой движок плеера (Rust → WebAssembly), бесшовно, файлы качаются кусками (маленькие файлы чипов и модулей — целиком): MP3, FLAC, WAV, DSD (DSF, DFF, DST), Ogg Vorbis и Opus, AAC (LC, HE-AAC v1 и v2); трекерные модули (MOD, XM, S3M, IT, на xmrsplayer), AY-музыка ZX Spectrum (PT3 и TurboSound, PT2, PT1, STC, ST3, ST1, STP, SQT, ASC, AS0, `.ay` с его кодом Z80, дампы PSG, YM, VTX, AYC), TFC, E-Tracker (SAA1099), VGM для чипов OPL, MIDI на SoundFont; сверен с эталонными декодерами и плеерами ([результаты](audiocore/RESULTS.ru.md)); sitegen кладёт его на сайт как `player/audiocore.<хеш>.wasm`. |
 | [`milkviz`](milkviz/README.ru.md) | Визуализатор, играющий пресеты MilkDrop (Rust → WebAssembly), для панели плеера; пресеты MilkDrop 1 и 2 (шейдеры переводятся в GLSL), плавная смена пресетов, наши пресеты; в плеере — плагин `M` (в окне, фоном страницы или на весь экран, `Shift+M`). |
 | [`web/keynav`](web/keynav/) | Навигация по страницам с клавиатуры: ↑↓ — выбор, Enter — открыть или играть, Backspace — назад. |
 

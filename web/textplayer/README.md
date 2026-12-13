@@ -199,7 +199,7 @@ seek lands on a row start within the module, without a new download; gapless wor
 with MP3. `<audio>` can't play modules, so they need the engine.
 
 And **AY music** of the ZX Spectrum: Pro Tracker 3 modules (`.pt3`, `.ts`), TurboSound
-(two AY chips) too, Pro Tracker 2 (`.pt2`), Pro Tracker 1 (`.pt1`), Sound Tracker (`.stc`, and its KSA compilation `.st3`) and Sound Tracker Pro (`.stp`), on emulated AY-3-8910s with ABC stereo, played the same way. A module does
+(two AY chips) too, Pro Tracker 2 (`.pt2`), Pro Tracker 1 (`.pt1`), Sound Tracker (`.stc`, its KSA compilation `.st3` and version 1.x `.st1`), Sound Tracker Pro (`.stp`), SQ-Tracker (`.sqt`, TurboSound too), Sound Master (`.asc`, and 0.x `.as0`), `.ay` files (their own Z80 player, run by the engine) and the register dumps PSG, YM, VTX and AYC (`.psg`, `.ym`, `.vtx`, `.ayc`; the chip's and the frames' rates from the file), on emulated AY-3-8910s with ABC stereo, played the same way. A module does
 not say which machine it was written for: the option "AY machine" (`O`) picks the
 Pentagon (48.83 Hz, AY at 1.75 MHz) or the Spectrum 128 (50 Hz, 1.7734 MHz; the default),
 which changes the tempo by 2.4 % and the pitch by a quarter of a semitone. "AY chip"
@@ -243,6 +243,11 @@ And **VGM** of the OPL chips (`.vgm`, `.vgz`): YMF262 (OPL3), YM3812 (OPL2), YM3
 (OPL), on audiocore's port of ymfm, played as it downloads, in chunks like FLAC (a `.vgz`
 unpacked on the way by the browser's `DecompressionStream`). A seek downloads the file
 again from its start: the chips' state at a time is what the commands before it made.
+
+And two FM and tone chips of the ZX Spectrum and the SAM Coupé: **TurboFM** music (`.tfc`,
+TFM Music Maker: two YM2203 on the same ymfm port, six FM channels) and **E-Tracker** music
+(`.saa`, compiled modules of the SAM Coupé: the SAA1099). Both are small and downloaded
+whole, like AY music; a seek plays the piece from its start without sound up to the time.
 
 For tracker modules the analyzer has two more modes (`V`), only while a module plays: the
 **pattern** as its tracker shows it (note, instrument, the XM volume column, the effect
