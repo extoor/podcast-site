@@ -151,18 +151,25 @@ void main() { gl_Position = vec4(pos, 0.0, 1.0); }`;
   // MilkDrop 2's blur passes (data/blur1_ps.fx, blur2_ps.fx: Nullsoft, BSD-3-Clause):
   // a long horizontal pass, then a short vertical one. uv as Direct3D 9 gave it: a
   // pixel's corner, v up the screen (MilkDrop draws the quad upside down, so each pass
-  // turns the picture over, and two passes put it back).
+  // turns the picture over, and two passes put it back). pm 1 and 2: as projectM's
+  // (Blur1/Blur2FragmentShaderGlsl330): uv in GL, a pixel's centre, the vertical pass not
+  // moved a texel to the right; its first pass turns the picture over and the rest work on
+  // it upside down (its composite reads the levels so), so in our frame the horizontal
+  // passes move a texel up (1, the first) or down (2, the rest).
   const BLUR_HEAD = `#version 300 es
 precision highp float;
-uniform sampler2D src; uniform vec4 srctexsize; uniform vec2 dst;
+uniform sampler2D src; uniform vec4 srctexsize; uniform vec2 dst; uniform int pm;
 out vec4 color;
-vec3 at(vec2 uv) { return texture(src, vec2(uv.x, 1.0 - uv.y)).rgb; }
-vec2 corner() { return vec2((gl_FragCoord.x - 0.5) / dst.x, (gl_FragCoord.y + 0.5) / dst.y); }
+vec3 at(vec2 uv) { return texture(src, pm == 0 ? vec2(uv.x, 1.0 - uv.y) : uv).rgb; }
+vec2 corner() {
+  if (pm == 0) return vec2((gl_FragCoord.x - 0.5) / dst.x, (gl_FragCoord.y + 0.5) / dst.y);
+  return gl_FragCoord.xy / dst;
+}
 `;
   const BLUR1_FS = BLUR_HEAD + `
 uniform vec4 w; uniform vec4 d; uniform vec3 sbw;
 void main() {
-  vec2 uv2 = corner() + srctexsize.zw;
+  vec2 uv2 = corner() + srctexsize.zw * vec2(1.0, pm == 2 ? -1.0 : 1.0);
   vec2 s = vec2(srctexsize.z, 0.0);
   vec3 b = (at(uv2 + d.x * s) + at(uv2 - d.x * s)) * w.x
     + (at(uv2 + d.y * s) + at(uv2 - d.y * s)) * w.y
@@ -174,7 +181,7 @@ void main() {
 uniform vec4 c5; uniform vec4 c6;
 void main() {
   vec2 uv = corner();
-  vec2 uv2 = uv + srctexsize.zw * vec2(1.0, 0.0);
+  vec2 uv2 = uv + srctexsize.zw * vec2(pm == 0 ? 1.0 : 0.0, 0.0);
   vec2 s = vec2(0.0, srctexsize.w);
   vec3 b = (at(uv2 + c5.z * s) + at(uv2 - c5.z * s)) * c5.x
     + (at(uv2 + c5.w * s) + at(uv2 - c5.w * s)) * c5.y;
@@ -582,6 +589,7 @@ void main() {
         gl.uniform1i(pr.u.src, 0);
         gl.uniform4f(pr.u.srctexsize, src.w, src.h, 1 / src.w, 1 / src.h);
         gl.uniform2f(pr.u.dst, dst.w, dst.h);
+        gl.uniform1i(pr.u.pm, o.profile !== "projectm" ? 0 : i === 0 ? 1 : 2);
         if (i % 2 === 0) {
           gl.uniform4fv(pr.u.w, B1);
           gl.uniform4fv(pr.u.d, B1D);

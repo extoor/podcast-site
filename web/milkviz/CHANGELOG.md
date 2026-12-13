@@ -15,6 +15,10 @@ the file raises it and that this file starts with it.
   texture), and the warp keeps the last frame's alpha (it multiplies the frame by decay,
   decay, decay, 1) — textured shapes multiply by it. Smooth lines (the engine's `SMOOTH`
   flag): the alpha times the coverage across.
+- The projectM profile's blur levels as projectM's passes (`Blur1/Blur2FragmentShaderGlsl330`):
+  a pixel's centre in GL, the vertical pass not moved a texel to the right, and the
+  horizontal passes a texel up (the first) or down (the rest, which projectM runs on the
+  picture upside down). blur1 and blur3 of a test preset: 31 → 47 dB and 44 → 49 dB.
 
 ## 0.3.0
 
