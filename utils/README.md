@@ -22,7 +22,9 @@ AY test `matches_psg_dumps` on the reference player's register dumps of every AY
 `$AY_DIR` (`/media/ay`) and of the reference's test files, and the `render` example against
 the reference's renders (`$ZXTUNE`, zxtune123): its AY test files, VGM, TFC and E-Tracker
 samples, every module of `$MOD_DIR` (`/media/trackers`), and a generated MIDI piece against
-FluidSynth on the same SoundFont (`$SF2`, FluidR3_GM). Logs go to `<out>/logs/`, the numbers
+FluidSynth on the same SoundFont (`$SF2`, FluidR3_GM). Files from elsewhere join in where they
+are (downloaded by hand, never in git): `build/test-media/modarchive/` (S3M, IT, XM),
+`vgm-opl/` (OPL3 VGM), `midi/` (MIDI pieces). Logs go to `<out>/logs/`, the numbers
 to `<out>/summary.md` (default `build/audiocore-results/<date>/`). A part without its files
 or tools is skipped. An hour or more: run it from `build/queue/`.
 

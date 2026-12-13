@@ -22,7 +22,9 @@ MPEG-1/2/2.5 CBR и VBR, Vorbis, Opus SILK/гибрид/CELT, AAC в MP4 и ADTS
 плеера для каждого файла AY из `$AY_DIR` (`/media/ay`) и тестовых файлов эталона, и пример
 `render` против рендеров эталона (`$ZXTUNE`, zxtune123): его тестовые файлы AY, образцы VGM,
 TFC и E-Tracker, каждый модуль из `$MOD_DIR` (`/media/trackers`) и сгенерированную вещь MIDI
-против FluidSynth на том же SoundFont (`$SF2`, FluidR3_GM). Логи — в `<куда>/logs/`, числа — в
+против FluidSynth на том же SoundFont (`$SF2`, FluidR3_GM). Файлы из других источников
+подключаются, если они есть (скачаны вручную, никогда не в git): `build/test-media/modarchive/`
+(S3M, IT, XM), `vgm-opl/` (VGM для OPL3), `midi/` (вещи MIDI). Логи — в `<куда>/logs/`, числа — в
 `<куда>/summary.md` (по умолчанию `build/audiocore-results/<дата>/`). Часть без своих файлов
 или программ пропускается. Час и больше: запускать из `build/queue/`.
 
