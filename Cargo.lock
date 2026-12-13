@@ -899,6 +899,17 @@ name = "qlog"
 version = "0.1.0"
 
 [[package]]
+name = "quasar-sink"
+version = "0.1.0"
+dependencies = [
+ "anyhow",
+ "audiocore",
+ "dlmalloc",
+ "libc",
+ "qlog",
+]
+
+[[package]]
 name = "quote"
 version = "1.0.47"
 source = "registry+https://github.com/rust-lang/crates.io-index"

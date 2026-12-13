@@ -1462,7 +1462,10 @@
          кодека `Out: Pi 96 kHz/24 bit-perfect`, `Out: Pi DSD256 native`, `Out: Mac DSD128 DoP`.
        - Порядок (решено 13.12.2026: начинаем с GentooPlayer): 1) audiocore — целые и «DSD как
          есть» (сделано 13.12.2026: `dsd::DsdPush::raw`, `read_raw` — бит в бит на DSF, DSDIFF, DST
-         и настоящих DSF до DSD512; PCM до 24 бит float32 движка уже несёт точно); 2) `quasar-sink` — ядро, ALSA, транспорт 2, служба на GentooPlayer (уживается с
+         и настоящих DSF до DSD512; PCM до 24 бит float32 движка уже несёт точно); 2) `quasar-sink` — ядро, ALSA, транспорт 2,
+         (начато 13.12.2026: крейт `sink/` — ALSA своими ioctl без libasound, `caps`, `play` локального
+         файла, `--dump` — сверено бит в бит: FLAC/WAV против FFmpeg, DSD native и DoP; сборка под Pi —
+         `sink/README.md`; дальше — проверка на Pi и транспорт) служба на GentooPlayer (уживается с
          MPD/squeezelite: ЦАП монопольный), проверка бит в бит (дамп того, что ушло в ALSA, против
          декодера); 3) расширение, транспорт 1 и вывод macOS (мак владельца с USB-ЦАП);
          4) плеер — «Выход» на устройства, анализатор от устройства; 5) Connect (транспорт 3,
