@@ -181,6 +181,13 @@
    мультимедийные клавиши; плеер регистрирует Media Session) — имя из FNV-1a
    содержимого (`sitegen/src/engine.rs`); nginx отдаёт `/player/*` с `immutable` на год,
    страницы — с `no-cache`, так что новый модуль подхватывается сразу.
+   Движок — в своём репозитории https://github.com/extoor/audiocore (выделен 13.12.2026 вместе
+   с `quasar-sink`; его CLAUDE.md — главное описание, пути `audiocore/…`, `sink/…` и скрипты
+   сверки `utils/audiocore-*`, `utils/ymfm-ref.*` ниже — в нём): сайт берёт его git-зависимостью
+   на коммите (`podscan/Cargo.toml`), `[patch.crates-io]` корня — тот же, что у движка (patch
+   действует только из корня; CI сравнивает), wasm в образе собирается в workspace движка на том
+   же коммите (`docker/Dockerfile`, `AUDIOCORE_FEATURES`); правка движка — коммит там, потом
+   ревизия здесь; протокол worklet меняется вместе с `web/textplayer/worklet.js`.
    **audiocore** (Rust → wasm32-unknown-unknown, без wasm-bindgen, MIT; nanomp3, xmrs,
    xmrsplayer, claxon (FLAC) и lewton (Vorbis) — из своих копий `github.com/extoor/*` через `[patch.crates-io]` в
    корневом `Cargo.toml`, закреплены на коммитах выпусков; синхронизация — `docs/dev.md`.
@@ -516,7 +523,7 @@
   (ANSI; `NO_COLOR` выключает); `println!` — только вывод CLI (справка, `--check`).
 - Модули с версией ведут changelog по semver: `web/textplayer/`, `web/keynav/`,
   `web/localfiles/`, `web/milkviz/` (`CHANGELOG.md`, версия — `VERSION` в `<модуль>.js`),
-  `audiocore/`, `milkviz/` (версия — `Cargo.toml`). Любая правка модуля — запись в его changelog. Версия поднимается
+  `milkviz/` (версия — `Cargo.toml`; audiocore — в своём репозитории). Любая правка модуля — запись в его changelog. Версия поднимается
   при каждом выпуске — слиянии в beta или в main (beta тоже выпуск: у каждой сборки там своя
   версия); пока правки не ушли ни туда, ни туда, они дописываются в текущую запись. CI
   проверяет верхнюю запись и подъём версии в PR. Документация модуля (`*.md`, README) — не
@@ -1428,7 +1435,8 @@
        keynav, открепление (D, Picture-in-Picture) и переходы между страницами сайта (музыка
        обрывается при переходе — нужен ли плеер без перезагрузки страницы).
 
-18. [ ] Решено 13.12.2026 (план владельца одобрен; вместо п. 14 и прежнего п. 18): вывод бит в бит —
+18. [ ] Решено 13.12.2026 (план владельца одобрен; вместо п. 14 и прежнего п. 18; с того же дня —
+       в репозитории extoor/audiocore, `sink/`, там же его CLAUDE.md): вывод бит в бит —
        одна своя программа `quasar-sink` (Rust, MIT) и для GentooPlayer на Raspberry Pi (ЦАП на
        I2S, PCM и DSD), и для USB-ЦАП на компьютере. Она — воркер плеера, вынесенный из браузера:
        страница, как сейчас, качает файл кусками (Range, cookie, подписанные ссылки, LOCAL) и

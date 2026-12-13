@@ -80,10 +80,7 @@ COPY podscan podscan
 COPY sitegen sitegen
 COPY siteapp siteapp
 COPY gopherd gopherd
-COPY audiocore audiocore
 COPY milkviz milkviz
-# a workspace member (not in the images: cargo needs its manifest)
-COPY sink sink
 # inlined into the pages at compile time (include_str!)
 COPY web web
 # The crate download caches (crates.io and the git copies of the audio libraries) are
@@ -96,17 +93,23 @@ RUN --mount=type=cache,target=/usr/local/cargo/registry,sharing=locked \
  && cargo zigbuild --release --locked --target "$t" -p sitegen -p siteapp -p gopherd \
  && mkdir -p /out/site \
  && cp "target/$t/release/sitegen" "target/$t/release/siteapp" "target/$t/release/gopherd" /out/
-# The player's engine (audiocore, WebAssembly): the same file for every architecture.
-# A command of its own: plain cargo, Zig is not needed for wasm32. AUDIOCORE_FEATURES:
-# empty — every format; else the formats (audiocore's Cargo features), e.g.
+# The player's engine (audiocore, WebAssembly; its own repository, github.com/extoor/audiocore,
+# at the commit Cargo.lock pins): the same file for every architecture. Built in the engine's
+# own workspace (its Cargo.lock, patches and profile — what its CI checks), from the checkout
+# cargo made of it; plain cargo, Zig is not needed for wasm32. AUDIOCORE_FEATURES: empty —
+# every format; else the formats (audiocore's Cargo features), e.g.
 # --build-arg AUDIOCORE_FEATURES=mp3,flac,aac: the player gives the others to <audio>.
 ARG AUDIOCORE_FEATURES=""
 RUN --mount=type=cache,target=/usr/local/cargo/registry,sharing=locked \
     --mount=type=cache,target=/usr/local/cargo/git,sharing=locked \
     --mount=type=cache,target=/src/target,id=podcast-site-target-${TARGETARCH} \
-    cargo build --release --locked --target wasm32-unknown-unknown -p audiocore \
+    m="$(cargo metadata --locked --format-version 1 \
+          | grep -o '"manifest_path":"[^"]*/audiocore/Cargo.toml"' | head -1 | cut -d'"' -f4)" \
+ && [ -n "$m" ] \
+ && cargo build --release --locked --manifest-path "$m" --target-dir target/audiocore \
+      --target wasm32-unknown-unknown \
       ${AUDIOCORE_FEATURES:+--no-default-features --features "$AUDIOCORE_FEATURES"} \
- && cp target/wasm32-unknown-unknown/release/audiocore.wasm /out/
+ && cp target/audiocore/wasm32-unknown-unknown/release/audiocore.wasm /out/
 # The MilkDrop visualizer's engine (milkviz, WebAssembly), the player's plugin: sitegen puts
 # it in the site when the chart turns MilkDrop on (MILKDROP_WASM, below).
 RUN --mount=type=cache,target=/usr/local/cargo/registry,sharing=locked \
