@@ -656,16 +656,16 @@
        `build/test-media/modarchive/`, `vgm-opl/`, `midi/`, не в git): исправлены — длина
        TurboSound в виде Vortex (`WeBberTS.pt3`: длина более длинного чипа, `Pt3::frames`) и
        уровень OPL/OPL2 (вдвое выше шкалы ymfm, `vgm::OPL2_LEVEL`); в копии xmrs (ветка
-       `podcast-site`, ещё не в `github.com/extoor/xmrs` и не в `Cargo.toml`) — `B00` с `D63`
+       `podcast-site`, `87002b4`, в `Cargo.toml`) — `B00` с `D63`
        в одной строке (9 модулей кончались сразу или раньше времени; у PT/FT2 `Bxx` стирает
        строку `Dxx` из канала левее — `position_jump_resets_break_row`) и уровень IT от
        ModPlug Tracker и ChibiTracker (были в 2–3 раза громче: OpenMPT играет их со старыми
        уровнями ModPlug, ослабление по числу каналов — `ItHeader::legacy_mix_level`); не
        ошибка — MIDI на 0,43 уровня FluidSynth с `-g 1.0` (его умолчание — 0,2); открыто —
-       `KSA-27.stp` (5 кадров: команда сэмпла без ноты вместе с огибающей); исправлено
+       `KSA-27.stp` (5 кадров: команда сэмпла без ноты вместе с огибающей), 5 MOD короче
+       эталона больше чем на 2% (`the_speris_legacy_-_effects-2` — 4,5 с из 65,3); исправлено
        ещё — STP (88 из 89 вместо 80: орнамент без ноты не начинается заново, сэмпл в 33
-       строки и больше) и в копии xmrsplayer (ветка `podcast-site`, ещё не в
-       `github.com/extoor/xmrsplayer`) — затухание под удерживаемой нотой XM, когда огибающая
+       строки и больше) и в копии xmrsplayer (ветка `podcast-site`, `490d3c7`) — затухание под удерживаемой нотой XM, когда огибающая
        дошла до последней точки (`wiklund_-_hoffmans_potion.xm` был на 0,66 уровня, стал 1,17
        ровно по всей песне — общий уровень XM, у других XM 0,82–0,95, открыт).
        SoundFont'ы — на выбор посетителя (опция плеера): GeneralUser GS v2.0 (32 МБ, своя

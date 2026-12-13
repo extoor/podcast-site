@@ -310,7 +310,7 @@ allows git sources of this account only):
 | Library | Upstream | Our copy | Branch we use |
 |---------|----------|----------|---------------|
 | nanomp3 | github.com/robbie01/nanomp3 (a GitHub fork) | github.com/extoor/nanomp3 | `master` |
-| xmrs | codeberg.org/sbechet/xmrs | github.com/extoor/xmrs | `main` |
+| xmrs | codeberg.org/sbechet/xmrs | github.com/extoor/xmrs | `podcast-site` |
 | xmrsplayer | codeberg.org/sbechet/xmrsplayer | github.com/extoor/xmrsplayer | `podcast-site` |
 | claxon (FLAC) | github.com/ruuda/claxon (a GitHub fork) | github.com/extoor/claxon | `master` (the tag `v0.4.3`) |
 | ymfm (OPL) | github.com/aaronsgiles/ymfm (a GitHub fork) | github.com/extoor/ymfm | ported from `81aec25` |
@@ -324,12 +324,15 @@ hand, the change between the two commits, then the bit-for-bit test
 (`AUDIOCORE_VGM_REF`, audiocore's README).
 
 xmrs and xmrsplayer live on Codeberg, which GitHub can't fork from: their copies are
-plain repositories holding the upstream history. `podcast-site` in xmrsplayer is its
-`main` plus one commit: xmrs by version, not by the sibling path `../xmrs`, which a git
-dependency doesn't have (crates.io releases get the same change when published).
+plain repositories holding the upstream history. `podcast-site` in both is upstream's
+`main` plus our commits: in xmrsplayer xmrs by version, not by the sibling path `../xmrs`,
+which a git dependency doesn't have (crates.io releases get the same change when
+published), and a held XM note that faded out on its envelope's last point; in xmrs `B00`
+with `D63` on one row and ModPlug Tracker's and ChibiTracker's IT levels (13.12.2026,
+found by the full run, audiocore's RESULTS). Offering them upstream is still to do.
 
-To sync a library when needed (here xmrsplayer; the others without the rebase, their
-branch is upstream's own):
+To sync a library when needed (here xmrsplayer, xmrs the same way; the others without the
+rebase, their branch is upstream's own):
 
 ```sh
 git clone https://github.com/extoor/xmrsplayer && cd xmrsplayer
