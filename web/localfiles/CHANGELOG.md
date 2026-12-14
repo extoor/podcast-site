@@ -5,6 +5,16 @@ Versions follow [Semantic Versioning](https://semver.org/). The version lives in
 place, `VERSION` in `localfiles.js`; CI checks that every change to the file raises it
 and that this file starts with it.
 
+## 0.9.0
+
+- Options `use` (a player there is already: a site that keeps it from page to page) and
+  `made` (told the player this one made). A folder's list goes to that player beside the one
+  it plays (`adopt`): the music goes on until a track of the folder is clicked; a list in place
+  of one of this folder's files (another folder, "close") stops it, as before.
+- Attached again (the page shown again without loading it): the last attach's listeners, file
+  input and reading stop; its files stay readable while the player may play one of them, and
+  are let go at the next folder shown.
+
 ## 0.8.0
 
 - Opus in Ogg (`.opus`): in the list (column `OPUS`), played by the engine; the format, the

@@ -81,6 +81,9 @@ function run(el, from) {
     if (a[0] === "TextPlayer") {
       if (player) player.adopt(a[1].links);
       else player = m.attach(a[1]);
+    } else if (a[0] === "LocalFiles") {
+      // the visitor's folder: its lists go to the player there is (made: the one it made)
+      m.attach(Object.assign({}, a[1], { use: player, made: function (p) { player = p; } }));
     } else if (a[0] === "KeyNav") {
       m.attach(Object.assign({}, a[1], { go: go, from: from }));
     } else m.attach(a[1]);
@@ -92,8 +95,8 @@ function run(el, from) {
 // A link of the site to a page (a path ending in "/"; not the language, sign-in, admin
 // pages) is fetched, and its <main> and data block take the place of this page's; the
 // address and the history follow (back and forward do the same). Whatever goes wrong
-// (an error, another language, the site's own files changed by a new build, a page that
-// needs its own load: a visitor's folder) — the page is loaded as usual.
+// (an error, another language, the site's own files changed by a new build) — the page
+// is loaded as usual.
 var playing = function () { return !!(player && player.active); };
 var loaded = {};                    // the scripts there are, by address
 var NOT = /^\/(lang|auth|admin|account|sig)(\/|$)/;
@@ -152,8 +155,7 @@ function swap(url, text, push, y) {
   var main = nd.querySelector("main"), data = nd.getElementById("page-data"), cur = d.querySelector("main");
   var old = d.getElementById("page-data");
   if (!main || !data || !cur || !old || nd.documentElement.lang !== here || files(nd) !== ours) return false;
-  try { if ((JSON.parse(data.textContent).attach || []).some(function (a) { return a[0] === "LocalFiles"; })) return false; }
-  catch (e) { return false; }
+  try { JSON.parse(data.textContent); } catch (e) { return false; }
   // its modules' files: a module there is in another file (a new build) — loaded instead
   var want = [].map.call(main.querySelectorAll("script[src]"), function (s) { return s.getAttribute("src"); });
   var name = function (src) { return src.replace(/^.*\//, "").split(".")[0]; };

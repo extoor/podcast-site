@@ -18,7 +18,7 @@
   "use strict";
 
   // the module's version (semver); every change raises it, see CHANGELOG.md
-  const VERSION = "0.8.0";
+  const VERSION = "0.9.0";
 
   // what the player plays
   const PLAYABLE = /\.(mp3|flac|wav|dsf|dff|ogg|oga|opus|aac|m4a|m4b|mp4|mod|xm|s3m|it|pt3|ts|pt2|pt1|stc|stp|st3|sqt|asc|psg|ay|ym|vtx|ayc|st1|as0|tfc|saa|vgm|vgz|mid|midi|kar)$/i;
@@ -722,25 +722,52 @@ self.onmessage = async (e) => {
    *   text   — { open, reopen ("{name}"), other, reading ("{n}", "{of}"), found ("{n}"),
    *              none, denied };
    *   player — the options of TextPlayer.attach (lang, engine, artwork, ...): it is
-   *            attached to the first list and given every next one.
+   *            attached to the first list and given every next one;
+   *   use    — a player there is already (a site that keeps it from page to page): the
+   *            lists go to it, the music it plays going on until a track of the folder is
+   *            clicked; made — function(player), told the player this made.
+   * Attached again (the site showed this page again without loading it), the last one's
+   * listeners, file input and reading stop; its files stay readable while the player may
+   * play them (let go at the next folder shown).
    */
+  let last = null;                      // stops the last attach (its listeners, input, reading)
+  const stale = new Set();              // blob: URLs of an earlier attach, not yet let go
   function attach(options) {
+    if (last) last();
     const doc = global.document, o = options;
+    const stop = global.AbortController ? new AbortController() : null;
+    const on = stop ? { signal: stop.signal } : undefined;
     const $ = (x) => (typeof x === "string" ? doc.querySelector(x) : x);
     const list = $(o.list), pick = $(o.pick), other = $(o.other), status = $(o.status), shut = $(o.close);
     // the notes over an empty list (what the section is, its formats): gone with a folder
     const hints = typeof o.hints === "string" ? [...doc.querySelectorAll(o.hints)] : o.hints || [];
     const drop = $(o.drop) || doc.documentElement, t = o.text;
     const canHandle = typeof global.showDirectoryPicker === "function";
-    let handle = null, player = null, urls = [], run = 0, worker = null;
+    let handle = null, player = o.use || null, urls = [], run = 0, worker = null;
+    // the player plays one of this folder's files (it can't go on once they are let go)
+    const ours = () => {
+      const now = player && player.current;
+      return !!now && urls.includes(now.split("#")[0]);
+    };
+    // another list for the player: in place of the one it plays if that is this folder's
+    // (or none plays), else beside it (adopt: the music goes on until a click)
+    const give = (links) => {
+      if (!player) return;
+      if (ours() || !player.adopt) player.setLinks(links);
+      else player.adopt(links);
+    };
     const say = (s) => { if (status) status.textContent = s; };
     // the folder's blob: URLs and the player's files behind them, let go
+    const letGo = (u) => {
+      global.URL.revokeObjectURL(u);
+      if (global.TextPlayer && global.TextPlayer.files) global.TextPlayer.files.delete(u);
+    };
     const forgetFiles = () => {
-      for (const u of urls) {
-        global.URL.revokeObjectURL(u);
-        if (global.TextPlayer && global.TextPlayer.files) global.TextPlayer.files.delete(u);
-      }
+      urls.forEach(letGo);
       urls = [];
+      // an earlier attach's: all but the one playing
+      const now = player && player.current ? player.current.split("#")[0] : "";
+      for (const u of stale) if (u !== now) { letGo(u); stale.delete(u); }
     };
     // a folder's header opens and closes it (a click, Enter; → and ← with keynav)
     const toggle = (head, open = head.getAttribute("aria-expanded") !== "true") => {
@@ -755,7 +782,7 @@ self.onmessage = async (e) => {
       toggle(head);
     });
     // the track playing is shown: its folders open (the player goes on into closed ones)
-    new global.MutationObserver((changes) => {
+    const watch = new global.MutationObserver((changes) => {
       for (const c of changes) {
         if (!c.target.classList || !c.target.classList.contains("tp-playing")) continue;
         for (let li = c.target.parentElement && c.target.parentElement.closest("li.dir"); li; li = li.parentElement.closest("li.dir")) {
@@ -763,7 +790,8 @@ self.onmessage = async (e) => {
           if (head.getAttribute("aria-expanded") !== "true") toggle(head, true);
         }
       }
-    }).observe(list, { subtree: true, attributes: true, attributeFilter: ["class"] });
+    });
+    watch.observe(list, { subtree: true, attributes: true, attributeFilter: ["class"] });
 
     // a folder's tracks into the list, then their tags one by one
     async function show(files) {
@@ -839,8 +867,11 @@ self.onmessage = async (e) => {
         f.link = a;
         f.dir = dir;
       });
-      if (player) player.setLinks(links);
-      else if (global.TextPlayer) player = global.TextPlayer.attach(Object.assign({}, o.player, { links }));
+      if (player) give(links);
+      else if (global.TextPlayer) {
+        player = global.TextPlayer.attach(Object.assign({}, o.player, { links }));
+        if (player && o.made) o.made(player);
+      }
       // The tags, read in a worker (on the page where none starts); the rows are updated
       // in batches, a few times a second, so neither the page nor the player waits.
       const infos = new Array(files.length);
@@ -928,7 +959,7 @@ self.onmessage = async (e) => {
     async function closeFolder() {
       run++;
       if (worker) { worker.terminate(); worker = null; }
-      if (player) player.setLinks([]);
+      give([]);
       forgetFiles();
       list.textContent = "";
       handle = null;
@@ -971,8 +1002,8 @@ self.onmessage = async (e) => {
     if (shut) shut.addEventListener("click", closeFolder);
 
     // a folder dropped on the page (a handle, remembered, where the browser gives one)
-    drop.addEventListener("dragover", (e) => { e.preventDefault(); drop.classList.add("lf-drop"); });
-    drop.addEventListener("dragleave", (e) => { if (e.target === drop) drop.classList.remove("lf-drop"); });
+    drop.addEventListener("dragover", (e) => { e.preventDefault(); drop.classList.add("lf-drop"); }, on);
+    drop.addEventListener("dragleave", (e) => { if (e.target === drop) drop.classList.remove("lf-drop"); }, on);
     drop.addEventListener("drop", async (e) => {
       e.preventDefault();
       drop.classList.remove("lf-drop");
@@ -1000,7 +1031,16 @@ self.onmessage = async (e) => {
         }
       } else await walkEntry(entry, "", files);
       show(files);
-    });
+    }, on);
+    last = () => {
+      run++;
+      if (stop) stop.abort();
+      watch.disconnect();
+      input.remove();
+      if (worker) { worker.terminate(); worker = null; }
+      urls.forEach((u) => stale.add(u));
+      urls = [];
+    };
 
     // the remembered folder: at once if the browser still lets us read it, else a click
     pick.textContent = t.open;

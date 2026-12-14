@@ -57,6 +57,11 @@ closing script tag.
 ```
 
 `player` is what `TextPlayer.attach` takes (but `links`): the player is attached to the
-first list and given each next one (`setLinks`). `drop` (default: the whole page) is
-where a folder can be dropped; while one is dragged over it, it has the class
-`lf-drop`.
+first list and given each next one (`setLinks`). `use` — a player there is already (a
+site that keeps it from page to page, see textplayer's `adopt`): the folder's list goes to
+it beside the one it plays, the music going on until a track of the folder is clicked;
+`made(player)` is told the player localfiles made. Attached again (the page shown again
+without loading it), the last attach stops: its listeners, file input and reading; its
+files stay readable while the player may play one, let go at the next folder shown.
+`drop` (default: the whole page) is where a folder can be dropped; while one is dragged
+over it, it has the class `lf-drop`.

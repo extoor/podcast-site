@@ -15,7 +15,7 @@
 
   // Semantic version of this module, its only copy: the title and TextPlayer.version
   // show it. Bump it with every change and add a CHANGELOG.md entry (CI checks).
-  const VERSION = "0.33.0";
+  const VERSION = "0.34.0";
 
   const DEFAULTS = {
     links: "a[data-tp]",                 // CSS selector or an array of <a> elements
@@ -1367,7 +1367,7 @@ html[data-tp-mini] body { padding-bottom: var(--tp-mini-h, 0px); }
    * Returns a controller or null if there are no links: open(index), close() (stops),
    * fold() / unfold() (the bar at the bottom and back), setLinks(list) (another list,
    * closed), adopt(list) (another page's links, the music going on), audio, active
-   * (a track in the window or the bar).
+   * (a track in the window or the bar), current (its address).
    */
   // --- WebAssembly engine ---------------------------------------------------------
   // With options.engine ({ wasm, worklet }: URLs of audiocore's module and worklet.js),
@@ -5346,6 +5346,8 @@ html[data-tp-mini] body { padding-bottom: var(--tp-mini-h, 0px); }
       get audio() { return audio; },
       // a track in the window or the bar (the site keeps the page's player across pages then)
       get active() { return cur >= 0 && !closed; },
+      // the address of the track in the window or the bar ("" none)
+      get current() { return cur >= 0 && !closed ? links[cur].href : ""; },
     };
   }
 

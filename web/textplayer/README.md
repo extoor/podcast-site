@@ -130,9 +130,9 @@ the options (`O`) turns it off (then no metadata is kept).
 | `pluginCoverCookie` | `"tp_cover_plug"` | the same for the cover (`coverCookie` in the window) |
 | `mini`         | `true`                  | `Esc`, Backspace or a click beside the window fold it into the bar at the bottom (see below) and the music goes on; `false` — they close it |
 
-`attach` returns `{ open(index), close(), fold(), unfold(), audio, active, setLinks(links),
-adopt(links) }`, or `null` if there are no links. `close` stops the music and closes the
-player, `fold` / `unfold` — the bar and back; `active` — a track in the window or the bar.
+`attach` returns `{ open(index), close(), fold(), unfold(), audio, active, current,
+setLinks(links), adopt(links) }`, or `null` if there are no links. `close` stops the music and closes the
+player, `fold` / `unfold` — the bar and back; `active` — a track in the window or the bar, `current` — its address (`""` none).
 `adopt` gives the tracks of a page shown without loading it (a site that keeps its player
 from page to page): the list played stays until one of them is clicked, the same tracks
 again (back on that page) take its place at once. `setLinks` gives the player another list (a selector or an array of links; a page

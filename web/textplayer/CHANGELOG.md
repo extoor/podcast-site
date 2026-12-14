@@ -5,6 +5,11 @@ MAJOR for incompatible changes to options, the API or the CSS variables, MINOR f
 features, PATCH for fixes. The version lives in one place, `VERSION` in `textplayer.js`;
 CI checks that every change to the file bumps it and that this file has an entry for it.
 
+## 0.34.0
+
+- `current`: the address of the track in the window or the bar (`""` none) — localfiles
+  knows from it whether the music plays one of its folder's files.
+
 ## 0.33.0
 
 - The mini player (option `mini`, on by default): Esc, Backspace or a click beside the window
