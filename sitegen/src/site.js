@@ -13,7 +13,8 @@ function store() { try { return sessionStorage; } catch (e) { return null; } }
 
 // The language: a page's URL is the same in every language, the web server serves the
 // page of the language in the cookie (else the browser's). A click on the switcher sets
-// the cookie and loads the page again; a page of another language than the cookie's
+// the cookie and loads the page again (while the music plays: shows it again without
+// loading it, the player in the new language); a page of another language than the cookie's
 // (from the back-forward cache, or the cookie changed in another tab) loads again too,
 // once: a server that does not pick by the cookie must not loop.
 var LANG = "lang", here = d.documentElement.lang;
@@ -35,7 +36,8 @@ d.addEventListener("click", function (e) {
   e.preventDefault();
   d.cookie = LANG + "=" + a.hreflang + "; path=/; max-age=31536000; SameSite=Lax";
   try { store().removeItem("lang_reload"); } catch (e2) { /* nothing kept */ }
-  location.reload();
+  if (playing()) show(location.href, false, scrollY, true);
+  else location.reload();
 });
 
 // The catalog's build time: UTC in the page, the browser's local time here.
@@ -79,8 +81,10 @@ function run(el, from) {
     var m = MODULES.indexOf(a[0]) < 0 ? null : window[a[0]];
     if (!m || !m.attach) return;
     if (a[0] === "TextPlayer") {
-      if (player) player.adopt(a[1].links);
-      else player = m.attach(a[1]);
+      if (player) {
+        player.adopt(a[1].links);
+        if (player.setLang) player.setLang(a[1].lang);
+      } else player = m.attach(a[1]);
     } else if (a[0] === "LocalFiles") {
       // the visitor's folder: its lists go to the player there is (made: the one it made)
       m.attach(Object.assign({}, a[1], { use: player, made: function (p) { player = p; } }));
@@ -94,9 +98,10 @@ function run(el, from) {
 // --- pages without loading them, while the music plays --------------------------------
 // A link of the site to a page (a path ending in "/"; not the language, sign-in, admin
 // pages) is fetched, and its <main> and data block take the place of this page's; the
-// address and the history follow (back and forward do the same). Whatever goes wrong
-// (an error, another language, the site's own files changed by a new build) — the page
-// is loaded as usual.
+// address and the history follow (back and forward do the same); the language switcher
+// shows this page again in another one. Whatever goes wrong (an error, a page of another
+// language than asked, the site's own files changed by a new build) — the page is loaded
+// as usual.
 var playing = function () { return !!(player && player.active); };
 var loaded = {};                    // the scripts there are, by address
 var NOT = /^\/(lang|auth|admin|account|sig)(\/|$)/;
@@ -124,12 +129,13 @@ function go(url) {
   if (playing()) show(url, true, 0);
   else location.href = url;
 }
-function show(url, push, y) {
+function show(url, push, y, relang) {
   if (pending) pending.abort();
   var ac = window.AbortController ? new AbortController() : null;
   pending = ac;
   var load = function () { location.href = url; };
-  fetch(url, { credentials: "same-origin", headers: { Accept: "text/html" }, signal: ac ? ac.signal : undefined })
+  fetch(url, { credentials: "same-origin", headers: { Accept: "text/html" }, signal: ac ? ac.signal : undefined,
+    cache: relang ? "no-cache" : "default" })
     .then(function (r) {
       if (!r.ok || !/^text\/html/.test(r.headers.get("Content-Type") || "")) throw new Error("not a page");
       return r.text().then(function (t) { return [r.url || url, t]; });
@@ -137,7 +143,7 @@ function show(url, push, y) {
     .then(function (got) {
       if (pending !== ac) return;
       pending = null;
-      if (!swap(got[0], got[1], push, y)) { url = got[0]; load(); }
+      if (!swap(got[0], got[1], push, y, relang)) { url = got[0]; load(); }
     })
     .catch(function (e) { if (!(e && e.name === "AbortError") && pending === ac) { pending = null; load(); } });
 }
@@ -149,12 +155,14 @@ function files(doc) {
   }).join(" ");
 }
 var ours = "";                     // set once the page is parsed (ready): this script comes first in <head>
-// The fetched page in place of this one: false if it must be loaded instead.
-function swap(url, text, push, y) {
+// The fetched page in place of this one: false if it must be loaded instead. relang: the
+// language the cookie asks for, not this page's.
+function swap(url, text, push, y, relang) {
   var nd = new DOMParser().parseFromString(text, "text/html");
   var main = nd.querySelector("main"), data = nd.getElementById("page-data"), cur = d.querySelector("main");
-  var old = d.getElementById("page-data");
-  if (!main || !data || !cur || !old || nd.documentElement.lang !== here || files(nd) !== ours) return false;
+  var old = d.getElementById("page-data"), lang = nd.documentElement.lang;
+  if (!main || !data || !cur || !old || files(nd) !== ours) return false;
+  if (relang ? lang !== wanted() : lang !== here) return false;
   try { JSON.parse(data.textContent); } catch (e) { return false; }
   // its modules' files: a module there is in another file (a new build) — loaded instead
   var want = [].map.call(main.querySelectorAll("script[src]"), function (s) { return s.getAttribute("src"); });
@@ -169,6 +177,7 @@ function swap(url, text, push, y) {
     history.pushState({ soft: 1, y: 0 }, "", url);
   }
   d.title = nd.title;
+  if (relang) { here = lang; d.documentElement.lang = lang; }
   cur.replaceWith(d.adoptNode(main));
   old.replaceWith(d.adoptNode(data));
   // the scripts it has that this page had not (each once), then its modules

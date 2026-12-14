@@ -15,7 +15,7 @@
 
   // Semantic version of this module, its only copy: the title and TextPlayer.version
   // show it. Bump it with every change and add a CHANGELOG.md entry (CI checks).
-  const VERSION = "0.35.0";
+  const VERSION = "0.36.0";
 
   const DEFAULTS = {
     links: "a[data-tp]",                 // CSS selector or an array of <a> elements
@@ -1392,7 +1392,8 @@ html[data-tp-mini] body { padding-bottom: var(--tp-mini-h, 0px); }
    * Returns a controller or null if there are no links: open(index), close() (stops),
    * fold() / unfold() (the bar at the bottom and back), setLinks(list) (another list,
    * closed), adopt(list) (another page's links, the music going on), audio, active
-   * (a track in the window or the bar), current (its address).
+   * (a track in the window or the bar), current (its address), setLang(code) (another
+   * language, the player going on).
    */
   // --- WebAssembly engine ---------------------------------------------------------
   // With options.engine ({ wasm, worklet }: URLs of audiocore's module and worklet.js),
@@ -2818,10 +2819,11 @@ html[data-tp-mini] body { padding-bottom: var(--tp-mini-h, 0px); }
     watchLongTasks();
 
     const W = o.width;
-    const lang = (o.lang || doc.documentElement.lang || "en").toLowerCase().split("-")[0];
-    const help = HELP[lang] || HELP.en;
-    const vizHelp = VIZ_HELP[lang] || VIZ_HELP.en;
-    const about = ABOUT[lang] || ABOUT.en;
+    // the language and its texts (setLang: another one, the player going on)
+    let lang = (o.lang || doc.documentElement.lang || "en").toLowerCase().split("-")[0];
+    let help = HELP[lang] || HELP.en;
+    let vizHelp = VIZ_HELP[lang] || VIZ_HELP.en;
+    let about = ABOUT[lang] || ABOUT.en;
     let helpShown = false;                 // the H key: the help instead of the key line;
                                            // "viz": Shift+H, what the analyzer's mode shows
     let optsShown = false, optsAt = 0;     // the O key: the options instead of it, the row picked
@@ -4370,7 +4372,7 @@ html[data-tp-mini] body { padding-bottom: var(--tp-mini-h, 0px); }
     // --- the debug panel (I): what each module of the player uses (its thread's CPU, its
     // time a frame or a block, its memory), now and at most (DBG), and the rest it counts;
     // looked at again twice a second while it is open. A module not there is not listed.
-    const dbgT = DEBUG[lang] || DEBUG.en;
+    let dbgT = DEBUG[lang] || DEBUG.en;
     let dbgTimer = 0, dbgUnder = null;
     // the context's dropouts (Chromium: AudioPlaybackStats) count from its start; the
     // reset keeps where they were (another engine has a context of its own)
@@ -4473,7 +4475,7 @@ html[data-tp-mini] body { padding-bottom: var(--tp-mini-h, 0px); }
     }
     // The options: each with its current value; ←→ (or Space, Enter) change the one
     // picked with ↑↓. Every change is kept in a cookie, like the A and T keys.
-    const optsText = OPTIONS[lang] || OPTIONS.en;
+    let optsText = OPTIONS[lang] || OPTIONS.en;
     const optsMain = () => [
       { label: optsText.look, can: () => true,
         value: () => `‹ ${LOOKS[look].name} ›`,
@@ -4708,7 +4710,7 @@ html[data-tp-mini] body { padding-bottom: var(--tp-mini-h, 0px); }
     // buttons get a line of their own under the progress. Built once for its width; while
     // it plays only the parts that change are written (a time a second, the bar's cells),
     // nothing when nothing did: the buttons stay the same elements (focus, a click).
-    const miniT = MINI[lang] || MINI.en;
+    let miniT = MINI[lang] || MINI.en;
     bar0.setAttribute("role", "region");
     bar0.setAttribute("aria-label", miniT.bar);
     doc.body.append(bar0);
@@ -5378,6 +5380,23 @@ html[data-tp-mini] body { padding-bottom: var(--tp-mini-h, 0px); }
       get audio() { return audio; },
       // a track in the window or the bar (the site keeps the page's player across pages then)
       get active() { return cur >= 0 && !closed; },
+      // another language (the site's switcher without a reload): the texts of the window
+      // and the bar redrawn; a plugin there is keeps its own till it is loaded again
+      setLang(code) {
+        const l = String(code || "en").toLowerCase().split("-")[0];
+        if (l === lang) return;
+        lang = l;
+        help = HELP[l] || HELP.en;
+        vizHelp = VIZ_HELP[l] || VIZ_HELP.en;
+        about = ABOUT[l] || ABOUT.en;
+        dbgT = DEBUG[l] || DEBUG.en;
+        optsText = OPTIONS[l] || OPTIONS.en;
+        miniT = MINI[l] || MINI.en;
+        bar0.setAttribute("aria-label", miniT.bar);
+        if (mini) mini.cols = 0;          // built again with the new labels
+        if (miniOn()) miniShow();
+        if (!overlay.hidden) render();
+      },
       // the address of the track in the window or the bar ("" none)
       get current() { return cur >= 0 && !closed ? links[cur].href : ""; },
     };

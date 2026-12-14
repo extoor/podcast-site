@@ -5,6 +5,11 @@ MAJOR for incompatible changes to options, the API or the CSS variables, MINOR f
 features, PATCH for fixes. The version lives in one place, `VERSION` in `textplayer.js`;
 CI checks that every change to the file bumps it and that this file has an entry for it.
 
+## 0.36.0
+
+- `setLang(code)`: the window's and the bar's texts in another language, the music going on
+  (the site's language switcher while the player plays).
+
 ## 0.35.0
 
 - Every triangle of the window and the bar (`◄ ►` of the options and their pages, the patterns'
