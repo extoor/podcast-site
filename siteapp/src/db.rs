@@ -271,6 +271,30 @@ pub struct Session {
     pub ip: String,
     pub agent: String,
     pub last_seen: i64,
+    /// Its row: names it in a signed link (`links`), never the token's hash.
+    pub row: i64,
+}
+
+/// A session and its user, as `session_row` reads them.
+const SESSION_SELECT: &str =
+    "SELECT u.id, u.email, u.name, u.created, u.last_login, u.blocked, u.nick, s.csrf,
+            s.ip, s.agent, s.last_seen, s.rowid, s.token_hash
+     FROM sessions s JOIN users u ON u.id = s.user_id";
+/// Not expired, not idle too long, its user not blocked (`?2` now, `?3` the idle limit).
+const SESSION_LIVE: &str = "AND s.expires > ?2 AND s.last_seen > ?2 - ?3 AND u.blocked = 0";
+
+fn session_row(r: &rusqlite::Row) -> rusqlite::Result<(String, Session)> {
+    Ok((
+        r.get(12)?,
+        Session {
+            user: user_row(r)?,
+            csrf: r.get(7)?,
+            ip: r.get(8)?,
+            agent: r.get(9)?,
+            last_seen: r.get(10)?,
+            row: r.get(11)?,
+        },
+    ))
 }
 
 /// A user's file of the added libraries within an hour.
@@ -504,21 +528,22 @@ impl Db {
     pub fn session(&self, token_hash: &str, now: i64) -> Result<Option<Session>> {
         self.with(|c| {
             c.query_row(
-                "SELECT u.id, u.email, u.name, u.created, u.last_login, u.blocked, u.nick, s.csrf,
-                        s.ip, s.agent, s.last_seen
-                 FROM sessions s JOIN users u ON u.id = s.user_id
-                 WHERE s.token_hash = ?1 AND s.expires > ?2 AND s.last_seen > ?2 - ?3
-                       AND u.blocked = 0",
+                &format!("{SESSION_SELECT} WHERE s.token_hash = ?1 {SESSION_LIVE}"),
                 params![token_hash, now, SESSION_IDLE],
-                |r| {
-                    Ok(Session {
-                        user: user_row(r)?,
-                        csrf: r.get(7)?,
-                        ip: r.get(8)?,
-                        agent: r.get(9)?,
-                        last_seen: r.get(10)?,
-                    })
-                },
+                |r| session_row(r).map(|(_, s)| s),
+            )
+            .optional()
+        })
+    }
+
+    /// A session by its row (a signed link names it), live, its user not blocked; with
+    /// its token's hash (what the link is signed with).
+    pub fn session_by_row(&self, row: i64, now: i64) -> Result<Option<(String, Session)>> {
+        self.with(|c| {
+            c.query_row(
+                &format!("{SESSION_SELECT} WHERE s.rowid = ?1 {SESSION_LIVE}"),
+                params![row, now, SESSION_IDLE],
+                session_row,
             )
             .optional()
         })
@@ -1108,12 +1133,19 @@ mod tests {
 
         db.add_session("h", u.id, "c", 20, 100, "", "").unwrap();
         assert_eq!(db.session("h", 50).unwrap().unwrap().user.id, u.id);
+        // by its row (a signed link), with the hash it signs with; the same rules
+        let row = db.session("h", 50).unwrap().unwrap().row;
+        let (key, s) = db.session_by_row(row, 50).unwrap().unwrap();
+        assert_eq!((key.as_str(), s.user.id), ("h", u.id));
+        assert!(db.session_by_row(row + 1, 50).unwrap().is_none());
+        assert!(db.session_by_row(row, 100).unwrap().is_none(), "expired");
         assert!(db.session("h", 100).unwrap().is_none(), "expired");
         db.set_blocked(u.id, true).unwrap();
         assert!(
             db.session("h", 50).unwrap().is_none(),
             "blocking ends sessions"
         );
+        assert!(db.session_by_row(row, 50).unwrap().is_none(), "and links");
         assert!(db.sign_in("sub", "b@example.org", "B", 30).unwrap().blocked);
         db.set_blocked(u.id, false).unwrap();
         assert!(!db.sign_in("sub", "b@example.org", "B", 30).unwrap().blocked);

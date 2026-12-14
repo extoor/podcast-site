@@ -5,6 +5,12 @@ All notable changes to milkviz.js, which draws MilkDrop presets with WebGL2 (the
 The version lives in one place, `VERSION` in `milkviz.js`; CI checks that every change to
 the file raises it and that this file starts with it.
 
+## 0.6.0
+
+- `attach` gives `stats()`: the frames drawn so far, the last second's frames drawn and the
+  browser's frames a second (the FPS corner's two), and the engine's memory; `create` gives
+  `memory()`. For the player's debug page.
+
 ## 0.5.0
 
 - The plugin starts with the preset that played last (kept in localStorage, `<storage>.last`),

@@ -8,7 +8,9 @@
 //! The same for the added libraries' files (`/lib/<id>/…`, every request of the player's,
 //! Range included): a file the visitor may have (in a section they see) — `X-Accel-Redirect`
 //! to it under the libraries' folder; not signed in (a session ended) — 401, so the player
-//! asks to sign in again; signed in without access, or no such file — 404. Audius's tracks
+//! asks to sign in again; signed in without access, or no such file — 404. A signed link
+//! (`links`: `/sig/…`, for quasar-sink) the same, as its session's user; a link not right
+//! or past its time — 403, so the player asks for a new one. Audius's tracks
 //! (`/lib/audius/<id>.mp3`, see `audius`) the same, then a redirect to Audius's storage
 //! (or streamed on from Audius); a search's page of them is drawn here (`search`).
 
@@ -78,14 +80,20 @@ pub async fn handout(
         }
         return au.cover(id.to_owned()).await;
     }
-    if uri.path().starts_with("/lib/") {
+    let signed = uri.path().starts_with(crate::links::PREFIX);
+    if signed || uri.path().starts_with("/lib/") {
         let mut headers = headers;
         // none from outside: only this mark says HEAD
         headers.remove(HEAD_MARK);
         if method == Method::HEAD {
             headers.insert(HEAD_MARK, HeaderValue::from_static("1"));
         }
-        let rel = match library_check(&app, uri.path(), &headers) {
+        let checked = if signed {
+            signed_check(&app, uri.path(), &headers)
+        } else {
+            library_check(&app, uri.path(), &headers)
+        };
+        let rel = match checked {
             Ok(rel) => rel,
             Err(r) => return r,
         };
@@ -144,10 +152,79 @@ fn library_check(app: &App, path: &str, headers: &HeaderMap) -> Result<String, R
         return Err(error_page(StatusCode::NOT_FOUND));
     };
     let viewer = viewer(app, headers);
+    library_allow(app, rel, viewer, headers)
+}
+
+/// A signed link (`links`): its file, as its session's user may have it (counted and
+/// logged as theirs, with the address of whoever downloads); a link not right, past its
+/// time or of a session that ended — 403.
+fn signed_check(app: &App, path: &str, headers: &HeaderMap) -> Result<String, Response> {
+    let refused = || error_page(StatusCode::FORBIDDEN);
+    let (row, until, sig, file) = crate::links::parse(path).ok_or_else(refused)?;
+    let rel = decode(file)
+        .filter(|p| plain_file(p))
+        .ok_or_else(|| error_page(StatusCode::NOT_FOUND))?;
+    let auth = app.auth.as_ref().ok_or_else(refused)?;
+    let (key, session) = auth
+        .db
+        .session_by_row(row, crate::auth::now())
+        .ok()
+        .flatten()
+        .ok_or_else(refused)?;
+    if !crate::links::valid(row, &key, &rel, until, sig) {
+        return Err(refused());
+    }
+    let viewer = Some((session.user.id, auth.is_admin(&session.user.email)));
+    library_allow(app, rel, viewer, headers)
+}
+
+/// `POST /auth/link` (`{"path": "/lib/…"}`, from a page of the site, signed in): a signed
+/// link to a file the visitor may have — `{"url": "/sig/…", "until": <Unix seconds>}`; not
+/// signed in — 401 (the player hands the file's own address), not theirs — 404.
+pub async fn mint(Shared(app): Shared<Arc<App>>, headers: HeaderMap, body: String) -> Response {
+    let Some(auth) = app.auth.as_ref() else {
+        return StatusCode::NOT_FOUND.into_response();
+    };
+    if !auth.same_origin(&headers) {
+        return StatusCode::FORBIDDEN.into_response();
+    }
+    let Some((session, key)) = auth.session(&headers) else {
+        return StatusCode::UNAUTHORIZED.into_response();
+    };
+    #[derive(serde::Deserialize)]
+    struct Ask {
+        path: String,
+    }
+    let rel = serde_json::from_str::<Ask>(&body)
+        .ok()
+        .filter(|a| a.path.len() <= 2048)
+        .and_then(|a| decode(a.path.trim_start_matches('/')))
+        .filter(|p| p.starts_with("lib/") && plain_file(p));
+    let viewer = Some((session.user.id, auth.is_admin(&session.user.email)));
+    let Some(rel) = rel.filter(|r| may_have(&app, r, viewer).is_ok()) else {
+        return StatusCode::NOT_FOUND.into_response();
+    };
+    let until = crate::auth::now() + crate::links::LIFE;
+    let url = crate::links::make(session.row, &key, &rel, until);
+    let mut r = serde_json::json!({ "url": url, "until": until })
+        .to_string()
+        .into_response();
+    let h = r.headers_mut();
+    h.insert(
+        header::CONTENT_TYPE,
+        HeaderValue::from_static("application/json"),
+    );
+    h.insert(header::CACHE_CONTROL, HeaderValue::from_static("no-store"));
+    r
+}
+
+/// Whether `viewer` may have the file `rel` (in a section they see); its size if so,
+/// else the status of why not (401 not signed in, 404 not theirs or not there).
+fn may_have(app: &App, rel: &str, viewer: Option<(i64, bool)>) -> Result<u64, StatusCode> {
     let (mut sections, size) = app
         .pages
         .get()
-        .and_then(|p| p.files.get(&rel).cloned())
+        .and_then(|p| p.files.get(rel).cloned())
         .unwrap_or_default();
     let defs = app
         .auth
@@ -165,16 +242,27 @@ fn library_check(app: &App, path: &str, headers: &HeaderMap) -> Result<String, R
     if !mine {
         // not signed in: whatever the path, the same answer (a closed file is not told
         // from a missing one); signed in: not theirs or not there
-        let status = if viewer.is_none() {
+        return Err(if viewer.is_none() {
             StatusCode::UNAUTHORIZED
         } else {
             StatusCode::NOT_FOUND
-        };
-        return Err(error_page(status));
+        });
     }
     if !rel.starts_with("lib/") {
-        return Err(error_page(StatusCode::NOT_FOUND));
+        return Err(StatusCode::NOT_FOUND);
     }
+    Ok(size)
+}
+
+/// `may_have`, then counted (not the administrators: their files are logged only) and
+/// logged; the file's path, or the error page of why not.
+fn library_allow(
+    app: &App,
+    rel: String,
+    viewer: Option<(i64, bool)>,
+    headers: &HeaderMap,
+) -> Result<String, Response> {
+    let size = may_have(app, &rel, viewer).map_err(error_page)?;
     // how much: limited (not the administrators) and logged
     if let (Some((user, admin)), Some(auth)) = (viewer, app.auth.as_ref()) {
         let range = headers.get(header::RANGE).and_then(|v| v.to_str().ok());

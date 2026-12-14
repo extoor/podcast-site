@@ -85,12 +85,15 @@ the options (`O`) turns it off (then no metadata is kept).
 | `playingClass` | `"tp-playing"`          | class of the current track, to highlight it in the list |
 | `width`        | `70`                    | inner width of the window, in characters |
 | `bufferTarget` | `60`                    | seconds buffered ahead of the playhead shown as a full `Buf` bar (`<audio>`; with the engine the full bar is its reserve) |
+| `signer`       | `null`                  | with quasar-sink: a URL that signs a link to a file of the site (`POST {"path": "/lib/…"}` → `{"url": "/sig/…", "until": <Unix seconds>}`; 401 — not signed in: the file's own address) for the device to download a closed section's file itself |
 | `buffering`    | `null`                  | with the engine: a URL of the site's download settings (JSON `{ all: {...}, flac: {...}, ... }`, the `Buffering` class in `textplayer.js` describes every parameter: reserve, first request, request size, waiting before the sound — per kind of file); without it, or until it comes, the defaults (2 min ahead at most, 32 MB, 8 s after a start or a seek, a 4 s first request, 3 s waited for) |
 | `spectrum`     | `true`                  | spectrum analyzer under the progress line: LED-style bars of `▂▂` segments, from 50 Hz to 16 kHz (Web Audio) |
 | `spectrumRows` | `18`                    | segments per bar (a segment takes about a third of a line) |
 | `spectrumCookie` | `"tp_spectrum"`      | cookie that keeps the `A` key choice for a year (`1` shown, `0` hidden) |
 | `spectrumTheme` | `"classic"`            | the analyzer's color theme until the visitor picks one with `T` (see below) |
 | `spectrumThemeCookie` | `"tp_spectrum_theme"` | cookie that keeps the `T` key choice for a year (the theme id) |
+| `spectrumFps` | `30` | the analyzer's frames a second until the visitor picks others in the options: `20`, `30`, `60`, or `0` — each frame of the screen (120 on some) |
+| `spectrumFpsCookie` | `"tp_spectrum_fps"` | cookie that keeps the choice made in the options (`O`) |
 | `visualizer`   | `"spectrum"`            | the analyzer's mode until the visitor picks one with `V`: `spectrum`, `bars`, `scope`, `vu`, `stars` |
 | `visualizerCookie` | `"tp_visualizer"`   | cookie that keeps the `V` key choice for a year (the mode id) |
 | `trackerVisualizer` | `"channels"`       | the same for tracker modules (with the engine), chosen apart from MP3: any mode, `pattern` and `channels` too |
@@ -116,6 +119,8 @@ the options (`O`) turns it off (then no metadata is kept).
 | `cover`        | `true`                  | with the engine: the picture the file carries beside the analyzer (see below) |
 | `coverCookie`  | `"tp_cover"`            | cookie that keeps the choice made in the options (`O`); it wins over `cover` |
 | `outputCookie` | `"tp_output"`           | cookie that keeps the audio output picked in the options (a device id; none: the system's) |
+| `sinkFetchCookie` | `"tp_sink_fetch"` | quasar-sink: `"0"` — the page sends the device the files' bytes, though it can download them itself |
+| `sinkVisCookie` | `"tp_sink_vis"` | quasar-sink: `"0"` — the analyzer's sound decoded in the browser, not the device's |
 | `plugins`      | `null`                  | visualizer plugins by id, `{ milkdrop: { script, wasm, presets, list, textures, first } }`: URLs of `milkviz.js`, its engine, the presets' folder, their list, the shaders' pictures (see below); `first` — the preset to start with |
 | `plugin`       | `"milkdrop"`            | the plugin picked until the visitor picks another in the options (`""`: none) |
 | `pluginCookie` | `"tp_plugin"`           | cookie that keeps the plugin picked in the options (`-`: none) |
@@ -200,7 +205,7 @@ with MP3. `<audio>` can't play modules, so they need the engine.
 
 And **AY music** of the ZX Spectrum: Pro Tracker 3 modules (`.pt3`, `.ts`), TurboSound
 (two AY chips) too, Pro Tracker 2 (`.pt2`), Pro Tracker 1 (`.pt1`), Sound Tracker (`.stc`, its KSA compilation `.st3` and version 1.x `.st1`), Sound Tracker Pro (`.stp`), SQ-Tracker (`.sqt`, TurboSound too), Sound Master (`.asc`, and 0.x `.as0`), `.ay` files (their own Z80 player, run by the engine) and the register dumps PSG, YM, VTX and AYC (`.psg`, `.ym`, `.vtx`, `.ayc`; the chip's and the frames' rates from the file), on emulated AY-3-8910s with ABC stereo, played the same way. A module does
-not say which machine it was written for: the option "AY machine" (`O`) picks the
+not say which machine it was written for: the option "AY machine" (`O`, the page ZX Spectrum) picks the
 Pentagon (48.83 Hz, AY at 1.75 MHz) or the Spectrum 128 (50 Hz, 1.7734 MHz; the default),
 which changes the tempo by 2.4 % and the pitch by a quarter of a semitone. "AY chip"
 picks the AY-3-8910 or the YM2149 (its envelope has 32 steps: smoother), "AY stereo" the
@@ -288,7 +293,12 @@ Content-Security-Policy needs `script-src 'self' 'wasm-unsafe-eval'` and `connec
   the key line (every key and the mouse, in the page's language), `Ctrl+A` (or a click on
 the window's title) — about the player: its version, the engine and its version, the
 libraries, the license, with a visualizer plugin on the page a line on it (milkviz, its
-version once loaded, where the textures' authors are listed), `D` — detach the
+version once loaded, where the textures' authors are listed), `I` — debug, in the help's
+place: a row for each module the player uses (textplayer, audiocore, the analyzer, milkviz,
+quasar-sink) with its thread's CPU, its time a frame or a block and its memory, now (the last
+second) and at most (since the page opened; `R` resets), then the sound (dropouts, output
+latency), the reserve, the network, frames a second, the device's traffic, the page's long
+tasks (some readings only in Chromium), `D` — detach the
 player into a small window over all others (Chrome, Edge 116+: Document Picture-in-Picture;
 also `[↗]` on the right of the top border, shown only where the browser can; `D`, `[↙]` or
 closing that window brings it back; the window is always the player's size: it opens so,
@@ -298,8 +308,9 @@ touch screen the `[↗]` in the top border is this button, as a phone can't deta
 keeps the player open), `Shift+H` — in the same
 place, what the analyzer's current mode shows (its own text for each mode; it follows a
 change of mode), `O` — the options in its
-  place: the window (Grey or a dark neon look: Synthwave, Cyberpunk, Acid, Sunset, Midnight, Black edge), the output and casting (see below), gapless playback, the cover, the analyzer, its mode and theme, the plugin and its panel (`M`, see below), the MIDI SoundFont, the AY machine, chip and stereo (see the engine above), full screen on open (touch screens only) (`↑↓` pick, `←→` / Space / Enter
-  change; each choice is kept in a cookie), `Esc` or
+  place: the window (Grey or a dark neon look: Synthwave, Cyberpunk, Acid, Sunset, Midnight, Black edge), **Output** — a page of its own (the device, quasar-sink's ways, casting; see below), gapless playback, the cover, the analyzer, its mode, theme and frame rate, the plugin and its panel (`M`, see below), the MIDI SoundFont, **ZX Spectrum** — a page of its own (the AY machine, chip and stereo; see the engine above), full screen on open (touch screens only) (`↑↓` pick, `←→` / Space / Enter
+  change, on a page's row: open it; each choice is kept in a cookie; a page goes back to the
+  main options by its first row `◄ Options`, `Esc` or Backspace), `Esc` or
   Backspace — close (with the help open: close the help). Keys are matched by `e.code`, so they
   work in any keyboard layout. Back to the browser (from another app or tab), the focus is
   on the player again, not on the page under it.
@@ -345,7 +356,7 @@ in a cookie; full screen is not (a browser enters it on a key or a click only). 
 
 ## Output and casting
 
-**Output** (in the options, `O`): the sound goes to the system's default output, or to one
+**Output** (in the options, `O`, a page of its own: the row **Device**): the sound goes to the system's default output, or to one
 the visitor picks — a USB DAC, headphones, HDMI (`setSinkId`: Chrome, Edge, Firefox; kept
 in the `outputCookie` cookie). A browser names its outputs only to a page allowed to: in
 Firefox, Enter on the option opens the browser's own dialog to pick one; in Chrome and Edge
@@ -354,6 +365,41 @@ the outputs are listed from then on. With the engine, another output makes the a
 context again on that device, so that its rate is the device's (the track goes on where it
 was). The sound still goes through the system's mixer: not exclusive, not bit for bit (a
 page can't do that: it takes a native player).
+
+**Bit for bit: quasar-sink.** With the engine and the browser extension of
+[quasar-sink](https://github.com/extoor/audiocore/tree/main/sink) (a program that plays on a
+DAC exclusively, bit for bit: a Raspberry Pi in the home network, say), the output also lists
+the devices the extension knows, by the names given there (`‹ Pi ›`), kept in the same cookie
+(`qs:<id>`). The page talks to the program by the worklet's protocol; a program that can
+(quasar-sink 0.4.0) downloads the files itself, each range the page asks for, from the
+site's link of the file — signed by the site for a closed section's file (the `signer`
+option; the link dies with the visitor's session) — so a track goes from the site to the
+device once; the page still fetches a track's first request, its picture and the small
+parts it reads (the tags and the cover are shown as before), and a local file, an older
+program or a link refused and it hands the program the bytes itself. The program decodes
+them with the same engine natively and plays each track at its own rate, PCM as it is, DSD natively or as DoP,
+no volume of its own (the DAC's). MP3, FLAC, WAV, DSD, Ogg and AAC go there; the other files
+(modules, AY music, VGM, MIDI) play here, in the browser, and the next one goes back; gapless
+playback stays within each side. The extension opens the connection itself (a page on HTTPS
+may not reach into the local network) and gives the page only the names of the devices, not
+their addresses or tokens. A device that doesn't answer or refuses the token: a message, and
+the track goes on here from where it was (picking the device again retries); the DAC taken by
+another player: the device's own words (`ЦАП занят: mpd`) and a pause. The codec line says
+what the DAC got: `Out: Pi 96 kHz bit-perfect` (FLAC, WAV: the file's samples), `Out: Pi
+44.1 kHz direct` (decoded: MP3, Ogg, AAC), `Out: Pi DSD64 DoP`, `Out: Pi DSD256 native`.
+The analyzer and the plugin show the device's sound: a program that can (quasar-sink 0.4.0,
+its hello says `vis`) sends back what the DAC got, at most 48 kHz (DSD through the engine's
+filters), while they are shown, and the page plays it silently into its analysers at the
+moment it is heard (by the program's position reports; the DAC's buffer ahead); an older
+program — the sound decoded here (below). Two options of the Output page, while a device is the output, choose the way:
+**Files to the device** — `‹ it downloads ›` (as above) or `‹ via the browser ›` (the page
+fetches everything and sends it the bytes; cookie `tp_sink_fetch`), and **Analyzer sound** —
+`‹ from the device ›` (as above) or `‹ in the browser ›` (cookie `tp_sink_vis`, `"0"`): a second,
+silent worklet on the page decodes the very bytes it sends the device and plays into the
+analyzer and the plugin, held to where the device is heard (it waits when ahead and drops
+frames when behind — within ~20 ms); it needs the bytes to pass the page, so with `‹ it
+downloads ›` it shows nothing (the option says so: `(empty: files go direct)`). Both change
+at once, also for the track playing.
 
 The codec line says whether the rate is converted: `Out: 44.1→48 kHz` — the track's rate to
 the device's, once, by the engine; `Out: 48 kHz direct` — the same rate, not converted. Beside
@@ -409,6 +455,16 @@ Bars rise at once and fall at a fixed rate in seconds (the same on 60 and 120 Hz
 a peak segment hangs above each bar for 0.8 s, then sinks slowly. The scale (-80..-36 dB after
 the tilt) was measured on the podcasts of this site: a typical level fills about half a bar,
 loud moments reach the yellow and red segments.
+
+What it costs is the browser's, per frame: the styles, layout and painting of its lines. So it
+draws 30 frames a second by default (the options: 20, 30, 60 or each of the screen's), its
+box has its size set and contained (what its lines change is laid out and painted there, not
+in the whole window), a line the same as on the last frame is not written, and the window
+itself is drawn again only when its text changes (the clock reports a dozen times a second,
+the text changes about once). The tab playing an MP3 in headless Chromium: 53.5% of a core with
+the spectrum and 84.4% with Scope in 0.31.0 (60 frames), now 19.5% and 20.8% at 30 frames,
+21.4% and 18.7% at 60. Closed, the player costs nothing: its audio contexts sleep till
+something plays again.
 
 The analyzer runs only when every link is on the same site as the page: an element routed
 through Web Audio plays audio from another origin (without CORS) as silence. Otherwise the

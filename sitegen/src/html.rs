@@ -922,7 +922,7 @@ impl Renderer {
     /// `true` (the site application): the section switcher is drawn by the page's script
     /// from `/auth/me` (who sees which section), the page has only the current one:
     /// opening, closing, hiding a section changes no page; the player takes its download
-    /// settings from `/auth/player`.
+    /// settings from `/auth/player`, quasar-sink's signed links from `/auth/link`.
     pub fn drawn_switcher(&mut self, on: bool) {
         self.layout.drawn_switcher = on;
         // and the player's download settings from it too (the admin pages, "Player"): a
@@ -931,6 +931,10 @@ impl Renderer {
             self.layout
                 .player
                 .insert("buffering".into(), "/auth/player".into());
+            // quasar-sink downloads a closed section's file by a link the application signs
+            self.layout
+                .player
+                .insert("signer".into(), "/auth/link".into());
         }
     }
 
@@ -1594,14 +1598,14 @@ mod tests {
                 "{}",
                 l.code
             );
-            // and the player has its help in that language: the keys', About and the
-            // analyzer modes' (HELP, ABOUT and VIZ_HELP in textplayer.js)
+            // and the player has its help in that language: the keys', About, the debug
+            // panel's and the analyzer modes' (HELP, ABOUT, DEBUG and VIZ_HELP in textplayer.js)
             assert_eq!(
                 crate::assets::TEXTPLAYER_JS
                     .matches(&format!("\n    {}: {{\n      title:", l.code))
                     .count(),
-                3,
-                "textplayer.js lacks its help, About or its analyzer help in {}",
+                4,
+                "textplayer.js lacks its help, About, debug or its analyzer help in {}",
                 l.code
             );
         }

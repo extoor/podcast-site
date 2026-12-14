@@ -5,6 +5,114 @@ MAJOR for incompatible changes to options, the API or the CSS variables, MINOR f
 features, PATCH for fixes. The version lives in one place, `VERSION` in `textplayer.js`;
 CI checks that every change to the file bumps it and that this file has an entry for it.
 
+## 0.32.1
+
+- The player closed, its audio contexts sleep (`suspend`): a paused one still ran its audio
+  thread — the worklet, the device's callbacks — on the page for nothing (headless Chromium:
+  the tab 3.3% of a core after `Esc`, now 0.1%). They wake when something plays again (a
+  click on a track, a media key).
+
+## 0.32.0
+
+- The analyzer costs much less: the tab playing an MP3 took 53.5% of a core with the spectrum
+  and 84.4% with Scope (headless Chromium, 60 frames a second, as 0.30.0 and 0.31.0), now 19.5%
+  and 20.8% at 30 frames, 21.4% and 18.7% at 60; the GPU's share a tenth of what it was. Its
+  box has its size set and contained (`contain: size layout style`, `--tp-spec-w`,
+  `--tp-spec-h`): what its lines change on each frame is laid out and painted there, not the
+  whole window. Its frame rate is an option (`O`: 20, 30, 60 or each frame of the screen — 120
+  on some; `spectrumFps`, `tp_spectrum_fps`), 30 by default (it was each of the screen's). A
+  line the same as on the last frame is not written again, and its lines are found once after
+  the window is drawn, not on each frame.
+- The window is drawn again only when its text changes: the engine's clock (a dozen reports a
+  second) redrew all of it, the analyzer's lines too, though its text changes about once a
+  second; the analyzer's lines go in as it drew them last.
+- The debug panel's meters cost nothing measurable (the same CPU as 0.30.0 with the panel
+  closed); the panel open, about a tenth of a core more while it is shown.
+
+## 0.31.0
+
+- **Debug** (`I`, in the help's place; `R` resets the maxima): a row for each module the player
+  uses — textplayer (drawing the window, the page's JS memory), audiocore (its audio thread,
+  its longest render quantum, its memory; with quasar-sink the analyzer's copy, or the
+  device's), the analyzer, milkviz (milkviz.js 0.6.0 `stats()`: its frame and memory),
+  quasar-sink (its version from `hello`, how often it reports) — with its thread's CPU, its
+  time a frame or a block and its memory, now (the last second) and at most (since the page
+  opened or the reset); then the sound (dropouts and output latency: Chromium's
+  `AudioPlaybackStats`), the waits for bytes, the reserve, the network (speed and time of a
+  request, requests and bytes), frames a second, the device's traffic (sent to it, downloaded
+  by it, its sound's pieces, the analyzer copy's offset and skips), the page's long tasks
+  (Chromium), and the other modules on the page (keynav, localfiles). The worklet measures
+  its thread with `Date.now()`, the only clock it has, and sends `load`, `worst` and `mem` in
+  `time`. Modules not there are left out; the readings cost a few additions each, kept always.
+
+## 0.30.0
+
+- quasar-sink: **Analyzer sound** (was "Analyzer from the device", on/off) chooses where the
+  analyzer's and the plugin's sound comes from: `‹ from the device ›` (what the DAC got, sent
+  back) or `‹ in the browser ›` — a second, silent worklet decodes the very bytes the page
+  sends the device, held to where the device is heard: it waits when ahead and drops frames
+  when behind (the worklet's new `{t: "skip", id, frames}`), within ~20 ms; off, the analyzer
+  stood still. With the device downloading the files itself the page has no bytes: the option
+  says `(empty: files go direct)`. A device too old to send its sound uses it too.
+
+## 0.29.0
+
+- A FLAC seek asks for 42 bytes of the file's head — `fLaC` and STREAMINFO, made the last
+  block — not for the whole of it: the decoder needs nothing else, and the rest (a picture
+  of a few MB, tags) was downloaded again at each seek, and on quasar-sink waited for
+  before a sound (a seek there took seconds with a large cover). A head that doesn't look
+  so is asked for whole, as before. Checked: the same sound bit for bit after either head.
+
+## 0.28.0
+
+- The options (O) have pages: **Output** (the device, quasar-sink's "Files to the device"
+  and "Analyzer from the device", cast) and **ZX Spectrum** (the AY machine, chip and
+  stereo) open in place of the list, the main row showing what is picked (`Pi ►`,
+  `Spectrum 128, AY-3-8910, ABC ►`); a page's title is `Options › Output`, its first row
+  `◄ Options` goes back, as do Esc and Backspace (on the main page they close the options,
+  as before); the options open again on the main page.
+
+## 0.27.0
+
+- Two options while a quasar-sink device is the output, to pick the way that works:
+  "Files to the device" — the device downloads them itself (the default, as in 0.26.0) or
+  the page fetches everything and sends it the bytes (cookie `tp_sink_fetch`, `"0"`), and
+  "Analyzer from the device" — its sound back for the analyzer and the plugin, or none
+  (`{t: "vis", on: false}`; cookie `tp_sink_vis`, `"0"`). Both take effect at once, for the
+  track playing too.
+
+## 0.26.0
+
+- quasar-sink downloads the files itself: a device that can (its hello says `fetch`) is
+  handed the file's link and fetches each range from the site, so a track goes from the
+  site to the device once, not through the computer. The page still fetches a track's
+  first request and its picture (the tags and the cover are read here) and the small parts
+  it reads itself (a seek's head, DSD and Ogg tails); it paces the device's requests as
+  its own. A closed section's file gets a link the site signs (the new `signer` option: a
+  URL, `POST {path}` → `{url, until}`; asked anew before its time is past, and once more
+  when the site refuses it); any other file of the site its own address; a local file,
+  or a link refused, and the page fetches the rest itself, as before.
+- The analyzer and the plugin show the sound a quasar-sink device plays: one that can (its
+  hello says `vis`) is asked for it while they are shown (`{t: "vis", on: true}`) and sends
+  back what its DAC got, at most 48 kHz; the page plays each piece silently into its
+  analysers at the moment it is heard there — by the device's position (`time`) and the
+  time since, one piece right after the other unless that drifts more than 80 ms — and
+  drops what waits on a pause, a seek or another track.
+
+## 0.25.0
+
+- Bit for bit on a DAC: the output (Options, `O`) also lists the devices of the quasar-sink
+  browser extension (`‹ Pi ›`, kept as `qs:<id>` in the output cookie). The page still
+  downloads the files and hands their bytes to the device by the worklet's protocol, through
+  a MessagePort the extension gives it (a page on HTTPS can't open `ws://` into the local
+  network); the device decodes them with the same engine and plays them at their own rate.
+  MP3, FLAC, WAV, DSD, Ogg and AAC go there, other files play in the browser (the engine is
+  made again per track when the side changes; gapless within a side). A device that doesn't
+  answer or refuses its token: a message and the track goes on here from where it was; its
+  own errors (the DAC busy: who has it) as messages, with a pause. The codec line: `Out: Pi
+  96 kHz bit-perfect`, `Out: Pi 44.1 kHz direct`, `Out: Pi DSD64 DoP`, `Out: Pi DSD256
+  native`. No volume there (the DAC's) and no analyzer (the sound is not in the page).
+
 ## 0.24.1
 
 - About (Ctrl+A) names every format the engine plays: DST, ST1, AS0, AY files (their own

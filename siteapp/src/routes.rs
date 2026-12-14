@@ -80,6 +80,7 @@ pub fn router(app: Arc<App>) -> Router {
             .route("/auth/google", get(login))
             .route("/auth/google/callback", get(callback))
             .route("/auth/logout", post(logout))
+            .route("/auth/link", post(crate::private::mint))
             .route("/auth/blocked", get(crate::webauthn::blocked))
             .route(
                 "/auth/passkey/options",

@@ -15,7 +15,7 @@
 
   // Semantic version of this module, its only copy: the title and TextPlayer.version
   // show it. Bump it with every change and add a CHANGELOG.md entry (CI checks).
-  const VERSION = "0.24.1";
+  const VERSION = "0.32.1";
 
   const DEFAULTS = {
     links: "a[data-tp]",                 // CSS selector or an array of <a> elements
@@ -26,11 +26,15 @@
     width: 70,                           // inner width of the window, in columns
     bufferTarget: 60,                    // seconds buffered ahead that count as a full "Buf" (<audio>)
     buffering: null,                     // with the engine: a URL of the site's Buffering settings (JSON), else the defaults
+    signer: null,                        // with quasar-sink: a URL that signs a link to a file of the site (POST {path} →
+                                         // {url, until}): the device downloads a closed section's file itself
     spectrum: true,                      // spectrum analyzer under "Buf" (same-origin audio only)
     spectrumRows: 18,                    // segments per bar (a segment is about a third of a line)
     spectrumCookie: "tp_spectrum",       // cookie that keeps the A key choice (shown / hidden)
     spectrumTheme: "classic",            // analyzer colors: an id from TextPlayer.themes
     spectrumThemeCookie: "tp_spectrum_theme", // cookie that keeps the T key choice (theme id)
+    spectrumFps: 30,                     // the analyzer's frames a second: 20, 30, 60, or 0 (each of the screen's)
+    spectrumFpsCookie: "tp_spectrum_fps", // cookie that keeps the choice in the options
     visualizer: "spectrum",              // the analyzer's mode: an id from TextPlayer.visualizers
     visualizerCookie: "tp_visualizer",   // cookie that keeps the V key choice (mode id)
     trackerVisualizer: "channels",       // the same for tracker music, chosen apart from MP3
@@ -57,6 +61,8 @@
     cover: true,                         // with the engine: the file's own picture (ID3, FLAC) beside the analyzer
     coverCookie: "tp_cover",             // cookie that keeps the choice in the options
     outputCookie: "tp_output",           // the audio output picked in the options (a device id; none: the system's)
+    sinkFetchCookie: "tp_sink_fetch",    // quasar-sink: "0" — the page sends it the files' bytes, though it can download them itself
+    sinkVisCookie: "tp_sink_vis",        // quasar-sink: "0" — the analyzer decodes the bytes here (not the device's sound back)
     plugins: null,                       // visualizer plugins by id: { milkdrop: { script, wasm, presets, list, textures, first } }
                                          // (URLs: milkviz.js, its engine, the presets' folder, their list, pictures);
                                          // the plugin keeps its own settings, the player only picks and shows it
@@ -93,10 +99,11 @@
         ["A", "show / hide the analyzer"],
         ["V  Shift+V", "next / previous analyzer mode"],
         ["T  Shift+T", "next / previous analyzer theme"],
-        ["O", "options: window, output, cast, gapless, cover, analyzer, its mode and theme, plugin, MIDI SoundFont, AY machine, chip and stereo"],
+        ["O", "options: window, output (its own page: the device, cast), gapless, cover, analyzer, its mode and theme, plugin, MIDI SoundFont, ZX Spectrum (its own page: AY machine, chip and stereo)"],
         ["M  Shift+M", "show / hide the plugin (MilkDrop) / where: in the analyzer's place, the page's background, full screen; a click on it gives it the keys: M its menu, N B next / previous preset, L lock the preset"],
         ["H  Shift+H", "this help / what the analyzer mode shows"],
         ["Ctrl+A", "about the player (or a click on the title)"],
+        ["I", "debug: what each module of the player uses (CPU, time, memory), now and at most; R resets the maxima"],
         ["D", "detach into a small window over all others, or [↗]"],
         ["F", "full screen and back"],
         ["Esc  Bksp", "close the player"],
@@ -114,10 +121,11 @@
         ["A", "показать / спрятать анализатор"],
         ["V  Shift+V", "следующий / предыдущий режим анализатора"],
         ["T  Shift+T", "следующая / предыдущая тема анализатора"],
-        ["O", "настройки: окно, выход, трансляция, бесшовность, обложка, анализатор, его режим и тема, плагин, SoundFont для MIDI, машина, чип и стерео AY"],
+        ["O", "настройки: окно, выход (своя страница: устройство, трансляция), бесшовность, обложка, анализатор, его режим и тема, плагин, SoundFont для MIDI, ZX Spectrum (своя страница: машина, чип и стерео AY)"],
         ["M  Shift+M", "показать / спрятать плагин (MilkDrop) / где: вместо анализатора, фоном страницы, на весь экран; клик по нему отдаёт ему клавиши: M его меню, N B следующий / предыдущий пресет, L закрепить пресет"],
         ["H  Shift+H", "эта справка / что показывает режим анализатора"],
         ["Ctrl+A", "о плеере (или клик по заголовку окна)"],
+        ["I", "отладка: что тратит каждый модуль плеера (ЦП, время, память), сейчас и в максимуме; R сбрасывает максимумы"],
         ["D", "открепить в маленькое окно поверх всех, или [↗]"],
         ["F", "полный экран и обратно"],
         ["Esc  Bksp", "закрыть плеер"],
@@ -135,10 +143,11 @@
         ["A", "показати / сховати аналізатор"],
         ["V  Shift+V", "наступний / попередній режим аналізатора"],
         ["T  Shift+T", "наступна / попередня тема аналізатора"],
-        ["O", "налаштування: вікно, вихід, трансляція, безшовність, обкладинка, аналізатор, його режим і тема, плагін, SoundFont для MIDI, машина, чип і стерео AY"],
+        ["O", "налаштування: вікно, вихід (своя сторінка: пристрій, трансляція), безшовність, обкладинка, аналізатор, його режим і тема, плагін, SoundFont для MIDI, ZX Spectrum (своя сторінка: машина, чип і стерео AY)"],
         ["M  Shift+M", "показати / сховати плагін (MilkDrop) / де: замість аналізатора, тлом сторінки, на весь екран; клік по ньому віддає йому клавіші: M його меню, N B наступний / попередній пресет, L закріпити пресет"],
         ["H  Shift+H", "ця довідка / що показує режим аналізатора"],
         ["Ctrl+A", "про плеєр (або клік по заголовку вікна)"],
+        ["I", "налагодження: що витрачає кожен модуль плеєра (ЦП, час, пам'ять), зараз і в максимумі; R скидає максимуми"],
         ["D", "відкріпити в маленьке вікно поверх усіх, або [↗]"],
         ["F", "повний екран і назад"],
         ["Esc  Bksp", "закрити плеєр"],
@@ -192,6 +201,46 @@
     },
   };
 
+  // The debug panel (I): what each module of the player uses, now and at most.
+  const DEBUG = {
+    en: {
+      title: "Debug", head: ["Module", "CPU now/most", "Time now/most", "Memory"],
+      window: "window", block: "block", frame: "frame", report: "report", analyzer: "analyzer",
+      hidden: "hidden", off: "off", loading: "loading", none: "not used: <audio> plays", copy: "(analyzer's copy)", device: "(the device)",
+      sound: "Sound", dropouts: "dropouts", latency: "output latency", waits: "waited for bytes",
+      reserve: "Reserve", net: "Network", req: "request", got: "downloaded", reqs: "req",
+      fps: "Frames a second", drawn: "the browser's frames", long: "Long tasks", longest: "longest",
+      dev: "Device", sent: "sent to it", itself: "downloaded itself", vis: "its sound", drift: "analyzer offset", skips: "skips",
+      also: "Also on the page", reset: "reset the maxima", over: "over",
+      note: "CPU: the share of its thread — audiocore's the audio thread, the others' the page's. Now: the last second; most: since the page opened or R.",
+      ms: "ms", mb: "MB", s: "s", perS: "/s",
+    },
+    ru: {
+      title: "Отладка", head: ["Модуль", "ЦП сейч/макс", "Время сейч/макс", "Память"],
+      window: "окно", block: "блок", frame: "кадр", report: "отчёт", analyzer: "анализатор",
+      hidden: "скрыт", off: "выключен", loading: "загружается", none: "не используется: играет <audio>", copy: "(копия анализатора)", device: "(устройство)",
+      sound: "Звук", dropouts: "провалы", latency: "задержка вывода", waits: "ждал байты",
+      reserve: "Запас", net: "Сеть", req: "запрос", got: "скачано", reqs: "запр.",
+      fps: "Кадров в секунду", drawn: "кадров браузера", long: "Долгие задачи", longest: "самая долгая",
+      dev: "Устройство", sent: "отправлено ему", itself: "скачало само", vis: "его звук", drift: "сдвиг анализатора", skips: "пропуски",
+      also: "Ещё на странице", reset: "сбросить максимумы", over: "за",
+      note: "ЦП — доля своего потока: у audiocore аудиопотока, у остальных — потока страницы. Сейчас — последняя секунда, макс — с открытия страницы или R.",
+      ms: "мс", mb: "МБ", s: "с", perS: "/с",
+    },
+    uk: {
+      title: "Налагодження", head: ["Модуль", "ЦП зар/макс", "Час зар/макс", "Пам'ять"],
+      window: "вікно", block: "блок", frame: "кадр", report: "звіт", analyzer: "аналізатор",
+      hidden: "сховано", off: "вимкнено", loading: "завантажується", none: "не використовується: грає <audio>", copy: "(копія аналізатора)", device: "(пристрій)",
+      sound: "Звук", dropouts: "провали", latency: "затримка виводу", waits: "чекав байти",
+      reserve: "Запас", net: "Мережа", req: "запит", got: "завантажено", reqs: "зап.",
+      fps: "Кадрів за секунду", drawn: "кадрів браузера", long: "Довгі задачі", longest: "найдовша",
+      dev: "Пристрій", sent: "надіслано йому", itself: "завантажив сам", vis: "його звук", drift: "зсув аналізатора", skips: "пропуски",
+      also: "Ще на сторінці", reset: "скинути максимуми", over: "за",
+      note: "ЦП — частка свого потоку: в audiocore аудіопотоку, в інших — потоку сторінки. Зараз — остання секунда, макс — від відкриття сторінки або R.",
+      ms: "мс", mb: "МБ", s: "с", perS: "/с",
+    },
+  };
+
   // What each analyzer mode shows (Shift+H), in the languages of the help.
   const VIZ_HELP = {
     en: {
@@ -234,30 +283,42 @@
   HELP.ua = HELP.uk;                    // the country code is a common mistake for the language
   // The O key options, in the page's language.
   const OPTIONS = {
-    en: { title: "Options", font: "MIDI SoundFont", machine: "AY machine", chip: "AY chip", stereo: "AY stereo", gapless: "Gapless playback", spectrum: "Analyzer", mode: "Analyzer mode", theme: "Analyzer theme", fullscreen: "Full screen on open", look: "Window", cover: "Cover",
-      output: "Output", system: "system default", device: "a device", list: "Enter: list the devices", gone: "not connected",
+    en: { title: "Options", font: "MIDI SoundFont", machine: "AY machine", chip: "AY chip", stereo: "AY stereo", gapless: "Gapless playback", spectrum: "Analyzer", mode: "Analyzer mode", theme: "Analyzer theme", fps: "Analyzer frame rate", fpsUnit: "fps", fpsScreen: "the screen's", fullscreen: "Full screen on open", look: "Window", cover: "Cover",
+      output: "Output", outDevice: "Device", system: "system default", device: "a device", list: "Enter: list the devices", gone: "not connected",
       cast: "Play on", castPick: "Enter: Chromecast / AirPlay", casting: "the device", castNo: "not in this browser",
       castFail: "The device couldn't play this file. Files of closed sections need a sign-in, which a device can't do yet.",
       castSkip: "This file is for the player only (the device can't play it): it plays here.",
+      sinkLost: "{name} is not answering: the sound plays here, in the browser. Pick it in Options (O) again to retry.",
+      sinkDenied: "{name} refused the connection: its token in the quasar-sink extension is not the device's.",
+      sinkSkip: "{name} doesn't play this kind of file: it plays here, in the browser.",
+      sinkFetch: "Files to the device", sinkItself: "it downloads", sinkBrowser: "via the browser", sinkVis: "Analyzer sound", sinkVisDevice: "from the device", sinkVisLocal: "in the browser", sinkVisNone: "(empty: files go direct)",
       plugin: "Plugin", panel: "Plugin panel", view: "Plugin view", views: ["in the window", "page background", "full screen"], none: "none", plugFail: "the plugin did not start",
       on: "on", off: "off", shown: "shown", hidden: "hidden", na: "not available",
-      keys: "↑↓ select   ←→ Space change   O Esc close" },
-    ru: { title: "Настройки", font: "SoundFont для MIDI", machine: "Машина для AY", chip: "Чип AY", stereo: "Стерео AY", gapless: "Бесшовное воспроизведение", spectrum: "Анализатор", mode: "Режим анализатора", theme: "Тема анализатора", fullscreen: "Открывать на весь экран", look: "Окно", cover: "Обложка",
-      output: "Выход", system: "по умолчанию в системе", device: "устройство", list: "Enter: список устройств", gone: "не подключено",
+      keys: "↑↓ select   ←→ Space change   O Esc close", keysSub: "↑↓ select   ←→ Space change   Esc back", zx: "ZX Spectrum" },
+    ru: { title: "Настройки", font: "SoundFont для MIDI", machine: "Машина для AY", chip: "Чип AY", stereo: "Стерео AY", gapless: "Бесшовное воспроизведение", spectrum: "Анализатор", mode: "Режим анализатора", theme: "Тема анализатора", fps: "Кадры анализатора", fpsUnit: "в секунду", fpsScreen: "как у экрана", fullscreen: "Открывать на весь экран", look: "Окно", cover: "Обложка",
+      output: "Выход", outDevice: "Устройство", system: "по умолчанию в системе", device: "устройство", list: "Enter: список устройств", gone: "не подключено",
       cast: "Играть на", castPick: "Enter: Chromecast / AirPlay", casting: "устройстве", castNo: "нет в этом браузере",
       castFail: "Устройство не смогло сыграть этот файл. Файлам закрытых разделов нужен вход, а устройство пока так не умеет.",
       castSkip: "Этот файл играет только сам плеер (устройство его не сыграет): он звучит здесь.",
+      sinkLost: "{name} не отвечает: звук играет здесь, в браузере. Чтобы попробовать снова, выберите его в настройках (O).",
+      sinkDenied: "{name} не пустил: токен в расширении quasar-sink не тот, что на устройстве.",
+      sinkSkip: "{name} не играет такие файлы: этот звучит здесь, в браузере.",
+      sinkFetch: "Файлы на устройство", sinkItself: "качает само", sinkBrowser: "через браузер", sinkVis: "Звук анализатора", sinkVisDevice: "с устройства", sinkVisLocal: "в браузере", sinkVisNone: "(пусто: файлы мимо)",
       plugin: "Плагин", panel: "Панель плагина", view: "Вид плагина", views: ["в окне", "фон страницы", "весь экран"], none: "нет", plugFail: "плагин не запустился",
       on: "вкл", off: "выкл", shown: "показан", hidden: "скрыт", na: "недоступно",
-      keys: "↑↓ выбор   ←→ пробел изменить   O Esc закрыть" },
-    uk: { title: "Налаштування", font: "SoundFont для MIDI", machine: "Машина для AY", chip: "Чип AY", stereo: "Стерео AY", gapless: "Безшовне відтворення", spectrum: "Аналізатор", mode: "Режим аналізатора", theme: "Тема аналізатора", fullscreen: "Відкривати на весь екран", look: "Вікно", cover: "Обкладинка",
-      output: "Вихід", system: "типовий у системі", device: "пристрій", list: "Enter: список пристроїв", gone: "не підключено",
+      keys: "↑↓ выбор   ←→ пробел изменить   O Esc закрыть", keysSub: "↑↓ выбор   ←→ пробел изменить   Esc назад", zx: "ZX Spectrum" },
+    uk: { title: "Налаштування", font: "SoundFont для MIDI", machine: "Машина для AY", chip: "Чип AY", stereo: "Стерео AY", gapless: "Безшовне відтворення", spectrum: "Аналізатор", mode: "Режим аналізатора", theme: "Тема аналізатора", fps: "Кадри аналізатора", fpsUnit: "на секунду", fpsScreen: "як у екрана", fullscreen: "Відкривати на весь екран", look: "Вікно", cover: "Обкладинка",
+      output: "Вихід", outDevice: "Пристрій", system: "типовий у системі", device: "пристрій", list: "Enter: список пристроїв", gone: "не підключено",
       cast: "Грати на", castPick: "Enter: Chromecast / AirPlay", casting: "пристрої", castNo: "немає в цьому браузері",
       castFail: "Пристрій не зміг зіграти цей файл. Файлам закритих розділів потрібен вхід, а пристрій поки так не вміє.",
       castSkip: "Цей файл грає лише сам плеєр (пристрій його не зіграє): він звучить тут.",
+      sinkLost: "{name} не відповідає: звук грає тут, у браузері. Щоб спробувати знову, виберіть його в налаштуваннях (O).",
+      sinkDenied: "{name} не пустив: токен у розширенні quasar-sink не той, що на пристрої.",
+      sinkSkip: "{name} не грає такі файли: цей звучить тут, у браузері.",
+      sinkFetch: "Файли на пристрій", sinkItself: "качає сам", sinkBrowser: "через браузер", sinkVis: "Звук аналізатора", sinkVisDevice: "з пристрою", sinkVisLocal: "у браузері", sinkVisNone: "(порожньо: файли повз)",
       plugin: "Плагін", panel: "Панель плагіна", view: "Вид плагіна", views: ["у вікні", "тло сторінки", "весь екран"], none: "немає", plugFail: "плагін не запустився",
       on: "увімк", off: "вимк", shown: "показано", hidden: "приховано", na: "недоступно",
-      keys: "↑↓ вибір   ←→ пробіл змінити   O Esc закрити" },
+      keys: "↑↓ вибір   ←→ пробіл змінити   O Esc закрити", keysSub: "↑↓ вибір   ←→ пробіл змінити   Esc назад", zx: "ZX Spectrum" },
   };
   OPTIONS.ua = OPTIONS.uk;
   // The window's looks, switched in the options: the grey DOS window, or dark neon glass
@@ -280,6 +341,8 @@
     { id: "edge", name: "Black edge", tint: "", base: "0 0 0", alpha: .66,
       glow: "rgb(255 43 214 / .5)", edge: "255 43 214", edgeAlpha: .7 },
   ];
+  // the analyzer's frame rates in the options (0: each frame of the screen)
+  const FPS_STEPS = [20, 30, 60, 0];
   // the look that was "night" before the neon ones (a kept cookie or option)
   const LOOK_ALIASES = { night: "midnight" };
   const lookCss = LOOKS.filter((l) => l.base).map((l) => {
@@ -424,7 +487,11 @@ ${lookCss}
    line height (padding would leave the frame broken: the "║" overflow covers thin
    lines, not padding). The gaps differ: the separator below draws its line in the
    middle of its own line, so the space under the drawing looks larger than its gap. */
-.tp-win .tp-specin { display: inline-block; vertical-align: top; }
+/* Its size is set (its lines' columns, its lines: the frame's ║ included) and contained, so
+   what its lines change on each frame is laid out there alone, not the whole window (no
+   paint containment: the spectrum's segments overflow their tight lines, on purpose) */
+.tp-win .tp-specin { display: inline-block; vertical-align: top;
+  width: var(--tp-spec-w); height: var(--tp-spec-h); contain: size layout style; }
 /* a file's cover at the analyzer's left, square, the same space on its four sides; its
    place and size set by coverFit, its pixels the screen's own (coverDraw); the
    analyzer's lines squeezed into the columns beside it */
@@ -1381,6 +1448,70 @@ html.tp-plugback-page body > :not(.tp-overlay):not(.tp-plughost) {
       return u.protocol === "blob:" ? decodeURIComponent(u.hash.slice(1)) : u.pathname;
     } catch { return ""; }
   };
+  // The readings of the debug panel (I), for the whole page (a player, the engine
+  // it has now and the ones before it): a gauge has its now — the mean of its samples over
+  // about the last second; none for 2.5 s: unknown — and its most, the largest sample since
+  // the page opened or the maxima were reset; a counter its total since then; a rate (tick)
+  // is a gauge of events a second. Cheap enough to keep always: a few additions a sample.
+  function meters() {
+    const clock = () => global.performance.now();
+    const gauges = new Map(), counts = new Map(), rates = new Map();
+    let since = Date.now();
+    const api = {
+      add(k, v) {
+        if (!Number.isFinite(v)) return;
+        let x = gauges.get(k);
+        if (!x) gauges.set(k, x = { sum: 0, n: 0, now: NaN, max: NaN, from: 0, seen: -1e9 });
+        const t = clock();
+        if (t - x.seen > 2500) { x.sum = 0; x.n = 0; x.now = NaN; x.from = t; }   // on again after a quiet time
+        x.sum += v;
+        x.n++;
+        x.seen = t;
+        if (!(v <= x.max)) x.max = v;
+        if (t - x.from >= 1000) { x.now = x.sum / x.n; x.sum = 0; x.n = 0; x.from = t; }
+      },
+      // `v` more of something a second (time spent, frames): a gauge of its sum a second;
+      // the first after a quiet time only starts the count
+      spend(k, v) {
+        let r = rates.get(k);
+        const t = clock();
+        if (!r || t - r.last > 2500) { rates.set(k, r = { sum: 0, from: t, last: t }); return; }
+        r.sum += v;
+        r.last = t;
+        if (t - r.from >= 1000) { api.add(k, r.sum * 1000 / (t - r.from)); r.sum = 0; r.from = t; }
+      },
+      tick: (k) => api.spend(k, 1),
+      bump(k, n = 1) { counts.set(k, (counts.get(k) || 0) + n); },
+      now(k) {
+        const x = gauges.get(k);
+        if (!x || clock() - x.seen > 2500) return NaN;
+        return Number.isNaN(x.now) ? x.sum / x.n : x.now;
+      },
+      max: (k) => (gauges.has(k) ? gauges.get(k).max : NaN),
+      total: (k) => counts.get(k) || 0,
+      // since when (Unix ms) the maxima and totals are
+      get since() { return since; },
+      reset() {
+        for (const x of gauges.values()) x.max = NaN;
+        counts.clear();
+        since = Date.now();
+      },
+    };
+    return api;
+  }
+  const DBG = meters();
+  // the page's long tasks (over 50 ms of its own thread: the window and its keys wait),
+  // where the browser tells them (Chromium)
+  let longTasks = false;
+  function watchLongTasks() {
+    if (longTasks || !global.PerformanceObserver || !(global.PerformanceObserver.supportedEntryTypes || []).includes("longtask")) return;
+    longTasks = true;
+    try {
+      new global.PerformanceObserver((list) => {
+        for (const e of list.getEntries()) { DBG.bump("long"); DBG.add("long", e.duration); }
+      }).observe({ type: "longtask" });
+    } catch { /* not here */ }
+  }
   // Bytes `from`..`to` of a file (both inclusive; `to` omitted: the rest) as a fetch
   // Response. A local file (blob:) is sliced as it is, not every browser takes Range
   // there; a file of the site is asked for with Range.
@@ -1400,7 +1531,10 @@ html.tp-plugback-page body > :not(.tp-overlay):not(.tp-plughost) {
         headers: { "Content-Range": `bytes ${from}-${Math.max(from, end - 1)}/${b.size}` },
       });
     }
-    return global.fetch(url, to === undefined && !from ? { signal } : { signal, headers: { Range: `bytes=${from}-${to ?? ""}` } });
+    const res = await global.fetch(url, to === undefined && !from ? { signal } : { signal, headers: { Range: `bytes=${from}-${to ?? ""}` } });
+    DBG.bump("net.req");
+    DBG.bump("net.bytes", Number(res.headers.get("Content-Length")) || 0);
+    return res;
   }
   // gzip unpacked as the pieces come: write() them, each unpacked piece goes to `out`;
   // close() once all are written, resolved when the last is out
@@ -1421,7 +1555,70 @@ html.tp-plugback-page body > :not(.tp-overlay):not(.tp-plughost) {
       abort: () => { w.abort().catch(() => {}); },
     };
   }
-  function wasmAudio(cfg) {             // cfg: { wasm, worklet, silence, gapless, buffering, machine, chip, stereo, sink, next(), rate(url), fail(), head(url, bytes), cover(url, bytes), coverWanted(url) }
+  // quasar-sink: a program that plays on a DAC bit for bit (a Raspberry Pi in the home
+  // network, see github.com/extoor/audiocore, sink/). It takes the worklet's messages and
+  // bytes, so the engine below drives it as it drives its worklet. A page on HTTPS may not
+  // open ws:// into the local network (mixed content): the browser extension of
+  // quasar-sink does. Its content script marks the page (data-quasar-sink on <html>) and
+  // answers window messages { quasarSink: ... } of the page's own origin: "devices" (the
+  // names the visitor gave, no addresses or tokens), "connect" (a hidden frame of the
+  // extension opens the WebSocket, says the token and hands the page a MessagePort),
+  // "close". The port carries the worklet's protocol both ways; the frame says "hello"
+  // once in, "denied" for a wrong token, "gone" when the connection ends.
+  const sinkBridge = (() => {
+    const doc = global.document, KEY = "quasarSink";
+    const there = () => !!doc && doc.documentElement.hasAttribute("data-quasar-sink");
+    let list = [], asked = false, seq = 0;
+    const watchers = new Set(), waiting = new Map();
+    global.addEventListener("message", (e) => {
+      const m = e.data;
+      if (e.source !== global || e.origin !== global.location.origin || !m || typeof m[KEY] !== "string") return;
+      if (m[KEY] === "devices" && Array.isArray(m.list)) {
+        list = m.list.filter((d) => d && typeof d.id === "string" && typeof d.name === "string")
+          .map((d) => ({ id: d.id, name: d.name.slice(0, 40) }));
+        watchers.forEach((f) => f(list));
+      } else if (m[KEY] === "port" && waiting.has(m.n)) {
+        const w = waiting.get(m.n);
+        waiting.delete(m.n);
+        if (e.ports && e.ports[0]) w.ok(e.ports[0]); else w.no(new Error(String(m.error || "no port")));
+      }
+    });
+    const ask = (what, extra) => global.postMessage(Object.assign({ [KEY]: what }, extra), global.location.origin);
+    return {
+      there,
+      // the devices now, and each new list (the extension's options changed)
+      watch(f) {
+        if (!there()) return;
+        watchers.add(f);
+        if (!asked) { asked = true; ask("devices"); } else global.queueMicrotask(() => f(list));
+      },
+      // a connection to a device: { port, close() }
+      connect(id) {
+        const n = ++seq;
+        return new Promise((ok, no) => {
+          waiting.set(n, { ok, no });
+          ask("connect", { n, device: id });
+          global.setTimeout(() => { if (waiting.delete(n)) no(new Error("the extension did not answer")); }, 5000);
+        }).then((port) => ({ port, close: () => { port.close(); ask("close", { n }); } }));
+      },
+    };
+  })();
+  // "fLaC" and the STREAMINFO block (its 4-byte header and 34 bytes): a FLAC's seek head
+  const FLAC_INFO = 42;
+  // the files quasar-sink plays (the others play in the browser, by the engine there)
+  const SINK_PLAYS = (url) => /\.mp3$/i.test(pathOf(url)) || FLAC.test(pathOf(url)) || WAV.test(pathOf(url))
+    || DSD.test(pathOf(url)) || OGG.test(pathOf(url)) || AAC.test(pathOf(url));
+
+  // cfg: { wasm, worklet, silence, gapless, buffering, machine, chip, stereo, sink, next(),
+  // rate(url), fail(), head(url, bytes), cover(url, bytes), coverWanted(url), remote }; with
+  // `remote` ({ connect(): Promise<{ port, close() }>, lost(why, text), notice(text),
+  // link(url): Promise<{ url, until } | null> }) the worklet is quasar-sink's, through the
+  // extension: no wasm here, the sound is on its DAC. A device that downloads (its hello
+  // says `fetch`) gets the link of a file (`link`: signed for a closed section's) and
+  // fetches each range itself (`fetch` → `got`), past the file's first request and its
+  // picture, which the page still fetches (the tags and the cover are read here); a link
+  // refused, or none, and the page fetches the rest itself, as before
+  function wasmAudio(cfg) {
     const ev = new EventTarget();
     const fire = (type) => ev.dispatchEvent(new Event(type));
     const AC = global.AudioContext || global.webkitAudioContext;
@@ -1443,11 +1640,55 @@ html.tp-plugback-page body > :not(.tp-overlay):not(.tp-plughost) {
     const keep = cfg.silence ? new Audio(cfg.silence) : null;
     if (keep) keep.loop = true;
     let node = null, port = null, dead = false;
+    const remote = cfg.remote || null;
+    let link = null, out = null;          // remote: the connection, and the DAC's format ("out")
+    let fetches = false;                 // remote: the device downloads by a link (its hello says)
+    let viaDevice = cfg.sinkFetch !== false;   // ... and the visitor lets it (else the page sends the bytes)
+    // remote: the device's sound back (its `vis` pieces) for the analysers, played silently
+    // on this context when it is heard; where the hearing is (its last `time`, on this clock)
+    let shadow = null, visAsked = false, visId = 0, visNext = -1, visEnd = 0;
+    let visWanted = cfg.sinkVis !== false, visTapped = false;   // the visitor's choice; an analyser listens
+    const visSrcs = new Set();
+    let heard = { id: 0, frames: 0, at: 0 }, heardAt = 0;
+    let devVis = true, sinkVersion = "";                   // the device can send its sound back (its hello says)
+    // remote: the analysers from here when the device's sound isn't wanted (or it can't send
+    // it) and the page sends it the bytes: a second worklet decodes the same messages
+    // silently into them, held back to where the device is heard (it starts as soon as it
+    // has bytes, the device seconds later: it waits); not to the sample like the device's
+    // own sound — up to a report (~0.1 s) behind
+    let local = null, localPort = null, localOut = null, localRun = false, localWait = 0, localSkip = 0;
+    let localHeard = { id: 0, frames: 0, at: 0 };
+    const localQueue = [];
+    const lpost = (m, transfer = []) => (localPort ? localPort.postMessage(m, transfer) : localQueue.push([m, transfer]));
+    // the page is where the device's bytes come from (else the local worklet has none)
+    const localFed = () => !(fetches && viaDevice);
+    const localShown = () => visTapped && (!visWanted || !devVis) && localFed();
+    if (remote) {
+      shadow = ctx.createGain();
+      const mute = ctx.createGain();
+      mute.gain.value = 0;
+      shadow.connect(mute);
+      mute.connect(ctx.destination);
+    }
+    const gets = new Map();              // remote: a range it fetches, by stream: what waits for its "got"
     const queue = [];                    // messages sent before the worklet is up
-    const post = (m, transfer = []) => (port ? port.postMessage(m, transfer) : queue.push([m, transfer]));
+    const post = (m, transfer = []) => {
+      // the same to the local worklet (its bytes copied: these go on), but its pause and
+      // resume are its own (localSync), and what only the device does stays there
+      if (local && m.t !== "pause" && m.t !== "resume" && m.t !== "vis" && m.t !== "fetch"
+        && (m.t !== "data" || localFed())) lpost(m.t === "data" ? Object.assign({}, m, { buf: m.buf.slice(0) }) : m);
+      if (remote && m.t === "data") DBG.bump("sink.sent", m.buf.byteLength);
+      return port ? port.postMessage(m, transfer) : queue.push([m, transfer]);
+    };
     const taps = [];                     // analysers waiting for the node
     let engineVersion = "";              // what the worklet says (About)
-    const ready = (async () => {
+    const ready = remote ? remote.connect().then((c) => {
+      link = c;
+      if (dead) { c.close(); return; }
+      port = c.port;
+      port.onmessage = (e) => message(e.data);
+      for (const [m, t] of queue.splice(0)) port.postMessage(m, t);
+    }) : (async () => {
       const res = await fetch(cfg.wasm);
       if (!res.ok) throw new Error(`${cfg.wasm}: ${res.status}`);
       const module = await WebAssembly.compile(await res.arrayBuffer());
@@ -1461,7 +1702,78 @@ html.tp-plugback-page body > :not(.tp-overlay):not(.tp-plughost) {
       port.onmessage = (e) => message(e.data);
       for (const [m, t] of queue.splice(0)) port.postMessage(m, t);
     })();
-    ready.catch(() => { if (!dead) { api.destroy(); cfg.fail(); } });
+    if (remote && cfg.wasm && cfg.worklet) {
+      local = true;                      // its messages are kept from now on
+      (async () => {
+        const res = await fetch(cfg.wasm);
+        if (!res.ok) throw new Error(`${cfg.wasm}: ${res.status}`);
+        const module = await WebAssembly.compile(await res.arrayBuffer());
+        await ctx.audioWorklet.addModule(cfg.worklet);
+        if (dead) return;
+        local = new global.AudioWorkletNode(ctx, "textplayer", {
+          numberOfInputs: 0, outputChannelCount: [2], processorOptions: { module, gapless: cfg.gapless },
+        });
+        localOut = ctx.createGain();
+        localOut.gain.value = 0;
+        local.connect(localOut);
+        localOut.connect(shadow);
+        localPort = local.port;
+        localPort.onmessage = (e) => {
+          if (e.data && e.data.t === "time") {
+            localHeard = { id: e.data.id, frames: e.data.frames, at: ctx.currentTime };
+            engineStats(e.data);
+            localSync();
+          }
+        };
+        localPort.postMessage({ t: "pause" });
+        for (const [m, t] of localQueue.splice(0)) localPort.postMessage(m, t);
+        localSync();
+      })().catch((e) => {
+        global.console.warn(`textplayer: the local analyser: ${e && e.message}`);
+        local = null;
+        localQueue.length = 0;
+      });
+    }
+    // the local worklet plays while the device is heard playing the same track, and waits
+    // when it is ahead of it
+    function localSync() {
+      if (!localPort) return;
+      localOut.gain.value = localShown() ? 1 : 0;
+      global.clearTimeout(localWait);
+      let run = false;
+      if (!paused && cur && heard.id === cur.id && heard.frames > 0 && localShown()) {
+        const now = ctx.currentTime;
+        const dev = heard.frames / (cur.rate || 44100) + (now - heard.at);
+        const own = localHeard.id === cur.id ? localHeard.frames / ctx.sampleRate + (localRun ? now - localHeard.at : 0) : 0;
+        if (localRun) DBG.add("local.drift", Math.abs(own - dev) * 1000);
+        if (own <= dev + 0.04) run = true;
+        else localWait = global.setTimeout(localSync, Math.min(10000, (own - dev) * 1000));
+        // behind (it starts on the device's first report; the device plays out its
+        // buffer after a pause): the frames between dropped, once its last skip is done
+        if (run && localRun && own < dev - 0.03 && now - localSkip > 0.5) {
+          localSkip = now;
+          DBG.bump("local.skips");
+          localPort.postMessage({ t: "skip", id: cur.id, frames: Math.round((dev - own) * ctx.sampleRate) });
+        }
+      }
+      if (run !== localRun) { localRun = run; localPort.postMessage({ t: run ? "resume" : "pause" }); }
+    }
+    // the debug page: a worklet here reports its thread's load, its longest quantum and its
+    // memory (quasar-sink's reports have none of them)
+    function engineStats(m) {
+      if (m.load === undefined) return;
+      DBG.add("engine.load", m.load * 100);
+      DBG.add("engine.worst", m.worst);
+      DBG.add("engine.mem", m.mem / 1048576);
+    }
+    ready.catch((e) => {
+      if (dead) return;
+      if (remote) remote.lost("gone", e && e.message);
+      else { api.destroy(); cfg.fail(); }
+    });
+    // frames a second of `t`'s position: the context's (the engine converts every stream
+    // to it), or quasar-sink's: it plays each stream at its own rate
+    const fps = (t) => (remote ? (t && t.rate) || 44100 : ctx.sampleRate);
 
     // A track: one download of one file into one worklet stream. A seek is a new track
     // of the same file that starts at `base` seconds; it keeps the file's format.
@@ -1481,7 +1793,7 @@ html.tp-plugback-page body > :not(.tp-overlay):not(.tp-plughost) {
     // the seconds to have ahead now (see Buffering): only what plays grows it, so a track
     // fetched ahead for a gapless change gets `initial`
     const goal = (t) => {
-      const p = params(t), played = t === cur && !t.seeking ? t.frames / ctx.sampleRate : 0;
+      const p = params(t), played = t === cur && !t.seeking ? t.frames / fps(t) : 0;
       return Math.min(p.reserve, Math.max(p.initial, p.growth * played));
     };
     // the bytes of the next request: `first` seconds after a start or a seek, then `chunk`
@@ -1508,8 +1820,66 @@ html.tp-plugback-page body > :not(.tp-overlay):not(.tp-plughost) {
         granule: from.granule, warm: from.warm, chained: from.chained, dsti: from.dsti });
       return t;
     }
+    // quasar-sink: bytes `from`..`to` of `t`'s file, fetched by the device from the file's
+    // link (asked anew when a third of its time is left); its "got" ({ status, size, n,
+    // error, cancelled }); no link — { status: 0 } (the page fetches)
+    async function sinkGet(t, from, to) {
+      if (!t.link || t.link.until - Date.now() / 1000 < 300) {
+        t.link = await remote.link(t.url).catch(() => null);
+        if (!t.link) return { status: 0, error: "no link" };
+      }
+      if (t.ctrl.signal.aborted) return { cancelled: true };
+      return new Promise((done) => {
+        const end = (g) => { gets.delete(t.id); done(g); };
+        gets.set(t.id, end);
+        t.ctrl.signal.addEventListener("abort", () => end({ cancelled: true }), { once: true });
+        post({ t: "fetch", id: t.id, url: t.link.url, from, to });
+      });
+    }
+    // quasar-sink: a piece of the sound the DAC got (see vis.rs there), played silently into
+    // the analysers when it is heard: the device's position now is its last report and the
+    // time since; a piece that follows the last one goes on right after it (no gaps or
+    // overlaps from the report's jitter) unless that drifted more than 80 ms off; the next
+    // track's first piece follows the last one of the track before (the device plays them
+    // so)
+    function visPiece(buf) {
+      if (!shadow || paused || !(buf instanceof ArrayBuffer) || buf.byteLength < 28) return;
+      const h = new DataView(buf);
+      const id = h.getUint32(4, true), srate = h.getUint32(8, true), rate = h.getUint32(12, true);
+      const pos = Number(h.getBigUint64(16, true)), n = (buf.byteLength - 24) >> 2;
+      if (!byId(id) || !srate || rate < 3000 || rate > 384000 || !n) return;
+      const now = ctx.currentTime;
+      const on = heard.id === id ? now + (pos - heard.frames - (now - heard.at) * srate) / srate : now + 0.1;
+      let when;
+      if (id === visId && Math.abs(pos - visNext) <= 2) when = visEnd;
+      else if (next && id === next.id && visId && pos < srate / 5) when = visEnd;
+      else visQuiet();
+      if (when === undefined || (heard.id === id && Math.abs(when - on) > 0.08)) when = on;
+      const dur = n / rate;
+      visId = id;
+      visNext = pos + n * srate / rate;
+      visEnd = when + dur;
+      if (when + dur <= now) return;                      // heard already
+      const ab = ctx.createBuffer(2, n, rate), s = new Int16Array(buf, 24, n * 2);
+      const L = ab.getChannelData(0), R = ab.getChannelData(1);
+      for (let i = 0; i < n; i++) { L[i] = s[2 * i] / 32768; R[i] = s[2 * i + 1] / 32768; }
+      const src = ctx.createBufferSource();
+      src.buffer = ab;
+      src.connect(shadow);
+      src.onended = () => visSrcs.delete(src);
+      visSrcs.add(src);
+      src.start(Math.max(when, now), Math.max(0, now - when));
+    }
+    // the pieces waiting to be heard dropped (a pause, a seek, another track)
+    function visQuiet() {
+      for (const src of visSrcs) { try { src.stop(); } catch { /* not started */ } }
+      visSrcs.clear();
+      visId = 0;
+      visNext = -1;
+    }
     function stop(t) {
       if (!t) return;
+      if (shadow && t.id === visId) visQuiet();
       if (t.ctrl) t.ctrl.abort();
       post({ t: "drop", id: t.id });
     }
@@ -1518,6 +1888,14 @@ html.tp-plugback-page body > :not(.tp-overlay):not(.tp-plughost) {
     // paced long download got cut somewhere on the way (a proxy, a port forward) and the
     // player stalled. A failed request is retried with a growing delay while the track
     // is still wanted.
+    // the debug page: a stream's range request, how long it took and how fast its bytes came
+    // (the page's own, or the device's: "sink"); a local file's are no network's
+    function netStats(t, t0, n, who = "net") {
+      if (t.url.startsWith("blob:")) return;
+      const ms = global.performance.now() - t0;
+      DBG.add(`${who}.ms`, ms);
+      if (n >= 65536 && ms > 0) DBG.add(`${who}.speed`, n / 1048576 / (ms / 1000));
+    }
     async function pump(t, offset) {
       const ctrl = t.ctrl = new AbortController();
       let pos = offset, tries = 0, out = offset, gz = null;
@@ -1581,11 +1959,22 @@ html.tp-plugback-page body > :not(.tp-overlay):not(.tp-plughost) {
       };
       // FLAC, WAV or DSD from the middle (a seek): the file's head first, the bytes from
       // `offset` on after it (not counted: the download goes on from `offset`)
+      // A FLAC's head is only its STREAMINFO (the first block, 42 bytes with "fLaC"), made
+      // the last one: the decoder needs nothing else, and the rest — a picture of a few MB,
+      // tags — was fetched again at each seek (and sent on to quasar-sink, which waited
+      // for all of it before a sound); a head that doesn't look so, as it is
+      let short = t.kind === "flac" && t.head > FLAC_INFO;
       while ((t.kind === "flac" || t.kind === "wav" || t.kind === "dsd" || t.kind === "ogg") && t.head && !ctrl.signal.aborted) {
         try {
-          const res = await getBytes(t.url, 0, t.head - 1, ctrl.signal);
+          const res = await getBytes(t.url, 0, (short ? FLAC_INFO : t.head) - 1, ctrl.signal);
           if (!res.ok) throw new Error(`HTTP ${res.status}`);
           const buf = await res.arrayBuffer();
+          if (short) {
+            const b = new Uint8Array(buf);
+            if (b.length === FLAC_INFO && b[0] === 0x66 && b[1] === 0x4c && b[2] === 0x61 && b[3] === 0x43
+              && (b[4] & 0x7f) === 0 && b[5] === 0 && b[6] === 0 && b[7] === 34) b[4] |= 0x80;
+            else { short = false; continue; }        // not as expected: the whole head
+          }
           post({ t: "data", id: t.id, buf }, [buf]);
           break;
         } catch (e) {
@@ -1619,7 +2008,34 @@ html.tp-plugback-page body > :not(.tp-overlay):not(.tp-plughost) {
         // AAC in MP4: the bytes from where the engine asked (`want`); it was told (`jump`)
         if (t.jump >= 0) { pos = out = t.jump; t.jump = -1; }
         const epoch = t.epoch;
+        // quasar-sink downloads the rest itself (see wasmAudio): past the first request and
+        // the picture's bytes (a seek's from the start: no tags read there), by the file's link
+        if (remote && fetches && viaDevice && !t.feed && (t.asked || offset) && !t.meta) {
+          const t0 = global.performance.now();
+          const g = await sinkGet(t, pos, pos + chunkOf(t) - 1);
+          if (ctrl.signal.aborted) return;
+          if (g.n) { DBG.bump("sink.fetch"); DBG.bump("sink.bytes", g.n); netStats(t, t0, g.n, "sink"); }
+          if (g.cancelled) continue;                      // asked elsewhere meanwhile (`want`)
+          if (g.status === 416) break;
+          if (g.status === 206 || (g.status === 200 && !pos)) {
+            t.asked++;
+            if (g.size) t.size = g.size;
+            const n = g.n || 0;
+            pos += n; out += n; t.received += n; t.pending += n;
+            tries = 0;
+            if (t === cur) fire("progress");
+            if (!n || (t.size && pos >= t.size)) break;
+            continue;
+          }
+          // the link's time is past (or its session's): a new one, once; else the page
+          // fetches the rest as before
+          if (g.status === 403 && !t.relinked) { t.relinked = true; t.link = null; continue; }
+          global.console.warn(`textplayer: quasar-sink: ${t.url} from byte ${pos}: ${g.error || `HTTP ${g.status}`}; fetched here`);
+          t.feed = true;
+          continue;
+        }
         try {
+          const t0 = global.performance.now();
           const res = await getBytes(t.url, pos, pos + chunkOf(t) - 1, ctrl.signal);
           t.asked++;
           // asked elsewhere meanwhile: these bytes are not wanted
@@ -1636,6 +2052,7 @@ html.tp-plugback-page body > :not(.tp-overlay):not(.tp-plughost) {
           const range = /\/(\d+)$/.exec(res.headers.get("Content-Range") || "");
           if (range) t.size = Number(range[1]);
           const body = await res.arrayBuffer();
+          netStats(t, t0, body.byteLength);
           if (epoch !== t.epoch) continue;
           const n = give(body);
           tries = 0;
@@ -2022,6 +2439,20 @@ html.tp-plugback-page body > :not(.tp-overlay):not(.tp-plughost) {
     }
     function message(m) {
       switch (m.t) {
+        case "hello":
+          sinkVersion = typeof m.version === "string" ? m.version : "";
+          fetches = !!m.fetch;
+          devVis = !!m.vis;
+          break;
+        case "vis":
+          DBG.tick("sink.vis");
+          visPiece(m.buf);
+          break;
+        case "got": {
+          const end = gets.get(m.id);
+          if (end) end(m);
+          break;
+        }
         case "engine":
           engineVersion = m.version || "";
           break;
@@ -2053,7 +2484,20 @@ html.tp-plugback-page body > :not(.tp-overlay):not(.tp-plughost) {
           }
           // the bytes it holds are its own, a seek or not: a FLAC seek decodes (and drops)
           // up to a seek point's distance before a sound, and the page must see them go
-          if (cur && m.id === cur.id) cur.pending = m.pending;
+          if (cur && m.id === cur.id) {
+            cur.pending = m.pending;
+            DBG.add("buf.sec", ahead(cur));
+            DBG.add("buf.mb", cur.pending / 1048576);
+          }
+          engineStats(m);
+          if (remote) {
+            // how often the device says where it is (a late report: the analyzer guesses longer)
+            const t = global.performance.now();
+            if (heardAt) DBG.add("sink.report", t - heardAt);
+            heardAt = t;
+            heard = { id: m.id, frames: m.frames, at: ctx.currentTime };
+            localSync();
+          }
           if (next && m.nextId === next.id) next.pending = m.nextPending;
           ticks.splice(0).forEach((r) => r());
           fire("timeupdate");
@@ -2061,6 +2505,7 @@ html.tp-plugback-page body > :not(.tp-overlay):not(.tp-plughost) {
         case "waiting": {
           const t = byId(m.id);
           if (t) t.starved = true;
+          DBG.bump("waits");
           ticks.splice(0).forEach((r) => r());
           fire("waiting");
           break;
@@ -2097,16 +2542,40 @@ html.tp-plugback-page body > :not(.tp-overlay):not(.tp-plughost) {
           if (cur && m.id === cur.id) { Object.assign(cur, { base: m.at, frames: 0, seeking: false }); fire("timeupdate"); }
           break;
         case "unsupported":
+          // quasar-sink: not its format (a track ahead is just not preloaded); the one
+          // playing plays in the browser
+          if (remote) {
+            if (next && m.id === next.id) { stop(next); next = null; } else if (!dead) remote.lost("unsupported");
+            break;
+          }
           // the engine was built without this format: the browser's <audio> plays it all
           global.console.warn(`textplayer: the engine has no ${m.kind}, playing with <audio>`);
           if (!dead) { api.destroy(); cfg.fail(); }
           break;
         case "error": {
+          // quasar-sink: what went wrong, in its words (the DAC busy: who has it); it
+          // stops there
+          if (remote) {
+            if (m.message) remote.notice(String(m.message));
+            if (m.busy !== undefined || !byId(m.id) || byId(m.id) === cur) api.pause();
+            break;
+          }
           // a file the engine can't play: it ends at once (the next track follows)
           const t = byId(m.id);
           if (t) global.console.warn(`textplayer: ${t.url}: not a module the engine can play`);
           break;
         }
+        // quasar-sink: the DAC opened for the track (its format, rate, DoP); the connection
+        // refused (the token) or ended
+        case "out":
+          out = { format: String(m.format || ""), rate: Number(m.rate) || 0, dop: !!m.dop };
+          fire("timeupdate");
+          break;
+        case "denied":
+        case "gone":
+          for (const end of [...gets.values()]) end({ cancelled: true });
+          if (remote && !dead) remote.lost(m.t);
+          break;
         case "ended":
           if (!cur || m.id !== cur.id) break;
           if (m.next !== null && next && m.next === next.id) {
@@ -2116,7 +2585,7 @@ html.tp-plugback-page body > :not(.tp-overlay):not(.tp-plughost) {
             fire("durationchange");
             preload();
           } else {
-            cur.frames = Math.round(((duration(cur) || 0) - cur.base) * ctx.sampleRate);
+            cur.frames = Math.round(((duration(cur) || 0) - cur.base) * fps(cur));
             ended = true;
             fire("ended");
           }
@@ -2134,13 +2603,14 @@ html.tp-plugback-page body > :not(.tp-overlay):not(.tp-plughost) {
       get paused() { return paused; },
       get ended() { return ended; },
       get duration() { return duration(cur); },
-      get currentTime() { return cur ? cur.base + cur.frames / ctx.sampleRate : 0; },
+      get currentTime() { return cur ? cur.base + cur.frames / fps(cur) : 0; },
       set currentTime(t) {
         const d = duration(cur);
         if (cur && isFinite(d)) start(cur.url, Math.max(0, Math.min(d - 0.05, t)));
       },
-      get volume() { return gain.gain.value; },
-      set volume(v) { gain.gain.value = v; fire("volumechange"); },
+      // quasar-sink keeps the samples as they are: the volume is the DAC's own
+      get volume() { return remote ? 1 : gain.gain.value; },
+      set volume(v) { if (!remote) gain.gain.value = v; fire("volumechange"); },
       get buffered() {
         const t = cur, end = t ? (t.done ? duration(t) : t.base + (t.bitrate ? t.received / (t.bitrate * 125) : 0)) : 0;
         return { length: t ? 1 : 0, start: () => (t ? t.base : 0), end: () => end || 0 };
@@ -2150,7 +2620,26 @@ html.tp-plugback-page body > :not(.tp-overlay):not(.tp-plughost) {
       // the site's Buffering settings came: downloads waiting go on by them
       buffering(json) { cfg.buffering.set(json); ticks.splice(0).forEach((r) => r()); },
       // the rate the browser plays at (the device's; the engine converts every stream to it)
-      get outputRate() { return ctx.sampleRate; },
+      get outputRate() { return remote ? (out && out.rate) || 0 : ctx.sampleRate; },
+      // quasar-sink's: the DAC's format ({ format, rate, dop }, once a track opened it)
+      get remote() { return remote ? { out, version: sinkVersion } : null; },
+      // quasar-sink: whether it downloads the files itself (when it can; else the page
+      // sends their bytes) and sends its sound back for the analyzer; both at once
+      get sinkFetch() { return viaDevice; },
+      set sinkFetch(on) { viaDevice = cfg.sinkFetch = !!on; localSync(); },
+      // where the analysers' sound comes from: "device", "local" (decoded here) or "" (none:
+      // the device's own sound not wanted, and it downloads the files itself)
+      get sinkVisFrom() {
+        return !remote ? "" : visWanted && devVis ? "device" : localFed() ? "local" : "";
+      },
+      get sinkVis() { return visWanted; },
+      set sinkVis(on) {
+        visWanted = cfg.sinkVis = !!on;
+        if (!remote) return;
+        if (visWanted && visTapped && !visAsked) { visAsked = true; post({ t: "vis", on: true }); }
+        if (!visWanted && visAsked) { visAsked = false; post({ t: "vis", on: false }); visQuiet(); }
+        localSync();
+      },
       // the rate the track's samples come at, once decoding says it (0 before): another
       // than outputRate is converted by the engine
       get sourceRate() { return cur ? cur.rate : 0; },
@@ -2178,7 +2667,7 @@ html.tp-plugback-page body > :not(.tp-overlay):not(.tp-plughost) {
         cfg.font = f;
         if (next && MIDI.test(pathOf(next.url))) { stop(next); next = null; preload(); }
         if (cur && MIDI.test(pathOf(cur.url)) && !ended) {
-          const at = cur.base + cur.frames / ctx.sampleRate, file = cur.file;
+          const at = cur.base + cur.frames / fps(cur), file = cur.file;
           stop(cur);
           cur = track(cur.url, at);
           cur.file = file;
@@ -2196,7 +2685,7 @@ html.tp-plugback-page body > :not(.tp-overlay):not(.tp-plughost) {
         cfg.machine = m;
         if (next && AY.test(pathOf(next.url))) { stop(next); next = null; preload(); }
         if (cur && AY.test(pathOf(cur.url)) && !ended) {
-          const at = (cur.base + cur.frames / ctx.sampleRate) * old / MACHINES_RATE[m], file = cur.file;
+          const at = (cur.base + cur.frames / fps(cur)) * old / MACHINES_RATE[m], file = cur.file;
           stop(cur);
           cur = track(cur.url, at);
           cur.file = file;                        // the bytes are kept: nothing to download
@@ -2212,6 +2701,7 @@ html.tp-plugback-page body > :not(.tp-overlay):not(.tp-plughost) {
         if (ended && cur) start(cur.url, 0);
         paused = false;
         post({ t: "resume" });
+        localSync();
         if (keep) keep.play().catch(() => {});
         fire("play");
         return Promise.all([ctx.resume(), ready]).then(() => {});
@@ -2219,11 +2709,22 @@ html.tp-plugback-page body > :not(.tp-overlay):not(.tp-plughost) {
       pause() {
         paused = true;
         post({ t: "pause" });
+        if (shadow) visQuiet();
+        localSync();
         if (keep) keep.pause();
         fire("pause");
       },
       // the analyser listens to the worklet's output (before the volume)
-      tap(an) { if (node) node.connect(an); else taps.push(an); },
+      tap(an) {
+        // quasar-sink: the device's sound, once asked for (only while something shows it)
+        if (shadow) {
+          shadow.connect(an);
+          visTapped = true;
+          if (!visAsked && visWanted) { visAsked = true; post({ t: "vis", on: true }); }
+          localSync();
+        } else if (node) node.connect(an);
+        else taps.push(an);
+      },
       // what the module playing is at, for the tracker views; null for MP3
       tracker() {
         if (!cur || cur.kind !== "mod" || !cur.view) return null;
@@ -2232,10 +2733,13 @@ html.tp-plugback-page body > :not(.tp-overlay):not(.tp-plughost) {
       },
       destroy() {
         dead = true;
+        global.clearTimeout(localWait);
+        if (localPort) localPort.close();
         if (keep) { keep.pause(); keep.removeAttribute("src"); }
         stop(cur);
         stop(next);
         cur = next = null;
+        if (link) link.close();
         ctx.close().catch(() => {});
       },
       addEventListener: (...a) => ev.addEventListener(...a),
@@ -2252,6 +2756,7 @@ html.tp-plugback-page body > :not(.tp-overlay):not(.tp-plughost) {
     const links = typeof o.links === "string" ? [...doc.querySelectorAll(o.links)] : [...o.links];
     if (!links.length) return null;
     injectStyle(doc);
+    watchLongTasks();
 
     const W = o.width;
     const lang = (o.lang || doc.documentElement.lang || "en").toLowerCase().split("-")[0];
@@ -2261,6 +2766,7 @@ html.tp-plugback-page body > :not(.tp-overlay):not(.tp-plughost) {
     let helpShown = false;                 // the H key: the help instead of the key line;
                                            // "viz": Shift+H, what the analyzer's mode shows
     let optsShown = false, optsAt = 0;     // the O key: the options instead of it, the row picked
+    let optsPage = "", optsMainAt = 0;    // a page of them ("output", "zx"; "" the main one) and the main row to go back to
     const BROWSER = browserName();
     let cur = -1;
     // detached (D): the Picture-in-Picture window the player is in, or null; the frames
@@ -2294,6 +2800,8 @@ html.tp-plugback-page body > :not(.tp-overlay):not(.tp-plughost) {
       // the visitor's choice from the options (cookie) over the page's default
       wasm: o.engine.wasm, worklet: o.engine.worklet, silence: o.engine.silence,
       gapless: readCookie(o.gaplessCookie) ? readCookie(o.gaplessCookie) === "1" : o.gapless,
+      sinkFetch: readCookie(o.sinkFetchCookie) !== "0",
+      sinkVis: readCookie(o.sinkVisCookie) !== "0",
       buffering: new Buffering(),
       // a file's bytes a second by its link (size and length), before decoding says it
       rate: (url) => {
@@ -2306,7 +2814,12 @@ html.tp-plugback-page body > :not(.tp-overlay):not(.tp-plughost) {
       fonts: (o.engine.soundfonts || []).filter((f) => f && f.url),
       font: Math.max(0, (o.engine.soundfonts || []).filter((f) => f && f.url)
         .findIndex((f) => f.id === (readCookie(o.soundfontCookie) || o.soundfont))),
-      next: () => (cur + 1 < links.length ? links[cur + 1].href : null),
+      // the next track, fetched ahead for a gapless change: only one the same engine plays
+      // (quasar-sink or this browser)
+      next: () => {
+        const u = cur + 1 < links.length ? links[cur + 1].href : null;
+        return u && sinkWanted(u) === !!(audio && audio.remote) ? u : null;
+      },
       head: (url, bytes) => learn(url, bytes),
       tags: (url, info) => learn(url, null, info),
       // the file's picture: its metadata, once, while the option shows covers
@@ -2326,9 +2839,74 @@ html.tp-plugback-page body > :not(.tp-overlay):not(.tp-plughost) {
     };
     // The engine, on the output picked; made again for another output (its context's
     // rate is the device's), with the choices the old one had
-    const makeEngine = (prev) => wasmAudio(Object.assign({}, engineCfg, { sink },
+    const makeEngine = (prev, url) => wasmAudio(Object.assign({}, engineCfg,
+      url && sinkWanted(url) ? { sink: "", remote: sinkRemote(sink.slice(3)) } : { sink: sinkDevice(sink) ? "" : sink },
       prev && "gapless" in prev ? { gapless: prev.gapless, machine: prev.ayMachine, chip: prev.ayChip,
         stereo: prev.ayStereo, font: "midiFont" in prev ? prev.midiFont : engineCfg.font } : {}));
+    // quasar-sink (see sinkBridge): an output "qs:<id>" of the devices the extension knows;
+    // the files it plays go there, the others play here. One that stopped answering is
+    // left until picked again.
+    let sinkDevices = [], sinkDown = "";
+    const sinkDevice = (id) => /^qs:/.test(id);
+    const sinkRefused = new Set();       // files it said it doesn't play
+    const sinkWanted = (url) => canEngine && sinkDevice(sink) && sink !== sinkDown && SINK_PLAYS(url) && !sinkRefused.has(url);
+    const sinkLabel = (id) => {
+      const d = sinkDevices.find((x) => `qs:${x.id}` === id);
+      return d ? d.name : "quasar-sink";
+    };
+    // the DAC's format for the codec line, longest first: "Pi 96 kHz bit-perfect" (FLAC,
+    // WAV: the samples as in the file; other kinds "direct": decoded, at their own rate),
+    // "Pi DSD64 DoP", "Pi DSD256 native"; before the DAC opened, the name alone
+    const sinkOut = (out, name) => {
+      if (!out || !out.rate) return [name];
+      const k = +(out.rate / 1000).toFixed(1), bits = /^DSD_U(8|16|32)/.exec(out.format);
+      if (out.dop || bits) {
+        const n = Math.round(out.rate * (out.dop ? 16 : Number(bits[1])) / 44100);
+        return [`${name} DSD${n} ${out.dop ? "DoP" : "native"}`, `${name} DSD${n}`, name];
+      }
+      const exact = cur >= 0 && (FLAC.test(pathOf(links[cur].href)) || WAV.test(pathOf(links[cur].href)));
+      return [`${name} ${k} kHz ${exact ? "bit-perfect" : "direct"}`, `${name} ${k} kHz`, name];
+    };
+    // what the engine of quasar-sink is given: the connection through the extension; when
+    // it fails, the track goes on here (from where it was) with a word why
+    const sinkRemote = (id) => ({
+      connect: () => sinkBridge.connect(id),
+      lost: (why) => {
+        const at = audio.currentTime, playing = !audio.paused, name = sinkLabel(`qs:${id}`);
+        if (why === "unsupported" && cur >= 0) sinkRefused.add(links[cur].href);
+        else sinkDown = `qs:${id}`;
+        const text = why === "unsupported" ? optsText.sinkSkip : why === "denied" ? optsText.sinkDenied : optsText.sinkLost;
+        message({ title: "quasar-sink", text: text.replace("{name}", name), lookCookie: o.lookCookie });
+        engineAgain(at, playing);
+      },
+      notice: (text) => message({ title: sinkLabel(`qs:${id}`), text, lookCookie: o.lookCookie }),
+      link: sinkLink,
+    });
+    // the link of a file for quasar-sink to download: a closed section's signed by the site
+    // (`signer`: the device has no session; the link dies with the visitor's), any other
+    // file of the site as it is; null — a local file (blob:), another site's: the page
+    // fetches it
+    async function sinkLink(url) {
+      let u;
+      try { u = new URL(url, global.location.href); } catch { return null; }
+      if (!/^https?:$/.test(u.protocol) || u.origin !== global.location.origin) return null;
+      const plain = { url: u.href, until: Infinity };
+      if (!o.signer || !u.pathname.startsWith("/lib/")) return plain;
+      const r = await global.fetch(o.signer, {
+        method: "POST", credentials: "same-origin", cache: "no-store",
+        headers: { "Content-Type": "application/json" }, body: JSON.stringify({ path: u.pathname }),
+      });
+      // not signed in: the file's own address (an open section's plays so); a site
+      // without the application: the same
+      if (r.status === 401 || r.status === 404) return plain;
+      if (!r.ok) return null;
+      const j = await r.json();
+      return typeof j.url === "string" && j.url.startsWith("/") ? { url: new URL(j.url, global.location.href).href, until: Number(j.until) || 0 } : null;
+    }
+    sinkBridge.watch((list) => {
+      sinkDevices = list;
+      if (optsShown && !overlay.hidden) render();
+    });
     let audio = canEngine ? makeEngine() : new Audio();
     audio.preload = "auto";
     // the site's Buffering settings (the engine only): until they come, the defaults
@@ -2464,7 +3042,21 @@ html.tp-plugback-page body > :not(.tp-overlay):not(.tp-plughost) {
       .flatMap((s, i) => (i ? [seg(" | ", "tp-fr"), ...s] : s));   // separators in the frame color
     const itemOf = (a) => (o.item && a.closest(o.item)) || a;
 
+    // the window's text without the analyzer's lines as last drawn, and the mark where
+    // those go (draw)
+    let shell = "";
+    const SPEC_AT = "\u0001";
+    // the window drawn again; how long that takes (the debug panel)
     function render() {
+      const t0 = global.performance.now();
+      draw();
+      const ms = global.performance.now() - t0;
+      DBG.add("render", ms);
+      DBG.spend("ui.cpu", ms / 10);           // ms a second / 10: percent
+      if (global.performance.memory) DBG.add("heap", global.performance.memory.usedJSHeapSize / 1048576);
+      dbgWatch();
+    }
+    function draw() {
       const link = links[cur], a = link.dataset;
       const dur = audio.duration, size = Number(a.size);
       const kbps = size > 0 && isFinite(dur) && dur > 0 ? Math.round((size * 8) / dur / 1000) : null;
@@ -2495,7 +3087,7 @@ html.tp-plugback-page body > :not(.tp-overlay):not(.tp-plughost) {
       const ct = time(audio.currentTime), dt = time(dur);
       const pw = W - 2 - 2 - ct.length - 1 - 1 - dt.length;   // "► " time " " bar " " time
 
-      const html = [
+      let html = [
         // the title: a button for About (Ctrl+A)
         `<span class="tp-fr">╔${"═".repeat(left)}</span><span class="tp-ttl" data-key="About" title="Ctrl+A">${esc(title)}</span>` +
           // D: on the right of the top border, where the browser can detach the player
@@ -2518,8 +3110,8 @@ html.tp-plugback-page body > :not(.tp-overlay):not(.tp-plughost) {
         // and on the right, with the engine, the rate it all leaves the browser at
         ...(() => {
           const codec = a.format || (kbps ? `${kbps} kbps` : "");
-          const hz = audio.tap && audio.outputRate;
-          if (!hz && !cast) return [row(L("Codec:   "), V(fit(codec, W - 11)))];
+          const hz = audio.tap && audio.outputRate, far = audio.tap && audio.remote;
+          if (!hz && !cast && !far) return [row(L("Codec:   "), V(fit(codec, W - 11)))];
           // under "Vol:" (its label, a bar of 13, " " and 5 for the dB): the same column;
           // short of room, the fields one space apart, not two; still short, at the end.
           // The engine's rate, and whether the track's own is converted to it: "44.1→48
@@ -2527,7 +3119,8 @@ html.tp-plugback-page body > :not(.tp-overlay):not(.tp-plughost) {
           // A long codec keeps its text: the rate's shorter forms first ("→48 kHz" or
           // "direct": the track's own rate is in the codec), the codec cut only past them.
           const k = (x) => +(x / 1000).toFixed(1), from = hz && audio.sourceRate;
-          const forms = cast ? ["cast"] : from && from !== hz ? [`${k(from)}→${k(hz)} kHz`, `→${k(hz)} kHz`]
+          const forms = cast ? ["cast"] : far ? sinkOut(far.out, sinkLabel(sink).slice(0, 12))
+            : from && from !== hz ? [`${k(from)}→${k(hz)} kHz`, `→${k(hz)} kHz`]
             : from ? [`${k(hz)} kHz direct`, "direct"] : [`${k(hz)} kHz`];
           const roomFor = (out) => W - 2 - 9 - 2 - 5 - out.length;
           const squeeze = (n) => (codec.length > n ? codec.replace(/ {2,}/g, " ") : codec);
@@ -2555,8 +3148,8 @@ html.tp-plugback-page body > :not(.tp-overlay):not(.tp-plughost) {
         // above it as below
         // the cover at its left, the analyzer narrowed beside it (coverFit); the analyzer
         // hidden (A): the cover alone
-        ...(spec.on && (spec.shown || coverNow()) && !plugPanel() ? [`<span class="tp-specbox${coverNow() ? " tp-hascover" : ""}">${coverNow() ? '<canvas class="tp-cover"></canvas>' : ""}${gapLine(gaps()[0])}\n<span class="tp-specin" style="line-height:${spec.lineHeight()}em">${(spec.shown ? spec.draw() : Array.from({ length: spec.lines() }, () => " ".repeat(W - 2))).map((l) =>
-          `<span class="tp-fr">║</span> <span class="tp-spec">${l}</span> <span class="tp-fr">║</span>`).join("\n")}</span>\n${gapLine(gaps()[1])}</span>`] : []),
+        // (its lines' drawing put in below, SPEC_AT: see there)
+        ...(spec.on && (spec.shown || coverNow()) && !plugPanel() ? [`<span class="tp-specbox${coverNow() ? " tp-hascover" : ""}">${coverNow() ? '<canvas class="tp-cover"></canvas>' : ""}${gapLine(gaps()[0])}\n<span class="tp-specin" style="line-height:${spec.lineHeight()}em;--tp-spec-w:${W + 2}ch;--tp-spec-h:${spec.lines()}lh">${SPEC_AT}</span>\n${gapLine(gaps()[1])}</span>`] : []),
         // a plugin (M): its panel, in the playback section as the analyzer is (no title line:
         // its name shows for a while in the line below it, at the right)
         ...(plugVisible() ? [plugBox()] : []),
@@ -2564,7 +3157,7 @@ html.tp-plugback-page body > :not(.tp-overlay):not(.tp-plughost) {
         // with a plugin shown and neither open, no key line (and no line above it): the
         // plugin's picture down to the frame
         ...(plugVisible() ? [] : [
-        sepWith(helpShown === "viz" ? `${vizHelp.title}: ${spec.viz.name}` : helpShown === "about" ? about.title : helpShown ? help.title : optsShown ? optsText.title : "",
+        sepWith(helpShown === "viz" ? `${vizHelp.title}: ${spec.viz.name}` : helpShown === "about" ? about.title : helpShown === "debug" ? dbgT.title : helpShown ? help.title : optsShown ? optsPageTitle() : "",
           spec.on && spec.shown && spec.named ? spec.flash : "", helpShown || optsShown ? "Escape" : "")]),
         // Esc is in the help: the line has no room left for it next to O
         ...(helpShown ? helpRows() : optsShown ? optsRows() : plugVisible() ? [] : [row(...keys(["Spc", "next", "Space"], ["P", "prev", "KeyP"],
@@ -2572,7 +3165,18 @@ html.tp-plugback-page body > :not(.tp-overlay):not(.tp-plughost) {
           ["+-", "vol", ["Equal", "Minus"]], ["O", "opts", "KeyO"], ["H", "help", "KeyH"]))]),
         plugVisible() && plug.flash ? plugBottom() : `<span class="tp-fr">╚${"═".repeat(W)}╝</span>`,
       ].join("\n");
+      // The window as it was (the clock ticks a dozen times a second, its text changes
+      // about once): nothing to do — the analyzer draws its own lines (specTick). Else
+      // the analyzer's lines put in as it drew them last (the window is not what moves it on).
       const plugFocus = !!plug.canvas && plug.canvas.ownerDocument.activeElement === plug.canvas;
+      if (shell === html && win.firstChild) { plugFit(plugFocus); return; }
+      shell = html;
+      if (html.includes(SPEC_AT)) {
+        const rows = !spec.shown ? Array.from({ length: spec.lines() }, () => " ".repeat(W - 2))
+          : spec.els && spec.els[0] && spec.els[0].isConnected && spec.wrote.length === spec.lines() ? spec.wrote : spec.draw();
+        html = html.replace(SPEC_AT, rows.map((l) =>
+          `<span class="tp-fr">║</span> <span class="tp-spec">${l}</span> <span class="tp-fr">║</span>`).join("\n"));
+      }
       win.innerHTML = html;
       coverFit();
       plugFit(plugFocus);
@@ -2593,6 +3197,8 @@ html.tp-plugback-page body > :not(.tp-overlay):not(.tp-plughost) {
     // to the same height, so switching modes never moves the window.
     const spec = {
       on: o.spectrum && sameOrigin && !!(global.AudioContext || global.webkitAudioContext),
+      // frames a second (FPS_STEPS; 0: every frame of the screen, 120 on some)
+      fps: ((v) => (FPS_STEPS.includes(v) ? v : FPS_STEPS.includes(o.spectrumFps) ? o.spectrumFps : 30))(Number(readCookie(o.spectrumFpsCookie) ?? NaN)),
       // the A key: shown unless turned off; with the plugin out of the window, hidden unless
       // turned on (spec.shown: the one that counts now)
       shownPanel: readCookie(o.spectrumCookie) !== "0",
@@ -3458,7 +4064,17 @@ html.tp-plugback-page body > :not(.tp-overlay):not(.tp-plughost) {
         spec.anL.getFloatTimeDomainData(spec.waveL);
         spec.anR.getFloatTimeDomainData(spec.waveR);
         try {
-          plug.api.frame(global.performance.now() / 1000, spec.waveL, spec.waveR);
+          // the time of a frame it drew (it skips some: its own frames a second)
+          const t0 = global.performance.now(), n = plug.api.stats ? plug.api.stats().frames : -1;
+          plug.api.frame(t0 / 1000, spec.waveL, spec.waveR);
+          const ms = global.performance.now() - t0;
+          DBG.spend("plug.cpu", ms / 10);
+          if (n >= 0) {
+            const st = plug.api.stats();
+            if (st.frames !== n) DBG.add("plug.ms", ms);
+            DBG.add("plug.mem", st.memory / 1048576);
+            if (st.ticks) { DBG.add("plug.fps", st.fps); DBG.add("plug.ticks", st.ticks); }
+          }
         } catch (e) {
           plugDrop();
           plug.error = `${optsText.plugFail}: ${e.message}`;
@@ -3517,6 +4133,10 @@ html.tp-plugback-page body > :not(.tp-overlay):not(.tp-plughost) {
       // the page's clock, not the frame's time: a detached window (D) counts its own time
       // from when it opened, and the levels would rise instead of falling
       const now = global.performance.now();
+      // its frame rate: a frame of the screen skipped till its time (4 ms early is on time:
+      // on a 60 Hz screen 30 a second are every second frame, not every third). The most
+      // of its cost is the browser's, per frame: styles, layout and painting of its lines.
+      if (spec.fps && spec.last && now - spec.last < 1000 / spec.fps - 4) { spec.raf = frame(specTick); return; }
       // time-based ballistics: the same on 60 and 120 Hz screens
       const dt = spec.last ? Math.min(0.1, Math.max(0, (now - spec.last) / 1000)) : 0;
       spec.last = now;
@@ -3536,8 +4156,22 @@ html.tp-plugback-page body > :not(.tp-overlay):not(.tp-plughost) {
       }
       if (id === "vu") specVu(now, dt);
       const html = spec.draw();
-      if (win.querySelector(".tp-hascover") && spec.leadFit !== spec.lead) { spec.leadFit = spec.lead; coverFit(); }
-      win.querySelectorAll(".tp-spec").forEach((el, r) => { el.innerHTML = html[r] ?? ""; });
+      // the rows found once after the window was drawn again (it makes new ones), and a
+      // row the same as on the last frame not written: no HTML parsed, no layout for it
+      if (!spec.els || !spec.els.length || !spec.els[0].isConnected) {
+        spec.els = [...win.querySelectorAll(".tp-spec")];
+        spec.wrote = [];
+        spec.cover = !!win.querySelector(".tp-hascover");
+      }
+      if (spec.cover && spec.leadFit !== spec.lead) { spec.leadFit = spec.lead; coverFit(); }
+      spec.els.forEach((el, r) => {
+        const h = html[r] ?? "";
+        if (spec.wrote[r] !== h) { el.innerHTML = h; spec.wrote[r] = h; }
+      });
+      const ms = global.performance.now() - now;
+      DBG.add("spec.ms", ms);
+      DBG.spend("spec.cpu", ms / 10);
+      DBG.tick("spec.fps");
       spec.raf = frame(specTick);
     }
     // the spectrum bands (and their peaks) from the analyser
@@ -3607,6 +4241,7 @@ html.tp-plugback-page body > :not(.tp-overlay):not(.tp-plughost) {
     }
     function open(i) {
       if (i < 0 || i >= links.length) return;
+      wake();
       // casting, a file the device can't play: it plays here again (the device idle)
       if (cast && !castable(links[i].href)) {
         castOff(false);
@@ -3618,6 +4253,8 @@ html.tp-plugback-page body > :not(.tp-overlay):not(.tp-plughost) {
         getBytes(url, 0, 65535).then((r) => (r.ok ? r.arrayBuffer() : null))
           .then((b) => b && learn(url, new Uint8Array(b))).catch(() => {});
       }
+      // quasar-sink plays its files, the browser the others: the engine for this one
+      if (audio.tap && sinkWanted(links[i].href) !== !!audio.remote) engineFresh(links[i].href);
       if (cur >= 0) itemOf(links[cur]).classList.remove(o.playingClass);
       cur = i;
       itemOf(links[cur]).classList.add(o.playingClass);
@@ -3639,6 +4276,7 @@ html.tp-plugback-page body > :not(.tp-overlay):not(.tp-plughost) {
     // under itself. Without an analyzer its keys are left out.
     function helpRows() {
       // Shift+H: the analyzer's mode, what it shows (the text follows a change of mode)
+      if (helpShown === "debug") return debugRows();
       if (helpShown === "viz") return wrap(vizHelp[spec.viz.id] || "", W - 2).map((t) => row(seg(t, "tp-help")));
       // Ctrl+A: about the player, a paragraph a line or more
       if (helpShown === "about") {
@@ -3655,6 +4293,103 @@ html.tp-plugback-page body > :not(.tp-overlay):not(.tp-plughost) {
       }
       return lines;
     }
+    // --- the debug panel (I): what each module of the player uses (its thread's CPU, its
+    // time a frame or a block, its memory), now and at most (DBG), and the rest it counts;
+    // looked at again twice a second while it is open. A module not there is not listed.
+    const dbgT = DEBUG[lang] || DEBUG.en;
+    let dbgTimer = 0, dbgUnder = null;
+    // the context's dropouts (Chromium: AudioPlaybackStats) count from its start; the
+    // reset keeps where they were (another engine has a context of its own)
+    const dbgStats = () => (audio.ctx && audio.ctx.playbackStats) || null;
+    function dbgReset() {
+      DBG.reset();
+      const ps = dbgStats();
+      dbgUnder = ps ? { ctx: audio.ctx, events: ps.underrunEvents, secs: ps.underrunDuration } : null;
+      if (ps && ps.resetLatency) ps.resetLatency();
+    }
+    function dbgWatch() {
+      if (dbgTimer || helpShown !== "debug") return;
+      dbgTimer = global.setInterval(() => {
+        if (helpShown === "debug" && !overlay.hidden) render();
+        else { global.clearInterval(dbgTimer); dbgTimer = 0; }
+      }, 500);
+    }
+    function debugRows() {
+      const T = dbgT;
+      const num = (v, d) => (Number.isFinite(v) ? v.toLocaleString(lang, { minimumFractionDigits: d, maximumFractionDigits: d }) : "—");
+      const n1 = (v) => num(v, Math.abs(v) < 10 ? 1 : 0);
+      // a reading's now / most, with its unit ("—" for none of them)
+      const pair = (k, unit = "") => {
+        const a = DBG.now(k), b = DBG.max(k);
+        return Number.isFinite(a) || Number.isFinite(b) ? `${n1(a)} / ${n1(b)}${unit}` : "—";
+      };
+      const ms = ` ${T.ms}`, mb = ` ${T.mb}`;
+      const sinkOn = !!audio.remote, ctxOn = canEngine && !!audio.ctx;
+      const lines = [];
+      // the modules: a row each
+      const C = [19, 13, 20];
+      // each column cut a column short of its width: one space between them at least
+      const cols = (a, b, c, d) => [a, b, c].map((x, i) => fit(x, C[i] - 1).padEnd(C[i])).concat(d);
+      const mod = (name, cpu, time, mem, status) => lines.push(status !== undefined
+        ? row(L(fit(name, C[0] - 1).padEnd(C[0])), V(fit(status, W - 2 - C[0])))
+        : row(...cols(name, cpu, time, mem).map((x, i) => (i ? V(x) : L(x)))));
+      lines.push(row(...cols(...T.head).map((x) => seg(x, "tp-help"))));
+      mod(`textplayer ${VERSION}`, pair("ui.cpu", "%"), `${pair("render", ms)} ${T.window}`, global.performance.memory ? `${pair("heap", mb)} JS` : "");
+      const ev = audio.engineVersion || "";
+      if (!ctxOn) mod("audiocore", "", "", "", T.none);
+      else if (!sinkOn || audio.sinkVisFrom === "local") {
+        mod(`audiocore ${ev}`, pair("engine.load", "%"), `${pair("engine.worst", ms)} ${T.block}`, pair("engine.mem", mb));
+        if (sinkOn) mod("", "", "", "", T.copy);
+      } else mod(`audiocore ${ev}`, "", "", "", T.device);
+      if (spec.on) {
+        if (!spec.shown || plugPanel()) mod(T.analyzer, "", "", "", `${spec.viz.name}: ${T.hidden}`);
+        else mod(T.analyzer, pair("spec.cpu", "%"), `${pair("spec.ms", ms)} ${T.frame}`, "");
+      }
+      if (plugIds.length) {
+        const v = (global.MilkViz && global.MilkViz.version) || "";
+        if (plug.api && plug.api.stats) mod(`milkviz ${v}`, pair("plug.cpu", "%"), `${pair("plug.ms", ms)} ${T.frame}`, pair("plug.mem", mb));
+        else mod(`milkviz ${v}`, "", "", "", plugOn() ? T.loading : T.off);
+      }
+      if (sinkOn) mod(`quasar-sink ${audio.remote.version || ""}`, "—", `${pair("sink.report", ms)} ${T.report}`, "");
+      lines.push(row(seg("")));
+      // the rest: "label: value", the value wrapped under itself
+      const line = (label, value) => {
+        const k = `${label}: `, w = W - 2 - textCols(k);
+        wrap(value, w).forEach((t, i) => lines.push(row(i ? seg(" ".repeat(textCols(k))) : L(k), V(t))));
+      };
+      const ps = ctxOn && !sinkOn ? dbgStats() : null;
+      if (ctxOn) {
+        const parts = [];
+        if (ps) {
+          const base = dbgUnder && dbgUnder.ctx === audio.ctx ? dbgUnder : { events: 0, secs: 0 };
+          parts.push(`${T.dropouts} ${ps.underrunEvents - base.events} (${n1((ps.underrunDuration - base.secs) * 1000)}${ms})`,
+            `${T.latency} ${n1(ps.averageLatency * 1000)} / ${n1(ps.maximumLatency * 1000)}${ms}`);
+        } else if (!sinkOn) parts.push(`${T.latency} ${n1(((audio.ctx.baseLatency || 0) + (audio.ctx.outputLatency || 0)) * 1000)}${ms}`);
+        if (!sinkOn || audio.sinkVisFrom === "local") parts.push(`${T.block} ${num(128 / audio.ctx.sampleRate * 1000, 1)}${ms}`);
+        parts.push(`${T.waits} ${DBG.total("waits")}`);
+        line(T.sound, parts.join(", "));
+        line(T.reserve, `${n1(DBG.now("buf.sec"))} / ${n1(DBG.max("buf.sec"))} ${T.s}, ${pair("buf.mb", mb)}`);
+        line(T.net, `${pair("net.speed", `${mb}${T.perS}`)}, ${T.req} ${pair("net.ms", ms)}, ${T.got} ${DBG.total("net.req")} ${T.reqs}, ${n1(DBG.total("net.bytes") / 1048576)}${mb}`);
+      }
+      const fps = [];
+      if (spec.on && spec.shown && !plugPanel()) fps.push(`${T.analyzer} ${pair("spec.fps")}`);
+      if (plug.api && plug.api.stats) fps.push(`milkviz ${pair("plug.fps")} (${T.drawn} ${n1(DBG.now("plug.ticks"))})`);
+      if (fps.length) line(T.fps, fps.join(", "));
+      if (sinkOn) {
+        const parts = [`${T.sent} ${n1(DBG.total("sink.sent") / 1048576)}${mb}`];
+        if (audio.sinkFetch) parts.push(`${T.itself} ${DBG.total("sink.fetch")} ${T.reqs}, ${n1(DBG.total("sink.bytes") / 1048576)}${mb}, ${pair("sink.speed", `${mb}${T.perS}`)}`);
+        if (audio.sinkVisFrom === "device") parts.push(`${T.vis} ${pair("sink.vis", T.perS)}`);
+        if (audio.sinkVisFrom === "local") parts.push(`${T.drift} ${pair("local.drift", ms)}, ${T.skips} ${DBG.total("local.skips")}`);
+        line(T.dev, parts.join("; "));
+      }
+      if (longTasks) line(T.long, `${DBG.total("long")}${DBG.total("long") ? `, ${T.longest} ${n1(DBG.max("long"))}${ms}` : ""}`);
+      const others = [["keynav", global.KeyNav], ["localfiles", global.LocalFiles]].filter(([, m]) => m && m.version).map(([n, m]) => `${n} ${m.version}`);
+      if (others.length) line(T.also, others.join(", "));
+      lines.push(row(seg(`R:${T.reset}`, "tp-help", 'data-key="KeyR"', kk("R") + esc(`:${T.reset}`)), seg(` (${T.over} ${time((Date.now() - DBG.since) / 1000)})`, "tp-help")));
+      lines.push(row(seg("")));
+      wrap(T.note, W - 2).forEach((t) => lines.push(row(seg(t, "tp-help"))));
+      return lines;
+    }
     // H: the help; Shift+H: what the analyzer's mode shows (one closes the other)
     function helpToggle(on = !helpShown) {
       helpShown = on;
@@ -3665,7 +4400,7 @@ html.tp-plugback-page body > :not(.tp-overlay):not(.tp-plughost) {
     // The options: each with its current value; ←→ (or Space, Enter) change the one
     // picked with ↑↓. Every change is kept in a cookie, like the A and T keys.
     const optsText = OPTIONS[lang] || OPTIONS.en;
-    const optsList = () => [
+    const optsMain = () => [
       { label: optsText.look, can: () => true,
         value: () => `‹ ${LOOKS[look].name} ›`,
         change: (back) => {
@@ -3679,19 +4414,10 @@ html.tp-plugback-page body > :not(.tp-overlay):not(.tp-plughost) {
           autoFull = !autoFull;
           writeCookie(o.fullscreenCookie, autoFull ? "1" : "0");
         } }] : []),
-      // the output: the system's or a device the browser names; none named yet, Enter
-      // asks the browser for them
-      ...(canSink ? [{ label: optsText.output, can: () => !cast,
-        value: () => (sinks.length ? `‹ ${sinkName()} ›` : `${sinkName()} (${optsText.list})`),
-        change: (back) => {
-          if (!sinks.length) { sinkAsk(); return; }
-          const ids = ["", ...sinks.map((x) => x.id)], i = Math.max(0, ids.indexOf(sink));
-          sinkSet(ids[(i + (back ? ids.length - 1 : 1)) % ids.length]);
-        } }] : []),
-      // cast: the browser's device picker for the track playing (a file a device plays)
-      ...(canCast ? [{ label: optsText.cast, can: () => !!cast || (cur >= 0 && castable(links[cur].href)),
-        value: () => (cast ? `[■] ${optsText.casting}` : castNote || optsText.castPick),
-        change: () => castStart() }] : []),
+      // the output and all that goes with it: a page of its own
+      ...(canSink || (canEngine && sinkBridge.there()) || canCast ? [{ label: optsText.output, sub: "output", can: () => true,
+        value: () => (cast ? optsText.casting : sinkName()),
+        change: () => optsOpen("output") }] : []),
       { label: optsText.gapless, can: () => "gapless" in audio,
         value: () => (audio.gapless ? `[■] ${optsText.on}` : `[ ] ${optsText.off}`),
         change: () => {
@@ -3715,6 +4441,13 @@ html.tp-plugback-page body > :not(.tp-overlay):not(.tp-plughost) {
       { label: optsText.theme, can: () => spec.on,
         value: () => `‹ ${THEMES[spec.theme].name} ›`,
         change: (back) => specTheme(back) },
+      { label: optsText.fps, can: () => spec.on,
+        value: () => `‹ ${spec.fps ? `${spec.fps} ${optsText.fpsUnit}` : optsText.fpsScreen} ›`,
+        change: (back) => {
+          const i = FPS_STEPS.indexOf(spec.fps), n = FPS_STEPS.length;
+          spec.fps = FPS_STEPS[(i + (back ? n - 1 : 1)) % n];
+          writeCookie(o.spectrumFpsCookie, String(spec.fps));
+        } },
       ...(plugIds.length ? [{ label: optsText.plugin, can: () => spec.on,
         value: () => `‹ ${plugName()} ›`,
         change: (back) => plugPick(back) },
@@ -3731,6 +4464,51 @@ html.tp-plugback-page body > :not(.tp-overlay):not(.tp-plughost) {
           audio.midiFont = (audio.midiFont + (back ? n - 1 : 1)) % n;
           writeCookie(o.soundfontCookie, audio.fonts[audio.midiFont].id);
         } },
+      // the music of the ZX Spectrum (AY): a page of its own
+      { label: optsText.zx, sub: "zx", can: () => "ayMachine" in audio,
+        value: () => `${MACHINES[audio.ayMachine].name}, ${CHIPS[audio.ayChip].name}, ${STEREOS[audio.ayStereo].name}`,
+        change: () => optsOpen("zx") },
+    ];
+    // the options' pages: the output (the device, quasar-sink's ways, cast) and the ZX
+    // Spectrum's (AY); the first row of each goes back to the main page
+    const optsBackRow = () => ({ label: `◄ ${optsText.title}`, can: () => true, value: () => "", change: () => optsBack() });
+    const optsOutput = () => [
+      optsBackRow(),
+      // the output: the system's or a device the browser names; none named yet, Enter
+      // asks the browser for them
+      // and the devices of quasar-sink the extension knows ("?": ask the browser for its own)
+      ...(canSink || (canEngine && sinkBridge.there()) ? [{ label: optsText.outDevice, can: () => !cast,
+        value: () => (sinks.length || sinkDevices.length || !canSink ? `‹ ${sinkName()} ›` : `${sinkName()} (${optsText.list})`),
+        change: (back) => {
+          const ids = ["", ...sinkDevices.map((x) => `qs:${x.id}`), ...sinks.map((x) => x.id),
+            ...(canSink && !sinks.length ? ["?"] : [])];
+          const i = Math.max(0, ids.indexOf(sink)), id = ids[(i + (back ? ids.length - 1 : 1)) % ids.length];
+          if (id === "?") sinkAsk(); else if (id !== sink || sinkDevice(id)) sinkSet(id);
+        } },
+      // quasar-sink picked: who downloads the files (the device itself, by their links, or
+      // the page, sending it their bytes) and whether its sound comes back for the analyzer
+      { label: optsText.sinkFetch, can: () => sinkDevice(sink),
+        value: () => `‹ ${engineCfg.sinkFetch ? optsText.sinkItself : optsText.sinkBrowser} ›`,
+        change: () => {
+          engineCfg.sinkFetch = !engineCfg.sinkFetch;
+          if ("sinkFetch" in audio) audio.sinkFetch = engineCfg.sinkFetch;
+          writeCookie(o.sinkFetchCookie, engineCfg.sinkFetch ? "1" : "0");
+        } },
+      { label: optsText.sinkVis, can: () => sinkDevice(sink),
+        value: () => `‹ ${engineCfg.sinkVis ? optsText.sinkVisDevice : optsText.sinkVisLocal} ›`
+          + (audio.sinkVisFrom === "" && !engineCfg.sinkVis ? ` ${optsText.sinkVisNone}` : ""),
+        change: () => {
+          engineCfg.sinkVis = !engineCfg.sinkVis;
+          if ("sinkVis" in audio) audio.sinkVis = engineCfg.sinkVis;
+          writeCookie(o.sinkVisCookie, engineCfg.sinkVis ? "1" : "0");
+        } }] : []),
+      // cast: the browser's device picker for the track playing (a file a device plays)
+      ...(canCast ? [{ label: optsText.cast, can: () => !!cast || (cur >= 0 && castable(links[cur].href)),
+        value: () => (cast ? `[■] ${optsText.casting}` : castNote || optsText.castPick),
+        change: () => castStart() }] : []),
+    ];
+    const optsZx = () => [
+      optsBackRow(),
       { label: optsText.machine, can: () => "ayMachine" in audio,
         value: () => `‹ ${MACHINES[audio.ayMachine].name} ›`,
         change: () => {
@@ -3750,22 +4528,38 @@ html.tp-plugback-page body > :not(.tp-overlay):not(.tp-plughost) {
           writeCookie(o.ayStereoCookie, STEREOS[audio.ayStereo].id);
         } },
     ];
+    const optsList = () => (optsPage === "output" ? optsOutput() : optsPage === "zx" ? optsZx() : optsMain());
+    const optsPageTitle = () => {
+      const x = optsMain().find((y) => y.sub === optsPage);
+      return x ? `${optsText.title} › ${x.label}` : optsText.title;
+    };
+    function optsOpen(page) {
+      optsMainAt = optsAt;
+      optsPage = page;
+      optsAt = 1;                         // the first option, past the way back
+    }
+    function optsBack() {
+      optsPage = "";
+      optsAt = optsMainAt;
+    }
     function optsRows() {
       const list = optsList(), lw = Math.min(40, Math.max(...list.map((x) => textCols(x.label))));
-      const lines = [];
+      const lines = [], vw = W - 2 - 2 - lw - 3;
+      if (optsAt >= list.length) optsAt = 0;
       list.forEach((x, i) => {
         // the picked row: a marker and the label highlighted; the value three columns on
         const mark = i === optsAt ? "► " : "  ";
         // a click on the row picks it and changes its value
         const at = `data-opt="${i}"`;
         lines.push(row(seg(mark, "tp-va", at), seg(fit(x.label, lw), i === optsAt ? "tp-ttl" : "tp-lb", at),
-          seg(" ".repeat(lw - Math.min(lw, textCols(x.label)) + 3), "", at), seg(fit(x.can() ? x.value() : optsText.na, W - 2 - 2 - lw - 3), "tp-va", at)));
+          seg(" ".repeat(lw - Math.min(lw, textCols(x.label)) + 3), "", at), seg(!x.can() ? fit(optsText.na, vw) : x.sub ? `${fit(x.value(), vw - 2)} ►` : fit(x.value(), vw), "tp-va", at)));
       });
-      lines.push(row(seg("")), row(seg(optsText.keys, "tp-help")));   // the keys, a line apart
+      lines.push(row(seg("")), row(seg(optsPage ? optsText.keysSub : optsText.keys, "tp-help")));   // the keys, a line apart
       return lines;
     }
     function optsToggle(on = !optsShown) {
       optsShown = on;
+      if (optsPage) optsBack();           // opened again: on the main page
       if (on) helpShown = false;
       render();
       plugStart();
@@ -3783,11 +4577,18 @@ html.tp-plugback-page body > :not(.tp-overlay):not(.tp-plughost) {
       render();
       return true;
     }
+    // The audio contexts (the engine's, the analyser's) asleep while the player is closed:
+    // a paused one still runs its audio thread (the worklet, the device's callbacks) on
+    // the page for nothing; awake again when something plays (a click, a media key)
+    const contexts = () => [...new Set([audio.ctx, spec.ctx])].filter((c) => c && c.state !== "closed");
+    const sleep = () => contexts().forEach((c) => { if (c.state === "running") c.suspend().catch(() => {}); });
+    const wake = () => contexts().forEach((c) => { if (c.state === "suspended") c.resume().catch(() => {}); });
     function close() {
       snake.stop();
       helpShown = false;
       optsShown = false;
       audio.pause();
+      sleep();
       fullscreen(false);
       overlay.hidden = true;
       plugAway();
@@ -3899,6 +4700,7 @@ html.tp-plugback-page body > :not(.tp-overlay):not(.tp-plughost) {
     };
 
     function bind(a) {
+      a.addEventListener("play", () => { if (a === audio) wake(); });
       // the snake looks at the time while it should play
       for (const ev of ["play", "playing", "waiting", "seeking", "timeupdate"]) {
         a.addEventListener(ev, () => { if (a === audio && !a.paused && !overlay.hidden) snake.watch(); });
@@ -3963,24 +4765,33 @@ html.tp-plugback-page body > :not(.tp-overlay):not(.tp-plughost) {
     // an element (no engine, or a cast ended) to the output; through the analyser too
     function sinkElement() {
       if (!canSink || audio.tap) return;
-      if (audio.setSinkId) audio.setSinkId(sink).catch(() => {});
-      if (spec.ctx && spec.ctx.setSinkId) spec.ctx.setSinkId(sink).catch(() => {});
+      const id = sinkDevice(sink) ? "" : sink;
+      if (audio.setSinkId) audio.setSinkId(id).catch(() => {});
+      if (spec.ctx && spec.ctx.setSinkId) spec.ctx.setSinkId(id).catch(() => {});
     }
     // another output picked: the engine is made again on it (its rate the device's) and
     // goes on where it was; an element is just sent there
     function sinkSet(id) {
       sink = id;
+      sinkDown = "";                      // picked again: tried again
       writeCookie(o.outputCookie, sink);
       if (cast) return;                   // the cast's device plays it: the output waits
       if (!audio.tap) { sinkElement(); return; }
-      const at = audio.currentTime, playing = !audio.paused;
+      engineAgain(audio.currentTime, !audio.paused);
+    }
+    // the engine made again (another output; quasar-sink or this browser for the track),
+    // the track going on where it was
+    function engineAgain(at, playing) {
+      engineFresh(cur >= 0 ? links[cur].href : null);
+      if (cur >= 0) resumeAt(cur, at, playing);
+    }
+    function engineFresh(url) {
       const prev = audio;
       prev.destroy();
-      audio = makeEngine(prev);
+      audio = makeEngine(prev, url);
       audio.preload = "auto";
       bind(audio);
       if (spec.an) Object.assign(spec, { an: null, ctx: null });   // rebuilt on the new context
-      if (cur >= 0) resumeAt(cur, at, playing);
     }
     // the track opened again at a time: the time is set once its length is known
     function resumeAt(i, at, playing) {
@@ -4000,6 +4811,10 @@ html.tp-plugback-page body > :not(.tp-overlay):not(.tp-plughost) {
     }
     const sinkName = () => {
       if (!sink) return optsText.system;
+      if (sinkDevice(sink)) {
+        return !sinkDevices.some((x) => `qs:${x.id}` === sink) ? `quasar-sink: ${optsText.gone}`
+          : sink === sinkDown ? `${sinkLabel(sink)}: ${optsText.gone}` : sinkLabel(sink);
+      }
       const s = sinks.find((x) => x.id === sink);
       return s ? s.label || optsText.device : sinks.length ? optsText.gone : optsText.device;
     };
@@ -4135,12 +4950,15 @@ html.tp-plugback-page body > :not(.tp-overlay):not(.tp-plughost) {
 
     // What a key does (KeyboardEvent.code); the key hints run the same.
     function action(code, shift) {
-      // Esc / Backspace close an open panel (help, options) first, then the player
-      const back = () => (helpShown ? helpToggle(false) : optsShown ? optsToggle(false) : close());
+      // Esc / Backspace close an open panel (help, options; a page of the options goes back
+      // to the main one) first, then the player
+      const back = () => (helpShown ? helpToggle(false) : optsShown && optsPage ? (optsBack(), render()) : optsShown ? optsToggle(false) : close());
       return {
         Space: () => open(cur + 1), KeyP: () => open(cur - 1), KeyS: toggle, KeyA: specToggle, KeyT: () => specTheme(shift), KeyV: () => specMode(shift), KeyH: () => (shift ? spec.on && helpToggle(helpShown === "viz" ? false : "viz") : helpToggle(helpShown !== true)),
         KeyO: () => optsToggle(), KeyM: () => (shift ? plugViewNext() : plugToggle()), KeyD: () => detachToggle(), KeyF: () => fullscreen(!isFull()), Escape: back, Backspace: back,
         About: () => helpToggle(helpShown === "about" ? false : "about"),
+        KeyI: () => helpToggle(helpShown === "debug" ? false : "debug"),
+        ...(helpShown === "debug" ? { KeyR: () => { dbgReset(); render(); } } : {}),
         Comma: () => seekBy(-10), Period: () => seekBy(10), ArrowLeft: () => seekBy(-10), ArrowRight: () => seekBy(10),
         ArrowUp: () => seekBy(60), ArrowDown: () => seekBy(-60),   // bigger steps, as in mpv
         Equal: () => volBy(1 / 16), NumpadAdd: () => volBy(1 / 16), Minus: () => volBy(-1 / 16), NumpadSubtract: () => volBy(-1 / 16),
@@ -4280,7 +5098,7 @@ html.tp-plugback-page body > :not(.tp-overlay):not(.tp-plughost) {
     let lines = 0, fitShape = -1;           // the window's lines: now, and when last fitted
     function fitFont() {
       if (pip) return;
-      if (!fitting()) { win.style.fontSize = ""; fitShape = -1; return; }
+      if (!fitting()) { win.style.fontSize = ""; fitShape = -1; coverFit(); return; }
       win.style.fontSize = "16px";
       const cs = global.getComputedStyle(overlay);
       const ow = overlay.clientWidth - parseFloat(cs.paddingLeft) - parseFloat(cs.paddingRight);
@@ -4288,6 +5106,7 @@ html.tp-plugback-page body > :not(.tp-overlay):not(.tp-plughost) {
       const k = Math.min(ow / win.offsetWidth, oh / win.offsetHeight, 2);
       win.style.fontSize = `${Math.floor(16 * k * 100) / 100}px`;
       fitShape = lines;
+      coverFit();                           // the cover follows the font (the window may not be drawn again)
     }
     for (const t of ["fullscreenchange", "webkitfullscreenchange"]) doc.addEventListener(t, () => { if (!overlay.hidden) { render(); fitFont(); } });
     global.addEventListener("resize", () => { if (!overlay.hidden) fitFont(); });

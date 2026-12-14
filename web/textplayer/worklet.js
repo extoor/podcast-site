@@ -26,6 +26,8 @@
  * { t: "end", id }, { t: "play", id }, { t: "next", id }, { t: "drop", id }, { t: "jump", id, at }
  * (AAC: the bytes that come next start at file offset `at`),
  * { t: "seek", id, at } (modules), { t: "pause" }, { t: "resume" }, { t: "gapless", on },
+ * { t: "skip", id, frames } (that many frames of the stream decoded and dropped, a few
+ * thousand a block: a silent copy that catches up with what is heard elsewhere),
  * { t: "prime", id, seconds, bytes } (how many seconds of the stream it waits for — 0: none,
  * it plays as the bytes come — and how many bytes those are, a guess before its bitrate is
  * known: a stream starts, after a seek or a stall goes on, only once it has that much in,
@@ -37,7 +39,11 @@
  * at once, also for what is playing).
  * To the page: { t: "format", id, rate, total, bitrate, start, padding } (FLAC, WAV and
  * DSD also `seek`, `block`; DSD `granule` and `warm`),
- * { t: "time", id, frames, pending, nextId, nextPending }, { t: "waiting", id },
+ * { t: "time", id, frames, pending, nextId, nextPending, load, worst, mem } (`load`: the share of
+ * the time since the last report this thread spent in the player's code, `worst`: the
+ * longest render quantum then, ms, `mem`: the engine's memory, bytes — for the debug page;
+ * the clock here is Date.now(), whole milliseconds: `load` is right on average, `worst`
+ * to a millisecond), { t: "waiting", id },
  * { t: "seeked", id, at }, { t: "error", id }, { t: "ended", id, next },
  * { t: "need", id, ranges } (MIDI: the SoundFont's parts, [offset, length] each),
  * { t: "want", id, at } (AAC in MP4: the bytes from file offset `at`, instead of those that follow),
@@ -81,7 +87,16 @@ class TextPlayerProcessor extends AudioWorkletProcessor {
     this.held = [0, 0, 0];             // the frame fading out, frames left of it
     this.ramp = 0;                     // frames left of the fade-in
     this.cut = false;                  // a break asked for (a switch, a seek)
-    this.port.onmessage = (e) => this.message(e.data);
+    // the time spent here since the last report (ms), its longest quantum, and when it
+    // was (the debug page; Date.now: the only clock an AudioWorklet has)
+    this.busy = 0;
+    this.worst = 0;
+    this.since = Date.now();
+    this.port.onmessage = (e) => {
+      const t0 = Date.now();
+      this.message(e.data);
+      this.busy += Date.now() - t0;
+    };
     // the engine's version, for the player's About (major << 16 | minor << 8 | patch)
     const v = this.w.audiocore_version ? this.w.audiocore_version() : 0;
     this.port.postMessage({ t: "engine", version: v ? `${v >> 16}.${(v >> 8) & 255}.${v & 255}` : "" });
@@ -184,6 +199,9 @@ class TextPlayerProcessor extends AudioWorkletProcessor {
       case "pause": this.paused = true; break;
       case "resume": this.paused = false; break;
       case "gapless": this.gapless = !!m.on; break;
+      case "skip":
+        if (st) st.drain = Math.max(0, Math.min(m.frames | 0, 1 << 22));
+        break;
       case "ay":
         if (this.w.ay_chip) { this.w.ay_chip(m.chip | 0); this.w.ay_stereo(m.stereo | 0); }
         break;
@@ -403,7 +421,28 @@ class TextPlayerProcessor extends AudioWorkletProcessor {
   }
 
   process(inputs, outputs) {
-    const out = outputs[0], L = out[0], R = out[1] || out[0];
+    const t0 = Date.now();
+    this.render(outputs[0]);
+    const spent = Date.now() - t0;
+    this.busy += spent;
+    if (spent > this.worst) this.worst = spent;
+    if (this.cur && ++this.quanta >= REPORT_EVERY) {
+      this.quanta = 0;
+      const next = this.next, now = Date.now();
+      this.port.postMessage({
+        t: "time", id: this.cur.id, frames: this.cur.frames, pending: this.pending(this.cur),
+        nextId: next ? next.id : null, nextPending: next ? this.pending(next) : 0,
+        load: now > this.since ? this.busy / (now - this.since) : 0, worst: this.worst, mem: this.w.memory.buffer.byteLength,
+      });
+      this.busy = 0;
+      this.worst = 0;
+      this.since = now;
+    }
+    return true;
+  }
+
+  render(out) {
+    const L = out[0], R = out[1] || out[0];
     let off = 0;
     if (!this.paused) {
       while (this.cur && off < L.length) {
@@ -415,6 +454,15 @@ class TextPlayerProcessor extends AudioWorkletProcessor {
             this.waiting = st.id;
             break;
           }
+        }
+        // frames to drop (skip): a few thousand a block, so a long skip doesn't stall it
+        for (let left = 4096; st.drain > 0 && left > 0;) {
+          const a = this.scratch || (this.scratch = [new Float32Array(1024), new Float32Array(1024)]);
+          const n = Math.min(st.drain, left, 1024), got = this.fill(st, a[0].subarray(0, n), a[1].subarray(0, n), 0);
+          if (!got) break;
+          st.frames += got;
+          st.drain -= got;
+          left -= got;
         }
         const got = this.fill(st, L, R, off);
         off += got;
@@ -442,15 +490,6 @@ class TextPlayerProcessor extends AudioWorkletProcessor {
     L.fill(0, off);
     if (R !== L) R.fill(0, off);
     this.declick(L, R, off);
-    if (this.cur && ++this.quanta >= REPORT_EVERY) {
-      this.quanta = 0;
-      const next = this.next;
-      this.port.postMessage({
-        t: "time", id: this.cur.id, frames: this.cur.frames, pending: this.pending(this.cur),
-        nextId: next ? next.id : null, nextPending: next ? this.pending(next) : 0,
-      });
-    }
-    return true;
   }
 }
 

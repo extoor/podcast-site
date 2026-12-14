@@ -27,6 +27,9 @@ sudo DEBIAN_FRONTEND=noninteractive apt-get install -y -q cmake libegl-dev libgl
 # The audio engine's check against reference players (utils/audiocore-results.sh): mpv
 # (DSD) and FluidSynth (MIDI); ffmpeg is above.
 sudo DEBIAN_FRONTEND=noninteractive apt-get install -y -q mpv fluidsynth
+# quasar-sink (the audiocore repository): its TLS (ring) has a C part, built by clang for
+# the static musl programs, aarch64 too (sink/README.md there)
+sudo DEBIAN_FRONTEND=noninteractive apt-get install -y -q clang llvm
 # The access log's Combined format needs the transform-encoder plugin, the rate limits
 # caddy-ratelimit (the web image builds Caddy with both, see docker/Dockerfile). An apt
 # upgrade of caddy drops them again: run this line once more after one.
