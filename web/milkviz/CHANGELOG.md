@@ -5,6 +5,11 @@ All notable changes to milkviz.js, which draws MilkDrop presets with WebGL2 (the
 The version lives in one place, `VERSION` in `milkviz.js`; CI checks that every change to
 the file raises it and that this file starts with it.
 
+## 0.7.0
+
+- The menu's mark of the picked row is a drawn solid equilateral triangle, as the player's
+  play mark, not the font's `►` (long and flat in some fonts).
+
 ## 0.6.0
 
 - `attach` gives `stats()`: the frames drawn so far, the last second's frames drawn and the

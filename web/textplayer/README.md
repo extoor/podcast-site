@@ -128,9 +128,14 @@ the options (`O`) turns it off (then no metadata is kept).
 | `pluginViewCookie` | `"tp_plugin_view"` | cookie that keeps where it shows (`Shift+M`): `panel` or `back`; full screen is not kept |
 | `pluginSpectrumCookie` | `"tp_spectrum_plug"` | the analyzer shown (`1`) while the plugin is the background or full screen; hidden by default there, the window keeps `spectrumCookie` |
 | `pluginCoverCookie` | `"tp_cover_plug"` | the same for the cover (`coverCookie` in the window) |
+| `mini`         | `true`                  | `Esc`, Backspace or a click beside the window fold it into the bar at the bottom (see below) and the music goes on; `false` — they close it |
 
-`attach` returns `{ open(index), close(), audio, setLinks(links) }`, or `null` if there are
-no links. `setLinks` gives the player another list (a selector or an array of links; a page
+`attach` returns `{ open(index), close(), fold(), unfold(), audio, active, current,
+setLinks(links), adopt(links), setLang(code) }`, or `null` if there are no links. `close` stops the music and closes the
+player, `fold` / `unfold` — the bar and back; `active` — a track in the window or the bar, `current` — its address (`""` none); `setLang(code)` — the texts in another language, the music going on.
+`adopt` gives the tracks of a page shown without loading it (a site that keeps its player
+from page to page): the list played stays until one of them is clicked, the same tracks
+again (back on that page) take its place at once. `setLinks` gives the player another list (a selector or an array of links; a page
 that builds its list, as [localfiles](../localfiles/) does): the window closes, the new
 links play from the next click. A link may be a `blob:` URL of a local file with the
 file's name after `#` (`blob:…#song.mp3`): the player knows its kind from the name and
@@ -311,10 +316,23 @@ change of mode), `O` — the options in its
   place: the window (Grey or a dark neon look: Synthwave, Cyberpunk, Acid, Sunset, Midnight, Black edge), **Output** — a page of its own (the device, quasar-sink's ways, casting; see below), gapless playback, the cover, the analyzer, its mode, theme and frame rate, the plugin and its panel (`M`, see below), the MIDI SoundFont, **ZX Spectrum** — a page of its own (the AY machine, chip and stereo; see the engine above), full screen on open (touch screens only) (`↑↓` pick, `←→` / Space / Enter
   change, on a page's row: open it; each choice is kept in a cookie; a page goes back to the
   main options by its first row `◄ Options`, `Esc` or Backspace), `Esc` or
-  Backspace — close (with the help open: close the help). Keys are matched by `e.code`, so they
+  Backspace — fold the player into the bar (with the help open: close the help). Keys are matched by `e.code`, so they
   work in any keyboard layout. Back to the browser (from another app or tab), the focus is
   on the player again, not on the page under it.
-- Mouse: click or drag on the progress and volume bars; a click outside the window closes it.
+- Mouse: click or drag on the progress and volume bars; a click outside the window folds it.
+- **The bar** (option `mini`): the folded player at the bottom of the browser's window, the
+  music going on and the page in use; it stays in place while the page scrolls under it.
+  As wide as `--tp-mini-width` (a site sets its column of text) in `--tp-mini-font-size`,
+  in the window's look. Three lines: the track (title — artist) in the top frame with `[▲]`
+  (the window again) and `[×]` (close: the music stops), then `◄◄ ▌▌ ►►` (drawn shapes, the same in every font), the progress and
+  the volume (click or drag). Narrower than 60 columns (a phone) the buttons get a line of
+  their own, each wider and taller under a finger than its glyphs. Only glyphs, no key names;
+  every button and slider is named for a screen reader. `Esc` does nothing there, the page's
+  own keys work; the next track plays in the bar, a click on a track opens the window. While
+  it is shown `<html>` has `data-tp-mini` and `--tp-mini-h` (its height): the page's
+  `<body>` gets as much room below its end (`padding-bottom`, `scroll-padding-bottom`). It is
+  built once for its width, then only what changed is written: the time once a second. The
+  plugin as the page's background goes on behind the page while the player is folded.
 - Touch screens (phones, tablets): taps are clicks; the window's font is fitted to the
   screen, and the first track opens it full screen, sideways (Android; an iPhone has no
   full screen for a page, the window fills the screen instead), off in the options.
@@ -440,11 +458,14 @@ values.
 | `--tp-font`       | `"DejaVu Sans Mono", Menlo, Consolas, "Liberation Mono", monospace` | font |
 | `--tp-font-size`  | `min(16px, calc((100vw - 2rem) / 44))` | font size: the window fits a phone screen |
 | `--tp-z`          | `1000`       | z-index |
+| `--tp-mini-width` | `min(50rem, calc(100vw - 2rem))` | the bar's width (the page's column of text) |
+| `--tp-mini-font-size` | `15px`   | the bar's font size |
+| `--tp-mini-line`  | `normal`     | the bar's line height |
 | `--tp-plug-back-dim` | `.6`      | the plugin as the page's background: its opacity over black |
 | `--tp-plug-back-outline` | `#000` | the plugin as the page's background: the outline around everything the page draws |
 | `--tp-plug-back-z` | `-1`        | its z-index (behind the page's content; a page whose content has an opaque background of its own needs another) |
 | `--tp-spec-low`, `--tp-spec-mid`, `--tp-spec-high` | `#1a1`, `#cc0`, `#d22` | analyzer segments in the Classic theme: bottom, middle, top |
-| `--tp-mark-font` | `"JetBrains Mono Box", "JetBrains Mono", "DejaVu Sans Mono", monospace` | font of the play/pause mark (▶, ▌▐): one the page loads, so that the mark is the same in every system (JetBrains Mono's box drawing and shapes; the site loads them as "JetBrains Mono Box"); the waiting snake takes `--tp-braille-font` |
+| `--tp-mark-font` | `"JetBrains Mono Box", "JetBrains Mono", "DejaVu Sans Mono", monospace` | font of the play/pause mark (▶, ▌▐) and of every other triangle of the window (◄ ► ▲ ▼, drawn as an equilateral ◀ ▶ ▲ ▼): one the page loads, so that the mark is the same in every system (JetBrains Mono's box drawing and shapes; the site loads them as "JetBrains Mono Box"); the waiting snake takes `--tp-braille-font` |
 | `--tp-braille-font` | `"Noto Sans Symbols 2", "DejaVu Sans Mono", "DejaVu Sans", sans-serif` | font of the Scope's Braille dots: one that draws the raised dots only (macOS's own Braille font draws the others as rings); load Noto Sans Symbols 2 from Google Fonts for it |
 
 How the analyzer works: as many bands as fit the window edge to edge (23 at the default width),

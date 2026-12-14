@@ -26,7 +26,7 @@
   "use strict";
 
   // the module's version (semver); every change raises it, see CHANGELOG.md
-  const VERSION = "0.6.0";
+  const VERSION = "0.7.0";
 
   // the frame drawn into is this many pixels a side (the canvas shows it scaled), and the
   // cells of the warp mesh across and down, unless the options say otherwise
@@ -1353,9 +1353,24 @@ void main() { color = texture(text, vUv); }`;
           const value = ITEMS[i].act ? it.value : on ? `‹ ${it.value} ›` : it.value;
           // the row's text, for a click: from its label to the end of its value
           const vx = 2 * m + lw + px * 3;
-          const end = it.value ? vx + pen.measureText(value).width : 2 * m + pen.measureText(`► ${it.label}`).width;
+          const end = it.value ? vx + pen.measureText(value).width : 2 * m + pen.measureText(`  ${it.label}`).width;
           rows.push({ x: 2 * m, w: end - 2 * m, y, h: lh, i });
-          shadowed((on ? "► " : "  ") + it.label, 2 * m, y, color);
+          shadowed("  " + it.label, 2 * m, y, color);
+          // the picked row's mark: a solid equilateral triangle drawn, not a font's ► (long
+          // and flat in some), as the player's play mark; the width of "► ", the letters' height
+          if (on) {
+            const sp = pen.measureText("  ").width, th = px * 0.62, tw = th * 0.866, ty = y + (lh - th) / 2 - (lh - px) / 2;
+            const tx = 2 * m + (sp / 2 - tw) / 2;
+            for (const [dx, dy, c] of [[1, 1, "rgba(0,0,0,0.85)"], [0, 0, color]]) {
+              pen.beginPath();
+              pen.moveTo(tx + dx, ty + dy);
+              pen.lineTo(tx + dx + tw, ty + dy + th / 2);
+              pen.lineTo(tx + dx, ty + dy + th);
+              pen.closePath();
+              pen.fillStyle = c;
+              pen.fill();
+            }
+          }
           shadowed(value, vx, y, on ? color : "#cfd8e3");
           y += lh;
         });

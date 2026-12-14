@@ -5,6 +5,53 @@ MAJOR for incompatible changes to options, the API or the CSS variables, MINOR f
 features, PATCH for fixes. The version lives in one place, `VERSION` in `textplayer.js`;
 CI checks that every change to the file bumps it and that this file has an entry for it.
 
+## 0.36.0
+
+- `setLang(code)`: the window's and the bar's texts in another language, the music going on
+  (the site's language switcher while the player plays).
+
+## 0.35.0
+
+- Every triangle of the window and the bar (`◄ ►` of the options and their pages, the patterns'
+  row marks, `[▲]`) drawn as the play mark: the solid `◀ ▶ ▲ ▼` of the mark font
+  (`--tp-mark-font`), narrowed to an equilateral triangle; the bar's `◄◄ ► ►►` the play mark's
+  size and shape.
+- The bar's line height `normal` (was 1.35), as the window's: its frame has no gaps at the sides.
+- The bar's `◄◄ ▌▌ ►►` are drawn shapes (CSS), not a font's glyphs — solid triangles as ◀ ▶, all
+  the same, the doubled ones tip to base: the same on every system,
+  each centred in a box two cells wide, the gaps equal; a hover changes the colours only (the
+  play sign was a glyph and a space, at the left of its box).
+- The plugin as the page's background (MilkDrop, `Shift+M`) goes on behind the page while
+  the player is folded into the bar, and the pages shown without loading them; `[▲]` brings
+  the window back over it, `[×]` takes it away. The bar is not outlined as the page is.
+
+## 0.34.0
+
+- `current`: the address of the track in the window or the bar (`""` none) — localfiles
+  knows from it whether the music plays one of its folder's files.
+
+## 0.33.0
+
+- The mini player (option `mini`, on by default): Esc, Backspace or a click beside the window
+  fold it into a bar at the bottom of the browser's window, and the music goes on while the
+  page is used. The bar stays in place while the page scrolls under it; it is as wide as
+  `--tp-mini-width` (the page's column of text) in `--tp-mini-font-size`, in the window's
+  look. Three lines: the track (title — artist) in the top frame with `[▲]` (the window
+  again) and `[×]` (close: the music stops), then `◄◄ ▌▌ ►►`, the progress and the volume
+  (both sliders). Narrower than 60 columns (a phone) the buttons get a line of their own,
+  each wider and taller under a finger than its glyphs. Only glyphs, no key names; every
+  button and slider has its name for a screen reader (en, ru, uk). Esc does nothing in the
+  bar; the page's own keys work. The track ends: the next one plays in the bar. A click on
+  a track opens the window. The page gets room below its end for the bar (`padding-bottom`
+  of `<body>`, `scroll-padding-bottom`, while `data-tp-mini` is on `<html>`).
+- The bar costs little: built once for its width, then only the parts that changed are
+  written — the time once a second, a cell of the progress now and then (headless
+  Chromium: the main thread 1.7% while it plays, one layout a second).
+- `adopt(list)`: a page shown without loading it (the site keeps its player from page to
+  page) gives its tracks; the list played stays until one of them is clicked, the same
+  tracks (back on that page) take its place at once. `active`: a track in the window or the
+  bar. `fold()`, `unfold()`.
+
 ## 0.32.1
 
 - The player closed, its audio contexts sleep (`suspend`): a paused one still ran its audio

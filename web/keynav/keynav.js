@@ -16,22 +16,31 @@
   "use strict";
 
   // the module's version (semver); every change raises it, see CHANGELOG.md
-  const VERSION = "0.3.0";
+  const VERSION = "0.4.0";
 
   /**
    * options:
    *   items  — CSS selector of the links to move through (in document order);
    *   back   — URL to open on Backspace (omit on the top-level page);
    *   paused — function: true while another widget owns the keyboard
-   *            (default: a visible textplayer window, or one detached).
+   *            (default: a visible textplayer window, or one detached);
+   *   go     — function(url) that opens a page (default: location.href = url; a site
+   *            that shows its pages without loading them passes its own);
+   *   from   — the path of the page this one was reached from (default: the referrer's).
+   * Attached again (the site showed another page without loading it), the new options
+   * replace the old: one listener for the keys, whatever the number of pages.
    */
+  let o = null;
   function attach(options) {
     const doc = global.document;
-    const o = Object.assign({
+    const first = !o;
+    o = Object.assign({
       items: "a",
       back: null,
       // a textplayer window open on the page, or detached into its own window
       paused: () => !!doc.querySelector(".tp-overlay:not([hidden])") || doc.documentElement.hasAttribute("data-tp-detached"),
+      go: (url) => { global.location.href = url; },
+      from: null,
     }, options);
     // the items shown (not in a closed part of a tree)
     const items = () => [...doc.querySelectorAll(o.items)].filter((a) => a.getClientRects().length);
@@ -49,12 +58,13 @@
 
     // Coming back from a sub-page: select the link that led there.
     try {
-      const from = doc.referrer && new URL(doc.referrer);
+      const from = o.from ? new URL(o.from, global.location.href) : doc.referrer && new URL(doc.referrer);
       if (from && from.origin === global.location.origin && from.pathname !== global.location.pathname) {
         select(items().find((a) => new URL(a.href, global.location.href).pathname === from.pathname));
       }
     } catch { /* no usable referrer */ }
 
+    if (!first) return;
     doc.addEventListener("keydown", (e) => {
       if (e.ctrlKey || e.metaKey || e.altKey || e.defaultPrevented || o.paused()) return;
       const t = e.target;
@@ -82,7 +92,7 @@
         case "Backspace":
           if (!o.back) return;
           e.preventDefault();
-          global.location.href = o.back;
+          o.go(o.back);
           return;
         default:
           return;   // Enter: the focused link handles it natively
