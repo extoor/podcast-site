@@ -15,7 +15,7 @@
 
   // Semantic version of this module, its only copy: the title and TextPlayer.version
   // show it. Bump it with every change and add a CHANGELOG.md entry (CI checks).
-  const VERSION = "0.31.0";
+  const VERSION = "0.32.0";
 
   const DEFAULTS = {
     links: "a[data-tp]",                 // CSS selector or an array of <a> elements
@@ -33,6 +33,8 @@
     spectrumCookie: "tp_spectrum",       // cookie that keeps the A key choice (shown / hidden)
     spectrumTheme: "classic",            // analyzer colors: an id from TextPlayer.themes
     spectrumThemeCookie: "tp_spectrum_theme", // cookie that keeps the T key choice (theme id)
+    spectrumFps: 30,                     // the analyzer's frames a second: 20, 30, 60, or 0 (each of the screen's)
+    spectrumFpsCookie: "tp_spectrum_fps", // cookie that keeps the choice in the options
     visualizer: "spectrum",              // the analyzer's mode: an id from TextPlayer.visualizers
     visualizerCookie: "tp_visualizer",   // cookie that keeps the V key choice (mode id)
     trackerVisualizer: "channels",       // the same for tracker music, chosen apart from MP3
@@ -281,7 +283,7 @@
   HELP.ua = HELP.uk;                    // the country code is a common mistake for the language
   // The O key options, in the page's language.
   const OPTIONS = {
-    en: { title: "Options", font: "MIDI SoundFont", machine: "AY machine", chip: "AY chip", stereo: "AY stereo", gapless: "Gapless playback", spectrum: "Analyzer", mode: "Analyzer mode", theme: "Analyzer theme", fullscreen: "Full screen on open", look: "Window", cover: "Cover",
+    en: { title: "Options", font: "MIDI SoundFont", machine: "AY machine", chip: "AY chip", stereo: "AY stereo", gapless: "Gapless playback", spectrum: "Analyzer", mode: "Analyzer mode", theme: "Analyzer theme", fps: "Analyzer frame rate", fpsUnit: "fps", fpsScreen: "the screen's", fullscreen: "Full screen on open", look: "Window", cover: "Cover",
       output: "Output", outDevice: "Device", system: "system default", device: "a device", list: "Enter: list the devices", gone: "not connected",
       cast: "Play on", castPick: "Enter: Chromecast / AirPlay", casting: "the device", castNo: "not in this browser",
       castFail: "The device couldn't play this file. Files of closed sections need a sign-in, which a device can't do yet.",
@@ -293,7 +295,7 @@
       plugin: "Plugin", panel: "Plugin panel", view: "Plugin view", views: ["in the window", "page background", "full screen"], none: "none", plugFail: "the plugin did not start",
       on: "on", off: "off", shown: "shown", hidden: "hidden", na: "not available",
       keys: "↑↓ select   ←→ Space change   O Esc close", keysSub: "↑↓ select   ←→ Space change   Esc back", zx: "ZX Spectrum" },
-    ru: { title: "Настройки", font: "SoundFont для MIDI", machine: "Машина для AY", chip: "Чип AY", stereo: "Стерео AY", gapless: "Бесшовное воспроизведение", spectrum: "Анализатор", mode: "Режим анализатора", theme: "Тема анализатора", fullscreen: "Открывать на весь экран", look: "Окно", cover: "Обложка",
+    ru: { title: "Настройки", font: "SoundFont для MIDI", machine: "Машина для AY", chip: "Чип AY", stereo: "Стерео AY", gapless: "Бесшовное воспроизведение", spectrum: "Анализатор", mode: "Режим анализатора", theme: "Тема анализатора", fps: "Кадры анализатора", fpsUnit: "в секунду", fpsScreen: "как у экрана", fullscreen: "Открывать на весь экран", look: "Окно", cover: "Обложка",
       output: "Выход", outDevice: "Устройство", system: "по умолчанию в системе", device: "устройство", list: "Enter: список устройств", gone: "не подключено",
       cast: "Играть на", castPick: "Enter: Chromecast / AirPlay", casting: "устройстве", castNo: "нет в этом браузере",
       castFail: "Устройство не смогло сыграть этот файл. Файлам закрытых разделов нужен вход, а устройство пока так не умеет.",
@@ -305,7 +307,7 @@
       plugin: "Плагин", panel: "Панель плагина", view: "Вид плагина", views: ["в окне", "фон страницы", "весь экран"], none: "нет", plugFail: "плагин не запустился",
       on: "вкл", off: "выкл", shown: "показан", hidden: "скрыт", na: "недоступно",
       keys: "↑↓ выбор   ←→ пробел изменить   O Esc закрыть", keysSub: "↑↓ выбор   ←→ пробел изменить   Esc назад", zx: "ZX Spectrum" },
-    uk: { title: "Налаштування", font: "SoundFont для MIDI", machine: "Машина для AY", chip: "Чип AY", stereo: "Стерео AY", gapless: "Безшовне відтворення", spectrum: "Аналізатор", mode: "Режим аналізатора", theme: "Тема аналізатора", fullscreen: "Відкривати на весь екран", look: "Вікно", cover: "Обкладинка",
+    uk: { title: "Налаштування", font: "SoundFont для MIDI", machine: "Машина для AY", chip: "Чип AY", stereo: "Стерео AY", gapless: "Безшовне відтворення", spectrum: "Аналізатор", mode: "Режим аналізатора", theme: "Тема аналізатора", fps: "Кадри аналізатора", fpsUnit: "на секунду", fpsScreen: "як у екрана", fullscreen: "Відкривати на весь екран", look: "Вікно", cover: "Обкладинка",
       output: "Вихід", outDevice: "Пристрій", system: "типовий у системі", device: "пристрій", list: "Enter: список пристроїв", gone: "не підключено",
       cast: "Грати на", castPick: "Enter: Chromecast / AirPlay", casting: "пристрої", castNo: "немає в цьому браузері",
       castFail: "Пристрій не зміг зіграти цей файл. Файлам закритих розділів потрібен вхід, а пристрій поки так не вміє.",
@@ -339,6 +341,8 @@
     { id: "edge", name: "Black edge", tint: "", base: "0 0 0", alpha: .66,
       glow: "rgb(255 43 214 / .5)", edge: "255 43 214", edgeAlpha: .7 },
   ];
+  // the analyzer's frame rates in the options (0: each frame of the screen)
+  const FPS_STEPS = [20, 30, 60, 0];
   // the look that was "night" before the neon ones (a kept cookie or option)
   const LOOK_ALIASES = { night: "midnight" };
   const lookCss = LOOKS.filter((l) => l.base).map((l) => {
@@ -483,7 +487,11 @@ ${lookCss}
    line height (padding would leave the frame broken: the "║" overflow covers thin
    lines, not padding). The gaps differ: the separator below draws its line in the
    middle of its own line, so the space under the drawing looks larger than its gap. */
-.tp-win .tp-specin { display: inline-block; vertical-align: top; }
+/* Its size is set (its lines' columns, its lines: the frame's ║ included) and contained, so
+   what its lines change on each frame is laid out there alone, not the whole window (no
+   paint containment: the spectrum's segments overflow their tight lines, on purpose) */
+.tp-win .tp-specin { display: inline-block; vertical-align: top;
+  width: var(--tp-spec-w); height: var(--tp-spec-h); contain: size layout style; }
 /* a file's cover at the analyzer's left, square, the same space on its four sides; its
    place and size set by coverFit, its pixels the screen's own (coverDraw); the
    analyzer's lines squeezed into the columns beside it */
@@ -3034,6 +3042,10 @@ html.tp-plugback-page body > :not(.tp-overlay):not(.tp-plughost) {
       .flatMap((s, i) => (i ? [seg(" | ", "tp-fr"), ...s] : s));   // separators in the frame color
     const itemOf = (a) => (o.item && a.closest(o.item)) || a;
 
+    // the window's text without the analyzer's lines as last drawn, and the mark where
+    // those go (draw)
+    let shell = "";
+    const SPEC_AT = "\u0001";
     // the window drawn again; how long that takes (the debug panel)
     function render() {
       const t0 = global.performance.now();
@@ -3075,7 +3087,7 @@ html.tp-plugback-page body > :not(.tp-overlay):not(.tp-plughost) {
       const ct = time(audio.currentTime), dt = time(dur);
       const pw = W - 2 - 2 - ct.length - 1 - 1 - dt.length;   // "► " time " " bar " " time
 
-      const html = [
+      let html = [
         // the title: a button for About (Ctrl+A)
         `<span class="tp-fr">╔${"═".repeat(left)}</span><span class="tp-ttl" data-key="About" title="Ctrl+A">${esc(title)}</span>` +
           // D: on the right of the top border, where the browser can detach the player
@@ -3136,8 +3148,8 @@ html.tp-plugback-page body > :not(.tp-overlay):not(.tp-plughost) {
         // above it as below
         // the cover at its left, the analyzer narrowed beside it (coverFit); the analyzer
         // hidden (A): the cover alone
-        ...(spec.on && (spec.shown || coverNow()) && !plugPanel() ? [`<span class="tp-specbox${coverNow() ? " tp-hascover" : ""}">${coverNow() ? '<canvas class="tp-cover"></canvas>' : ""}${gapLine(gaps()[0])}\n<span class="tp-specin" style="line-height:${spec.lineHeight()}em">${(spec.shown ? spec.draw() : Array.from({ length: spec.lines() }, () => " ".repeat(W - 2))).map((l) =>
-          `<span class="tp-fr">║</span> <span class="tp-spec">${l}</span> <span class="tp-fr">║</span>`).join("\n")}</span>\n${gapLine(gaps()[1])}</span>`] : []),
+        // (its lines' drawing put in below, SPEC_AT: see there)
+        ...(spec.on && (spec.shown || coverNow()) && !plugPanel() ? [`<span class="tp-specbox${coverNow() ? " tp-hascover" : ""}">${coverNow() ? '<canvas class="tp-cover"></canvas>' : ""}${gapLine(gaps()[0])}\n<span class="tp-specin" style="line-height:${spec.lineHeight()}em;--tp-spec-w:${W + 2}ch;--tp-spec-h:${spec.lines()}lh">${SPEC_AT}</span>\n${gapLine(gaps()[1])}</span>`] : []),
         // a plugin (M): its panel, in the playback section as the analyzer is (no title line:
         // its name shows for a while in the line below it, at the right)
         ...(plugVisible() ? [plugBox()] : []),
@@ -3153,7 +3165,18 @@ html.tp-plugback-page body > :not(.tp-overlay):not(.tp-plughost) {
           ["+-", "vol", ["Equal", "Minus"]], ["O", "opts", "KeyO"], ["H", "help", "KeyH"]))]),
         plugVisible() && plug.flash ? plugBottom() : `<span class="tp-fr">╚${"═".repeat(W)}╝</span>`,
       ].join("\n");
+      // The window as it was (the clock ticks a dozen times a second, its text changes
+      // about once): nothing to do — the analyzer draws its own lines (specTick). Else
+      // the analyzer's lines put in as it drew them last (the window is not what moves it on).
       const plugFocus = !!plug.canvas && plug.canvas.ownerDocument.activeElement === plug.canvas;
+      if (shell === html && win.firstChild) { plugFit(plugFocus); return; }
+      shell = html;
+      if (html.includes(SPEC_AT)) {
+        const rows = !spec.shown ? Array.from({ length: spec.lines() }, () => " ".repeat(W - 2))
+          : spec.els && spec.els[0] && spec.els[0].isConnected && spec.wrote.length === spec.lines() ? spec.wrote : spec.draw();
+        html = html.replace(SPEC_AT, rows.map((l) =>
+          `<span class="tp-fr">║</span> <span class="tp-spec">${l}</span> <span class="tp-fr">║</span>`).join("\n"));
+      }
       win.innerHTML = html;
       coverFit();
       plugFit(plugFocus);
@@ -3174,6 +3197,8 @@ html.tp-plugback-page body > :not(.tp-overlay):not(.tp-plughost) {
     // to the same height, so switching modes never moves the window.
     const spec = {
       on: o.spectrum && sameOrigin && !!(global.AudioContext || global.webkitAudioContext),
+      // frames a second (FPS_STEPS; 0: every frame of the screen, 120 on some)
+      fps: ((v) => (FPS_STEPS.includes(v) ? v : FPS_STEPS.includes(o.spectrumFps) ? o.spectrumFps : 30))(Number(readCookie(o.spectrumFpsCookie) ?? NaN)),
       // the A key: shown unless turned off; with the plugin out of the window, hidden unless
       // turned on (spec.shown: the one that counts now)
       shownPanel: readCookie(o.spectrumCookie) !== "0",
@@ -4108,6 +4133,10 @@ html.tp-plugback-page body > :not(.tp-overlay):not(.tp-plughost) {
       // the page's clock, not the frame's time: a detached window (D) counts its own time
       // from when it opened, and the levels would rise instead of falling
       const now = global.performance.now();
+      // its frame rate: a frame of the screen skipped till its time (4 ms early is on time:
+      // on a 60 Hz screen 30 a second are every second frame, not every third). The most
+      // of its cost is the browser's, per frame: styles, layout and painting of its lines.
+      if (spec.fps && spec.last && now - spec.last < 1000 / spec.fps - 4) { spec.raf = frame(specTick); return; }
       // time-based ballistics: the same on 60 and 120 Hz screens
       const dt = spec.last ? Math.min(0.1, Math.max(0, (now - spec.last) / 1000)) : 0;
       spec.last = now;
@@ -4127,8 +4156,18 @@ html.tp-plugback-page body > :not(.tp-overlay):not(.tp-plughost) {
       }
       if (id === "vu") specVu(now, dt);
       const html = spec.draw();
-      if (win.querySelector(".tp-hascover") && spec.leadFit !== spec.lead) { spec.leadFit = spec.lead; coverFit(); }
-      win.querySelectorAll(".tp-spec").forEach((el, r) => { el.innerHTML = html[r] ?? ""; });
+      // the rows found once after the window was drawn again (it makes new ones), and a
+      // row the same as on the last frame not written: no HTML parsed, no layout for it
+      if (!spec.els || !spec.els.length || !spec.els[0].isConnected) {
+        spec.els = [...win.querySelectorAll(".tp-spec")];
+        spec.wrote = [];
+        spec.cover = !!win.querySelector(".tp-hascover");
+      }
+      if (spec.cover && spec.leadFit !== spec.lead) { spec.leadFit = spec.lead; coverFit(); }
+      spec.els.forEach((el, r) => {
+        const h = html[r] ?? "";
+        if (spec.wrote[r] !== h) { el.innerHTML = h; spec.wrote[r] = h; }
+      });
       const ms = global.performance.now() - now;
       DBG.add("spec.ms", ms);
       DBG.spend("spec.cpu", ms / 10);
@@ -4401,6 +4440,13 @@ html.tp-plugback-page body > :not(.tp-overlay):not(.tp-plughost) {
       { label: optsText.theme, can: () => spec.on,
         value: () => `‹ ${THEMES[spec.theme].name} ›`,
         change: (back) => specTheme(back) },
+      { label: optsText.fps, can: () => spec.on,
+        value: () => `‹ ${spec.fps ? `${spec.fps} ${optsText.fpsUnit}` : optsText.fpsScreen} ›`,
+        change: (back) => {
+          const i = FPS_STEPS.indexOf(spec.fps), n = FPS_STEPS.length;
+          spec.fps = FPS_STEPS[(i + (back ? n - 1 : 1)) % n];
+          writeCookie(o.spectrumFpsCookie, String(spec.fps));
+        } },
       ...(plugIds.length ? [{ label: optsText.plugin, can: () => spec.on,
         value: () => `‹ ${plugName()} ›`,
         change: (back) => plugPick(back) },
@@ -5043,7 +5089,7 @@ html.tp-plugback-page body > :not(.tp-overlay):not(.tp-plughost) {
     let lines = 0, fitShape = -1;           // the window's lines: now, and when last fitted
     function fitFont() {
       if (pip) return;
-      if (!fitting()) { win.style.fontSize = ""; fitShape = -1; return; }
+      if (!fitting()) { win.style.fontSize = ""; fitShape = -1; coverFit(); return; }
       win.style.fontSize = "16px";
       const cs = global.getComputedStyle(overlay);
       const ow = overlay.clientWidth - parseFloat(cs.paddingLeft) - parseFloat(cs.paddingRight);
@@ -5051,6 +5097,7 @@ html.tp-plugback-page body > :not(.tp-overlay):not(.tp-plughost) {
       const k = Math.min(ow / win.offsetWidth, oh / win.offsetHeight, 2);
       win.style.fontSize = `${Math.floor(16 * k * 100) / 100}px`;
       fitShape = lines;
+      coverFit();                           // the cover follows the font (the window may not be drawn again)
     }
     for (const t of ["fullscreenchange", "webkitfullscreenchange"]) doc.addEventListener(t, () => { if (!overlay.hidden) { render(); fitFont(); } });
     global.addEventListener("resize", () => { if (!overlay.hidden) fitFont(); });

@@ -5,6 +5,23 @@ MAJOR for incompatible changes to options, the API or the CSS variables, MINOR f
 features, PATCH for fixes. The version lives in one place, `VERSION` in `textplayer.js`;
 CI checks that every change to the file bumps it and that this file has an entry for it.
 
+## 0.32.0
+
+- The analyzer costs much less: the tab playing an MP3 took 53.5% of a core with the spectrum
+  and 84.4% with Scope (headless Chromium, 60 frames a second, as 0.30.0 and 0.31.0), now 19.5%
+  and 20.8% at 30 frames, 21.4% and 18.7% at 60; the GPU's share a tenth of what it was. Its
+  box has its size set and contained (`contain: size layout style`, `--tp-spec-w`,
+  `--tp-spec-h`): what its lines change on each frame is laid out and painted there, not the
+  whole window. Its frame rate is an option (`O`: 20, 30, 60 or each frame of the screen — 120
+  on some; `spectrumFps`, `tp_spectrum_fps`), 30 by default (it was each of the screen's). A
+  line the same as on the last frame is not written again, and its lines are found once after
+  the window is drawn, not on each frame.
+- The window is drawn again only when its text changes: the engine's clock (a dozen reports a
+  second) redrew all of it, the analyzer's lines too, though its text changes about once a
+  second; the analyzer's lines go in as it drew them last.
+- The debug panel's meters cost nothing measurable (the same CPU as 0.30.0 with the panel
+  closed); the panel open, about a tenth of a core more while it is shown.
+
 ## 0.31.0
 
 - **Debug** (`I`, in the help's place; `R` resets the maxima): a row for each module the player

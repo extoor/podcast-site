@@ -92,6 +92,8 @@ the options (`O`) turns it off (then no metadata is kept).
 | `spectrumCookie` | `"tp_spectrum"`      | cookie that keeps the `A` key choice for a year (`1` shown, `0` hidden) |
 | `spectrumTheme` | `"classic"`            | the analyzer's color theme until the visitor picks one with `T` (see below) |
 | `spectrumThemeCookie` | `"tp_spectrum_theme"` | cookie that keeps the `T` key choice for a year (the theme id) |
+| `spectrumFps` | `30` | the analyzer's frames a second until the visitor picks others in the options: `20`, `30`, `60`, or `0` — each frame of the screen (120 on some) |
+| `spectrumFpsCookie` | `"tp_spectrum_fps"` | cookie that keeps the choice made in the options (`O`) |
 | `visualizer`   | `"spectrum"`            | the analyzer's mode until the visitor picks one with `V`: `spectrum`, `bars`, `scope`, `vu`, `stars` |
 | `visualizerCookie` | `"tp_visualizer"`   | cookie that keeps the `V` key choice for a year (the mode id) |
 | `trackerVisualizer` | `"channels"`       | the same for tracker modules (with the engine), chosen apart from MP3: any mode, `pattern` and `channels` too |
@@ -306,7 +308,7 @@ touch screen the `[↗]` in the top border is this button, as a phone can't deta
 keeps the player open), `Shift+H` — in the same
 place, what the analyzer's current mode shows (its own text for each mode; it follows a
 change of mode), `O` — the options in its
-  place: the window (Grey or a dark neon look: Synthwave, Cyberpunk, Acid, Sunset, Midnight, Black edge), **Output** — a page of its own (the device, quasar-sink's ways, casting; see below), gapless playback, the cover, the analyzer, its mode and theme, the plugin and its panel (`M`, see below), the MIDI SoundFont, **ZX Spectrum** — a page of its own (the AY machine, chip and stereo; see the engine above), full screen on open (touch screens only) (`↑↓` pick, `←→` / Space / Enter
+  place: the window (Grey or a dark neon look: Synthwave, Cyberpunk, Acid, Sunset, Midnight, Black edge), **Output** — a page of its own (the device, quasar-sink's ways, casting; see below), gapless playback, the cover, the analyzer, its mode, theme and frame rate, the plugin and its panel (`M`, see below), the MIDI SoundFont, **ZX Spectrum** — a page of its own (the AY machine, chip and stereo; see the engine above), full screen on open (touch screens only) (`↑↓` pick, `←→` / Space / Enter
   change, on a page's row: open it; each choice is kept in a cookie; a page goes back to the
   main options by its first row `◄ Options`, `Esc` or Backspace), `Esc` or
   Backspace — close (with the help open: close the help). Keys are matched by `e.code`, so they
@@ -453,6 +455,15 @@ Bars rise at once and fall at a fixed rate in seconds (the same on 60 and 120 Hz
 a peak segment hangs above each bar for 0.8 s, then sinks slowly. The scale (-80..-36 dB after
 the tilt) was measured on the podcasts of this site: a typical level fills about half a bar,
 loud moments reach the yellow and red segments.
+
+What it costs is the browser's, per frame: the styles, layout and painting of its lines. So it
+draws 30 frames a second by default (the options: 20, 30, 60 or each of the screen's), its
+box has its size set and contained (what its lines change is laid out and painted there, not
+in the whole window), a line the same as on the last frame is not written, and the window
+itself is drawn again only when its text changes (the clock reports a dozen times a second,
+the text changes about once). The tab playing an MP3 in headless Chromium: 53.5% of a core with
+the spectrum and 84.4% with Scope in 0.31.0 (60 frames), now 19.5% and 20.8% at 30 frames,
+21.4% and 18.7% at 60.
 
 The analyzer runs only when every link is on the same site as the page: an element routed
 through Web Audio plays audio from another origin (without CORS) as silence. Otherwise the
