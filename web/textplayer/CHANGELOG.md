@@ -5,6 +5,13 @@ MAJOR for incompatible changes to options, the API or the CSS variables, MINOR f
 features, PATCH for fixes. The version lives in one place, `VERSION` in `textplayer.js`;
 CI checks that every change to the file bumps it and that this file has an entry for it.
 
+## 0.32.1
+
+- The player closed, its audio contexts sleep (`suspend`): a paused one still ran its audio
+  thread — the worklet, the device's callbacks — on the page for nothing (headless Chromium:
+  the tab 3.3% of a core after `Esc`, now 0.1%). They wake when something plays again (a
+  click on a track, a media key).
+
 ## 0.32.0
 
 - The analyzer costs much less: the tab playing an MP3 took 53.5% of a core with the spectrum

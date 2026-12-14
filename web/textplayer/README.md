@@ -463,7 +463,8 @@ in the whole window), a line the same as on the last frame is not written, and t
 itself is drawn again only when its text changes (the clock reports a dozen times a second,
 the text changes about once). The tab playing an MP3 in headless Chromium: 53.5% of a core with
 the spectrum and 84.4% with Scope in 0.31.0 (60 frames), now 19.5% and 20.8% at 30 frames,
-21.4% and 18.7% at 60.
+21.4% and 18.7% at 60. Closed, the player costs nothing: its audio contexts sleep till
+something plays again.
 
 The analyzer runs only when every link is on the same site as the page: an element routed
 through Web Audio plays audio from another origin (without CORS) as silence. Otherwise the

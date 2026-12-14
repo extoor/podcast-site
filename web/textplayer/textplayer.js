@@ -15,7 +15,7 @@
 
   // Semantic version of this module, its only copy: the title and TextPlayer.version
   // show it. Bump it with every change and add a CHANGELOG.md entry (CI checks).
-  const VERSION = "0.32.0";
+  const VERSION = "0.32.1";
 
   const DEFAULTS = {
     links: "a[data-tp]",                 // CSS selector or an array of <a> elements
@@ -4241,6 +4241,7 @@ html.tp-plugback-page body > :not(.tp-overlay):not(.tp-plughost) {
     }
     function open(i) {
       if (i < 0 || i >= links.length) return;
+      wake();
       // casting, a file the device can't play: it plays here again (the device idle)
       if (cast && !castable(links[i].href)) {
         castOff(false);
@@ -4576,11 +4577,18 @@ html.tp-plugback-page body > :not(.tp-overlay):not(.tp-plughost) {
       render();
       return true;
     }
+    // The audio contexts (the engine's, the analyser's) asleep while the player is closed:
+    // a paused one still runs its audio thread (the worklet, the device's callbacks) on
+    // the page for nothing; awake again when something plays (a click, a media key)
+    const contexts = () => [...new Set([audio.ctx, spec.ctx])].filter((c) => c && c.state !== "closed");
+    const sleep = () => contexts().forEach((c) => { if (c.state === "running") c.suspend().catch(() => {}); });
+    const wake = () => contexts().forEach((c) => { if (c.state === "suspended") c.resume().catch(() => {}); });
     function close() {
       snake.stop();
       helpShown = false;
       optsShown = false;
       audio.pause();
+      sleep();
       fullscreen(false);
       overlay.hidden = true;
       plugAway();
@@ -4692,6 +4700,7 @@ html.tp-plugback-page body > :not(.tp-overlay):not(.tp-plughost) {
     };
 
     function bind(a) {
+      a.addEventListener("play", () => { if (a === audio) wake(); });
       // the snake looks at the time while it should play
       for (const ev of ["play", "playing", "waiting", "seeking", "timeupdate"]) {
         a.addEventListener(ev, () => { if (a === audio && !a.paused && !overlay.hidden) snake.watch(); });
