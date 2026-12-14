@@ -1,8 +1,8 @@
-//! Site icons: the letters "FM" in the pixel font of the banner, rainbow colors,
-//! a dark offset copy for depth. PNG and ICO are written here directly (scanlines
+//! Site icons: a quasar — a white core in a cyan glow, its disk and two jets in the
+//! banner's rainbow, tilted, on night blue. Drawn here from its shapes (each pixel
+//! the mean of 8×8 samples), and PNG and ICO are written here directly (scanlines
 //! filtered as libpng does, then zlib), so no image crate is needed.
 
-use crate::banner;
 use anyhow::Result;
 
 /// The banner gradient (see the `--rainbow` CSS variable), left to right.
@@ -30,58 +30,93 @@ fn rainbow(t: f32) -> [u8; 3] {
     })
 }
 
-/// RGBA pixels of a `size`×`size` icon: black background, the letters scaled by a
-/// whole number (pixels stay sharp), centered, with a shadow from 32 px up.
-pub fn render(size: usize) -> Result<Vec<u8>> {
-    let bm = banner::bitmap("FM")?;
-    let (gw, gh) = (bm[0].len(), bm.len()); // 15 × 8
-    let mut px = vec![0u8; size * size * 4];
-    for p in px.chunks_mut(4) {
-        p.copy_from_slice(&[0, 0, 0, 255]);
+/// The background, night blue.
+const NIGHT: [f32; 3] = [5.0, 6.0, 26.0];
+
+/// The color (0..=255 each) of the quasar at a point of its 128 × 128 square.
+fn quasar(x: f32, y: f32) -> [f32; 3] {
+    let (dx, dy) = (x - 64.0, y - 64.0);
+    // the disk and the jets lie in a frame turned 35° (counterclockwise on screen)
+    let (sin, cos) = 35f32.to_radians().sin_cos();
+    let (lx, ly) = (dx * cos - dy * sin, dx * sin + dy * cos);
+    let rgb = |c: [u8; 3]| c.map(f32::from);
+    let mut c = NIGHT;
+    // the jets: 12 wide at their tips, 60 from the core, red at the core to blue
+    let along = ly.abs();
+    if along <= 60.0 && lx.abs() <= 6.0 * along / 60.0 {
+        c = rgb(rainbow(along / 60.0));
     }
-    // Pixels are square on screen, but the font is meant for 2:1 text cells: draw
-    // each glyph pixel twice as high as wide, as the page does (`██` per pixel).
-    // Touch icons get rounded corners: keep a margin there.
-    let room = if size >= 128 {
-        size - 2 * (size / 10)
-    } else {
-        size
-    };
-    let scale = (room / gw).min(room / (gh * 2)).max(1);
-    let (w, h) = (gw * scale, gh * 2 * scale);
-    let shadow = if size >= 32 { (scale / 2).max(1) } else { 0 };
-    let x0 = size.saturating_sub(w + shadow) / 2;
-    let y0 = size.saturating_sub(h + shadow) / 2;
-    let mut put = |x: usize, y: usize, c: [u8; 3]| {
-        if x < size && y < size {
-            let i = (y * size + x) * 4;
-            px[i..i + 3].copy_from_slice(&c);
+    // the disk: an ellipse 88 × 22 drawn with a 7 wide line, red to blue across it
+    let f = ((lx / 44.0).powi(2) + (ly / 11.0).powi(2)).sqrt();
+    if f > 0.0 {
+        let slope = ((lx / (44.0 * 44.0)).powi(2) + (ly / (11.0 * 11.0)).powi(2)).sqrt() / f;
+        if ((f - 1.0) / slope).abs() <= 3.5 {
+            c = rgb(rainbow((lx + 44.0) / 88.0));
         }
+    }
+    // the core: a glow 20 round, white to pale cyan to cyan fading out, a white heart
+    let r = dx.hypot(dy);
+    if r < 8.0 {
+        return [255.0; 3];
+    }
+    if r < 20.0 {
+        let t = r / 20.0;
+        let (glow, a) = if t < 0.45 {
+            let k = t / 0.45;
+            ([255.0 - 64.0 * k, 255.0 - 11.0 * k, 255.0], 1.0)
+        } else {
+            let k = (t - 0.45) / 0.55;
+            ([191.0 - 99.0 * k, 244.0 - 28.0 * k, 255.0], 1.0 - k)
+        };
+        c = std::array::from_fn(|i| c[i] + (glow[i] - c[i]) * a);
+    }
+    c
+}
+
+/// RGBA pixels of a `size`×`size` icon. `rounded`: the corners cut round (and
+/// transparent) as the extension and app icons are; the touch icon stays square —
+/// the system rounds it itself.
+#[allow(clippy::cast_precision_loss)] // sizes are small
+pub fn render(size: usize, rounded: bool) -> Vec<u8> {
+    const N: usize = 8; // samples per pixel, each way
+    let unit = 128.0 / size as f32;
+    let corner = 22.0; // in the 128 square
+    let inside = |x: f32, y: f32| {
+        let cx = x.clamp(corner, 128.0 - corner);
+        let cy = y.clamp(corner, 128.0 - corner);
+        !rounded || (x - cx).hypot(y - cy) <= corner
     };
-    for pass in [true, false] {
-        let off = if pass { shadow } else { 0 };
-        if pass && shadow == 0 {
-            continue;
-        }
-        for (gy, row) in bm.iter().enumerate() {
-            for (gx, &on) in row.iter().enumerate() {
-                if !on {
-                    continue;
-                }
-                for dy in 0..2 * scale {
-                    for dx in 0..scale {
-                        let (x, y) = (x0 + gx * scale + dx, y0 + gy * 2 * scale + dy);
-                        #[allow(clippy::cast_precision_loss)] // small sizes
-                        let c = rainbow((x - x0) as f32 / w.max(2).saturating_sub(1) as f32);
-                        // the shadow: the same color, dimmed, offset down-right
-                        let c = if pass { c.map(|v| v / 3) } else { c };
-                        put(x + off, y + off, c);
+    let mut px = Vec::with_capacity(size * size * 4);
+    for py in 0..size {
+        for qx in 0..size {
+            let (mut sum, mut hits) = ([0f32; 3], 0usize);
+            for sy in 0..N {
+                for sx in 0..N {
+                    let x = (qx as f32 + (sx as f32 + 0.5) / N as f32) * unit;
+                    let y = (py as f32 + (sy as f32 + 0.5) / N as f32) * unit;
+                    if inside(x, y) {
+                        let c = quasar(x, y);
+                        (0..3).for_each(|i| sum[i] += c[i]);
+                        hits += 1;
                     }
                 }
             }
+            #[allow(clippy::cast_possible_truncation, clippy::cast_sign_loss)] // 0..=255
+            let byte = |v: f32| v.round().clamp(0.0, 255.0) as u8;
+            if hits == 0 {
+                px.extend_from_slice(&[0, 0, 0, 0]);
+            } else {
+                let n = hits as f32;
+                px.extend_from_slice(&[
+                    byte(sum[0] / n),
+                    byte(sum[1] / n),
+                    byte(sum[2] / n),
+                    byte(255.0 * n / (N * N) as f32),
+                ]);
+            }
         }
     }
-    Ok(px)
+    px
 }
 
 // --- PNG -------------------------------------------------------------------------
@@ -243,12 +278,12 @@ fn icons() -> &'static Result<Icons, String> {
 fn draw() -> Result<Icons> {
     let mut ico_images = Vec::new();
     for size in [16, 32, 48] {
-        ico_images.push((size, png(size, &render(size)?)));
+        ico_images.push((size, png(size, &render(size, true))));
     }
     let root = [
         ("favicon", "ico", ico(&ico_images)),
-        ("icon-192", "png", png(192, &render(192)?)),
-        ("apple-touch-icon", "png", png(180, &render(180)?)),
+        ("icon-192", "png", png(192, &render(192, true))),
+        ("apple-touch-icon", "png", png(180, &render(180, false))),
     ];
     let mut files = Vec::new();
     let mut urls = Vec::new();
@@ -322,7 +357,7 @@ mod tests {
 
     #[test]
     fn png_and_ico_headers() {
-        let p = png(16, &render(16).unwrap());
+        let p = png(16, &render(16, true));
         assert!(p.starts_with(b"\x89PNG\r\n\x1a\n"));
         assert!(p.ends_with(&[0xAE, 0x42, 0x60, 0x82])); // IEND crc
         let i = ico(&[(16, p.clone())]);
@@ -331,12 +366,12 @@ mod tests {
     }
 
     /// The PNG data unpacked again (zlib, then each scanline's filter undone) gives the
-    /// pixels back, and the icons are small now.
+    /// pixels back, and the icons stay small.
     #[test]
     fn png_round_trip() {
         use std::io::Read;
-        for size in [16, 180, 192] {
-            let rgba = render(size).unwrap();
+        for size in [16, 32, 48, 180, 192] {
+            let rgba = render(size, size != 180);
             let p = png(size, &rgba);
             // IDAT: after the signature (8) and IHDR (25), its length and type
             let at = 8 + 25;
@@ -370,23 +405,38 @@ mod tests {
                 }
             }
             assert_eq!(out, rgba, "{size} px: pixels back");
-            // a tiny icon is mostly headers; the big ones shrink many times over
+            // smooth gradients and soft edges: a tiny icon is still smaller than its
+            // pixels, the big ones a twelfth of theirs (16 px: 0.6 KB, 192 px: 14 KB)
             let most = if size >= 128 {
-                rgba.len() / 20
+                rgba.len() / 10
             } else {
-                rgba.len() / 2
+                rgba.len()
             };
             assert!(p.len() < most, "{size} px: {} bytes", p.len());
         }
     }
 
     #[test]
-    fn letters_fill_16px() {
-        // 15 × 8 pixels; at 16 px the glyphs are 1 wide and 2 high: 15 × 16
-        let px = render(16).unwrap();
-        let lit = px.chunks(4).filter(|p| p[..3] != [0, 0, 0]).count();
-        let font = banner::bitmap("FM").unwrap();
-        let on = font.iter().flatten().filter(|&&b| b).count();
-        assert_eq!(lit, on * 2);
+    fn the_quasar_in_its_square() {
+        for size in [16, 32, 48, 180, 192] {
+            let rounded = size != 180;
+            let px = render(size, rounded);
+            let at = |x: usize, y: usize| &px[(y * size + x) * 4..][..4];
+            // a white heart, night blue near the edges, corners cut where rounded
+            assert!(at(size / 2, size / 2).iter().all(|&v| v >= 240), "{size}");
+            assert_eq!(at(size / 2, 1)[3], 255, "{size}");
+            assert!(
+                if rounded {
+                    at(0, 0)[3] < 40
+                } else {
+                    at(0, 0)[3] == 255
+                },
+                "{size}"
+            );
+            // the jets and the disk bring colors in: red and blue both there
+            let red = px.chunks(4).any(|p| p[0] > 200 && p[2] < 120);
+            let blue = px.chunks(4).any(|p| p[2] > 200 && p[0] < 120 && p[1] < 160);
+            assert!(red && blue, "{size}: red {red}, blue {blue}");
+        }
     }
 }
