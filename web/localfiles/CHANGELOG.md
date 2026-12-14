@@ -5,6 +5,11 @@ Versions follow [Semantic Versioning](https://semver.org/). The version lives in
 place, `VERSION` in `localfiles.js`; CI checks that every change to the file raises it
 and that this file starts with it.
 
+## 0.10.0
+
+- A folder's header: `▶` closed, `▼` open (were `▸` `▾`), in a span of their own (`lf-tri`,
+  `lf-tri-h` / `lf-tri-v`) for the page to draw as its other triangles.
+
 ## 0.9.0
 
 - Options `use` (a player there is already: a site that keeps it from page to page) and

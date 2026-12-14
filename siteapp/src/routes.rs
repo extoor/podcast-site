@@ -590,7 +590,7 @@ fn event_mark(e: Event) -> &'static str {
         Event::In => r#"<span class="mark ok">✓</span>"#,
         Event::Blocked => r#"<span class="mark bad">✗</span>"#,
         Event::Failed => r#"<span class="mark gold">!</span>"#,
-        Event::Out => r#"<span class="mark">◄</span>"#,
+        Event::Out => r#"<span class="mark"><span class="tri tri-h">◀</span></span>"#,
         Event::Moved => r#"<span class="mark gold">⇄</span>"#,
         Event::Limit => r#"<span class="mark bad">≥</span>"#,
     }
@@ -786,7 +786,7 @@ async fn admin(
             }
             recent.push_str(&format!(
                 r#"<div class="actions"><a href="/admin/log">{}</a></div>"#,
-                esc(t.all_entries)
+                ui::tri(&esc(t.all_entries))
             ));
             (details, recent)
         }
@@ -961,7 +961,7 @@ async fn admin_log(
         None => format!(r#"<p class="dim">{}</p>"#, esc(t.select)),
     };
     let notes = format!(
-        r#"<div class="legend-line"><span><span class="ok">✓</span> {}</span><span><span class="bad">✗</span> {}</span><span><span class="gold">!</span> {}</span><span>◄ {}</span></div>
+        r#"<div class="legend-line"><span><span class="ok">✓</span> {}</span><span><span class="bad">✗</span> {}</span><span><span class="gold">!</span> {}</span><span><span class="tri tri-h">◀</span> {}</span></div>
 <p class="dim">{}</p>"#,
         esc(t.ev_in),
         esc(t.ev_blocked),

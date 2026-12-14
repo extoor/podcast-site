@@ -2,6 +2,26 @@
 //! the look of a text-mode program (panes in frames, a status line, a line of keys) with
 //! today's controls; one small script of their own (local time, keys), none inline.
 
+/// The triangles of escaped text (◄ ► ▲ ▼) as the pages draw them: the solid ◀ ▶ ▲ ▼ of
+/// the font's box part, narrowed to an even triangle (`.tri` in the CSS), as the site and
+/// the player do. Element content only, not attributes.
+pub fn tri(html: &str) -> String {
+    let mut out = String::with_capacity(html.len());
+    for c in html.chars() {
+        let (glyph, dir) = match c {
+            '◄' | '◀' => ('◀', 'h'),
+            '►' | '▶' => ('▶', 'h'),
+            '▲' | '▼' => (c, 'v'),
+            c => {
+                out.push(c);
+                continue;
+            }
+        };
+        out.push_str(&format!(r#"<span class="tri tri-{dir}">{glyph}</span>"#));
+    }
+    out
+}
+
 /// Text for HTML (element content and quoted attribute values).
 pub fn esc(s: &str) -> String {
     let mut out = String::with_capacity(s.len());
@@ -465,6 +485,11 @@ main.single { grid-template-columns: 1fr; align-content: start; max-width: 48rem
 .row:hover { background: #1b2238; text-decoration: none; }
 .row.sel { background: var(--sel); color: var(--hi); font-weight: 600; }
 .row .mark { color: var(--dim); }
+/* the triangles (tri()): the solid ◀ ▶ ▲ ▼ of the box font, narrowed to an even triangle */
+.tri { display: inline-block; width: 1ch; text-align: center; line-height: 0; font-weight: normal;
+  font-family: "JetBrains Mono Box", "JetBrains Mono", monospace; }
+.tri-h { transform: scaleX(.866); }
+.tri-v { transform: scaleY(.866); }
 dl.kv { display: grid; grid-template-columns: max-content 1fr; gap: .1rem 1.2rem; margin: .2rem 0 .8rem; }
 dl.kv dt { color: var(--dim); }
 dl.kv dd { margin: 0; color: var(--hi); overflow-wrap: anywhere; }
@@ -1465,7 +1490,7 @@ pub fn button(
     f.push_str(&format!(
         r#"<button type="submit" class="{}"{key}>{}</button></form>"#,
         esc(class),
-        esc(label)
+        tri(&esc(label))
     ));
     f
 }

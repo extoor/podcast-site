@@ -190,7 +190,7 @@ function swap(url, text, push, y) {
 }
 
 // The account button in the nav row, drawn from /auth/me of the site application (the
-// pages are the same for everyone): signed out — [☺ sign in]; signed in — [☺ name ▾],
+// pages are the same for everyone): signed out — [☺ sign in]; signed in — [☺ name ▼],
 // a menu over the page. Keys: L — sign in or the menu, ↑↓ in it, Enter, Esc; G — the
 // admin pages. Without the application (a static site: 404): nothing.
 var acct = null;                    // the account button's state, after its first page
@@ -248,7 +248,8 @@ el.append(menu);draw();menu.querySelector("button").focus({preventScroll:true})}
 function toggle(){if(menu)close(true);else open()}
 function draw(){var b=el.querySelector(":scope > button");
 if(!b){b=btn("",toggle);b.title="L";el.prepend(b)}
-b.textContent="[☺ "+(me?(me.name.length>24?me.name.slice(0,23)+"…":me.name):T["in"])+(menu?" ▴]":" ▾]");
+var car=d.createElement("span");car.className="tri tri-v";car.textContent=menu?"▲":"▼";
+b.textContent="[☺ "+(me?(me.name.length>24?me.name.slice(0,23)+"…":me.name):T["in"])+" ";b.append(car,"]");
 b.setAttribute("aria-haspopup","menu");b.setAttribute("aria-expanded",menu?"true":"false");
 el.hidden=false}
 function sections(list){var nav=d.querySelector("nav.sections");if(!nav||!list||!list.length)return;

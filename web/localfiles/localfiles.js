@@ -18,7 +18,7 @@
   "use strict";
 
   // the module's version (semver); every change raises it, see CHANGELOG.md
-  const VERSION = "0.9.0";
+  const VERSION = "0.10.0";
 
   // what the player plays
   const PLAYABLE = /\.(mp3|flac|wav|dsf|dff|ogg|oga|opus|aac|m4a|m4b|mp4|mod|xm|s3m|it|pt3|ts|pt2|pt1|stc|stp|st3|sqt|asc|psg|ay|ym|vtx|ayc|st1|as0|tfc|saa|vgm|vgz|mid|midi|kar)$/i;
@@ -770,9 +770,17 @@ self.onmessage = async (e) => {
       for (const u of stale) if (u !== now) { letGo(u); stale.delete(u); }
     };
     // a folder's header opens and closes it (a click, Enter; → and ← with keynav)
+    // its sign: ▶ closed, ▼ open, in a span of its own (lf-tri, lf-tri-h / lf-tri-v: the page
+    // draws it as its other triangles)
+    const sign = (head, open) => {
+      const t = doc.createElement("span");
+      t.className = `lf-tri lf-tri-${open ? "v" : "h"}`;
+      t.textContent = open ? "▼" : "▶";
+      head.replaceChildren(t, ` ${head.dataset.name}`);
+    };
     const toggle = (head, open = head.getAttribute("aria-expanded") !== "true") => {
       head.setAttribute("aria-expanded", String(open));
-      head.textContent = `${open ? "▾" : "▸"} ${head.dataset.name}`;
+      sign(head, open);
       head.nextElementSibling.hidden = !open;
     };
     list.addEventListener("click", (e) => {
@@ -825,7 +833,7 @@ self.onmessage = async (e) => {
       for (const c of ["date", "dur", "col", "size"]) list.style.removeProperty(`--w-${c}`);
       if (!files.length) { say(t.none); return; }
       const width = String(files.length).length, links = [];
-      // the folders, each a closed header (▸ NAME (count)) over its own list
+      // the folders, each a closed header (▶ NAME (count)) over its own list
       const count = (dir) => files.filter((f) => f.path.startsWith(dir)).length;
       const lists = new Map([["", list]]);
       const folder = (dir) => {
@@ -839,7 +847,7 @@ self.onmessage = async (e) => {
         head.className = "lf-dir";
         head.setAttribute("aria-expanded", "false");
         head.dataset.name = `${name.toUpperCase()}/ (${count(dir)})`;
-        head.textContent = `▸ ${head.dataset.name}`;
+        sign(head, false);
         const sub = doc.createElement("ol");
         sub.hidden = true;
         li.append(head, sub);

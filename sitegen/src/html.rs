@@ -97,10 +97,17 @@ h2::after { content: ""; display: block; margin-top: .6rem; border-top: 3px doub
 /* the whole rainbow over a few digits */
 .err .banner pre { background-size: calc(var(--w) * 1ch + 1ch) 100%; }
 /* the arrow: the pixel font has none */
-.err .arr { font: 14px "JetBrains Mono Box", "JetBrains Mono", monospace; vertical-align: -1px; }
+.err .arr { font-size: 14px; }
+/* the triangles: the solid ◀ ▶ ▲ ▼ of our own font (the system's ◄ ► are long and flat),
+   narrowed to an even (equilateral) triangle, as the player's play mark; a cell wide */
+.tri, .lf-tri, ul li::before { display: inline-block; width: 1ch; text-align: center; font-weight: normal;
+  font-family: "JetBrains Mono Box", "JetBrains Mono", monospace; }
+.tri, .lf-tri { line-height: 0; }
+.tri-h, .lf-tri-h, ul li::before { transform: scaleX(.866); }
+.tri-v, .lf-tri-v { transform: scaleY(.866); }
 ul, ol { list-style: none; padding: 0; margin: 0; }
 li { display: flex; white-space: nowrap; gap: 0; }
-ul li::before { content: "► "; color: var(--dim); white-space: pre; }
+ul li::before { content: "▶"; color: var(--dim); margin-right: 1ch; }
 li:hover::before, li:hover .num, li:focus-within::before, li:focus-within .num { color: var(--hi); }
 .keys { color: var(--dim); }
 .num { color: var(--dim); white-space: pre; }
@@ -195,6 +202,25 @@ li.tp-playing a { background: var(--link); color: var(--bg); }
   .n { min-width: 0; padding-left: 1ch; }
 }
 "#;
+
+/// The triangles of escaped text (◄ ► ▲ ▼) as the page draws them: the solid ◀ ▶ ▲ ▼ of
+/// its own font, narrowed to an even triangle (`.tri` in the CSS). Text only, not attributes.
+fn tri(html: &str) -> String {
+    let mut out = String::with_capacity(html.len());
+    for c in html.chars() {
+        let (glyph, dir) = match c {
+            '◄' | '◀' => ('◀', 'h'),
+            '►' | '▶' => ('▶', 'h'),
+            '▲' | '▼' => (c, 'v'),
+            c => {
+                out.push(c);
+                continue;
+            }
+        };
+        let _ = write!(out, r#"<span class="tri tri-{dir}">{glyph}</span>"#);
+    }
+    out
+}
 
 /// Escapes text for HTML content and attribute values.
 fn esc(s: &str) -> String {
@@ -1045,7 +1071,7 @@ pub fn error_pages() -> Result<Vec<(String, String)>> {
 <main class="err">
 {banner}<h2>{title}</h2>
 <p>{text}</p>
-<p class="home"><a href="/"><span class="arr">◄</span> {back}</a></p>
+<p class="home"><a href="/"><span class="arr tri tri-h">◀</span> {back}</a></p>
 </main>
 </body>
 </html>
@@ -1468,7 +1494,7 @@ impl Layout {
         let mut body = format!(
             r#"<div class="navrow"><p class="nav"><a href="{}">{}</a></p><!--nav--></div><h2>{}</h2>{above}"#,
             esc(&home),
-            esc(lang.back),
+            tri(&esc(lang.back)),
             esc(&title.to_uppercase()),
         );
         if let Some(playlist) = playlist {

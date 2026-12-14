@@ -5,6 +5,21 @@ MAJOR for incompatible changes to options, the API or the CSS variables, MINOR f
 features, PATCH for fixes. The version lives in one place, `VERSION` in `textplayer.js`;
 CI checks that every change to the file bumps it and that this file has an entry for it.
 
+## 0.35.0
+
+- Every triangle of the window and the bar (`◄ ►` of the options and their pages, the patterns'
+  row marks, `[▲]`) drawn as the play mark: the solid `◀ ▶ ▲ ▼` of the mark font
+  (`--tp-mark-font`), narrowed to an equilateral triangle; the bar's `◄◄ ► ►►` the play mark's
+  size and shape.
+- The bar's line height `normal` (was 1.35), as the window's: its frame has no gaps at the sides.
+- The bar's `◄◄ ▌▌ ►►` are drawn shapes (CSS), not a font's glyphs — solid triangles as ◀ ▶, all
+  the same, the doubled ones tip to base: the same on every system,
+  each centred in a box two cells wide, the gaps equal; a hover changes the colours only (the
+  play sign was a glyph and a space, at the left of its box).
+- The plugin as the page's background (MilkDrop, `Shift+M`) goes on behind the page while
+  the player is folded into the bar, and the pages shown without loading them; `[▲]` brings
+  the window back over it, `[×]` takes it away. The bar is not outlined as the page is.
+
 ## 0.34.0
 
 - `current`: the address of the track in the window or the bar (`""` none) — localfiles

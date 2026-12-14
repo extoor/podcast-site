@@ -324,14 +324,15 @@ change of mode), `O` — the options in its
   music going on and the page in use; it stays in place while the page scrolls under it.
   As wide as `--tp-mini-width` (a site sets its column of text) in `--tp-mini-font-size`,
   in the window's look. Three lines: the track (title — artist) in the top frame with `[▲]`
-  (the window again) and `[×]` (close: the music stops), then `◄◄ ▌▌ ►►`, the progress and
+  (the window again) and `[×]` (close: the music stops), then `◄◄ ▌▌ ►►` (drawn shapes, the same in every font), the progress and
   the volume (click or drag). Narrower than 60 columns (a phone) the buttons get a line of
   their own, each wider and taller under a finger than its glyphs. Only glyphs, no key names;
   every button and slider is named for a screen reader. `Esc` does nothing there, the page's
   own keys work; the next track plays in the bar, a click on a track opens the window. While
   it is shown `<html>` has `data-tp-mini` and `--tp-mini-h` (its height): the page's
   `<body>` gets as much room below its end (`padding-bottom`, `scroll-padding-bottom`). It is
-  built once for its width, then only what changed is written: the time once a second.
+  built once for its width, then only what changed is written: the time once a second. The
+  plugin as the page's background goes on behind the page while the player is folded.
 - Touch screens (phones, tablets): taps are clicks; the window's font is fitted to the
   screen, and the first track opens it full screen, sideways (Android; an iPhone has no
   full screen for a page, the window fills the screen instead), off in the options.
@@ -459,12 +460,12 @@ values.
 | `--tp-z`          | `1000`       | z-index |
 | `--tp-mini-width` | `min(50rem, calc(100vw - 2rem))` | the bar's width (the page's column of text) |
 | `--tp-mini-font-size` | `15px`   | the bar's font size |
-| `--tp-mini-line`  | `1.35`       | the bar's line height |
+| `--tp-mini-line`  | `normal`     | the bar's line height |
 | `--tp-plug-back-dim` | `.6`      | the plugin as the page's background: its opacity over black |
 | `--tp-plug-back-outline` | `#000` | the plugin as the page's background: the outline around everything the page draws |
 | `--tp-plug-back-z` | `-1`        | its z-index (behind the page's content; a page whose content has an opaque background of its own needs another) |
 | `--tp-spec-low`, `--tp-spec-mid`, `--tp-spec-high` | `#1a1`, `#cc0`, `#d22` | analyzer segments in the Classic theme: bottom, middle, top |
-| `--tp-mark-font` | `"JetBrains Mono Box", "JetBrains Mono", "DejaVu Sans Mono", monospace` | font of the play/pause mark (▶, ▌▐): one the page loads, so that the mark is the same in every system (JetBrains Mono's box drawing and shapes; the site loads them as "JetBrains Mono Box"); the waiting snake takes `--tp-braille-font` |
+| `--tp-mark-font` | `"JetBrains Mono Box", "JetBrains Mono", "DejaVu Sans Mono", monospace` | font of the play/pause mark (▶, ▌▐) and of every other triangle of the window (◄ ► ▲ ▼, drawn as an equilateral ◀ ▶ ▲ ▼): one the page loads, so that the mark is the same in every system (JetBrains Mono's box drawing and shapes; the site loads them as "JetBrains Mono Box"); the waiting snake takes `--tp-braille-font` |
 | `--tp-braille-font` | `"Noto Sans Symbols 2", "DejaVu Sans Mono", "DejaVu Sans", sans-serif` | font of the Scope's Braille dots: one that draws the raised dots only (macOS's own Braille font draws the others as rings); load Noto Sans Symbols 2 from Google Fonts for it |
 
 How the analyzer works: as many bands as fit the window edge to edge (23 at the default width),

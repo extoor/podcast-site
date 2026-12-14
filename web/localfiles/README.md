@@ -64,4 +64,5 @@ it beside the one it plays, the music going on until a track of the folder is cl
 without loading it), the last attach stops: its listeners, file input and reading; its
 files stay readable while the player may play one, let go at the next folder shown.
 `drop` (default: the whole page) is where a folder can be dropped; while one is dragged
-over it, it has the class `lf-drop`.
+over it, it has the class `lf-drop`. A folder's header shows `▶` (closed) or `▼` (open) in a
+`<span class="lf-tri lf-tri-h">` / `lf-tri-v` for the page to draw as its other triangles.

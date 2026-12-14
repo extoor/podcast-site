@@ -15,7 +15,7 @@
 
   // Semantic version of this module, its only copy: the title and TextPlayer.version
   // show it. Bump it with every change and add a CHANGELOG.md entry (CI checks).
-  const VERSION = "0.34.0";
+  const VERSION = "0.35.0";
 
   const DEFAULTS = {
     links: "a[data-tp]",                 // CSS selector or an array of <a> elements
@@ -485,6 +485,11 @@ ${lookCss}
 .tp-win .tp-mark > span {
   font-family: var(--tp-mark-font, "JetBrains Mono Box", "JetBrains Mono", "DejaVu Sans Mono", monospace); }
 .tp-win .tp-mark > .tp-pl { display: inline-block; transform: scaleX(0.866); }
+/* every other triangle of the window and the bar as that one (tri() in the script) */
+.tp-win .tp-tri { display: inline-block; width: 1ch; line-height: 0; text-align: center;
+  font-family: var(--tp-mark-font, "JetBrains Mono Box", "JetBrains Mono", "DejaVu Sans Mono", monospace); }
+.tp-win .tp-tri-h { transform: scaleX(0.866); }
+.tp-win .tp-tri-v { transform: scaleY(0.866); }
 .tp-win .tp-mark > .tp-pa {
   display: inline-block; margin-right: -1ch; transform: scale(0.5); transform-origin: 0 50%; }
 .tp-win .tp-mark > .tp-sn {
@@ -529,7 +534,7 @@ ${lookCss}
 /* the page over it: everything it draws outlined in black (text, its banner, frames), else
    light text on a light picture can't be read; a filter, not text-shadow: a shadow would
    cover text drawn with a background through transparent letters (a gradient banner) */
-html.tp-plugback-page body > :not(.tp-overlay):not(.tp-plughost) {
+html.tp-plugback-page body > :not(.tp-overlay):not(.tp-plughost):not(.tp-mini) {
   filter: drop-shadow(1px 0 0 var(--tp-plug-back-outline, #000)) drop-shadow(-1px 0 0 var(--tp-plug-back-outline, #000))
     drop-shadow(0 1px 0 var(--tp-plug-back-outline, #000)) drop-shadow(0 -1px 0 var(--tp-plug-back-outline, #000)); }
 .tp-win .tp-cover { position: absolute; left: 1ch; top: 0; display: block; }
@@ -580,10 +585,24 @@ html.tp-plugback-page body > :not(.tp-overlay):not(.tp-plughost) {
   width: var(--tp-mini-width, min(50rem, calc(100vw - 2rem))); -webkit-text-size-adjust: 100%; text-size-adjust: 100%; }
 .tp-mini[hidden] { display: none; }
 .tp-mini .tp-win { display: block; padding: .25lh 0 max(.25lh, env(safe-area-inset-bottom, 0)); text-align: center;
-  white-space: pre; overflow: hidden; font-size: var(--tp-mini-font-size, 15px); line-height: var(--tp-mini-line, 1.35); }
+  white-space: pre; overflow: hidden; font-size: var(--tp-mini-font-size, 15px); line-height: var(--tp-mini-line, normal); }
 .tp-mini button { font: inherit; color: var(--tp-value, #ff5); background: none; border: 0; padding: 0; margin: 0;
   cursor: pointer; line-height: inherit; position: relative; }
 .tp-mini button.tp-fr { color: var(--tp-frame, #fff); }
+/* the transport buttons: drawn shapes, not glyphs (a font's ◄ ► ▌ differ in size and place
+   from system to system), each in a box two cells wide and a line high, centred in it; a
+   hover changes the colours only */
+.tp-mini .tp-ctl { display: inline-block; width: 2ch; height: 1lh; vertical-align: top; }
+.tp-mini .tp-cell .tp-ctl { width: 100%; }
+.tp-mini .tp-ico { position: absolute; left: 50%; top: 50%; height: .625em; transform: translate(-50%, -50%);
+  background: currentColor; pointer-events: none; }
+/* solid equilateral triangles, as the window's play mark (▶ narrowed: .54em wide, .625em
+   high), all the same; the doubled ones tip to base */
+.tp-mini .tp-ico-prev, .tp-mini .tp-ico-next { width: 1.083em; }
+.tp-mini .tp-ico-prev { clip-path: polygon(0 50%, 50% 0, 50% 50%, 100% 0, 100% 100%, 50% 50%, 50% 100%); }
+.tp-mini .tp-ico-next { clip-path: polygon(0 0, 50% 50%, 50% 0, 100% 50%, 50% 100%, 50% 50%, 0 100%); }
+.tp-mini .tp-ico-play { width: .541em; margin-left: .05em; clip-path: polygon(0 0, 100% 50%, 0 100%); }
+.tp-mini .tp-ico-pause { width: .5em; background: linear-gradient(to right, currentColor 35%, transparent 35% 65%, currentColor 65%); }
 .tp-mini button:hover, .tp-mini button:focus-visible { background: var(--tp-title-bg, #fff); color: var(--tp-title, #555); outline: none; }
 /* a finger: each button takes a wider and taller spot than its glyphs (the line stays) */
 .tp-mini.tp-touch button::after { content: ""; position: absolute; inset: -.5lh -.5ch; }
@@ -625,8 +644,14 @@ html[data-tp-mini] body { padding-bottom: var(--tp-mini-h, 0px); }
   // A segment of a row: text, CSS class, extra attributes, and its HTML when it is more
   // than the text (the text still gives its width).
   const seg = (t, cls = "", attrs = "", inner = null) => ({ t: String(t), cls, attrs, inner });
+  // The triangles: ◄ ► ▲ ▼ in the text, drawn as the play mark is — the solid ◀ ▶ ▲ ▼ of
+  // the page's own font (not the system's: Menlo's ◄ ► are long and flat), narrowed to an
+  // even (equilateral) triangle; a cell wide, out of the line height.
+  const TRI = /[◄►◀▶▲▼]/g;
+  const triHtml = (c) => `<span class="tp-tri tp-tri-${"◄►◀▶".includes(c) ? "h" : "v"}">${c === "◄" ? "◀" : c === "►" ? "▶" : c}</span>`;
+  const tri = (h) => h.replace(TRI, triHtml);
   const html = (s) => {
-    const body = s.inner ?? esc(s.t).replace(wideAll, (c) => `<span class="tp-w">${c}</span>`);
+    const body = s.inner ?? tri(esc(s.t).replace(wideAll, (c) => `<span class="tp-w">${c}</span>`));
     return s.cls || s.attrs ? `<span class="${s.cls}" ${s.attrs}>${body}</span>` : body;
   };
   const width = (segs) => segs.reduce((n, s) => n + textCols(s.t), 0);
@@ -3293,7 +3318,7 @@ html[data-tp-mini] body { padding-bottom: var(--tp-mini-h, 0px); }
       set: (v) => { if (plugOutside()) spec.shownOut = v; else spec.shownPanel = v; },
     });
     const COLS = W - 2;
-    const span = (color, text) => (text.trim() ? `<span style="color:${color}">${esc(text)}</span>` : text);
+    const span = (color, text) => (text.trim() ? `<span style="color:${color}">${tri(esc(text))}</span>` : text);
     const center = (html, len) => {           // `len` visible columns centered in W - 2
       const left = Math.floor((COLS - len) / 2);
       spec.lead = Math.min(spec.lead, left);  // the drawing's blank columns on the left (coverFit)
@@ -3345,7 +3370,7 @@ html[data-tp-mini] body { padding-bottom: var(--tp-mini-h, 0px); }
       : "······-+▼▲SVP◄►M"[v >> 4] + (v & 15).toString(16).toUpperCase());
     const fmtFx = (f, p) => (!f && !p ? "···" : (f < 10 ? String(f) : String.fromCharCode(55 + f)) + hex2(p));
     // the dim parts (empty cells, separators, row numbers) in the frame's color
-    const dim = (t) => `<span class="tp-fr">${esc(t)}</span>`;
+    const dim = (t) => `<span class="tp-fr">${tri(esc(t))}</span>`;
     const blankLines = (n) => Array.from({ length: n }, () => " ".repeat(COLS));
     // AY music: notes are named for the Spectrum's AY clock (1.7734 MHz), the one the
     // trackers' note tables are made for, whatever machine plays them
@@ -3946,6 +3971,8 @@ html[data-tp-mini] body { padding-bottom: var(--tp-mini-h, 0px); }
     // drawn: in the panel as above, out of the window whatever the window shows
     const plugRuns = () => plugOn() && (plugView() !== "panel" || (!helpShown && !optsShown));
     plugOutside = () => plugOn() && plugView() !== "panel";
+    // where it can be seen: with the window, and as the page's background with the bar too
+    const plugShows = () => !overlay.hidden || (!bar0.hidden && plugOn() && plugView() === "back");
     const plugName = (id = plug.id) => (PLUGINS.find((x) => x.id === id) || {}).name || optsText.none;
     // A plugin's name for two seconds after showing or picking it; another starts it again.
     function plugFlash() {
@@ -3972,7 +3999,7 @@ html[data-tp-mini] body { padding-bottom: var(--tp-mini-h, 0px); }
     // sides, its size whole screen pixels (the plugin draws them one for one: nothing
     // stretched by the browser); the focus kept
     function plugFit(focused) {
-      const back = plugOn() && plugView() === "back" && !overlay.hidden;
+      const back = plugOn() && plugView() === "back" && plugShows();
       overlay.classList.toggle("tp-plugback", back);
       doc.documentElement.classList.toggle("tp-plugback-page", back);
       if (plugOn() && plugView() !== "panel") return plugOut(focused);
@@ -4016,7 +4043,7 @@ html[data-tp-mini] body { padding-bottom: var(--tp-mini-h, 0px); }
         });
         doc.body.prepend(plug.host);
       }
-      plug.host.hidden = overlay.hidden || !plug.canvas || !!plug.error;
+      plug.host.hidden = !plugShows() || !plug.canvas || !!plug.error;
       if (plug.canvas && plug.canvas.parentNode !== plug.host) {
         plug.canvas.removeAttribute("style");
         plug.host.append(plug.canvas);
@@ -4078,8 +4105,8 @@ html[data-tp-mini] body { padding-bottom: var(--tp-mini-h, 0px); }
       });
     }
     function plugStart() {
-      if (plug.host) plug.host.hidden = overlay.hidden || !plugOn() || plugView() === "panel" || !plug.canvas || !!plug.error;
-      if (overlay.hidden || !plugRuns()) return;
+      if (plug.host) plug.host.hidden = !plugShows() || !plugOn() || plugView() === "panel" || !plug.canvas || !!plug.error;
+      if (!plugShows() || !plugRuns()) return;
       if (!specGraph()) { render(); return; }
       if (spec.ctx.state === "suspended") spec.ctx.resume().catch(() => {});
       if (!plug.canvas) {
@@ -4087,7 +4114,7 @@ html[data-tp-mini] body { padding-bottom: var(--tp-mini-h, 0px); }
         plug.canvas.className = "tp-plug";
         plug.canvas.setAttribute("aria-label", plugName());
         plugFit(false);
-        if (plug.host) plug.host.hidden = overlay.hidden || plugView() === "panel";
+        if (plug.host) plug.host.hidden = !plugShows() || plugView() === "panel";
       }
       if (!plug.api && !plug.loading && !plug.error) {
         const id = plug.id, cfg = o.plugins[id], canvas = plug.canvas;
@@ -4102,7 +4129,7 @@ html[data-tp-mini] body { padding-bottom: var(--tp-mini-h, 0px); }
     }
     function plugTick() {
       plug.raf = 0;
-      if (overlay.hidden || !plugRuns() || plug.error) return;
+      if (!plugShows() || !plugRuns() || plug.error) return;
       if (plug.api && spec.anL) {
         spec.anL.getFloatTimeDomainData(spec.waveL);
         spec.anR.getFloatTimeDomainData(spec.waveR);
@@ -4656,6 +4683,9 @@ html[data-tp-mini] body { padding-bottom: var(--tp-mini-h, 0px); }
       if (!o.mini || cur < 0) { close(); return; }
       away();
       miniShow();
+      // the plugin as the page's background goes on behind the page (full screen left: the
+      // view before it, maybe that)
+      if (plugOn() && plugView() === "back") { plugFit(false); plugStart(); }
       if (links[cur].isConnected) links[cur].focus({ preventScroll: true });
     }
     // [▲] in the bar: the window again, as it was
@@ -4697,13 +4727,15 @@ html[data-tp-mini] body { padding-bottom: var(--tp-mini-h, 0px); }
     }
     function miniBuild() {
       const N = miniCols(), narrow = N < 60;
-      const btn = (act, text, label, cls = "") => `<button type="button" data-mini="${act}" aria-label="${esc(label)}"${cls ? ` class="${cls}"` : ""}>${esc(text)}</button>`;
+      const btn = (act, text, label, cls = "") => `<button type="button" data-mini="${act}" aria-label="${esc(label)}"${cls ? ` class="${cls}"` : ""}>${tri(esc(text))}</button>`;
       const part = (name, cls = "", attrs = "") => `<span data-m="${name}"${cls ? ` class="${cls}"` : ""}${attrs ? ` ${attrs}` : ""}></span>`;
       const fr = (t) => `<span class="tp-fr">${t}</span>`;
       const top = fr("╔═") + part("ttl", "tp-ttl") + part("fill", "tp-fr")
         + btn("open", "[▲]", miniT.open, "tp-fr") + btn("close", "[×]", miniT.close, "tp-fr") + fr("═╗");
-      const ctl = (w) => [btn("prev", "◄◄", miniT.prev), btn("pp", "▌▌", miniT.pause), btn("next", "►►", miniT.next)]
-        .map((b) => (w ? `<span style="display:inline-block;width:${w}ch;text-align:center">${b}</span>` : b));
+      // the transport: shapes in boxes two cells wide (in equal cells on a narrow bar)
+      const icon = (act, kind, label) => `<button type="button" class="tp-ctl" data-mini="${act}" aria-label="${esc(label)}"><span class="tp-ico tp-ico-${kind}"></span></button>`;
+      const ctl = (w) => [icon("prev", "prev", miniT.prev), icon("pp", "pause", miniT.pause), icon("next", "next", miniT.next)]
+        .map((b) => (w ? `<span class="tp-cell" style="display:inline-block;width:${w}ch;text-align:center">${b}</span>` : b));
       const prog = part("ct", "tp-va") + " " + part("seek", "tp-lb tp-slider", `data-act="seek" role="slider" aria-label="${esc(miniT.seek)}"`) + " " + part("dt", "tp-va");
       const vol = `<span class="tp-lb">♪ </span>` + part("vol", "tp-va tp-slider", `data-act="vol" role="slider" aria-label="${esc(miniT.vol)}"`);
       const rows = narrow
@@ -4750,7 +4782,7 @@ html[data-tp-mini] body { padding-bottom: var(--tp-mini-h, 0px); }
       const playing = !audio.paused;
       if (mini.last.pp !== playing) {
         mini.last.pp = playing;
-        mini.parts.pp.textContent = playing ? "▌▌" : "► ";
+        mini.parts.pp.firstChild.className = `tp-ico tp-ico-${playing ? "pause" : "play"}`;
         mini.parts.pp.setAttribute("aria-label", playing ? miniT.pause : miniT.play);
       }
     }
