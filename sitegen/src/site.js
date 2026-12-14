@@ -64,6 +64,7 @@ var MODULES = ["TextPlayer", "LocalFiles", "KeyNav"];
 var player = null;
 
 function ready() {
+  ours = files(d);
   [].forEach.call(d.querySelectorAll("script[src]"), function (s) { loaded[s.getAttribute("src")] = true; });
   run(d.getElementById("page-data"), null);
 }
@@ -137,18 +138,20 @@ function show(url, push, y) {
     })
     .catch(function (e) { if (!(e && e.name === "AbortError") && pending === ac) { pending = null; load(); } });
 }
-// the site's own files of a page: its scripts and styles in <head>
+// the site's own files of a page: its scripts and styles in <head>; this page's as it was
+// loaded (the player adds its plugin's script later: not a new build)
 function files(doc) {
   return [].map.call(doc.head.querySelectorAll("script[src], link[rel=stylesheet]"), function (x) {
     return x.getAttribute("src") || x.getAttribute("href");
   }).join(" ");
 }
+var ours = "";                     // set once the page is parsed (ready): this script comes first in <head>
 // The fetched page in place of this one: false if it must be loaded instead.
 function swap(url, text, push, y) {
   var nd = new DOMParser().parseFromString(text, "text/html");
   var main = nd.querySelector("main"), data = nd.getElementById("page-data"), cur = d.querySelector("main");
   var old = d.getElementById("page-data");
-  if (!main || !data || !cur || !old || nd.documentElement.lang !== here || files(nd) !== files(d)) return false;
+  if (!main || !data || !cur || !old || nd.documentElement.lang !== here || files(nd) !== ours) return false;
   try { if ((JSON.parse(data.textContent).attach || []).some(function (a) { return a[0] === "LocalFiles"; })) return false; }
   catch (e) { return false; }
   // its modules' files: a module there is in another file (a new build) — loaded instead
