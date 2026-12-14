@@ -5,6 +5,13 @@ follow [Semantic Versioning](https://semver.org/). The version lives in one plac
 `VERSION` in `keynav.js`; CI checks that every change to the file raises it and that
 this file starts with it.
 
+## 0.4.0
+
+- Attached again (a site that shows its pages without loading them), the new options replace
+  the old: one listener for the keys, whatever the number of pages.
+- `go(url)`: how Backspace opens the page above (default: `location.href`); `from`: the path of
+  the page this one was reached from (default: the referrer's), whose link is selected.
+
 ## 0.3.0
 
 - Waits while a textplayer window is detached into its own window (`data-tp-detached`

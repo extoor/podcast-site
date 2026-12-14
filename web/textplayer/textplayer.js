@@ -15,7 +15,7 @@
 
   // Semantic version of this module, its only copy: the title and TextPlayer.version
   // show it. Bump it with every change and add a CHANGELOG.md entry (CI checks).
-  const VERSION = "0.32.1";
+  const VERSION = "0.33.0";
 
   const DEFAULTS = {
     links: "a[data-tp]",                 // CSS selector or an array of <a> elements
@@ -72,6 +72,18 @@
     pluginViewCookie: "tp_plugin_view",  // cookie that keeps where it shows: "panel" (the window) or "back" (the page's background)
     pluginSpectrumCookie: "tp_spectrum_plug", // the analyzer while the plugin is out of the window (background, full screen): hidden at first
     pluginCoverCookie: "tp_cover_plug",  // the cover then: hidden at first
+    mini: true,                          // Esc, Backspace, a click beside the window: it folds into a bar at the
+                                         // bottom of the browser's window and the music goes on (false: it closes)
+  };
+
+  // The bar's buttons and sliders, for a screen reader (the bar shows only glyphs).
+  const MINI = {
+    en: { bar: "Player", prev: "Previous track", play: "Play", pause: "Pause", next: "Next track",
+      open: "Open the player", close: "Close the player", seek: "Position", vol: "Volume" },
+    ru: { bar: "Плеер", prev: "Предыдущий трек", play: "Играть", pause: "Пауза", next: "Следующий трек",
+      open: "Развернуть плеер", close: "Закрыть плеер", seek: "Позиция", vol: "Громкость" },
+    uk: { bar: "Плеєр", prev: "Попередній трек", play: "Грати", pause: "Пауза", next: "Наступний трек",
+      open: "Розгорнути плеєр", close: "Закрити плеєр", seek: "Позиція", vol: "Гучність" },
   };
 
   // Visualizer plugins the player knows: a script that defines `global` with
@@ -106,8 +118,8 @@
         ["I", "debug: what each module of the player uses (CPU, time, memory), now and at most; R resets the maxima"],
         ["D", "detach into a small window over all others, or [↗]"],
         ["F", "full screen and back"],
-        ["Esc  Bksp", "close the player"],
-        ["Mouse", "the progress and volume bars, key hints, titles and options are buttons (Shift+click on H is Shift+H); a click outside the window closes it"],
+        ["Esc  Bksp", "fold the player into the bar at the bottom (the music goes on; [×] there closes it)"],
+        ["Mouse", "the progress and volume bars, key hints, titles and options are buttons (Shift+click on H is Shift+H); a click outside the window folds it into the bar"],
       ],
     },
     ru: {
@@ -128,8 +140,8 @@
         ["I", "отладка: что тратит каждый модуль плеера (ЦП, время, память), сейчас и в максимуме; R сбрасывает максимумы"],
         ["D", "открепить в маленькое окно поверх всех, или [↗]"],
         ["F", "полный экран и обратно"],
-        ["Esc  Bksp", "закрыть плеер"],
-        ["Мышь", "полосы перемотки и громкости, подсказки, заголовки и опции — кнопки (Shift+клик по H — это Shift+H); клик мимо окна закрывает плеер"],
+        ["Esc  Bksp", "свернуть плеер в полосу внизу (музыка играет дальше; [×] в ней закрывает)"],
+        ["Мышь", "полосы перемотки и громкости, подсказки, заголовки и опции — кнопки (Shift+клик по H — это Shift+H); клик мимо окна сворачивает плеер в полосу"],
       ],
     },
     uk: {
@@ -150,8 +162,8 @@
         ["I", "налагодження: що витрачає кожен модуль плеєра (ЦП, час, пам'ять), зараз і в максимумі; R скидає максимуми"],
         ["D", "відкріпити в маленьке вікно поверх усіх, або [↗]"],
         ["F", "повний екран і назад"],
-        ["Esc  Bksp", "закрити плеєр"],
-        ["Миша", "смуги перемотки й гучності, підказки, заголовки та опції — кнопки (Shift+клік по H — це Shift+H); клік поза вікном закриває плеєр"],
+        ["Esc  Bksp", "згорнути плеєр у смугу внизу (музика грає далі; [×] у ній закриває)"],
+        ["Миша", "смуги перемотки й гучності, підказки, заголовки та опції — кнопки (Shift+клік по H — це Shift+H); клік поза вікном згортає плеєр у смугу"],
       ],
     },
   };
@@ -348,7 +360,7 @@
   const lookCss = LOOKS.filter((l) => l.base).map((l) => {
     const over = l.tint ? `${l.tint}, ` : "";
     const edge = `color-mix(in srgb, rgb(${l.edge}) ${Math.round(l.edgeAlpha * 100)}%, rgb(${l.base}))`;
-    return `.tp-overlay.tp-look-${l.id} { --tp-bg: ${over}rgb(${l.base} / ${l.alpha}); --tp-solid: ${over}rgb(${l.base});
+    return `.tp-overlay.tp-look-${l.id}, .tp-mini.tp-look-${l.id} { --tp-bg: ${over}rgb(${l.base} / ${l.alpha}); --tp-solid: ${over}rgb(${l.base});
   --tp-frame: ${edge}; --tp-title-bg: ${edge}; --tp-glow: ${l.glow}; }`;
   }).join("\n");
   // Words of `text` in lines of at most `n` characters.
@@ -422,8 +434,8 @@
 /* the dark looks: a translucent tinted window, the page blurred behind it, a glow around
    it; their own colours (they win over the page's --tp-* variables, which
    are for the grey window); each look's tint and edge below */
-.tp-overlay.tp-dark { --tp-backdrop: rgb(0 0 0 / .45); --tp-label: #8ab4ff; --tp-value: #ffd23f; --tp-title: #0b0d14; --tp-help: #9aa0aa; }
-.tp-overlay.tp-dark .tp-win { -webkit-backdrop-filter: blur(var(--tp-blur, 6px)) saturate(1.3);
+.tp-overlay.tp-dark, .tp-mini.tp-dark { --tp-backdrop: rgb(0 0 0 / .45); --tp-label: #8ab4ff; --tp-value: #ffd23f; --tp-title: #0b0d14; --tp-help: #9aa0aa; }
+.tp-overlay.tp-dark .tp-win, .tp-mini.tp-dark .tp-win { -webkit-backdrop-filter: blur(var(--tp-blur, 6px)) saturate(1.3);
   backdrop-filter: blur(var(--tp-blur, 6px)) saturate(1.3);
   box-shadow: 0 0 24px var(--tp-glow); }
 /* detached there is no page behind: the same tint over an opaque dark */
@@ -561,6 +573,23 @@ html.tp-plugback-page body > :not(.tp-overlay):not(.tp-plughost) {
    line high, as a font with taller ascenders would make the line taller */
 .tp-win .tp-bc > span {
   font-family: var(--tp-braille-font, "Noto Sans Symbols 2", "DejaVu Sans Mono", "DejaVu Sans", sans-serif); }
+/* the folded player: a bar at the bottom of the browser's window (it stays there while
+   the page scrolls), as wide as --tp-mini-width (the page's column of text), in the
+   window's look; the page gets room below its end for it */
+.tp-mini { position: fixed; z-index: var(--tp-z, 1000); left: 50%; bottom: 0; transform: translateX(-50%);
+  width: var(--tp-mini-width, min(50rem, calc(100vw - 2rem))); -webkit-text-size-adjust: 100%; text-size-adjust: 100%; }
+.tp-mini[hidden] { display: none; }
+.tp-mini .tp-win { display: block; padding: .25lh 0 max(.25lh, env(safe-area-inset-bottom, 0)); text-align: center;
+  white-space: pre; overflow: hidden; font-size: var(--tp-mini-font-size, 15px); line-height: var(--tp-mini-line, 1.35); }
+.tp-mini button { font: inherit; color: var(--tp-value, #ff5); background: none; border: 0; padding: 0; margin: 0;
+  cursor: pointer; line-height: inherit; position: relative; }
+.tp-mini button.tp-fr { color: var(--tp-frame, #fff); }
+.tp-mini button:hover, .tp-mini button:focus-visible { background: var(--tp-title-bg, #fff); color: var(--tp-title, #555); outline: none; }
+/* a finger: each button takes a wider and taller spot than its glyphs (the line stays) */
+.tp-mini.tp-touch button::after { content: ""; position: absolute; inset: -.5lh -.5ch; }
+.tp-mini .tp-slider { cursor: pointer; touch-action: none; }
+html[data-tp-mini] { scroll-padding-bottom: var(--tp-mini-h, 0px); }
+html[data-tp-mini] body { padding-bottom: var(--tp-mini-h, 0px); }
 `;
 
   // Browser name for the "Decoder:" line.
@@ -1335,7 +1364,10 @@ html.tp-plugback-page body > :not(.tp-overlay):not(.tp-plughost) {
    * Episode info comes from the links' data attributes (all optional):
    *   data-file, data-title, data-artist, data-podcast, data-date,
    *   data-size (bytes), data-format (e.g. "MPEG-1 Layer III  192 kbps CBR  44.1 kHz  Stereo").
-   * Returns a controller { open(index), close(), audio } or null if there are no links.
+   * Returns a controller or null if there are no links: open(index), close() (stops),
+   * fold() / unfold() (the bar at the bottom and back), setLinks(list) (another list,
+   * closed), adopt(list) (another page's links, the music going on), audio, active
+   * (a track in the window or the bar).
    */
   // --- WebAssembly engine ---------------------------------------------------------
   // With options.engine ({ wasm, worklet }: URLs of audiocore's module and worklet.js),
@@ -1562,9 +1594,11 @@ html.tp-plugback-page body > :not(.tp-overlay):not(.tp-plughost) {
   // quasar-sink does. Its content script marks the page (data-quasar-sink on <html>) and
   // answers window messages { quasarSink: ... } of the page's own origin: "devices" (the
   // names the visitor gave, no addresses or tokens), "connect" (a hidden frame of the
-  // extension opens the WebSocket, says the token and hands the page a MessagePort),
-  // "close". The port carries the worklet's protocol both ways; the frame says "hello"
-  // once in, "denied" for a wrong token, "gone" when the connection ends.
+  // extension hands the page a MessagePort whose other end its service worker holds: the
+  // worker opens the WebSocket and says the token — not a frame of the tab, or Chrome
+  // marks the HTTPS page insecure), "close". The port carries the worklet's protocol both
+  // ways; the extension says "hello" once in, "denied" for a wrong token, "gone" when the
+  // connection ends.
   const sinkBridge = (() => {
     const doc = global.document, KEY = "quasarSink";
     const there = () => !!doc && doc.documentElement.hasAttribute("data-quasar-sink");
@@ -2769,6 +2803,9 @@ html.tp-plugback-page body > :not(.tp-overlay):not(.tp-plughost) {
     let optsPage = "", optsMainAt = 0;    // a page of them ("output", "zx"; "" the main one) and the main row to go back to
     const BROWSER = browserName();
     let cur = -1;
+    // closed (not folded into the bar): nothing playing to show; the links of a page the
+    // site showed after the one the list played came from (adopt)
+    let closed = true, shown = null;
     // detached (D): the Picture-in-Picture window the player is in, or null; the frames
     // of the analyzer come from the window it is shown in (a page in the background gets
     // none)
@@ -2834,7 +2871,7 @@ html.tp-plugback-page body > :not(.tp-overlay):not(.tp-plughost) {
         bind(audio);
         sinkElement();
         if (spec.an) Object.assign(spec, { an: null, ctx: null });   // rebuilt for the element
-        if (cur >= 0 && !overlay.hidden) open(cur);
+        if (cur >= 0 && (!overlay.hidden || miniOn())) open(cur);
       },
     };
     // The engine, on the output picked; made again for another output (its context's
@@ -2919,6 +2956,10 @@ html.tp-plugback-page body > :not(.tp-overlay):not(.tp-plughost) {
 
     const overlay = doc.createElement("div");
     overlay.className = touch ? "tp-overlay tp-touch" : "tp-overlay";
+    // the folded player (o.mini): the bar at the bottom, built in miniBuild
+    const bar0 = doc.createElement("div");
+    bar0.className = touch ? "tp-mini tp-touch" : "tp-mini";
+    bar0.hidden = true;
     // the window's look: the remembered one, else the option's, else grey
     // The covers: the picture each file carries, drawn as cells beside the analyzer (with
     // the engine: it has the file's first bytes). By link: its cells' HTML, or null (none,
@@ -2980,8 +3021,10 @@ html.tp-plugback-page body > :not(.tp-overlay):not(.tp-plughost) {
       .map((id) => LOOKS.findIndex((l) => l.id === (LOOK_ALIASES[id] || id)))
       .find((i) => i >= 0) ?? 0;
     const applyLook = () => {
-      for (const l of LOOKS) overlay.classList.toggle(`tp-look-${l.id}`, l === LOOKS[look]);
-      overlay.classList.toggle("tp-dark", !!LOOKS[look].base);
+      for (const el of [overlay, bar0]) {
+        for (const l of LOOKS) el.classList.toggle(`tp-look-${l.id}`, l === LOOKS[look]);
+        el.classList.toggle("tp-dark", !!LOOKS[look].base);
+      }
     };
     applyLook();
     overlay.hidden = true;
@@ -4239,7 +4282,9 @@ html.tp-plugback-page body > :not(.tp-overlay):not(.tp-plughost) {
       heAacFix(url);
       if (cur >= 0 && same.includes(links[cur])) { render(); nowPlaying(); }
     }
-    function open(i) {
+    // a track: in the window, or in the bar while the player is folded there (its buttons,
+    // the next track, a media key; a click on a track opens the window)
+    function open(i, stay = miniOn()) {
       if (i < 0 || i >= links.length) return;
       wake();
       // casting, a file the device can't play: it plays here again (the device idle)
@@ -4255,12 +4300,14 @@ html.tp-plugback-page body > :not(.tp-overlay):not(.tp-plughost) {
       }
       // quasar-sink plays its files, the browser the others: the engine for this one
       if (audio.tap && sinkWanted(links[i].href) !== !!audio.remote) engineFresh(links[i].href);
-      if (cur >= 0) itemOf(links[cur]).classList.remove(o.playingClass);
       cur = i;
-      itemOf(links[cur]).classList.add(o.playingClass);
+      closed = false;
+      mark();
       audio.src = links[cur].href;
       audio.play().catch(() => {});
       nowPlaying();
+      if (stay) { miniDraw(); return; }
+      miniHide();
       // the first track from a tap on a touch screen: full screen (the tap allows it)
       if (overlay.hidden && touch && autoFull && !pip) fullscreen(true);
       overlay.hidden = false;
@@ -4583,43 +4630,225 @@ html.tp-plugback-page body > :not(.tp-overlay):not(.tp-plughost) {
     const contexts = () => [...new Set([audio.ctx, spec.ctx])].filter((c) => c && c.state !== "closed");
     const sleep = () => contexts().forEach((c) => { if (c.state === "running") c.suspend().catch(() => {}); });
     const wake = () => contexts().forEach((c) => { if (c.state === "suspended") c.resume().catch(() => {}); });
-    function close() {
+    // the window away (closed or folded): its panels shut, out of full screen and back
+    // from its own window (D), the plugin's frames stopped
+    function away() {
       snake.stop();
       helpShown = false;
       optsShown = false;
-      audio.pause();
-      sleep();
       fullscreen(false);
       overlay.hidden = true;
       plugAway();
-      if (pip) pip.close();                 // the player comes back into the page, closed
-      if (cur >= 0) {
-        itemOf(links[cur]).classList.remove(o.playingClass);
-        links[cur].focus();
+      if (pip) pip.close();                 // the player comes back into the page, hidden
+    }
+    function close() {
+      away();
+      audio.pause();
+      sleep();
+      closed = true;
+      miniHide();
+      mark();
+      if (cur >= 0) links[cur].focus();
+    }
+    // Esc, Backspace, a click beside the window: folded into the bar while there is a track
+    // (the music goes on, the page can be used), else closed
+    function fold() {
+      if (!o.mini || cur < 0) { close(); return; }
+      away();
+      miniShow();
+      if (links[cur].isConnected) links[cur].focus({ preventScroll: true });
+    }
+    // [▲] in the bar: the window again, as it was
+    function unfold() {
+      if (cur < 0) return;
+      miniHide();
+      overlay.hidden = false;
+      specStart();
+      plugStart();
+      win.focus({ preventScroll: true });
+      render();
+      fitFont();
+    }
+
+    // --- the bar (the folded player) ----------------------------------------------------
+    // ╔═ title — artist ══════════════[▲][×]═╗
+    // ║ ◄◄  ▌▌  ►► │ 00:25 ███░░░░░ 59:59 │ ♪ ██████░░ ║
+    // ╚══════════════════════════════════════╝
+    // As many columns as fit its width (the page's column of text); narrow (a phone) the
+    // buttons get a line of their own under the progress. Built once for its width; while
+    // it plays only the parts that change are written (a time a second, the bar's cells),
+    // nothing when nothing did: the buttons stay the same elements (focus, a click).
+    const miniT = MINI[lang] || MINI.en;
+    bar0.setAttribute("role", "region");
+    bar0.setAttribute("aria-label", miniT.bar);
+    doc.body.append(bar0);
+    let mini = null;                      // { cols, narrow, parts: { name: element }, last: { name: text } }
+    const miniOn = () => !bar0.hidden;
+    // the columns of its width in its font: a probe of 40 glyphs, measured once a layout
+    function miniCols() {
+      const probe = doc.createElement("span");
+      probe.textContent = "═".repeat(40);
+      const pre = bar0.querySelector(".tp-win") || bar0.appendChild(doc.createElement("pre"));
+      pre.className = "tp-win";
+      pre.append(probe);
+      const ch = probe.getBoundingClientRect().width / 40;
+      probe.remove();
+      return ch > 0 ? Math.max(30, Math.floor(bar0.clientWidth / ch)) : 60;
+    }
+    function miniBuild() {
+      const N = miniCols(), narrow = N < 60;
+      const btn = (act, text, label, cls = "") => `<button type="button" data-mini="${act}" aria-label="${esc(label)}"${cls ? ` class="${cls}"` : ""}>${esc(text)}</button>`;
+      const part = (name, cls = "", attrs = "") => `<span data-m="${name}"${cls ? ` class="${cls}"` : ""}${attrs ? ` ${attrs}` : ""}></span>`;
+      const fr = (t) => `<span class="tp-fr">${t}</span>`;
+      const top = fr("╔═") + part("ttl", "tp-ttl") + part("fill", "tp-fr")
+        + btn("open", "[▲]", miniT.open, "tp-fr") + btn("close", "[×]", miniT.close, "tp-fr") + fr("═╗");
+      const ctl = (w) => [btn("prev", "◄◄", miniT.prev), btn("pp", "▌▌", miniT.pause), btn("next", "►►", miniT.next)]
+        .map((b) => (w ? `<span style="display:inline-block;width:${w}ch;text-align:center">${b}</span>` : b));
+      const prog = part("ct", "tp-va") + " " + part("seek", "tp-lb tp-slider", `data-act="seek" role="slider" aria-label="${esc(miniT.seek)}"`) + " " + part("dt", "tp-va");
+      const vol = `<span class="tp-lb">♪ </span>` + part("vol", "tp-va tp-slider", `data-act="vol" role="slider" aria-label="${esc(miniT.vol)}"`);
+      const rows = narrow
+        ? [top, fr("║ ") + prog + fr(" ║"),
+          // three buttons in equal cells, the volume (6) after them
+          fr("║ ") + ctl(Math.floor((N - 4 - 7) / 3)).join("") + part("pad") + " " + vol + fr(" ║")]
+        : [top, fr("║ ") + ctl(0).join("  ") + fr(" │ ") + prog + fr(" │ ") + vol + fr(" ║")];
+      rows.push(fr(`╚${"═".repeat(N - 2)}╝`));
+      const pre = bar0.querySelector(".tp-win");
+      pre.innerHTML = rows.join("\n");
+      const parts = {};
+      for (const el of pre.querySelectorAll("[data-m], [data-mini]")) parts[el.dataset.m || el.dataset.mini] = el;
+      mini = { cols: N, narrow, parts, last: {} };
+      miniDraw();
+      miniHeight();
+    }
+    // the page's room under its end: the bar's height (a CSS variable on <html>)
+    function miniHeight() {
+      doc.documentElement.style.setProperty("--tp-mini-h", `${bar0.offsetHeight}px`);
+    }
+    const miniSet = (name, text) => {
+      if (mini.last[name] === text) return;
+      mini.last[name] = text;
+      mini.parts[name].textContent = text;
+    };
+    function miniDraw() {
+      if (!mini || cur < 0) return;
+      const N = mini.cols, a = links[cur].dataset;
+      const name = [a.title || links[cur].textContent.trim(), a.artist].filter(Boolean).join(" — ");
+      const room = N - 2 - 2 - 6 - 2 - 1;   // ╔═ " title " … [▲][×] ═╗, one ═ at least
+      const ttl = ` ${fit(name, room)} `;
+      miniSet("ttl", ttl);
+      miniSet("fill", "═".repeat(Math.max(1, N - 4 - textCols(ttl) - 6)));
+      const ct = time(audio.currentTime), dt = time(audio.duration);
+      const volW = mini.narrow ? 4 : 8;
+      // the progress bar: the rest of its line
+      const pw = mini.narrow ? N - 4 - ct.length - dt.length - 2
+        : N - 4 - 10 - 3 - ct.length - dt.length - 2 - 3 - 2 - volW;
+      miniSet("ct", ct);
+      miniSet("dt", dt);
+      miniSet("seek", bar(audio.currentTime / audio.duration, Math.max(4, pw)));
+      miniSet("vol", bar(audio.volume, volW));
+      if (mini.narrow) miniSet("pad", " ".repeat(Math.max(0, N - 4 - 3 * Math.floor((N - 4 - 7) / 3) - 7)));
+      const playing = !audio.paused;
+      if (mini.last.pp !== playing) {
+        mini.last.pp = playing;
+        mini.parts.pp.textContent = playing ? "▌▌" : "► ";
+        mini.parts.pp.setAttribute("aria-label", playing ? miniT.pause : miniT.play);
       }
     }
+    function miniShow() {
+      const was = miniOn();
+      bar0.hidden = false;
+      doc.documentElement.setAttribute("data-tp-mini", "");
+      if (!was || !mini || miniCols() !== mini.cols) miniBuild(); else miniDraw();
+    }
+    function miniHide() {
+      bar0.hidden = true;
+      doc.documentElement.removeAttribute("data-tp-mini");
+    }
+    bar0.addEventListener("click", (e) => {
+      const b = e.target.closest("[data-mini]");
+      if (!b) return;
+      ({
+        prev: () => open(cur - 1, true), next: () => open(cur + 1, true),
+        pp: () => { wake(); toggle(); }, open: unfold, close,
+      })[b.dataset.mini]?.();
+    });
+    // the sliders, as the window's (see applyDrag)
+    bar0.addEventListener("pointerdown", (e) => {
+      const t = e.button === 0 && e.target.closest("[data-act]");
+      if (!t) return;
+      e.preventDefault();
+      const r = t.getBoundingClientRect();
+      drag = { act: t.dataset.act, left: r.left, width: r.width };
+      bar0.setPointerCapture(e.pointerId);
+      applyDrag(e.clientX);
+    });
+    bar0.addEventListener("pointermove", (e) => { if (drag) applyDrag(e.clientX); });
+    bar0.addEventListener("pointerup", () => { drag = null; });
+    bar0.addEventListener("pointercancel", () => { drag = null; });
+    // another width (a resize, the fonts loaded): built again for it
+    let miniTimer = 0;
+    const miniResize = () => {
+      if (!miniOn() || miniTimer) return;
+      miniTimer = global.setTimeout(() => {
+        miniTimer = 0;
+        if (miniOn() && miniCols() !== mini.cols) miniBuild(); else if (miniOn()) miniHeight();
+      }, 100);
+    };
+    global.addEventListener("resize", miniResize);
+    if (doc.fonts && doc.fonts.addEventListener) doc.fonts.addEventListener("loadingdone", miniResize);
     const seekBy = (d) => { if (isFinite(audio.duration)) audio.currentTime = Math.max(0, Math.min(audio.duration, audio.currentTime + d)); };
     const volBy = (d) => { audio.volume = Math.max(0, Math.min(1, Math.round((audio.volume + d) * 16) / 16)); };
     const toggle = () => (audio.paused ? audio.play().catch(() => {}) : audio.pause());
 
-    // a link plays its track (with a modifier key it stays a link: a new tab)
+    // a link plays its track (with a modifier key it stays a link: a new tab); a link of
+    // a page shown after the one the list came from (adopt) makes its page's list the one
+    // played
     const bindLink = (a) => a.addEventListener("click", (e) => {
       if (e.ctrlKey || e.metaKey || e.shiftKey || e.button) return;   // keep "open in new tab"
-      const i = links.indexOf(a);
+      let i = links.indexOf(a);
+      if (i < 0 && shown && (i = shown.indexOf(a)) >= 0) {
+        links.splice(0, links.length, ...shown);
+        shown = null;
+      }
       if (i < 0) return;
       e.preventDefault();
-      open(i);
+      open(i, false);
     });
     links.forEach(bindLink);
+    // the playing track's item marked: in the list played, and on the page shown if it is
+    // there too (while the player is closed: none)
+    function mark() {
+      const href = cur >= 0 && !closed ? links[cur].href : null;
+      for (const a of shown ? [...links, ...shown] : links) itemOf(a).classList.toggle(o.playingClass, a.href === href);
+    }
     // Another list of tracks (a page that builds it, as LocalFiles does): the player
     // closes, the new links play from the next click.
     function setLinks(list) {
       close();
       audio.pause();
-      if (cur >= 0 && links[cur]) itemOf(links[cur]).classList.remove(o.playingClass);
       cur = -1;
+      shown = null;
       links.splice(0, links.length, ...(typeof list === "string" ? doc.querySelectorAll(list) : list));
       links.forEach(bindLink);
+      mark();
+    }
+    // The site showed another page without loading it (the player goes on): its tracks.
+    // The list played stays until one of them is clicked; the same tracks again (back on
+    // that page) take its place at once. Nothing playing: they are the list.
+    function adopt(list) {
+      const fresh = [...(typeof list === "string" ? doc.querySelectorAll(list) : list)];
+      fresh.forEach(bindLink);
+      if (cur < 0 || closed) {
+        cur = -1;
+        shown = null;
+        links.splice(0, links.length, ...fresh);
+      } else if (fresh.length === links.length && fresh.every((a, i) => a.href === links[i].href)) {
+        links.splice(0, links.length, ...fresh);
+        shown = null;
+      } else {
+        shown = fresh;
+      }
+      mark();
     }
 
     // While the player should play and no music plays (a start, a seek, the bytes ran out;
@@ -4709,7 +4938,7 @@ html.tp-plugback-page body > :not(.tp-overlay):not(.tp-plughost) {
         a.addEventListener(ev, () => { if (a === audio) snake.stop(); });
       }
       for (const ev of ["timeupdate", "progress", "suspend", "waiting", "volumechange", "play", "pause", "durationchange", "loadedmetadata"]) {
-        a.addEventListener(ev, () => { if (a === audio && !overlay.hidden) render(); });
+        a.addEventListener(ev, () => { if (a !== audio) return; if (!overlay.hidden) render(); else if (miniOn()) miniDraw(); });
       }
       a.addEventListener("ended", () => { if (a === audio && cur + 1 < links.length) open(cur + 1); });
       for (const ev of ["play", "pause", "durationchange", "seeked", "timeupdate"]) {
@@ -4718,11 +4947,11 @@ html.tp-plugback-page body > :not(.tp-overlay):not(.tp-plughost) {
       // the engine went on to the next track by itself (gapless): follow it in the list
       a.addEventListener("advance", () => {
         if (a !== audio || cur + 1 >= links.length) return;
-        itemOf(links[cur]).classList.remove(o.playingClass);
         cur += 1;
-        itemOf(links[cur]).classList.add(o.playingClass);
+        mark();
         nowPlaying();
         if (!overlay.hidden) render();
+        else if (miniOn()) miniDraw();
       });
     }
     bind(audio);
@@ -4896,7 +5125,8 @@ html.tp-plugback-page body > :not(.tp-overlay):not(.tp-plughost) {
     }
     if (ms) {
       const on = (action, fn) => { try { ms.setActionHandler(action, fn); } catch { /* not supported */ } };
-      const show = () => { if (overlay.hidden && cur >= 0) { overlay.hidden = false; render(); } };
+      // a key of the system's while the player is closed: the window again (folded: the bar stays)
+      const show = () => { if (overlay.hidden && !miniOn() && cur >= 0) { closed = false; mark(); overlay.hidden = false; render(); } };
       on("play", () => { if (cur < 0) return; show(); audio.play().catch(() => {}); });
       on("pause", () => audio.pause());
       on("nexttrack", () => { if (cur >= 0) open(cur + 1); });
@@ -4921,7 +5151,7 @@ html.tp-plugback-page body > :not(.tp-overlay):not(.tp-plughost) {
       }
     };
     overlay.addEventListener("pointerdown", (e) => {
-      if (e.target === overlay) return close();
+      if (e.target === overlay) return fold();
       if (e.button !== 0) return;
       const k = e.target.closest("[data-key]"), op = e.target.closest("[data-opt]");
       if (k || op) {
@@ -4952,7 +5182,7 @@ html.tp-plugback-page body > :not(.tp-overlay):not(.tp-plughost) {
     function action(code, shift) {
       // Esc / Backspace close an open panel (help, options; a page of the options goes back
       // to the main one) first, then the player
-      const back = () => (helpShown ? helpToggle(false) : optsShown && optsPage ? (optsBack(), render()) : optsShown ? optsToggle(false) : close());
+      const back = () => (helpShown ? helpToggle(false) : optsShown && optsPage ? (optsBack(), render()) : optsShown ? optsToggle(false) : fold());
       return {
         Space: () => open(cur + 1), KeyP: () => open(cur - 1), KeyS: toggle, KeyA: specToggle, KeyT: () => specTheme(shift), KeyV: () => specMode(shift), KeyH: () => (shift ? spec.on && helpToggle(helpShown === "viz" ? false : "viz") : helpToggle(helpShown !== true)),
         KeyO: () => optsToggle(), KeyM: () => (shift ? plugViewNext() : plugToggle()), KeyD: () => detachToggle(), KeyF: () => fullscreen(!isFull()), Escape: back, Backspace: back,
@@ -5111,7 +5341,12 @@ html.tp-plugback-page body > :not(.tp-overlay):not(.tp-plughost) {
     for (const t of ["fullscreenchange", "webkitfullscreenchange"]) doc.addEventListener(t, () => { if (!overlay.hidden) { render(); fitFont(); } });
     global.addEventListener("resize", () => { if (!overlay.hidden) fitFont(); });
 
-    return { open, close, get audio() { return audio; }, setLinks };
+    return {
+      open, close, fold, unfold, setLinks, adopt,
+      get audio() { return audio; },
+      // a track in the window or the bar (the site keeps the page's player across pages then)
+      get active() { return cur >= 0 && !closed; },
+    };
   }
 
   /**

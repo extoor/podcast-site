@@ -51,6 +51,9 @@ pub(crate) const CSS: &str = r#"
   color-scheme: dark;
   /* the player's font: the system's monospace, else ours (Android has none of the first) */
   --tp-font: "DejaVu Sans Mono", Menlo, Consolas, "Liberation Mono", "JetBrains Mono", "JetBrains Mono Box", monospace;
+  /* the player folded into the bar at the bottom: as wide as the column of text (main's
+     52rem less its padding) and in its size */
+  --tp-mini-width: min(50rem, calc(100vw - 2rem)); --tp-mini-font-size: 15px;
   /* a phone's browser enlarges no text of its own (the banner and lists are drawn in columns) */
   -webkit-text-size-adjust: 100%; text-size-adjust: 100%;
 }
@@ -176,6 +179,7 @@ li.tp-playing a { background: var(--link); color: var(--bg); }
 /* a phone: an episode on one line, of its columns only the bitrate (a module: its
    format) and the size, one apart; the language switcher under the back link if need be */
 @media (max-width: 40rem) {
+  :root { --tp-mini-font-size: 13px; }
   body { font-size: 13px; }
   main { padding-top: 1.5rem; }
   .navrow { flex-wrap: wrap; row-gap: .5rem; }

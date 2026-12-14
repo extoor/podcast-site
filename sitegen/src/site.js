@@ -3,6 +3,9 @@
 // section switcher, and the page's modules started with their options. What a page needs
 // is in its data block, <script type="application/json" id="page-data">: a page has no
 // inline script of its own, so its CSP allows only the site's script files.
+// While the player plays (in its window or folded into the bar at the bottom), a link to
+// another page of the site does not load it: the page is fetched and its <main> put in
+// place of this one, so the music goes on (see show()).
 (function () {
 "use strict";
 var d = document;
@@ -50,34 +53,148 @@ function search() {
     f.addEventListener("submit", function (e) {
       e.preventDefault();
       var q = f.q.value.replace(/[\/\\%#?;.]/g, " ").replace(/\s+/g, " ").trim();
-      if (q) location.href = f.dataset.at + encodeURIComponent(q) + "/";
+      if (q) go(f.dataset.at + encodeURIComponent(q) + "/");
     });
   });
 }
 
 // The page's modules, only these, with the options in the data block.
 var MODULES = ["TextPlayer", "LocalFiles", "KeyNav"];
+// the player of the first page with one: kept from page to page (shown without loading)
+var player = null;
 
 function ready() {
-  var el = d.getElementById("page-data"), data;
+  [].forEach.call(d.querySelectorAll("script[src]"), function (s) { loaded[s.getAttribute("src")] = true; });
+  run(d.getElementById("page-data"), null);
+}
+// A page's parts once it is there: `from` — the path of the page it was reached from
+// without loading (null: loaded).
+function run(el, from) {
+  var data;
   built();
   search();
   try { data = JSON.parse(el.textContent); } catch (e) { return; }
   (data.attach || []).forEach(function (a) {
     var m = MODULES.indexOf(a[0]) < 0 ? null : window[a[0]];
-    if (m && m.attach) m.attach(a[1]);
+    if (!m || !m.attach) return;
+    if (a[0] === "TextPlayer") {
+      if (player) player.adopt(a[1].links);
+      else player = m.attach(a[1]);
+    } else if (a[0] === "KeyNav") {
+      m.attach(Object.assign({}, a[1], { go: go, from: from }));
+    } else m.attach(a[1]);
   });
   if (data.account) account(data.account);
+}
+
+// --- pages without loading them, while the music plays --------------------------------
+// A link of the site to a page (a path ending in "/"; not the language, sign-in, admin
+// pages) is fetched, and its <main> and data block take the place of this page's; the
+// address and the history follow (back and forward do the same). Whatever goes wrong
+// (an error, another language, the site's own files changed by a new build, a page that
+// needs its own load: a visitor's folder) — the page is loaded as usual.
+var playing = function () { return !!(player && player.active); };
+var loaded = {};                    // the scripts there are, by address
+var NOT = /^\/(lang|auth|admin|account|sig)(\/|$)/;
+function page(a) {
+  if (!a || !a.href || a.target || a.hasAttribute("download")) return null;
+  var u;
+  try { u = new URL(a.href, location.href); } catch (e) { return null; }
+  if (u.origin !== location.origin || u.search || !/\/$/.test(u.pathname) || NOT.test(u.pathname)) return null;
+  if (u.pathname === location.pathname) return null;   // this page (an anchor in it): as is
+  return u.href;
+}
+d.addEventListener("click", function (e) {
+  if (e.defaultPrevented || e.button || e.ctrlKey || e.metaKey || e.shiftKey || e.altKey || !playing()) return;
+  var u = page(e.target.closest && e.target.closest("a[href]"));
+  if (!u) return;
+  e.preventDefault();
+  go(u);
+});
+addEventListener("popstate", function (e) {
+  if (e.state && e.state.soft) show(location.href, false, e.state.y || 0);
+});
+var pending = null;                 // the page being fetched (another click aborts it)
+// A page of the site: without loading it while the music plays, else as usual.
+function go(url) {
+  if (playing()) show(url, true, 0);
+  else location.href = url;
+}
+function show(url, push, y) {
+  if (pending) pending.abort();
+  var ac = window.AbortController ? new AbortController() : null;
+  pending = ac;
+  var load = function () { location.href = url; };
+  fetch(url, { credentials: "same-origin", headers: { Accept: "text/html" }, signal: ac ? ac.signal : undefined })
+    .then(function (r) {
+      if (!r.ok || !/^text\/html/.test(r.headers.get("Content-Type") || "")) throw new Error("not a page");
+      return r.text().then(function (t) { return [r.url || url, t]; });
+    })
+    .then(function (got) {
+      if (pending !== ac) return;
+      pending = null;
+      if (!swap(got[0], got[1], push, y)) { url = got[0]; load(); }
+    })
+    .catch(function (e) { if (!(e && e.name === "AbortError") && pending === ac) { pending = null; load(); } });
+}
+// the site's own files of a page: its scripts and styles in <head>
+function files(doc) {
+  return [].map.call(doc.head.querySelectorAll("script[src], link[rel=stylesheet]"), function (x) {
+    return x.getAttribute("src") || x.getAttribute("href");
+  }).join(" ");
+}
+// The fetched page in place of this one: false if it must be loaded instead.
+function swap(url, text, push, y) {
+  var nd = new DOMParser().parseFromString(text, "text/html");
+  var main = nd.querySelector("main"), data = nd.getElementById("page-data"), cur = d.querySelector("main");
+  var old = d.getElementById("page-data");
+  if (!main || !data || !cur || !old || nd.documentElement.lang !== here || files(nd) !== files(d)) return false;
+  try { if ((JSON.parse(data.textContent).attach || []).some(function (a) { return a[0] === "LocalFiles"; })) return false; }
+  catch (e) { return false; }
+  // its modules' files: a module there is in another file (a new build) — loaded instead
+  var want = [].map.call(main.querySelectorAll("script[src]"), function (s) { return s.getAttribute("src"); });
+  var name = function (src) { return src.replace(/^.*\//, "").split(".")[0]; };
+  var have = Object.keys(loaded).map(name);
+  if (want.some(function (src) { return !loaded[src] && have.indexOf(name(src)) >= 0; })) return false;
+  [].forEach.call(main.querySelectorAll("script"), function (s) { s.remove(); });
+  var from = location.pathname;
+  if (push) {
+    history.scrollRestoration = "manual";
+    try { history.replaceState({ soft: 1, y: scrollY }, ""); } catch (e) { /* kept as is */ }
+    history.pushState({ soft: 1, y: 0 }, "", url);
+  }
+  d.title = nd.title;
+  cur.replaceWith(d.adoptNode(main));
+  old.replaceWith(d.adoptNode(data));
+  // the scripts it has that this page had not (each once), then its modules
+  var news = want.filter(function (src) { return !loaded[src]; });
+  var next = function () {
+    if (news.length) {
+      var src = news.shift(), sc = d.createElement("script");
+      sc.src = src;
+      sc.onload = function () { loaded[src] = true; next(); };
+      sc.onerror = function () { location.reload(); };
+      d.body.append(sc);
+      return;
+    }
+    run(data, from);
+    scrollTo(0, y);
+  };
+  next();
+  return true;
 }
 
 // The account button in the nav row, drawn from /auth/me of the site application (the
 // pages are the same for everyone): signed out — [☺ sign in]; signed in — [☺ name ▾],
 // a menu over the page. Keys: L — sign in or the menu, ↑↓ in it, Enter, Esc; G — the
 // admin pages. Without the application (a static site: 404): nothing.
+var acct = null;                    // the account button's state, after its first page
 function account(T) {
-
+if(acct){acct(T);return}
 var el=d.getElementById("acct");if(!el||!window.fetch)return;
-var me=null,menu=null;
+var me=null,menu=null,list=null,known=false;
+// another page shown without loading: its button and switcher drawn from what is known
+acct=function(T2){T=T2;menu=null;el=d.getElementById("acct");if(!el)return;if(known)draw();if(list)sections(list)};
 function paused(){return!!d.querySelector(".tp-overlay:not([hidden])")||d.documentElement.hasAttribute("data-tp-detached")}
 function google(){location.href="/auth/google"}
 function b64(b){var s="",a=new Uint8Array(b);for(var i=0;i<a.length;i++)s+=String.fromCharCode(a[i]);
@@ -139,11 +256,11 @@ function keep(list){try{sessionStorage.setItem("sections",JSON.stringify(list||[
 try{var nav0=d.querySelector("nav.sections"),kept=JSON.parse(sessionStorage.getItem("sections")||"null");
 if(nav0&&kept&&kept.some(function(s){return s.id==nav0.getAttribute("data-cur")}))sections(kept)}catch(e){}
 fetch("/auth/me",{credentials:"same-origin",cache:"no-store"}).then(function(r){
-if(r.status==200)return r.json().then(function(j){me=j;draw();keep(j.sections);sections(j.sections)});
-if(r.status==401)return r.json().then(function(j){draw();keep(j.sections);sections(j.sections)},function(){draw()})}).catch(function(){});
-d.addEventListener("click",function(e){if(menu&&e.composedPath().indexOf(el)<0)close(false)});
+if(r.status==200)return r.json().then(function(j){me=j;known=true;list=j.sections;draw();keep(j.sections);sections(j.sections)});
+if(r.status==401)return r.json().then(function(j){known=true;list=j.sections;draw();keep(j.sections);sections(j.sections)},function(){known=true;draw()})}).catch(function(){});
+d.addEventListener("click",function(e){if(menu&&el&&e.composedPath().indexOf(el)<0)close(false)});
 d.addEventListener("keydown",function(e){
-if(el.hidden||e.ctrlKey||e.metaKey||e.altKey||e.defaultPrevented||paused())return;
+if(!el||el.hidden||e.ctrlKey||e.metaKey||e.altKey||e.defaultPrevented||paused())return;
 if(menu){var bs=[].slice.call(menu.querySelectorAll("button")),i=bs.indexOf(d.activeElement);
 if(e.key=="Escape"||e.code=="KeyL"){e.preventDefault();e.stopPropagation();close(true);return}
 if(e.key=="ArrowDown"||e.key=="ArrowUp"){e.preventDefault();e.stopPropagation();
