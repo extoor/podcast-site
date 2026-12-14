@@ -291,7 +291,12 @@ Content-Security-Policy needs `script-src 'self' 'wasm-unsafe-eval'` and `connec
   the key line (every key and the mouse, in the page's language), `Ctrl+A` (or a click on
 the window's title) — about the player: its version, the engine and its version, the
 libraries, the license, with a visualizer plugin on the page a line on it (milkviz, its
-version once loaded, where the textures' authors are listed), `D` — detach the
+version once loaded, where the textures' authors are listed), `I` — debug, in the help's
+place: a row for each module the player uses (textplayer, audiocore, the analyzer, milkviz,
+quasar-sink) with its thread's CPU, its time a frame or a block and its memory, now (the last
+second) and at most (since the page opened; `R` resets), then the sound (dropouts, output
+latency), the reserve, the network, frames a second, the device's traffic, the page's long
+tasks (some readings only in Chromium), `D` — detach the
 player into a small window over all others (Chrome, Edge 116+: Document Picture-in-Picture;
 also `[↗]` on the right of the top border, shown only where the browser can; `D`, `[↙]` or
 closing that window brings it back; the window is always the player's size: it opens so,

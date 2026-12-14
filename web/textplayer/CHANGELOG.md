@@ -5,6 +5,22 @@ MAJOR for incompatible changes to options, the API or the CSS variables, MINOR f
 features, PATCH for fixes. The version lives in one place, `VERSION` in `textplayer.js`;
 CI checks that every change to the file bumps it and that this file has an entry for it.
 
+## 0.31.0
+
+- **Debug** (`I`, in the help's place; `R` resets the maxima): a row for each module the player
+  uses — textplayer (drawing the window, the page's JS memory), audiocore (its audio thread,
+  its longest render quantum, its memory; with quasar-sink the analyzer's copy, or the
+  device's), the analyzer, milkviz (milkviz.js 0.6.0 `stats()`: its frame and memory),
+  quasar-sink (its version from `hello`, how often it reports) — with its thread's CPU, its
+  time a frame or a block and its memory, now (the last second) and at most (since the page
+  opened or the reset); then the sound (dropouts and output latency: Chromium's
+  `AudioPlaybackStats`), the waits for bytes, the reserve, the network (speed and time of a
+  request, requests and bytes), frames a second, the device's traffic (sent to it, downloaded
+  by it, its sound's pieces, the analyzer copy's offset and skips), the page's long tasks
+  (Chromium), and the other modules on the page (keynav, localfiles). The worklet measures
+  its thread with `Date.now()`, the only clock it has, and sends `load`, `worst` and `mem` in
+  `time`. Modules not there are left out; the readings cost a few additions each, kept always.
+
 ## 0.30.0
 
 - quasar-sink: **Analyzer sound** (was "Analyzer from the device", on/off) chooses where the

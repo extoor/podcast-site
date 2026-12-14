@@ -15,7 +15,7 @@
 
   // Semantic version of this module, its only copy: the title and TextPlayer.version
   // show it. Bump it with every change and add a CHANGELOG.md entry (CI checks).
-  const VERSION = "0.30.0";
+  const VERSION = "0.31.0";
 
   const DEFAULTS = {
     links: "a[data-tp]",                 // CSS selector or an array of <a> elements
@@ -101,6 +101,7 @@
         ["M  Shift+M", "show / hide the plugin (MilkDrop) / where: in the analyzer's place, the page's background, full screen; a click on it gives it the keys: M its menu, N B next / previous preset, L lock the preset"],
         ["H  Shift+H", "this help / what the analyzer mode shows"],
         ["Ctrl+A", "about the player (or a click on the title)"],
+        ["I", "debug: what each module of the player uses (CPU, time, memory), now and at most; R resets the maxima"],
         ["D", "detach into a small window over all others, or [↗]"],
         ["F", "full screen and back"],
         ["Esc  Bksp", "close the player"],
@@ -122,6 +123,7 @@
         ["M  Shift+M", "показать / спрятать плагин (MilkDrop) / где: вместо анализатора, фоном страницы, на весь экран; клик по нему отдаёт ему клавиши: M его меню, N B следующий / предыдущий пресет, L закрепить пресет"],
         ["H  Shift+H", "эта справка / что показывает режим анализатора"],
         ["Ctrl+A", "о плеере (или клик по заголовку окна)"],
+        ["I", "отладка: что тратит каждый модуль плеера (ЦП, время, память), сейчас и в максимуме; R сбрасывает максимумы"],
         ["D", "открепить в маленькое окно поверх всех, или [↗]"],
         ["F", "полный экран и обратно"],
         ["Esc  Bksp", "закрыть плеер"],
@@ -143,6 +145,7 @@
         ["M  Shift+M", "показати / сховати плагін (MilkDrop) / де: замість аналізатора, тлом сторінки, на весь екран; клік по ньому віддає йому клавіші: M його меню, N B наступний / попередній пресет, L закріпити пресет"],
         ["H  Shift+H", "ця довідка / що показує режим аналізатора"],
         ["Ctrl+A", "про плеєр (або клік по заголовку вікна)"],
+        ["I", "налагодження: що витрачає кожен модуль плеєра (ЦП, час, пам'ять), зараз і в максимумі; R скидає максимуми"],
         ["D", "відкріпити в маленьке вікно поверх усіх, або [↗]"],
         ["F", "повний екран і назад"],
         ["Esc  Bksp", "закрити плеєр"],
@@ -193,6 +196,46 @@
         `Ліцензія: MIT. Сирці: ${HOME}`,
         "Ctrl+A або клік по заголовку відкривають і закривають це вікно; Esc закриває.",
       ],
+    },
+  };
+
+  // The debug panel (I): what each module of the player uses, now and at most.
+  const DEBUG = {
+    en: {
+      title: "Debug", head: ["Module", "CPU now/most", "Time now/most", "Memory"],
+      window: "window", block: "block", frame: "frame", report: "report", analyzer: "analyzer",
+      hidden: "hidden", off: "off", loading: "loading", none: "not used: <audio> plays", copy: "(analyzer's copy)", device: "(the device)",
+      sound: "Sound", dropouts: "dropouts", latency: "output latency", waits: "waited for bytes",
+      reserve: "Reserve", net: "Network", req: "request", got: "downloaded", reqs: "req",
+      fps: "Frames a second", drawn: "the browser's frames", long: "Long tasks", longest: "longest",
+      dev: "Device", sent: "sent to it", itself: "downloaded itself", vis: "its sound", drift: "analyzer offset", skips: "skips",
+      also: "Also on the page", reset: "reset the maxima", over: "over",
+      note: "CPU: the share of its thread — audiocore's the audio thread, the others' the page's. Now: the last second; most: since the page opened or R.",
+      ms: "ms", mb: "MB", s: "s", perS: "/s",
+    },
+    ru: {
+      title: "Отладка", head: ["Модуль", "ЦП сейч/макс", "Время сейч/макс", "Память"],
+      window: "окно", block: "блок", frame: "кадр", report: "отчёт", analyzer: "анализатор",
+      hidden: "скрыт", off: "выключен", loading: "загружается", none: "не используется: играет <audio>", copy: "(копия анализатора)", device: "(устройство)",
+      sound: "Звук", dropouts: "провалы", latency: "задержка вывода", waits: "ждал байты",
+      reserve: "Запас", net: "Сеть", req: "запрос", got: "скачано", reqs: "запр.",
+      fps: "Кадров в секунду", drawn: "кадров браузера", long: "Долгие задачи", longest: "самая долгая",
+      dev: "Устройство", sent: "отправлено ему", itself: "скачало само", vis: "его звук", drift: "сдвиг анализатора", skips: "пропуски",
+      also: "Ещё на странице", reset: "сбросить максимумы", over: "за",
+      note: "ЦП — доля своего потока: у audiocore аудиопотока, у остальных — потока страницы. Сейчас — последняя секунда, макс — с открытия страницы или R.",
+      ms: "мс", mb: "МБ", s: "с", perS: "/с",
+    },
+    uk: {
+      title: "Налагодження", head: ["Модуль", "ЦП зар/макс", "Час зар/макс", "Пам'ять"],
+      window: "вікно", block: "блок", frame: "кадр", report: "звіт", analyzer: "аналізатор",
+      hidden: "сховано", off: "вимкнено", loading: "завантажується", none: "не використовується: грає <audio>", copy: "(копія аналізатора)", device: "(пристрій)",
+      sound: "Звук", dropouts: "провали", latency: "затримка виводу", waits: "чекав байти",
+      reserve: "Запас", net: "Мережа", req: "запит", got: "завантажено", reqs: "зап.",
+      fps: "Кадрів за секунду", drawn: "кадрів браузера", long: "Довгі задачі", longest: "найдовша",
+      dev: "Пристрій", sent: "надіслано йому", itself: "завантажив сам", vis: "його звук", drift: "зсув аналізатора", skips: "пропуски",
+      also: "Ще на сторінці", reset: "скинути максимуми", over: "за",
+      note: "ЦП — частка свого потоку: в audiocore аудіопотоку, в інших — потоку сторінки. Зараз — остання секунда, макс — від відкриття сторінки або R.",
+      ms: "мс", mb: "МБ", s: "с", perS: "/с",
     },
   };
 
@@ -1397,6 +1440,70 @@ html.tp-plugback-page body > :not(.tp-overlay):not(.tp-plughost) {
       return u.protocol === "blob:" ? decodeURIComponent(u.hash.slice(1)) : u.pathname;
     } catch { return ""; }
   };
+  // The readings of the debug panel (I), for the whole page (a player, the engine
+  // it has now and the ones before it): a gauge has its now — the mean of its samples over
+  // about the last second; none for 2.5 s: unknown — and its most, the largest sample since
+  // the page opened or the maxima were reset; a counter its total since then; a rate (tick)
+  // is a gauge of events a second. Cheap enough to keep always: a few additions a sample.
+  function meters() {
+    const clock = () => global.performance.now();
+    const gauges = new Map(), counts = new Map(), rates = new Map();
+    let since = Date.now();
+    const api = {
+      add(k, v) {
+        if (!Number.isFinite(v)) return;
+        let x = gauges.get(k);
+        if (!x) gauges.set(k, x = { sum: 0, n: 0, now: NaN, max: NaN, from: 0, seen: -1e9 });
+        const t = clock();
+        if (t - x.seen > 2500) { x.sum = 0; x.n = 0; x.now = NaN; x.from = t; }   // on again after a quiet time
+        x.sum += v;
+        x.n++;
+        x.seen = t;
+        if (!(v <= x.max)) x.max = v;
+        if (t - x.from >= 1000) { x.now = x.sum / x.n; x.sum = 0; x.n = 0; x.from = t; }
+      },
+      // `v` more of something a second (time spent, frames): a gauge of its sum a second;
+      // the first after a quiet time only starts the count
+      spend(k, v) {
+        let r = rates.get(k);
+        const t = clock();
+        if (!r || t - r.last > 2500) { rates.set(k, r = { sum: 0, from: t, last: t }); return; }
+        r.sum += v;
+        r.last = t;
+        if (t - r.from >= 1000) { api.add(k, r.sum * 1000 / (t - r.from)); r.sum = 0; r.from = t; }
+      },
+      tick: (k) => api.spend(k, 1),
+      bump(k, n = 1) { counts.set(k, (counts.get(k) || 0) + n); },
+      now(k) {
+        const x = gauges.get(k);
+        if (!x || clock() - x.seen > 2500) return NaN;
+        return Number.isNaN(x.now) ? x.sum / x.n : x.now;
+      },
+      max: (k) => (gauges.has(k) ? gauges.get(k).max : NaN),
+      total: (k) => counts.get(k) || 0,
+      // since when (Unix ms) the maxima and totals are
+      get since() { return since; },
+      reset() {
+        for (const x of gauges.values()) x.max = NaN;
+        counts.clear();
+        since = Date.now();
+      },
+    };
+    return api;
+  }
+  const DBG = meters();
+  // the page's long tasks (over 50 ms of its own thread: the window and its keys wait),
+  // where the browser tells them (Chromium)
+  let longTasks = false;
+  function watchLongTasks() {
+    if (longTasks || !global.PerformanceObserver || !(global.PerformanceObserver.supportedEntryTypes || []).includes("longtask")) return;
+    longTasks = true;
+    try {
+      new global.PerformanceObserver((list) => {
+        for (const e of list.getEntries()) { DBG.bump("long"); DBG.add("long", e.duration); }
+      }).observe({ type: "longtask" });
+    } catch { /* not here */ }
+  }
   // Bytes `from`..`to` of a file (both inclusive; `to` omitted: the rest) as a fetch
   // Response. A local file (blob:) is sliced as it is, not every browser takes Range
   // there; a file of the site is asked for with Range.
@@ -1416,7 +1523,10 @@ html.tp-plugback-page body > :not(.tp-overlay):not(.tp-plughost) {
         headers: { "Content-Range": `bytes ${from}-${Math.max(from, end - 1)}/${b.size}` },
       });
     }
-    return global.fetch(url, to === undefined && !from ? { signal } : { signal, headers: { Range: `bytes=${from}-${to ?? ""}` } });
+    const res = await global.fetch(url, to === undefined && !from ? { signal } : { signal, headers: { Range: `bytes=${from}-${to ?? ""}` } });
+    DBG.bump("net.req");
+    DBG.bump("net.bytes", Number(res.headers.get("Content-Length")) || 0);
+    return res;
   }
   // gzip unpacked as the pieces come: write() them, each unpacked piece goes to `out`;
   // close() once all are written, resolved when the last is out
@@ -1531,8 +1641,8 @@ html.tp-plugback-page body > :not(.tp-overlay):not(.tp-plughost) {
     let shadow = null, visAsked = false, visId = 0, visNext = -1, visEnd = 0;
     let visWanted = cfg.sinkVis !== false, visTapped = false;   // the visitor's choice; an analyser listens
     const visSrcs = new Set();
-    let heard = { id: 0, frames: 0, at: 0 };
-    let devVis = true;                   // the device can send its sound back (its hello says)
+    let heard = { id: 0, frames: 0, at: 0 }, heardAt = 0;
+    let devVis = true, sinkVersion = "";                   // the device can send its sound back (its hello says)
     // remote: the analysers from here when the device's sound isn't wanted (or it can't send
     // it) and the page sends it the bytes: a second worklet decodes the same messages
     // silently into them, held back to where the device is heard (it starts as soon as it
@@ -1559,6 +1669,7 @@ html.tp-plugback-page body > :not(.tp-overlay):not(.tp-plughost) {
       // resume are its own (localSync), and what only the device does stays there
       if (local && m.t !== "pause" && m.t !== "resume" && m.t !== "vis" && m.t !== "fetch"
         && (m.t !== "data" || localFed())) lpost(m.t === "data" ? Object.assign({}, m, { buf: m.buf.slice(0) }) : m);
+      if (remote && m.t === "data") DBG.bump("sink.sent", m.buf.byteLength);
       return port ? port.postMessage(m, transfer) : queue.push([m, transfer]);
     };
     const taps = [];                     // analysers waiting for the node
@@ -1602,6 +1713,7 @@ html.tp-plugback-page body > :not(.tp-overlay):not(.tp-plughost) {
         localPort.onmessage = (e) => {
           if (e.data && e.data.t === "time") {
             localHeard = { id: e.data.id, frames: e.data.frames, at: ctx.currentTime };
+            engineStats(e.data);
             localSync();
           }
         };
@@ -1625,16 +1737,26 @@ html.tp-plugback-page body > :not(.tp-overlay):not(.tp-plughost) {
         const now = ctx.currentTime;
         const dev = heard.frames / (cur.rate || 44100) + (now - heard.at);
         const own = localHeard.id === cur.id ? localHeard.frames / ctx.sampleRate + (localRun ? now - localHeard.at : 0) : 0;
+        if (localRun) DBG.add("local.drift", Math.abs(own - dev) * 1000);
         if (own <= dev + 0.04) run = true;
         else localWait = global.setTimeout(localSync, Math.min(10000, (own - dev) * 1000));
         // behind (it starts on the device's first report; the device plays out its
         // buffer after a pause): the frames between dropped, once its last skip is done
         if (run && localRun && own < dev - 0.03 && now - localSkip > 0.5) {
           localSkip = now;
+          DBG.bump("local.skips");
           localPort.postMessage({ t: "skip", id: cur.id, frames: Math.round((dev - own) * ctx.sampleRate) });
         }
       }
       if (run !== localRun) { localRun = run; localPort.postMessage({ t: run ? "resume" : "pause" }); }
+    }
+    // the debug page: a worklet here reports its thread's load, its longest quantum and its
+    // memory (quasar-sink's reports have none of them)
+    function engineStats(m) {
+      if (m.load === undefined) return;
+      DBG.add("engine.load", m.load * 100);
+      DBG.add("engine.worst", m.worst);
+      DBG.add("engine.mem", m.mem / 1048576);
     }
     ready.catch((e) => {
       if (dead) return;
@@ -1758,6 +1880,14 @@ html.tp-plugback-page body > :not(.tp-overlay):not(.tp-plughost) {
     // paced long download got cut somewhere on the way (a proxy, a port forward) and the
     // player stalled. A failed request is retried with a growing delay while the track
     // is still wanted.
+    // the debug page: a stream's range request, how long it took and how fast its bytes came
+    // (the page's own, or the device's: "sink"); a local file's are no network's
+    function netStats(t, t0, n, who = "net") {
+      if (t.url.startsWith("blob:")) return;
+      const ms = global.performance.now() - t0;
+      DBG.add(`${who}.ms`, ms);
+      if (n >= 65536 && ms > 0) DBG.add(`${who}.speed`, n / 1048576 / (ms / 1000));
+    }
     async function pump(t, offset) {
       const ctrl = t.ctrl = new AbortController();
       let pos = offset, tries = 0, out = offset, gz = null;
@@ -1873,8 +2003,10 @@ html.tp-plugback-page body > :not(.tp-overlay):not(.tp-plughost) {
         // quasar-sink downloads the rest itself (see wasmAudio): past the first request and
         // the picture's bytes (a seek's from the start: no tags read there), by the file's link
         if (remote && fetches && viaDevice && !t.feed && (t.asked || offset) && !t.meta) {
+          const t0 = global.performance.now();
           const g = await sinkGet(t, pos, pos + chunkOf(t) - 1);
           if (ctrl.signal.aborted) return;
+          if (g.n) { DBG.bump("sink.fetch"); DBG.bump("sink.bytes", g.n); netStats(t, t0, g.n, "sink"); }
           if (g.cancelled) continue;                      // asked elsewhere meanwhile (`want`)
           if (g.status === 416) break;
           if (g.status === 206 || (g.status === 200 && !pos)) {
@@ -1895,6 +2027,7 @@ html.tp-plugback-page body > :not(.tp-overlay):not(.tp-plughost) {
           continue;
         }
         try {
+          const t0 = global.performance.now();
           const res = await getBytes(t.url, pos, pos + chunkOf(t) - 1, ctrl.signal);
           t.asked++;
           // asked elsewhere meanwhile: these bytes are not wanted
@@ -1911,6 +2044,7 @@ html.tp-plugback-page body > :not(.tp-overlay):not(.tp-plughost) {
           const range = /\/(\d+)$/.exec(res.headers.get("Content-Range") || "");
           if (range) t.size = Number(range[1]);
           const body = await res.arrayBuffer();
+          netStats(t, t0, body.byteLength);
           if (epoch !== t.epoch) continue;
           const n = give(body);
           tries = 0;
@@ -2298,10 +2432,12 @@ html.tp-plugback-page body > :not(.tp-overlay):not(.tp-plughost) {
     function message(m) {
       switch (m.t) {
         case "hello":
+          sinkVersion = typeof m.version === "string" ? m.version : "";
           fetches = !!m.fetch;
           devVis = !!m.vis;
           break;
         case "vis":
+          DBG.tick("sink.vis");
           visPiece(m.buf);
           break;
         case "got": {
@@ -2340,8 +2476,20 @@ html.tp-plugback-page body > :not(.tp-overlay):not(.tp-plughost) {
           }
           // the bytes it holds are its own, a seek or not: a FLAC seek decodes (and drops)
           // up to a seek point's distance before a sound, and the page must see them go
-          if (cur && m.id === cur.id) cur.pending = m.pending;
-          if (remote) { heard = { id: m.id, frames: m.frames, at: ctx.currentTime }; localSync(); }
+          if (cur && m.id === cur.id) {
+            cur.pending = m.pending;
+            DBG.add("buf.sec", ahead(cur));
+            DBG.add("buf.mb", cur.pending / 1048576);
+          }
+          engineStats(m);
+          if (remote) {
+            // how often the device says where it is (a late report: the analyzer guesses longer)
+            const t = global.performance.now();
+            if (heardAt) DBG.add("sink.report", t - heardAt);
+            heardAt = t;
+            heard = { id: m.id, frames: m.frames, at: ctx.currentTime };
+            localSync();
+          }
           if (next && m.nextId === next.id) next.pending = m.nextPending;
           ticks.splice(0).forEach((r) => r());
           fire("timeupdate");
@@ -2349,6 +2497,7 @@ html.tp-plugback-page body > :not(.tp-overlay):not(.tp-plughost) {
         case "waiting": {
           const t = byId(m.id);
           if (t) t.starved = true;
+          DBG.bump("waits");
           ticks.splice(0).forEach((r) => r());
           fire("waiting");
           break;
@@ -2465,7 +2614,7 @@ html.tp-plugback-page body > :not(.tp-overlay):not(.tp-plughost) {
       // the rate the browser plays at (the device's; the engine converts every stream to it)
       get outputRate() { return remote ? (out && out.rate) || 0 : ctx.sampleRate; },
       // quasar-sink's: the DAC's format ({ format, rate, dop }, once a track opened it)
-      get remote() { return remote ? { out } : null; },
+      get remote() { return remote ? { out, version: sinkVersion } : null; },
       // quasar-sink: whether it downloads the files itself (when it can; else the page
       // sends their bytes) and sends its sound back for the analyzer; both at once
       get sinkFetch() { return viaDevice; },
@@ -2599,6 +2748,7 @@ html.tp-plugback-page body > :not(.tp-overlay):not(.tp-plughost) {
     const links = typeof o.links === "string" ? [...doc.querySelectorAll(o.links)] : [...o.links];
     if (!links.length) return null;
     injectStyle(doc);
+    watchLongTasks();
 
     const W = o.width;
     const lang = (o.lang || doc.documentElement.lang || "en").toLowerCase().split("-")[0];
@@ -2884,7 +3034,17 @@ html.tp-plugback-page body > :not(.tp-overlay):not(.tp-plughost) {
       .flatMap((s, i) => (i ? [seg(" | ", "tp-fr"), ...s] : s));   // separators in the frame color
     const itemOf = (a) => (o.item && a.closest(o.item)) || a;
 
+    // the window drawn again; how long that takes (the debug panel)
     function render() {
+      const t0 = global.performance.now();
+      draw();
+      const ms = global.performance.now() - t0;
+      DBG.add("render", ms);
+      DBG.spend("ui.cpu", ms / 10);           // ms a second / 10: percent
+      if (global.performance.memory) DBG.add("heap", global.performance.memory.usedJSHeapSize / 1048576);
+      dbgWatch();
+    }
+    function draw() {
       const link = links[cur], a = link.dataset;
       const dur = audio.duration, size = Number(a.size);
       const kbps = size > 0 && isFinite(dur) && dur > 0 ? Math.round((size * 8) / dur / 1000) : null;
@@ -2985,7 +3145,7 @@ html.tp-plugback-page body > :not(.tp-overlay):not(.tp-plughost) {
         // with a plugin shown and neither open, no key line (and no line above it): the
         // plugin's picture down to the frame
         ...(plugVisible() ? [] : [
-        sepWith(helpShown === "viz" ? `${vizHelp.title}: ${spec.viz.name}` : helpShown === "about" ? about.title : helpShown ? help.title : optsShown ? optsPageTitle() : "",
+        sepWith(helpShown === "viz" ? `${vizHelp.title}: ${spec.viz.name}` : helpShown === "about" ? about.title : helpShown === "debug" ? dbgT.title : helpShown ? help.title : optsShown ? optsPageTitle() : "",
           spec.on && spec.shown && spec.named ? spec.flash : "", helpShown || optsShown ? "Escape" : "")]),
         // Esc is in the help: the line has no room left for it next to O
         ...(helpShown ? helpRows() : optsShown ? optsRows() : plugVisible() ? [] : [row(...keys(["Spc", "next", "Space"], ["P", "prev", "KeyP"],
@@ -3879,7 +4039,17 @@ html.tp-plugback-page body > :not(.tp-overlay):not(.tp-plughost) {
         spec.anL.getFloatTimeDomainData(spec.waveL);
         spec.anR.getFloatTimeDomainData(spec.waveR);
         try {
-          plug.api.frame(global.performance.now() / 1000, spec.waveL, spec.waveR);
+          // the time of a frame it drew (it skips some: its own frames a second)
+          const t0 = global.performance.now(), n = plug.api.stats ? plug.api.stats().frames : -1;
+          plug.api.frame(t0 / 1000, spec.waveL, spec.waveR);
+          const ms = global.performance.now() - t0;
+          DBG.spend("plug.cpu", ms / 10);
+          if (n >= 0) {
+            const st = plug.api.stats();
+            if (st.frames !== n) DBG.add("plug.ms", ms);
+            DBG.add("plug.mem", st.memory / 1048576);
+            if (st.ticks) { DBG.add("plug.fps", st.fps); DBG.add("plug.ticks", st.ticks); }
+          }
         } catch (e) {
           plugDrop();
           plug.error = `${optsText.plugFail}: ${e.message}`;
@@ -3959,6 +4129,10 @@ html.tp-plugback-page body > :not(.tp-overlay):not(.tp-plughost) {
       const html = spec.draw();
       if (win.querySelector(".tp-hascover") && spec.leadFit !== spec.lead) { spec.leadFit = spec.lead; coverFit(); }
       win.querySelectorAll(".tp-spec").forEach((el, r) => { el.innerHTML = html[r] ?? ""; });
+      const ms = global.performance.now() - now;
+      DBG.add("spec.ms", ms);
+      DBG.spend("spec.cpu", ms / 10);
+      DBG.tick("spec.fps");
       spec.raf = frame(specTick);
     }
     // the spectrum bands (and their peaks) from the analyser
@@ -4062,6 +4236,7 @@ html.tp-plugback-page body > :not(.tp-overlay):not(.tp-plughost) {
     // under itself. Without an analyzer its keys are left out.
     function helpRows() {
       // Shift+H: the analyzer's mode, what it shows (the text follows a change of mode)
+      if (helpShown === "debug") return debugRows();
       if (helpShown === "viz") return wrap(vizHelp[spec.viz.id] || "", W - 2).map((t) => row(seg(t, "tp-help")));
       // Ctrl+A: about the player, a paragraph a line or more
       if (helpShown === "about") {
@@ -4076,6 +4251,103 @@ html.tp-plugback-page body > :not(.tp-overlay):not(.tp-plughost) {
         if (!canDetach && /^D\b/.test(k)) continue;
         wrap(text, tw).forEach((t, i) => lines.push(row(V((i ? "" : k).padEnd(kw)), seg(t, "tp-help"))));
       }
+      return lines;
+    }
+    // --- the debug panel (I): what each module of the player uses (its thread's CPU, its
+    // time a frame or a block, its memory), now and at most (DBG), and the rest it counts;
+    // looked at again twice a second while it is open. A module not there is not listed.
+    const dbgT = DEBUG[lang] || DEBUG.en;
+    let dbgTimer = 0, dbgUnder = null;
+    // the context's dropouts (Chromium: AudioPlaybackStats) count from its start; the
+    // reset keeps where they were (another engine has a context of its own)
+    const dbgStats = () => (audio.ctx && audio.ctx.playbackStats) || null;
+    function dbgReset() {
+      DBG.reset();
+      const ps = dbgStats();
+      dbgUnder = ps ? { ctx: audio.ctx, events: ps.underrunEvents, secs: ps.underrunDuration } : null;
+      if (ps && ps.resetLatency) ps.resetLatency();
+    }
+    function dbgWatch() {
+      if (dbgTimer || helpShown !== "debug") return;
+      dbgTimer = global.setInterval(() => {
+        if (helpShown === "debug" && !overlay.hidden) render();
+        else { global.clearInterval(dbgTimer); dbgTimer = 0; }
+      }, 500);
+    }
+    function debugRows() {
+      const T = dbgT;
+      const num = (v, d) => (Number.isFinite(v) ? v.toLocaleString(lang, { minimumFractionDigits: d, maximumFractionDigits: d }) : "—");
+      const n1 = (v) => num(v, Math.abs(v) < 10 ? 1 : 0);
+      // a reading's now / most, with its unit ("—" for none of them)
+      const pair = (k, unit = "") => {
+        const a = DBG.now(k), b = DBG.max(k);
+        return Number.isFinite(a) || Number.isFinite(b) ? `${n1(a)} / ${n1(b)}${unit}` : "—";
+      };
+      const ms = ` ${T.ms}`, mb = ` ${T.mb}`;
+      const sinkOn = !!audio.remote, ctxOn = canEngine && !!audio.ctx;
+      const lines = [];
+      // the modules: a row each
+      const C = [19, 13, 20];
+      // each column cut a column short of its width: one space between them at least
+      const cols = (a, b, c, d) => [a, b, c].map((x, i) => fit(x, C[i] - 1).padEnd(C[i])).concat(d);
+      const mod = (name, cpu, time, mem, status) => lines.push(status !== undefined
+        ? row(L(fit(name, C[0] - 1).padEnd(C[0])), V(fit(status, W - 2 - C[0])))
+        : row(...cols(name, cpu, time, mem).map((x, i) => (i ? V(x) : L(x)))));
+      lines.push(row(...cols(...T.head).map((x) => seg(x, "tp-help"))));
+      mod(`textplayer ${VERSION}`, pair("ui.cpu", "%"), `${pair("render", ms)} ${T.window}`, global.performance.memory ? `${pair("heap", mb)} JS` : "");
+      const ev = audio.engineVersion || "";
+      if (!ctxOn) mod("audiocore", "", "", "", T.none);
+      else if (!sinkOn || audio.sinkVisFrom === "local") {
+        mod(`audiocore ${ev}`, pair("engine.load", "%"), `${pair("engine.worst", ms)} ${T.block}`, pair("engine.mem", mb));
+        if (sinkOn) mod("", "", "", "", T.copy);
+      } else mod(`audiocore ${ev}`, "", "", "", T.device);
+      if (spec.on) {
+        if (!spec.shown || plugPanel()) mod(T.analyzer, "", "", "", `${spec.viz.name}: ${T.hidden}`);
+        else mod(T.analyzer, pair("spec.cpu", "%"), `${pair("spec.ms", ms)} ${T.frame}`, "");
+      }
+      if (plugIds.length) {
+        const v = (global.MilkViz && global.MilkViz.version) || "";
+        if (plug.api && plug.api.stats) mod(`milkviz ${v}`, pair("plug.cpu", "%"), `${pair("plug.ms", ms)} ${T.frame}`, pair("plug.mem", mb));
+        else mod(`milkviz ${v}`, "", "", "", plugOn() ? T.loading : T.off);
+      }
+      if (sinkOn) mod(`quasar-sink ${audio.remote.version || ""}`, "—", `${pair("sink.report", ms)} ${T.report}`, "");
+      lines.push(row(seg("")));
+      // the rest: "label: value", the value wrapped under itself
+      const line = (label, value) => {
+        const k = `${label}: `, w = W - 2 - textCols(k);
+        wrap(value, w).forEach((t, i) => lines.push(row(i ? seg(" ".repeat(textCols(k))) : L(k), V(t))));
+      };
+      const ps = ctxOn && !sinkOn ? dbgStats() : null;
+      if (ctxOn) {
+        const parts = [];
+        if (ps) {
+          const base = dbgUnder && dbgUnder.ctx === audio.ctx ? dbgUnder : { events: 0, secs: 0 };
+          parts.push(`${T.dropouts} ${ps.underrunEvents - base.events} (${n1((ps.underrunDuration - base.secs) * 1000)}${ms})`,
+            `${T.latency} ${n1(ps.averageLatency * 1000)} / ${n1(ps.maximumLatency * 1000)}${ms}`);
+        } else if (!sinkOn) parts.push(`${T.latency} ${n1(((audio.ctx.baseLatency || 0) + (audio.ctx.outputLatency || 0)) * 1000)}${ms}`);
+        if (!sinkOn || audio.sinkVisFrom === "local") parts.push(`${T.block} ${num(128 / audio.ctx.sampleRate * 1000, 1)}${ms}`);
+        parts.push(`${T.waits} ${DBG.total("waits")}`);
+        line(T.sound, parts.join(", "));
+        line(T.reserve, `${n1(DBG.now("buf.sec"))} / ${n1(DBG.max("buf.sec"))} ${T.s}, ${pair("buf.mb", mb)}`);
+        line(T.net, `${pair("net.speed", `${mb}${T.perS}`)}, ${T.req} ${pair("net.ms", ms)}, ${T.got} ${DBG.total("net.req")} ${T.reqs}, ${n1(DBG.total("net.bytes") / 1048576)}${mb}`);
+      }
+      const fps = [];
+      if (spec.on && spec.shown && !plugPanel()) fps.push(`${T.analyzer} ${pair("spec.fps")}`);
+      if (plug.api && plug.api.stats) fps.push(`milkviz ${pair("plug.fps")} (${T.drawn} ${n1(DBG.now("plug.ticks"))})`);
+      if (fps.length) line(T.fps, fps.join(", "));
+      if (sinkOn) {
+        const parts = [`${T.sent} ${n1(DBG.total("sink.sent") / 1048576)}${mb}`];
+        if (audio.sinkFetch) parts.push(`${T.itself} ${DBG.total("sink.fetch")} ${T.reqs}, ${n1(DBG.total("sink.bytes") / 1048576)}${mb}, ${pair("sink.speed", `${mb}${T.perS}`)}`);
+        if (audio.sinkVisFrom === "device") parts.push(`${T.vis} ${pair("sink.vis", T.perS)}`);
+        if (audio.sinkVisFrom === "local") parts.push(`${T.drift} ${pair("local.drift", ms)}, ${T.skips} ${DBG.total("local.skips")}`);
+        line(T.dev, parts.join("; "));
+      }
+      if (longTasks) line(T.long, `${DBG.total("long")}${DBG.total("long") ? `, ${T.longest} ${n1(DBG.max("long"))}${ms}` : ""}`);
+      const others = [["keynav", global.KeyNav], ["localfiles", global.LocalFiles]].filter(([, m]) => m && m.version).map(([n, m]) => `${n} ${m.version}`);
+      if (others.length) line(T.also, others.join(", "));
+      lines.push(row(seg(`R:${T.reset}`, "tp-help", 'data-key="KeyR"', kk("R") + esc(`:${T.reset}`)), seg(` (${T.over} ${time((Date.now() - DBG.since) / 1000)})`, "tp-help")));
+      lines.push(row(seg("")));
+      wrap(T.note, W - 2).forEach((t) => lines.push(row(seg(t, "tp-help"))));
       return lines;
     }
     // H: the help; Shift+H: what the analyzer's mode shows (one closes the other)
@@ -4630,6 +4902,8 @@ html.tp-plugback-page body > :not(.tp-overlay):not(.tp-plughost) {
         Space: () => open(cur + 1), KeyP: () => open(cur - 1), KeyS: toggle, KeyA: specToggle, KeyT: () => specTheme(shift), KeyV: () => specMode(shift), KeyH: () => (shift ? spec.on && helpToggle(helpShown === "viz" ? false : "viz") : helpToggle(helpShown !== true)),
         KeyO: () => optsToggle(), KeyM: () => (shift ? plugViewNext() : plugToggle()), KeyD: () => detachToggle(), KeyF: () => fullscreen(!isFull()), Escape: back, Backspace: back,
         About: () => helpToggle(helpShown === "about" ? false : "about"),
+        KeyI: () => helpToggle(helpShown === "debug" ? false : "debug"),
+        ...(helpShown === "debug" ? { KeyR: () => { dbgReset(); render(); } } : {}),
         Comma: () => seekBy(-10), Period: () => seekBy(10), ArrowLeft: () => seekBy(-10), ArrowRight: () => seekBy(10),
         ArrowUp: () => seekBy(60), ArrowDown: () => seekBy(-60),   // bigger steps, as in mpv
         Equal: () => volBy(1 / 16), NumpadAdd: () => volBy(1 / 16), Minus: () => volBy(-1 / 16), NumpadSubtract: () => volBy(-1 / 16),

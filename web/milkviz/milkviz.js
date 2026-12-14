@@ -26,7 +26,7 @@
   "use strict";
 
   // the module's version (semver); every change raises it, see CHANGELOG.md
-  const VERSION = "0.5.0";
+  const VERSION = "0.6.0";
 
   // the frame drawn into is this many pixels a side (the canvas shows it scaled), and the
   // cells of the warp mesh across and down, unless the options say otherwise
@@ -946,7 +946,9 @@ void main() {
     // the last frame's sound levels: [bass, mid, treb, bass_att, mid_att, treb_att]
     const levels = () => Array.from(f32(x.mv_levels(), 6));
 
-    return { load, render, destroy, setup, levels, gl, picked: () => ({ ...picked }), version: () => x.mv_version() };
+    return { load, render, destroy, setup, levels, gl, picked: () => ({ ...picked }), version: () => x.mv_version(),
+      // the engine's memory, bytes (a player's debug page)
+      memory: () => x.memory.buffer.byteLength };
   }
 
   // --- the plugin: presets in turn, settings and their menu over the picture --------------
@@ -1051,6 +1053,7 @@ void main() { color = texture(text, vUv); }`;
   //     font: "monospace",              // the menu's font (CSS)
   //     storage: "milkviz" });          // the localStorage key of the settings
   //   viz.frame(seconds, left, right);  // each animation frame
+  //   viz.stats();                      // { frames, fps, ticks, memory }: for a debug page
   //   viz.destroy();
   async function attach(canvas, options) {
     const o = Object.assign({ presets: "", list: [], lang: "en", font: "monospace", storage: "milkviz" }, options);
@@ -1110,7 +1113,7 @@ void main() { color = texture(text, vUv); }`;
 
     // --- presets in turn -------------------------------------------------------------
     let at = -1, text = null, history = [], loading = false, failed = 0, locked = false;
-    let drawn = 0, ticks = 0, drawnAt = 0, fpsText = "";
+    let drawn = 0, ticks = 0, drawnAt = 0, fpsText = "", fpsDrawn = 0, fpsTicks = 0;
     let t0 = null, now = 0, startAt = 0, nextAt = 0, frames = 0;
     let mdThresh = S.cutLevel * 2, pmVolPrev = 0;
     let rnd = (o.seed ?? (Math.random() * 2 ** 32)) >>> 0 || 1;
@@ -1508,7 +1511,10 @@ void main() { color = texture(text, vUv); }`;
       // animation frames: it falls when the page can't keep up), over the last second
       ticks++;
       if (now - drawnAt >= 1) {
-        const span = now - drawnAt, v = `${Math.round(drawn / span)} / ${Math.round(ticks / span)} fps`;
+        const span = now - drawnAt;
+        fpsDrawn = drawn / span;
+        fpsTicks = ticks / span;
+        const v = `${Math.round(fpsDrawn)} / ${Math.round(fpsTicks)} fps`;
         if (S.showFps && v !== fpsText) dirty = true;
         fpsText = v;
         drawn = 0;
@@ -1546,6 +1552,9 @@ void main() { color = texture(text, vUv); }`;
       settings: () => ({ ...S }),
       preset: () => (at >= 0 ? list[at] : null),
       version: viz.version,
+      // for a debug page: the frames drawn so far, the last second's frames drawn and the
+      // browser's frames a second (the FPS corner's two), the engine's memory in bytes
+      stats: () => ({ frames, fps: fpsDrawn, ticks: fpsTicks, memory: viz.memory() }),
     };
   }
 

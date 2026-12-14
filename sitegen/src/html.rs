@@ -1598,14 +1598,14 @@ mod tests {
                 "{}",
                 l.code
             );
-            // and the player has its help in that language: the keys', About and the
-            // analyzer modes' (HELP, ABOUT and VIZ_HELP in textplayer.js)
+            // and the player has its help in that language: the keys', About, the debug
+            // panel's and the analyzer modes' (HELP, ABOUT, DEBUG and VIZ_HELP in textplayer.js)
             assert_eq!(
                 crate::assets::TEXTPLAYER_JS
                     .matches(&format!("\n    {}: {{\n      title:", l.code))
                     .count(),
-                3,
-                "textplayer.js lacks its help, About or its analyzer help in {}",
+                4,
+                "textplayer.js lacks its help, About, debug or its analyzer help in {}",
                 l.code
             );
         }
