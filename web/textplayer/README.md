@@ -85,7 +85,8 @@ the options (`O`) turns it off (then no metadata is kept).
 | `playingClass` | `"tp-playing"`          | class of the current track, to highlight it in the list |
 | `width`        | `70`                    | inner width of the window, in characters |
 | `bufferTarget` | `60`                    | seconds buffered ahead of the playhead shown as a full `Buf` bar (`<audio>`; with the engine the full bar is its reserve) |
-| `signer`       | `null`                  | with quasar-sink: a URL that signs a link to a file of the site (`POST {"path": "/lib/…"}` → `{"url": "/sig/…", "until": <Unix seconds>}`; 401 — not signed in: the file's own address) for the device to download a closed section's file itself |
+| `signer`       | `null`                  | with quasar-sink: a URL that signs a link to a file of the site (`POST {"path": "/lib/…"}`, `/media/…`, `/modules/…`, `/ay/…` → `{"url": "/sig/…", "until": <Unix seconds>}`; 401 — not signed in: the file's own address) for the device to download a closed section's file itself |
+| `home`         | `null`                  | where to go when the site refuses a track and the list's page is gone too (a closed section no longer the visitor's; see "When the site says no" below); `null` — stay |
 | `buffering`    | `null`                  | with the engine: a URL of the site's download settings (JSON `{ all: {...}, flac: {...}, ... }`, the `Buffering` class in `textplayer.js` describes every parameter: reserve, first request, request size, waiting before the sound — per kind of file); without it, or until it comes, the defaults (2 min ahead at most, 32 MB, 8 s after a start or a seek, a 4 s first request, 3 s waited for) |
 | `spectrum`     | `true`                  | spectrum analyzer under the progress line: LED-style bars of `▂▂` segments, from 50 Hz to 16 kHz (Web Audio) |
 | `spectrumRows` | `18`                    | segments per bar (a segment takes about a third of a line) |
@@ -333,6 +334,15 @@ change of mode), `O` — the options in its
   `<body>` gets as much room below its end (`padding-bottom`, `scroll-padding-bottom`). It is
   built once for its width, then only what changed is written: the time once a second. The
   plugin as the page's background goes on behind the page while the player is folded.
+- **When the site says no** (the engine; a site that checks who may have a file, as this
+  one's application does): 401 (the session ended) — a message, the download keeps trying,
+  and signing in again (here or in another tab) lets the track go on by itself; 429 (a
+  limit) — paused, a message; 403, 404, 410 — the player asks for the list's page again:
+  gone for the visitor too (their section closed) — the player closes, says so and goes to
+  `home`; else the file is gone — a message and the next track. Three tracks in a row
+  refused without one played — it stops with a message; it never goes round the list. A
+  track ahead (gapless) is only dropped, asked again when its turn comes. Before, every
+  failure was retried for ever.
 - Touch screens (phones, tablets): taps are clicks; the window's font is fitted to the
   screen, and the first track opens it full screen, sideways (Android; an iPhone has no
   full screen for a page, the window fills the screen instead), off in the options.

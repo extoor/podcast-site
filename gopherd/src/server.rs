@@ -3,14 +3,17 @@
 //! Read-only by construction: files are only opened for reading, nothing is executed
 //! or written. Every path is resolved (symlinks included) and must stay inside its
 //! root. Limits: request line length, read and write timeouts, concurrent connections.
+//! A library's file is sent only if the generator listed it ([`LISTED`]): a file of a
+//! section open to everyone, never one of a closed or hidden section's folders.
 
 use crate::selector::{self, Reject, Root, Route};
+use std::collections::HashSet;
 use std::future::Future;
 use std::io;
 use std::net::IpAddr;
 use std::path::{Path, PathBuf};
-use std::sync::Arc;
-use std::time::Duration;
+use std::sync::{Arc, Mutex};
+use std::time::{Duration, SystemTime};
 use tokio::fs::{self, File};
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
 use tokio::net::{TcpListener, TcpStream};
@@ -45,6 +48,62 @@ pub struct Config {
     /// Log the health checks ([`HEALTH`] requests, e.g. Kubernetes probes) as well;
     /// off, only their failures are logged.
     pub log_probes: bool,
+    /// The libraries' files it may send (read from the menus' [`LISTED`]).
+    pub listed: Arc<Listed>,
+}
+
+/// The list of the libraries' files Gopher may send, in the menus' tree (the generator
+/// writes it with the menus: `sitegen::site::GOPHER_FILES`): a path a line, as the catalog
+/// has it (`media/…`, `modules/…`, `ay/…`) — the files of the sections open to everyone.
+/// Its name starts with a dot: no selector reaches it.
+pub const LISTED: &str = ".files";
+
+/// [`LISTED`] as last read: read again when its size or modified time changes (the tree
+/// is swapped whole at each build). No list (a build older than it, or none yet): no
+/// library's file is sent.
+#[derive(Debug, Default)]
+pub struct Listed {
+    last: Mutex<Option<ListRead>>,
+}
+
+/// The list's modified time and size when read, and its paths.
+type ListRead = (SystemTime, u64, Arc<HashSet<String>>);
+
+impl Listed {
+    /// Whether `key` (`media/<path>` …) is on the list in `menus`.
+    async fn allows(&self, menus: &Path, key: &str) -> bool {
+        let path = menus.join(LISTED);
+        let Ok(meta) = fs::metadata(&path).await else {
+            return false;
+        };
+        let (Ok(at), len) = (meta.modified(), meta.len()) else {
+            return false;
+        };
+        let known = self
+            .last
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .as_ref()
+            .filter(|(t, n, _)| *t == at && *n == len)
+            .map(|(_, _, set)| set.clone());
+        let set = match known {
+            Some(set) => set,
+            None => {
+                let Ok(text) = fs::read_to_string(&path).await else {
+                    return false;
+                };
+                let set: Arc<HashSet<String>> = Arc::new(
+                    text.lines()
+                        .filter(|l| !l.is_empty())
+                        .map(str::to_owned)
+                        .collect(),
+                );
+                *self.last.lock().unwrap_or_else(|e| e.into_inner()) = Some((at, len, set.clone()));
+                set
+            }
+        };
+        set.contains(key)
+    }
 }
 
 /// The selector of health checks (`gopherd --check`): served as the root menu, so a
@@ -211,6 +270,19 @@ async fn read_line(stream: &mut TcpStream) -> io::Result<Option<Vec<u8>>> {
 /// The real path, after resolving symlinks, must be inside the route's root.
 async fn resolve(cfg: &Config, route: &Route) -> Option<PathBuf> {
     let root = cfg.root(route.root)?;
+    // a library's file: only one of the open sections' (what the menus link to)
+    let library = match route.root {
+        Root::Media => Some("media"),
+        Root::Modules => Some("modules"),
+        Root::Ay => Some("ay"),
+        Root::Menus | Root::Playlists => None,
+    };
+    if let Some(lib) = library {
+        let rel = route.rel.to_str()?;
+        if !cfg.listed.allows(&cfg.menus, &format!("{lib}/{rel}")).await {
+            return None;
+        }
+    }
     let path = inside(root, &root.join(&route.rel)).await?;
     let meta = fs::metadata(&path).await.ok()?;
     if meta.is_file() {

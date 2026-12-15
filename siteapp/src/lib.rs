@@ -34,9 +34,10 @@ pub struct Published {
     pub player_js: Option<String>,
     /// The sections that have pages (ids, the switcher's order).
     pub sections: Vec<String>,
-    /// The files of the added libraries (`lib/<id>/…`, as the catalog has them): the
-    /// sections each one is in (who may have it) and its size.
-    pub files: std::sync::Arc<std::collections::HashMap<String, (Vec<String>, u64)>>,
+    /// The libraries' files (`lib/<id>/…`, `media/…`, `modules/…`, `ay/…`, as the catalog
+    /// has them): the sections each one is in (who may have it; ids shared) and its size.
+    #[allow(clippy::type_complexity)]
+    pub files: std::sync::Arc<std::collections::HashMap<String, (Vec<std::sync::Arc<str>>, u64)>>,
     /// What drew the pages: a search's page is drawn with it when asked for.
     pub renderer: Option<std::sync::Arc<sitegen::html::Renderer>>,
 }

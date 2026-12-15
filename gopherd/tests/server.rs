@@ -39,7 +39,14 @@ async fn start(name: &str, max_conns: usize) -> Fixture {
     write(&media.join("Show/ep 1.mp3"), "MP3DATA");
     let modules = dir.join("modules");
     write(&modules.join("Artist/song.mod"), "MODDATA");
+    write(&media.join("Closed/x.mp3"), "CLOSED");
     write(&dir.join("secret.txt"), "SECRET");
+    // the open sections' files (sitegen's list): not Closed/x.mp3; the links are listed,
+    // their check is the path's
+    write(
+        &menus.join(".files"),
+        "media/Show/ep 1.mp3\nmedia/Show/link.mp3\nmodules/Artist/song.mod\n",
+    );
     #[cfg(unix)]
     {
         use std::os::unix::fs::symlink;
@@ -61,6 +68,7 @@ async fn start(name: &str, max_conns: usize) -> Fixture {
         read_timeout: Duration::from_millis(300),
         io_timeout: Duration::from_secs(2),
         log_probes: false,
+        listed: Default::default(),
     }
     .canonicalize()
     .unwrap();
@@ -141,6 +149,18 @@ async fn not_found() {
     assert_eq!(get(&f, b"/media/Show/nope.mp3\r\n").await, NOT_FOUND);
     // a media directory is not a file
     assert_eq!(get(&f, b"/media/Show\r\n").await, NOT_FOUND);
+}
+
+/// A library's file not on the generator's list (a closed or hidden section's folder):
+/// as if it were not there; the list itself is no selector's.
+#[tokio::test]
+async fn only_listed_files() {
+    let f = start("listed", 8).await;
+    assert_eq!(get(&f, b"/media/Closed/x.mp3\r\n").await, NOT_FOUND);
+    assert!(!get(&f, b"/.files\r\n").await.contains("media/"));
+    // the list gone (a build older than it): no library's file
+    std::fs::remove_file(f.dir.join("gopher/.files")).unwrap();
+    assert_eq!(get(&f, b"/media/Show/ep 1.mp3\r\n").await, NOT_FOUND);
 }
 
 #[tokio::test]

@@ -965,6 +965,9 @@ impl Renderer {
             self.layout
                 .player
                 .insert("signer".into(), "/auth/link".into());
+            // a track refused and its page gone too (the section closed to the visitor):
+            // the player closes and goes home
+            self.layout.player.insert("home".into(), "/".into());
         }
     }
 
@@ -1704,6 +1707,12 @@ mod tests {
                 .all(|(p, t)| !p.contains("trackers/") && !t.contains("TRACKER"))
         );
         assert!(menus.iter().any(|(p, _)| p == "playlists/zx/all.m3u"));
+        // gopherd's list of the files it may send is there (empty: no folders here)
+        assert!(
+            menus
+                .iter()
+                .any(|(p, t)| p == crate::site::GOPHER_FILES && t.is_empty())
+        );
         // drawn by the script: the page has only its own section, unseen but in its line
         // (nothing moves when the script fills it)
         r.drawn_switcher(true);

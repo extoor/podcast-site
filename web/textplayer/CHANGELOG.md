@@ -5,6 +5,18 @@ MAJOR for incompatible changes to options, the API or the CSS variables, MINOR f
 features, PATCH for fixes. The version lives in one place, `VERSION` in `textplayer.js`;
 CI checks that every change to the file bumps it and that this file has an entry for it.
 
+## 0.38.0
+
+- The site's "no" for a track (the engine): 401 — a message, the download keeps trying (a
+  sign-in, in another tab too, lets it go on); 429 — paused, a message; 403/404/410 — the
+  list's page asked again: gone too (the section closed to the visitor) — closed, a message,
+  then the new option `home`; else the file is gone — a message, the next track. Three
+  refused in a row without one played — stopped; never round the list. A refused track
+  ahead (gapless) is dropped. Before, every failure was retried for ever. The engine's
+  `refusal` and its event `refused`.
+- `signer` signs the built-in libraries' files too (`/media/`, `/modules/`, `/ay/`): a
+  closed section may take its folders from them.
+
 ## 0.37.0
 
 - The bar (the folded player) takes the window's track keys: S pauses and resumes, Space and

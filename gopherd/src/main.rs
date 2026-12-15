@@ -110,6 +110,7 @@ fn parse_args() -> Result<Option<(String, Config)>> {
         read_timeout: Duration::from_secs(10),
         io_timeout: Duration::from_secs(60),
         log_probes,
+        listed: Default::default(),
     };
     Ok(Some((listen, cfg)))
 }
