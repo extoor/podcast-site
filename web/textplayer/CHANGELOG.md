@@ -14,6 +14,8 @@ CI checks that every change to the file bumps it and that this file has an entry
   refused in a row without one played — stopped; never round the list. A refused track
   ahead (gapless) is dropped. Before, every failure was retried for ever. The engine's
   `refusal` and its event `refused`.
+- The music is fetched with `cache: "no-store"`: never into the browser's cache (the site
+  sends it `no-store` as well); a SoundFont, a static file of the site, as before.
 - `signer` signs the built-in libraries' files too (`/media/`, `/modules/`, `/ay/`): a
   closed section may take its folders from them.
 

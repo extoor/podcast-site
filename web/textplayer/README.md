@@ -289,6 +289,9 @@ the browser has AudioWorklet and WebAssembly; if it fails to load, the player fa
 to `<audio>` and goes on with the same track. Serve both files with a name that changes
 with their contents (sitegen: `player/audiocore.<hash>.wasm`) and a long cache; the
 Content-Security-Policy needs `script-src 'self' 'wasm-unsafe-eval'` and `connect-src 'self'`.
+The music itself the engine fetches with `cache: "no-store"`: never into the browser's cache
+(it would only swell it; the bytes are kept in memory while needed), whatever the server
+says; a SoundFont is cached as usual.
 
 ## Controls
 

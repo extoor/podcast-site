@@ -7,8 +7,8 @@
 //!
 //! The same for the libraries' files: the added ones (`/lib/<id>/…`) and the built-in ones
 //! (`/media/…`, `/modules/…`, `/ay/…`), every request of the player's, Range included. A
-//! file of a section everyone sees — `X-Accel-Redirect` to it, not counted, not logged,
-//! cached as any audio; one the visitor may have (in a section they see) — the same,
+//! file of a section everyone sees — `X-Accel-Redirect` to it, not counted, not logged; one
+//! the visitor may have (in a section they see) — the same,
 //! counted and logged; not signed in (a session ended) — 401, so the player asks to sign in
 //! again; signed in without access, or no such file — 404 (a file in no section at all is
 //! not sent either: the libraries hold more than the site shows). A signed link
@@ -97,8 +97,8 @@ pub async fn handout(
         } else {
             library_check(&app, uri.path(), &headers)
         };
-        let (rel, open) = match checked {
-            Ok(v) => v,
+        let rel = match checked {
+            Ok(rel) => rel,
             Err(r) => return r,
         };
         // Audius's tracks: streamed on from there (see `audius`)
@@ -113,7 +113,7 @@ pub async fn handout(
                 .map(str::to_owned);
             return au.send(id.to_owned(), range, method == Method::HEAD).await;
         }
-        return library_file(&rel, open);
+        return library_file(&rel);
     }
     if let Some(r) = search(&app, uri.path(), &headers).await {
         return r;
@@ -149,9 +149,9 @@ pub async fn handout(
     }
 }
 
-/// Whether the visitor may have a library's file: its path as the catalog has it and
-/// whether everyone may (then neither counted nor logged), else the error page of why not.
-fn library_check(app: &App, path: &str, headers: &HeaderMap) -> Result<(String, bool), Response> {
+/// Whether the visitor may have a library's file (its path as the catalog has it), counted
+/// and logged if it is not everyone's; else the error page of why not.
+fn library_check(app: &App, path: &str, headers: &HeaderMap) -> Result<String, Response> {
     let Some(rel) = decode(path.trim_start_matches('/')).filter(|p| plain_file(p)) else {
         return Err(error_page(StatusCode::NOT_FOUND));
     };
@@ -162,7 +162,7 @@ fn library_check(app: &App, path: &str, headers: &HeaderMap) -> Result<(String, 
 /// A signed link (`links`): its file, as its session's user may have it (counted and
 /// logged as theirs, with the address of whoever downloads); a link not right, past its
 /// time or of a session that ended — 403.
-fn signed_check(app: &App, path: &str, headers: &HeaderMap) -> Result<(String, bool), Response> {
+fn signed_check(app: &App, path: &str, headers: &HeaderMap) -> Result<String, Response> {
     let refused = || error_page(StatusCode::FORBIDDEN);
     let (row, until, sig, file) = crate::links::parse(path).ok_or_else(refused)?;
     let rel = decode(file)
@@ -268,14 +268,13 @@ fn library_root(rel: &str) -> Option<&'static str> {
 }
 
 /// `may_have`, then counted (not the administrators: their files are logged only) and
-/// logged, unless everyone may have it; the file's path and whether it is everyone's, or
-/// the error page of why not.
+/// logged, unless everyone may have it; the file's path, or the error page of why not.
 fn library_allow(
     app: &App,
     rel: String,
     viewer: Option<(i64, bool)>,
     headers: &HeaderMap,
-) -> Result<(String, bool), Response> {
+) -> Result<String, Response> {
     let (size, open) = may_have(app, &rel, viewer).map_err(error_page)?;
     // how much: limited (not the administrators) and logged; everyone's file — neither
     if !open && let (Some((user, admin)), Some(auth)) = (viewer, app.auth.as_ref()) {
@@ -313,7 +312,7 @@ fn library_allow(
             qlog::error!("журнал файлов: {e:#}");
         }
     }
-    Ok((rel, open))
+    Ok(rel)
 }
 
 /// The sections with Audius's tracks in them.
@@ -372,10 +371,9 @@ async fn search(app: &Arc<App>, path: &str, headers: &HeaderMap) -> Option<Respo
 
 /// An added library's file the visitor may have: `X-Accel-Redirect` (`/_lib/<id>/<path>`:
 /// under its library's internal prefix: `/_lib/`, `/_media/`, `/_modules/`, `/_ay/`) and its
-/// type (`Content-Type`, nginx keeps it; `X-Content-Type` for Caddy). Its cache header
-/// (`X-Page-Cache`): everyone's (`open`) — as any audio, a day; else `private, no-cache`
-/// (whose it is depends on the cookie).
-fn library_file(rel: &str, open: bool) -> Response {
+/// type (`Content-Type`, nginx keeps it; `X-Content-Type` for Caddy). The web server sends
+/// it `no-store`: music never goes into the browser's cache.
+fn library_file(rel: &str) -> Response {
     let Some(root) = library_root(rel) else {
         return error_page(StatusCode::NOT_FOUND);
     };
@@ -390,14 +388,6 @@ fn library_file(rel: &str, open: bool) -> Response {
     let kind = HeaderValue::from_static(content_type(rel));
     h.insert("x-content-type", kind.clone());
     h.insert(header::CONTENT_TYPE, kind);
-    h.insert(
-        PAGE_CACHE,
-        HeaderValue::from_static(if open {
-            "public, max-age=86400"
-        } else {
-            "private, no-cache"
-        }),
-    );
     r
 }
 
@@ -571,27 +561,22 @@ mod tests {
     /// locations up again), each under its own prefix; errors as `/_error/<code>`.
     #[test]
     fn internal_paths() {
-        let r = library_file("lib/hi/A B/Я.flac", false);
+        let r = library_file("lib/hi/A B/Я.flac");
         let h = r.headers();
         assert_eq!(h[ACCEL], "/_lib/hi/A%20B/%D0%AF.flac");
         assert_eq!(h[header::CONTENT_TYPE], "audio/flac");
         assert_eq!(h["x-content-type"], "audio/flac");
-        assert_eq!(h[PAGE_CACHE], "private, no-cache");
         assert!(h.get(header::CACHE_CONTROL).is_none(), "the web server's");
-        let r = library_file("media/KissFM/a b.mp3", true);
+        let r = library_file("media/KissFM/a b.mp3");
         assert_eq!(r.headers()[ACCEL], "/_media/KissFM/a%20b.mp3");
         assert_eq!(r.headers()[header::CONTENT_TYPE], "audio/mpeg");
-        assert_eq!(r.headers()[PAGE_CACHE], "public, max-age=86400");
         assert_eq!(
-            library_file("modules/X/a.xm", true).headers()[ACCEL],
+            library_file("modules/X/a.xm").headers()[ACCEL],
             "/_modules/X/a.xm"
         );
+        assert_eq!(library_file("ay/X/a.pt3").headers()[ACCEL], "/_ay/X/a.pt3");
         assert_eq!(
-            library_file("ay/X/a.pt3", false).headers()[ACCEL],
-            "/_ay/X/a.pt3"
-        );
-        assert_eq!(
-            library_file("www/index.html", true).status(),
+            library_file("www/index.html").status(),
             StatusCode::NOT_FOUND
         );
         let r = error_page(StatusCode::TOO_MANY_REQUESTS);

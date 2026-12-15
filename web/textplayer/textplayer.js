@@ -1598,7 +1598,10 @@ html[data-tp-mini] body { padding-bottom: var(--tp-mini-h, 0px); }
   // for a file picked through the File System Access API; slicing the file does not.
   const files = new Map();
   const blobs = new Map();
-  async function getBytes(url, from, to, signal) {
+  // The music itself never goes into the browser's cache (`no-store`: it would only swell
+  // it; every byte comes from the server, kept in memory while it is needed); `cached` —
+  // the site's static files (a SoundFont), the browser's cache as usual.
+  async function getBytes(url, from, to, signal, cached = false) {
     if (url.startsWith("blob:")) {
       const key = url.split("#")[0];
       if (!blobs.has(key)) blobs.set(key, files.get(key) || await (await global.fetch(key, { signal })).blob());
@@ -1609,7 +1612,8 @@ html[data-tp-mini] body { padding-bottom: var(--tp-mini-h, 0px); }
         headers: { "Content-Range": `bytes ${from}-${Math.max(from, end - 1)}/${b.size}` },
       });
     }
-    const res = await global.fetch(url, to === undefined && !from ? { signal } : { signal, headers: { Range: `bytes=${from}-${to ?? ""}` } });
+    const cache = cached ? "default" : "no-store";
+    const res = await global.fetch(url, to === undefined && !from ? { signal, cache } : { signal, cache, headers: { Range: `bytes=${from}-${to ?? ""}` } });
     DBG.bump("net.req");
     DBG.bump("net.bytes", Number(res.headers.get("Content-Length")) || 0);
     return res;
@@ -2246,7 +2250,7 @@ html[data-tp-mini] body { padding-bottom: var(--tp-mini-h, 0px); }
         let buf = parts.get(key);
         for (let tries = 0; !buf; tries++) {
           try {
-            const res = await getBytes(font.url, at, at + len - 1);
+            const res = await getBytes(font.url, at, at + len - 1, undefined, true);
             if (!res.ok) throw new Error(`HTTP ${res.status}`);
             buf = await res.arrayBuffer();
             parts.set(key, buf);

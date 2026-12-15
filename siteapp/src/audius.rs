@@ -768,11 +768,8 @@ impl Audius {
         let h = r.headers_mut();
         h.insert(header::CONTENT_TYPE, HeaderValue::from_static("audio/mpeg"));
         h.insert(header::ACCEPT_RANGES, HeaderValue::from_static("bytes"));
-        // whose it is depends on the cookie: checked again on every use
-        h.insert(
-            header::CACHE_CONTROL,
-            HeaderValue::from_static("private, no-cache"),
-        );
+        // music: never into the browser's cache (and whose it is depends on the cookie)
+        h.insert(header::CACHE_CONTROL, HeaderValue::from_static("no-store"));
         for (name, v) in [
             (header::CONTENT_LENGTH, head_of.length),
             (header::CONTENT_RANGE, head_of.range),
