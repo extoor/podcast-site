@@ -15,7 +15,7 @@
 
   // Semantic version of this module, its only copy: the title and TextPlayer.version
   // show it. Bump it with every change and add a CHANGELOG.md entry (CI checks).
-  const VERSION = "0.41.0";
+  const VERSION = "0.42.0";
 
   const DEFAULTS = {
     links: "a[data-tp]",                 // CSS selector or an array of <a> elements
@@ -64,7 +64,7 @@
     coverCookie: "tp_cover",             // cookie that keeps the choice in the options
     outputCookie: "tp_output",           // the audio output picked in the options (a device id; none: the system's)
     sinkFetchCookie: "tp_sink_fetch",    // quasar-sink: "0" — the page sends it the files' bytes, though it can download them itself
-    sinkDsdCookie: "tp_sink_dsd",        // quasar-sink: how DSD goes out, by output (JSON { output: "native" | "dop" | "pcm" })
+    sinkDsdCookie: "tp_sink_dsd",        // quasar-sink: how DSD goes out, by output (JSON { output: "<mode>[@<×88.2 kHz, 0: max>]" })
     sinkVisCookie: "tp_sink_vis",        // quasar-sink: "0" — the analyzer decodes the bytes here (not the device's sound back)
     plugins: null,                       // visualizer plugins by id: { milkdrop: { script, wasm, presets, list, textures, first } }
                                          // (URLs: milkviz.js, its engine, the presets' folder, their list, pictures);
@@ -304,6 +304,7 @@
       castFail: "The device couldn't play this file. Files of closed sections need a sign-in, which a device can't do yet.",
       castSkip: "This file is for the player only (the device can't play it): it plays here.",
       sinkDsd: "DSD", dsdModes: { "": "auto", native: "native", dop: "DoP", pcm: "off (→ PCM)" },
+      sinkPcm: "DSD → PCM", pcmMax: "max",
       sinkAuto: "auto", sinkOutGone: "{name}: the output picked is not there now: it plays where the device plays by itself.",
       sinkLost: "{name} is not answering: the sound plays here, in the browser. Pick it in Options (O) again to retry.",
       goneTitle: "Playback",
@@ -324,6 +325,7 @@
       castFail: "Устройство не смогло сыграть этот файл. Файлам закрытых разделов нужен вход, а устройство пока так не умеет.",
       castSkip: "Этот файл играет только сам плеер (устройство его не сыграет): он звучит здесь.",
       sinkDsd: "DSD", dsdModes: { "": "авто", native: "native", dop: "DoP", pcm: "выкл. (→ PCM)" },
+      sinkPcm: "DSD → PCM", pcmMax: "макс.",
       sinkAuto: "авто", sinkOutGone: "{name}: выбранного выхода сейчас нет — играет там, где устройство играет само.",
       sinkLost: "{name} не отвечает: звук играет здесь, в браузере. Чтобы попробовать снова, выберите его в настройках (O).",
       goneTitle: "Воспроизведение",
@@ -344,6 +346,7 @@
       castFail: "Пристрій не зміг зіграти цей файл. Файлам закритих розділів потрібен вхід, а пристрій поки так не вміє.",
       castSkip: "Цей файл грає лише сам плеєр (пристрій його не зіграє): він звучить тут.",
       sinkDsd: "DSD", dsdModes: { "": "авто", native: "native", dop: "DoP", pcm: "вимк. (→ PCM)" },
+      sinkPcm: "DSD → PCM", pcmMax: "макс.",
       sinkAuto: "авто", sinkOutGone: "{name}: вибраного виходу зараз немає — грає там, де пристрій грає сам.",
       sinkLost: "{name} не відповідає: звук грає тут, у браузері. Щоб спробувати знову, виберіть його в налаштуваннях (O).",
       goneTitle: "Відтворення",
@@ -1694,7 +1697,7 @@ html[data-tp-mini] body { padding-bottom: var(--tp-mini-h, 0px); }
           global.setTimeout(() => { if (waiting.delete(n)) no(new Error("the extension did not answer")); }, 5000);
         }).then((port) => ({ port, close: () => { port.close(); ask("close", { n }); } }));
       },
-      // the device's outputs: { list: [{ id, name, usb, dsd }], auto } or null (an
+      // the device's outputs: { list: [{ id, name, usb, dsd, pcm }], auto } or null (an
       // older device or extension, no answer)
       outputs(id) {
         return this.connect(id, true).then((c) => new Promise((done) => {
@@ -1707,7 +1710,9 @@ html[data-tp-mini] body { padding-bottom: var(--tp-mini-h, 0px); }
                 list: m.list.filter((x) => x && typeof x.id === "string" && typeof x.name === "string")
                   .map((x) => ({ id: x.id, name: x.name.slice(0, 60), usb: !!x.usb,
                     // the DSD modes it can do (quasar-sink 0.7.0; older: not said)
-                    dsd: Array.isArray(x.dsd) ? x.dsd.filter((d) => typeof d === "string") : null })),
+                    dsd: Array.isArray(x.dsd) ? x.dsd.filter((d) => typeof d === "string") : null,
+                    // the rates it takes for DSD made PCM, 88.2 kHz times these (0.8.0)
+                    pcm: Array.isArray(x.pcm) ? x.pcm.filter((k) => Number.isInteger(k)) : null })),
                 auto: typeof m.auto === "string" ? m.auto : null,
               });
             } else if (m.t === "gone" || m.t === "denied") end(null);
@@ -1718,6 +1723,11 @@ html[data-tp-mini] body { padding-bottom: var(--tp-mini-h, 0px); }
   })();
   // "fLaC" and the STREAMINFO block (its 4-byte header and 34 bytes): a FLAC's seek head
   const FLAC_INFO = 42;
+  // quasar-sink's `dsd`: "<mode>@<rate>" (see sinkDsdOf) as the device takes it
+  const dsdSay = (v) => {
+    const [mode = "", rate = ""] = String(v || "").split("@");
+    return { t: "dsd", mode: mode || null, rate: rate === "" ? null : Number(rate) };
+  };
   // the files quasar-sink plays (the others play in the browser, by the engine there)
   const SINK_PLAYS = (url) => /\.mp3$/i.test(pathOf(url)) || FLAC.test(pathOf(url)) || WAV.test(pathOf(url))
     || DSD.test(pathOf(url)) || OGG.test(pathOf(url)) || AAC.test(pathOf(url));
@@ -1803,7 +1813,7 @@ html[data-tp-mini] body { padding-bottom: var(--tp-mini-h, 0px); }
       // the output picked on the device, before anything plays (none: as it plays by itself)
       if (remote.output) port.postMessage({ t: "output", id: remote.output });
       // and how DSD goes out there (none: as the device does by itself)
-      if (remote.dsd) port.postMessage({ t: "dsd", mode: remote.dsd });
+      if (remote.dsd) port.postMessage(dsdSay(remote.dsd));
       for (const [m, t] of queue.splice(0)) port.postMessage(m, t);
     }) : (async () => {
       const res = await fetch(cfg.wasm);
@@ -2777,7 +2787,7 @@ html[data-tp-mini] body { padding-bottom: var(--tp-mini-h, 0px); }
       set sinkDsd(mode) {
         if (!remote) return;
         remote.dsd = mode || "";
-        if (port) port.postMessage({ t: "dsd", mode: remote.dsd || null });
+        if (port) port.postMessage(dsdSay(remote.dsd));
       },
       // where the analysers' sound comes from: "device", "local" (decoded here) or "" (none:
       // the device's own sound not wanted, and it downloads the files itself)
@@ -3045,10 +3055,18 @@ html[data-tp-mini] body { padding-bottom: var(--tp-mini-h, 0px); }
     const sinkDsd = (() => {
       try { return JSON.parse(decodeURIComponent(readCookie(o.sinkDsdCookie) || "{}")) || {}; } catch { return {}; }
     })();
+    // "<mode>@<rate>": the mode ("" — the device's own), the rate DSD made PCM is made at
+    // (88.2 kHz times 1, 2, 4, 8, 16; 0 — the most the output takes; none — the device's own)
     const sinkDsdOf = (id) => (sinkDevice(id) && typeof sinkDsd[id] === "string" ? sinkDsd[id] : "");
-    function sinkDsdSet(id, mode) {
+    const dsdParts = (v) => { const [mode = "", rate = ""] = String(v).split("@"); return { mode, rate }; };
+    function sinkDsdSet(id, mode, rate) {
+      const was = dsdParts(sinkDsdOf(id));
+      if (mode === undefined) mode = was.mode;
+      if (rate === undefined) rate = was.rate;
+      const v = rate !== "" ? `${mode}@${rate}` : mode;
+      mode = v;
       delete sinkDsd[id];
-      if (mode) sinkDsd[id] = mode;
+      if (v) sinkDsd[id] = v;
       for (const k of Object.keys(sinkDsd).slice(0, -8)) delete sinkDsd[k];   // the last 8 outputs
       writeCookie(o.sinkDsdCookie, encodeURIComponent(JSON.stringify(sinkDsd)));
       if ("sinkDsd" in audio && audio.remote) audio.sinkDsd = mode;
@@ -3057,6 +3075,13 @@ html[data-tp-mini] body { padding-bottom: var(--tp-mini-h, 0px); }
       const { dev, out } = sinkOf(id), r = sinkOuts.get(dev);
       const x = r && r.list.find((y) => y.id === (out || r.auto));
       return x && Array.isArray(x.dsd) ? x.dsd.filter((m) => m in optsText.dsdModes) : ["native", "dop", "pcm"];
+    };
+    // the rates the output takes for DSD made PCM (multiples of 88.2 kHz), then "max"
+    const sinkPcms = (id) => {
+      const { dev, out } = sinkOf(id), r = sinkOuts.get(dev);
+      const x = r && r.list.find((y) => y.id === (out || r.auto));
+      const ups = x && Array.isArray(x.pcm) ? x.pcm.filter((k) => [1, 2, 4, 8, 16].includes(k)) : [1, 2, 4, 8, 16];
+      return [...ups.map(String), "0"];
     };
     const sinkLocal = () => sinkDevices.some((d) => d.local && (sinkOuts.get(d.id) || { list: [] }).list.length);
     const outName = (dev, out) => {
@@ -4736,10 +4761,20 @@ html[data-tp-mini] body { padding-bottom: var(--tp-mini-h, 0px); }
         } },
       // how DSD goes out there: the modes the output can do (asked with its outputs)
       { label: optsText.sinkDsd, can: () => sinkDevice(sink),
-        value: () => `‹ ${optsText.dsdModes[sinkDsdOf(sink)] || sinkDsdOf(sink)} ›`,
+        value: () => { const m = dsdParts(sinkDsdOf(sink)).mode; return `‹ ${optsText.dsdModes[m] || m} ›`; },
         change: (back) => {
-          const ids = ["", ...sinkModes(sink)], i = Math.max(0, ids.indexOf(sinkDsdOf(sink)));
+          const ids = ["", ...sinkModes(sink)], i = Math.max(0, ids.indexOf(dsdParts(sinkDsdOf(sink)).mode));
           sinkDsdSet(sink, ids[(i + (back ? ids.length - 1 : 1)) % ids.length]);
+        } },
+      // the rate DSD is made PCM at, where the output takes it neither way (or "off")
+      { label: optsText.sinkPcm, can: () => sinkDevice(sink),
+        value: () => {
+          const r = dsdParts(sinkDsdOf(sink)).rate;
+          return `‹ ${r === "" ? optsText.dsdModes[""] : r === "0" ? optsText.pcmMax : `${+(88.2 * r).toFixed(1)} kHz`} ›`;
+        },
+        change: (back) => {
+          const ids = ["", ...sinkPcms(sink)], i = Math.max(0, ids.indexOf(dsdParts(sinkDsdOf(sink)).rate));
+          sinkDsdSet(sink, undefined, ids[(i + (back ? ids.length - 1 : 1)) % ids.length]);
         } },
       { label: optsText.sinkVis, can: () => sinkDevice(sink),
         value: () => `‹ ${engineCfg.sinkVis ? optsText.sinkVisDevice : optsText.sinkVisLocal} ›`

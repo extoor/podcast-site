@@ -5,6 +5,13 @@ MAJOR for incompatible changes to options, the API or the CSS variables, MINOR f
 features, PATCH for fixes. The version lives in one place, `VERSION` in `textplayer.js`;
 CI checks that every change to the file bumps it and that this file has an entry for it.
 
+## 0.42.0
+
+- Output: `DSD → PCM` for a quasar-sink output (quasar-sink 0.8.0) — the rate DSD the output
+  takes neither way (or with DSD off) is made PCM at: auto (the device's own), 88.2, 176.4,
+  352.8, 705.6, 1411.2 kHz (those the output takes) or max; kept with the DSD mode in
+  `tp_sink_dsd` (`<mode>@<rate>`).
+
 ## 0.41.0
 
 - Output: `DSD` for a quasar-sink output (quasar-sink 0.7.0) — auto, native, DoP or off (→ PCM),
