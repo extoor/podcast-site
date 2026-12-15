@@ -69,6 +69,35 @@ function ready() {
   ours = files(d);
   [].forEach.call(d.querySelectorAll("script[src]"), function (s) { loaded[s.getAttribute("src")] = true; });
   run(d.getElementById("page-data"), null);
+  resume();
+}
+
+// --- leaving for the application's own pages, and back ----------------------------------
+// The profile, the admin pages, a sign-in (or a reload after signing in or out) leave this
+// page: the page and what plays are kept in the tab (sessionStorage "back"), the admin
+// pages' ways back to the site (admin.js) lead to that page, and there the track goes on
+// from where it was (once: then only the page is kept). A page without the playing
+// track's link (another page shown while it plays): the page of its list instead. Not
+// after half a day. Nothing runs in between: written on leaving, read once on loading.
+var BACK = "back", BACK_LIFE = 12 * 3600 * 1000;
+function leave() {
+  try {
+    var s = { page: location.pathname, t: Date.now() };
+    var p = player && player.snapshot ? player.snapshot() : null;
+    if (p) {
+      s.play = p;
+      if (p.list && ![].some.call(d.querySelectorAll("a[href]"), function (a) { return a.href === p.href; })) s.page = p.list;
+    }
+    sessionStorage.setItem(BACK, JSON.stringify(s));
+  } catch (e) { /* no storage: nothing kept */ }
+}
+function resume() {
+  var s;
+  try { s = JSON.parse(sessionStorage.getItem(BACK) || "null"); } catch (e) { return; }
+  if (!s || !s.play) return;
+  try { sessionStorage.setItem(BACK, JSON.stringify({ page: s.page, t: s.t })); } catch (e) { /* as it was */ }
+  if (s.page !== location.pathname || !(Date.now() - s.t < BACK_LIFE)) return;
+  if (player && player.resume) player.resume(s.play);
 }
 // A page's parts once it is there: `from` — the path of the page it was reached from
 // without loading (null: loaded).
@@ -210,7 +239,7 @@ var me=null,menu=null,list=null,known=false;
 // another page shown without loading: its button and switcher drawn from what is known
 acct=function(T2){T=T2;menu=null;el=d.getElementById("acct");if(!el)return;if(known)draw();if(list)sections(list)};
 function paused(){return!!d.querySelector(".tp-overlay:not([hidden])")||d.documentElement.hasAttribute("data-tp-detached")}
-function google(){location.href="/auth/google"}
+function google(){leave();location.href="/auth/google"}
 function b64(b){var s="",a=new Uint8Array(b);for(var i=0;i<a.length;i++)s+=String.fromCharCode(a[i]);
 return btoa(s).replace(/\+/g,"-").replace(/\//g,"_").replace(/=+$/,"")}
 function unb64(s){var r=atob(s.replace(/-/g,"+").replace(/_/g,"/")),a=new Uint8Array(r.length);
@@ -221,7 +250,7 @@ post("/auth/passkey/options").then(function(r){if(!r.ok)throw 0;return r.json()}
 return navigator.credentials.get({publicKey:{challenge:unb64(o.challenge),rpId:o.rpId,userVerification:"preferred",timeout:120000}})})
 .then(function(c){var r=c.response;return post("/auth/passkey/login",{id:b64(c.rawId),clientDataJSON:b64(r.clientDataJSON),
 authenticatorData:b64(r.authenticatorData),signature:b64(r.signature),userHandle:r.userHandle?b64(r.userHandle):null,lang:d.documentElement.lang})})
-.then(function(r){if(r.ok){location.reload();return}
+.then(function(r){if(r.ok){leave();location.reload();return}
 if(r.status==403){location.href="/auth/blocked";return}
 return r.json().catch(function(){return{}}).then(function(j){fail(j.error||T.failed)})},
 function(e){if(e&&(e.name=="NotAllowedError"||e.name=="AbortError"))return;
@@ -230,8 +259,8 @@ function fail(text){var show=function(){TextPlayer.message({title:T.passkey,text
 if(window.TextPlayer&&TextPlayer.message){show();return}
 var sc=d.createElement("script");sc.src=T.player;sc.onload=show;sc.onerror=function(){alert(text)};d.head.append(sc)}
 var canPasskey=!!(window.PublicKeyCredential&&navigator.credentials);
-function go(u){location.href=u}
-function logout(){var back=function(){location.reload()};
+function go(u){leave();location.href=u}
+function logout(){var back=function(){leave();location.reload()};
 fetch("/auth/logout",{method:"POST",credentials:"same-origin",redirect:"manual",
 headers:{"Content-Type":"application/x-www-form-urlencoded"},body:"csrf="+encodeURIComponent(me.csrf)}).then(back,back)}
 function btn(text,fn){var b=d.createElement("button");b.type="button";b.className="acct-btn";

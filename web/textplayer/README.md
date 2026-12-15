@@ -132,8 +132,13 @@ the options (`O`) turns it off (then no metadata is kept).
 | `mini`         | `true`                  | `Esc`, Backspace or a click beside the window fold it into the bar at the bottom (see below) and the music goes on; `false` — they close it |
 
 `attach` returns `{ open(index), close(), fold(), unfold(), audio, active, current,
-setLinks(links), adopt(links), setLang(code) }`, or `null` if there are no links. `close` stops the music and closes the
+setLinks(links), adopt(links), setLang(code), snapshot(), resume(s) }`, or `null` if there are no links. `close` stops the music and closes the
 player, `fold` / `unfold` — the bar and back; `active` — a track in the window or the bar, `current` — its address (`""` none); `setLang(code)` — the texts in another language, the music going on.
+`snapshot()` — what plays, to be taken up after another load of the page (`{ href, at, playing, folded,
+list }`: the track, its time, whether it played, in the bar, the path of the page whose list plays; `null` —
+nothing, or a local file); `resume(s)` — takes it up on the new page: that track from that time, in the
+window or the bar, playing if it played (a paused one is fetched only on ▶; the time is shown meanwhile);
+`false` if the page has no such track. Nothing runs between the two.
 `adopt` gives the tracks of a page shown without loading it (a site that keeps its player
 from page to page): the list played stays until one of them is clicked, the same tracks
 again (back on that page) take its place at once. `setLinks` gives the player another list (a selector or an array of links; a page
