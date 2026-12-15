@@ -5,7 +5,13 @@ MAJOR for incompatible changes to options, the API or the CSS variables, MINOR f
 features, PATCH for fixes. The version lives in one place, `VERSION` in `textplayer.js`;
 CI checks that every change to the file bumps it and that this file has an entry for it.
 
-## 0.40.0
+## 0.41.0
+
+- Output: `DSD` for a quasar-sink output (quasar-sink 0.7.0) — auto, native, DoP or off (→ PCM),
+  only the modes the output says it can do; kept by output (`tp_sink_dsd`), told to the device
+  on connecting and at once on a change (a DSD track playing goes on that way). DSD the device
+  made PCM shows so: `Out: Mac DSD256→PCM 88.2 kHz`.
+
 
 - Output: a quasar-sink device lists its outputs (quasar-sink 0.6.0, extension 0.4.0), each a
   choice of its own (`Mac: USB HIFI Audio`, kept as `qs:<id>/<output>`), besides the device's
