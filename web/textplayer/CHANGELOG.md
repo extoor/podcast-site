@@ -5,6 +5,11 @@ MAJOR for incompatible changes to options, the API or the CSS variables, MINOR f
 features, PATCH for fixes. The version lives in one place, `VERSION` in `textplayer.js`;
 CI checks that every change to the file bumps it and that this file has an entry for it.
 
+## 0.39.1
+
+- `resume` into the bar starts the plugin as the page's background, as folding does (it
+  stayed dark after coming back from the admin pages).
+
 ## 0.39.0
 
 - `snapshot()` and `resume(s)`: what plays (the track, its time, playing or paused, the
