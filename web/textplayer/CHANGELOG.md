@@ -5,6 +5,12 @@ MAJOR for incompatible changes to options, the API or the CSS variables, MINOR f
 features, PATCH for fixes. The version lives in one place, `VERSION` in `textplayer.js`;
 CI checks that every change to the file bumps it and that this file has an entry for it.
 
+## 0.42.1
+
+- A page playing on a quasar-sink device that is left (another site, or kept frozen in the
+  back/forward cache) pauses and lets the device go at once; back to the page, the track
+  waits there, paused, where it was. The device had played on for nobody.
+
 ## 0.42.0
 
 - Output: `DSD → PCM` for a quasar-sink output (quasar-sink 0.8.0) — the rate DSD the output

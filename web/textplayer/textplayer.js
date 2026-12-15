@@ -15,7 +15,7 @@
 
   // Semantic version of this module, its only copy: the title and TextPlayer.version
   // show it. Bump it with every change and add a CHANGELOG.md entry (CI checks).
-  const VERSION = "0.42.0";
+  const VERSION = "0.42.1";
 
   const DEFAULTS = {
     links: "a[data-tp]",                 // CSS selector or an array of <a> elements
@@ -5300,6 +5300,23 @@ html[data-tp-mini] body { padding-bottom: var(--tp-mini-h, 0px); }
       engineFresh(cur >= 0 ? links[cur].href : null);
       if (cur >= 0) resumeAt(cur, at, playing);
     }
+    // quasar-sink: the page left (another site, or kept frozen in the back/forward cache,
+    // its connection to the device still open) — the device stops at once instead of
+    // playing on (it downloads by itself) for a page nobody sees; back to the page, the
+    // track waits there, paused, where it was
+    let sinkLeft = null;
+    global.addEventListener("pagehide", () => {
+      if (!audio.remote) return;
+      sinkLeft = { at: position() };
+      audio.pause();
+      audio.destroy();
+    });
+    global.addEventListener("pageshow", (e) => {
+      if (!e.persisted || !sinkLeft) return;
+      const { at } = sinkLeft;
+      sinkLeft = null;
+      engineAgain(at, false);
+    });
     function engineFresh(url) {
       const prev = audio;
       prev.destroy();
