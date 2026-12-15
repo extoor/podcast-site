@@ -406,7 +406,7 @@ page can't do that: it takes a native player).
 [quasar-sink](https://github.com/extoor/audiocore/tree/main/sink) (a program that plays on a
 DAC exclusively, bit for bit: a Raspberry Pi in the home network, say), the output also lists
 the devices the extension knows, by the names given there (`‹ Pi ›`), kept in the same cookie
-(`qs:<id>`). The page talks to the program by the worklet's protocol; a program that can
+(`qs:<id>`). A program that lists its outputs (quasar-sink 0.6.0, extension 0.4.0) adds each of them under its own name (`‹ Mac: USB HIFI Audio ›`, cookie `qs:<id>/<output>`), asked each time the Output page opens without taking the device from whoever plays there; `‹ Mac: auto ›` is the device's own choice (a USB DAC, else the system's output). While a device on this very computer lists them, the browser's own outputs are left out (`system default` stays). A file the device doesn't play goes, in the browser, to the browser's output of the same name, when the browser names its outputs. The page talks to the program by the worklet's protocol; a program that can
 (quasar-sink 0.4.0) downloads the files itself, each range the page asks for, from the
 site's link of the file — signed by the site for a closed section's file (the `signer`
 option; the link dies with the visitor's session) — so a track goes from the site to the

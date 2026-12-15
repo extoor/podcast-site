@@ -5,6 +5,20 @@ MAJOR for incompatible changes to options, the API or the CSS variables, MINOR f
 features, PATCH for fixes. The version lives in one place, `VERSION` in `textplayer.js`;
 CI checks that every change to the file bumps it and that this file has an entry for it.
 
+## 0.40.0
+
+- Output: a quasar-sink device lists its outputs (quasar-sink 0.6.0, extension 0.4.0), each a
+  choice of its own (`Mac: USB HIFI Audio`, kept as `qs:<id>/<output>`), besides the device's
+  own choice (`Mac: auto`). They are asked each time the Output page opens, by a connection
+  that doesn't take the device over (`peek`); the engine says the output picked first thing
+  on connecting (`{ t: "output", id }`), and an output gone (unplugged) is told in a message
+  and plays on the device's own choice.
+- With a device on this very computer listing its outputs, the browser's own outputs are left
+  out of the list (the device has them all, bit for bit); "system default" stays.
+- A file the device doesn't play (modules, AY, VGM, MIDI) plays in the browser on the
+  browser's output of the same name as the device's output picked, when the browser names
+  its outputs; else on the system's.
+
 ## 0.39.1
 
 - `resume` into the bar starts the plugin as the page's background, as folding does (it
