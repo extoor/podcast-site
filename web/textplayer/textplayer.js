@@ -15,7 +15,7 @@
 
   // Semantic version of this module, its only copy: the title and TextPlayer.version
   // show it. Bump it with every change and add a CHANGELOG.md entry (CI checks).
-  const VERSION = "0.39.0";
+  const VERSION = "0.39.1";
 
   const DEFAULTS = {
     links: "a[data-tp]",                 // CSS selector or an array of <a> elements
@@ -4738,12 +4738,15 @@ html[data-tp-mini] body { padding-bottom: var(--tp-mini-h, 0px); }
       if (!o.mini || cur < 0) { close(); return; }
       away();
       miniShow();
-      // the plugin as the page's background goes on behind the page (full screen left: the
-      // view before it, maybe that)
-      if (plugOn() && plugView() === "back") { plugFit(false); plugStart(); }
+      plugBehind();
       if (links[cur].isConnected) links[cur].focus({ preventScroll: true });
     }
     // [▲] in the bar: the window again, as it was
+    // with the bar: the plugin as the page's background goes on behind the page (full screen
+    // left: the view before it, maybe that)
+    function plugBehind() {
+      if (plugOn() && plugView() === "back") { plugFit(false); plugStart(); }
+    }
     function unfold() {
       if (cur < 0) return;
       miniHide();
@@ -5523,7 +5526,7 @@ html[data-tp-mini] body { padding-bottom: var(--tp-mini-h, 0px); }
         if (i < 0) return false;
         const bar = !!s.folded && !!o.mini;
         resumeAt(i, Math.max(0, Number(s.at) || 0), !!s.playing, bar);
-        if (bar) miniShow();
+        if (bar) { miniShow(); plugBehind(); }
         return true;
       },
     };
