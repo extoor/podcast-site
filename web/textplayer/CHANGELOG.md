@@ -5,6 +5,25 @@ MAJOR for incompatible changes to options, the API or the CSS variables, MINOR f
 features, PATCH for fixes. The version lives in one place, `VERSION` in `textplayer.js`;
 CI checks that every change to the file bumps it and that this file has an entry for it.
 
+## 0.44.0
+
+- quasar-sink: the device is asked for its sound back (the analyzer's) only while the
+  analyzer or the plugin is drawn — the window open, the page seen; the mini player, a
+  closed window or a hidden tab let it stop (new `look(on)` of the engine's audio). At
+  DSD512 that sound costs a Raspberry Pi half a core.
+- quasar-sink downloading itself: its requests are up to half of `maxMb` (16 MB at most)
+  instead of `chunkMaxKb` — the bytes don't pass the page, and at DSD512 (5.6 MB/s) pieces
+  of 4 MB, each with its round trip and the server's start, came barely faster than they
+  played: the device ran dry for 2–3 s at a time.
+- quasar-sink downloading itself: from quasar-sink 0.10.0 it holds up to 128 MB ahead
+  (`maxMb` is the page's own bytes): 23 s of DSD512 instead of 5.7; with 20 s ahead (or half
+  of what it may hold) at 1.5 times the sound's rate (`pace` of its `fetch`), not at the
+  line's — DSD512 is 45 Mbit/s, and the visitor's own requests to the site (a section
+  opened) waited behind it.
+- "Analyzer sound" `‹ as the files ›`: the device's sound is asked for as soon as the device
+  says it downloads by itself, not only at the next track or option change (the first
+  track's analyzer stood still).
+
 ## 0.43.1
 
 - "Analyzer sound" `‹ as the files ›` looks at the track playing, not at the option: a LOCAL
