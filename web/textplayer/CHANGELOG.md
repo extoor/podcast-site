@@ -5,6 +5,12 @@ MAJOR for incompatible changes to options, the API or the CSS variables, MINOR f
 features, PATCH for fixes. The version lives in one place, `VERSION` in `textplayer.js`;
 CI checks that every change to the file bumps it and that this file has an entry for it.
 
+## 0.37.0
+
+- The bar (the folded player) takes the window's track keys: S pauses and resumes, Space and
+  P play the next and the previous track; the other keys stay the page's. Not while typing
+  in a field; Space on a focused button presses it. The help's Esc row says so (en/ru/uk).
+
 ## 0.36.0
 
 - `setLang(code)`: the window's and the bar's texts in another language, the music going on

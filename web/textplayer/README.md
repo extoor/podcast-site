@@ -327,8 +327,8 @@ change of mode), `O` — the options in its
   (the window again) and `[×]` (close: the music stops), then `◄◄ ▌▌ ►►` (drawn shapes, the same in every font), the progress and
   the volume (click or drag). Narrower than 60 columns (a phone) the buttons get a line of
   their own, each wider and taller under a finger than its glyphs. Only glyphs, no key names;
-  every button and slider is named for a screen reader. `Esc` does nothing there, the page's
-  own keys work; the next track plays in the bar, a click on a track opens the window. While
+  every button and slider is named for a screen reader. `Esc` does nothing there; `S` pauses, Space and `P` play the
+  next / previous track (not while typing in a field), the other keys are the page's; the next track plays in the bar, a click on a track opens the window. While
   it is shown `<html>` has `data-tp-mini` and `--tp-mini-h` (its height): the page's
   `<body>` gets as much room below its end (`padding-bottom`, `scroll-padding-bottom`). It is
   built once for its width, then only what changed is written: the time once a second. The
