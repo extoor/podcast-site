@@ -15,7 +15,7 @@
 
   // Semantic version of this module, its only copy: the title and TextPlayer.version
   // show it. Bump it with every change and add a CHANGELOG.md entry (CI checks).
-  const VERSION = "0.36.0";
+  const VERSION = "0.37.0";
 
   const DEFAULTS = {
     links: "a[data-tp]",                 // CSS selector or an array of <a> elements
@@ -118,7 +118,7 @@
         ["I", "debug: what each module of the player uses (CPU, time, memory), now and at most; R resets the maxima"],
         ["D", "detach into a small window over all others, or [↗]"],
         ["F", "full screen and back"],
-        ["Esc  Bksp", "fold the player into the bar at the bottom (the music goes on; [×] there closes it)"],
+        ["Esc  Bksp", "fold the player into the bar at the bottom (the music goes on; there S, Space and P still pause and change the track, the other keys are the page's; [×] closes it)"],
         ["Mouse", "the progress and volume bars, key hints, titles and options are buttons (Shift+click on H is Shift+H); a click outside the window folds it into the bar"],
       ],
     },
@@ -140,7 +140,7 @@
         ["I", "отладка: что тратит каждый модуль плеера (ЦП, время, память), сейчас и в максимуме; R сбрасывает максимумы"],
         ["D", "открепить в маленькое окно поверх всех, или [↗]"],
         ["F", "полный экран и обратно"],
-        ["Esc  Bksp", "свернуть плеер в полосу внизу (музыка играет дальше; [×] в ней закрывает)"],
+        ["Esc  Bksp", "свернуть плеер в полосу внизу (музыка играет дальше; в ней S, Space и P — пауза и смена трека, остальные клавиши — страницы; [×] закрывает)"],
         ["Мышь", "полосы перемотки и громкости, подсказки, заголовки и опции — кнопки (Shift+клик по H — это Shift+H); клик мимо окна сворачивает плеер в полосу"],
       ],
     },
@@ -162,7 +162,7 @@
         ["I", "налагодження: що витрачає кожен модуль плеєра (ЦП, час, пам'ять), зараз і в максимумі; R скидає максимуми"],
         ["D", "відкріпити в маленьке вікно поверх усіх, або [↗]"],
         ["F", "повний екран і назад"],
-        ["Esc  Bksp", "згорнути плеєр у смугу внизу (музика грає далі; [×] у ній закриває)"],
+        ["Esc  Bksp", "згорнути плеєр у смугу внизу (музика грає далі; у ній S, Space і P — пауза й зміна треку, решта клавіш — сторінки; [×] закриває)"],
         ["Миша", "смуги перемотки й гучності, підказки, заголовки та опції — кнопки (Shift+клік по H — це Shift+H); клік поза вікном згортає плеєр у смугу"],
       ],
     },
@@ -5235,12 +5235,22 @@ html[data-tp-mini] body { padding-bottom: var(--tp-mini-h, 0px); }
         action("About")();
         return;
       }
-      if (overlay.hidden || e.ctrlKey || e.metaKey || e.altKey) return;
+      if (e.ctrlKey || e.metaKey || e.altKey) return;
+      if (overlay.hidden) { if (miniOn()) miniKey(e); return; }
       // e.code, so the keys work in any keyboard layout
       if (optsShown && optsKey(e.code, e.shiftKey)) { e.preventDefault(); return; }
       const act = action(e.code, e.shiftKey);
       if (act) { e.preventDefault(); act(); }
     };
+    // The bar: the window's track keys (S, Space, P), the rest stay the page's (keynav).
+    // Not while the visitor types; Space on a button presses it, as the browser does.
+    function miniKey(e) {
+      const t = e.target;
+      if (e.defaultPrevented || (t && (t.isContentEditable || /^(INPUT|TEXTAREA|SELECT)$/.test(t.tagName)))) return;
+      if (e.code === "Space" && t && t.closest && t.closest("button, summary, [role=button], [role=menuitem]")) return;
+      const act = { Space: () => open(cur + 1), KeyP: () => open(cur - 1), KeyS: toggle }[e.code];
+      if (act) { e.preventDefault(); act(); }
+    }
     doc.addEventListener("keydown", onKey);
     // Back to the browser (from another app, another tab, a minimised window): the focus
     // on the player again, not on the page under it (a link there showed as picked, as a
