@@ -121,7 +121,7 @@ the options (`O`) turns it off (then no metadata is kept).
 | `coverCookie`  | `"tp_cover"`            | cookie that keeps the choice made in the options (`O`); it wins over `cover` |
 | `outputCookie` | `"tp_output"`           | cookie that keeps the audio output picked in the options (a device id; none: the system's) |
 | `sinkFetchCookie` | `"tp_sink_fetch"` | quasar-sink: `"0"` — the page sends the device the files' bytes, though it can download them itself |
-| `sinkVisCookie` | `"tp_sink_vis"` | quasar-sink: `"0"` — the analyzer's sound decoded in the browser, not the device's |
+| `sinkVisCookie` | `"tp_sink_vis_from"` | quasar-sink: the analyzer's sound — `"device"` (its sound back) or `"local"` (decoded in the browser); none: as the files go |
 | `plugins`      | `null`                  | visualizer plugins by id, `{ milkdrop: { script, wasm, presets, list, textures, first } }`: URLs of `milkviz.js`, its engine, the presets' folder, their list, the shaders' pictures (see below); `first` — the preset to start with |
 | `plugin`       | `"milkdrop"`            | the plugin picked until the visitor picks another in the options (`""`: none) |
 | `pluginCookie` | `"tp_plugin"`           | cookie that keeps the plugin picked in the options (`-`: none) |
@@ -430,7 +430,9 @@ moment it is heard (by the program's position reports; the DAC's buffer ahead); 
 program — the sound decoded here (below). Two options of the Output page, while a device is the output, choose the way:
 **Files to the device** — `‹ it downloads ›` (as above) or `‹ via the browser ›` (the page
 fetches everything and sends it the bytes; cookie `tp_sink_fetch`), and **Analyzer sound** —
-`‹ from the device ›` (as above) or `‹ in the browser ›` (cookie `tp_sink_vis`, `"0"`): a second,
+`‹ as the files ›` (0.43.0, the default: from the device while it downloads, in the browser
+while the files go via the browser; the row says which, in brackets), `‹ from the device ›` (as
+above) or `‹ in the browser ›` (cookie `tp_sink_vis_from`, `device` / `local`): a second,
 silent worklet on the page decodes the very bytes it sends the device and plays into the
 analyzer and the plugin, held to where the device is heard (it waits when ahead and drops
 frames when behind — within ~20 ms); it needs the bytes to pass the page, so with `‹ it

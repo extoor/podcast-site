@@ -5,8 +5,13 @@ MAJOR for incompatible changes to options, the API or the CSS variables, MINOR f
 features, PATCH for fixes. The version lives in one place, `VERSION` in `textplayer.js`;
 CI checks that every change to the file bumps it and that this file has an entry for it.
 
-## 0.42.1
+## 0.43.0
 
+- Output: "Analyzer sound" gets `‹ as the files ›`, the default — the device's sound back while
+  it downloads the files itself, decoded in the browser while the files go via the browser
+  (the row says which, in brackets). Before, the device's sound was taken unless chosen
+  otherwise, also with the bytes passing the page. The choice is kept in a new cookie,
+  `tp_sink_vis_from` (`device`, `local`, none); the old `tp_sink_vis` is no longer read.
 - A page playing on a quasar-sink device that is left (another site, or kept frozen in the
   back/forward cache) pauses and lets the device go at once; back to the page, the track
   waits there, paused, where it was. The device had played on for nobody.

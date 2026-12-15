@@ -15,7 +15,7 @@
 
   // Semantic version of this module, its only copy: the title and TextPlayer.version
   // show it. Bump it with every change and add a CHANGELOG.md entry (CI checks).
-  const VERSION = "0.42.1";
+  const VERSION = "0.43.0";
 
   const DEFAULTS = {
     links: "a[data-tp]",                 // CSS selector or an array of <a> elements
@@ -65,7 +65,7 @@
     outputCookie: "tp_output",           // the audio output picked in the options (a device id; none: the system's)
     sinkFetchCookie: "tp_sink_fetch",    // quasar-sink: "0" — the page sends it the files' bytes, though it can download them itself
     sinkDsdCookie: "tp_sink_dsd",        // quasar-sink: how DSD goes out, by output (JSON { output: "<mode>[@<×88.2 kHz, 0: max>]" })
-    sinkVisCookie: "tp_sink_vis",        // quasar-sink: "0" — the analyzer decodes the bytes here (not the device's sound back)
+    sinkVisCookie: "tp_sink_vis_from",   // quasar-sink: the analyzer's sound — "device" (its sound back), "local" (the bytes decoded here); none: as the files go
     plugins: null,                       // visualizer plugins by id: { milkdrop: { script, wasm, presets, list, textures, first } }
                                          // (URLs: milkviz.js, its engine, the presets' folder, their list, pictures);
                                          // the plugin keeps its own settings, the player only picks and shows it
@@ -315,7 +315,7 @@
       goneMany: "Three tracks in a row could not be had: the player stopped.",
       sinkDenied: "{name} refused the connection: its token in the quasar-sink extension is not the device's.",
       sinkSkip: "{name} doesn't play this kind of file: it plays here, in the browser.",
-      sinkFetch: "Files to the device", sinkItself: "it downloads", sinkBrowser: "via the browser", sinkVis: "Analyzer sound", sinkVisDevice: "from the device", sinkVisLocal: "in the browser", sinkVisNone: "(empty: files go direct)",
+      sinkFetch: "Files to the device", sinkItself: "it downloads", sinkBrowser: "via the browser", sinkVis: "Analyzer sound", sinkVisAuto: "as the files", sinkVisDevice: "from the device", sinkVisLocal: "in the browser", sinkVisNone: "(empty: files go direct)",
       plugin: "Plugin", panel: "Plugin panel", view: "Plugin view", views: ["in the window", "page background", "full screen"], none: "none", plugFail: "the plugin did not start",
       on: "on", off: "off", shown: "shown", hidden: "hidden", na: "not available",
       keys: "↑↓ select   ←→ Space change   O Esc close", keysSub: "↑↓ select   ←→ Space change   Esc back", zx: "ZX Spectrum" },
@@ -336,7 +336,7 @@
       goneMany: "Три трека подряд не открылись: плеер остановлен.",
       sinkDenied: "{name} не пустил: токен в расширении quasar-sink не тот, что на устройстве.",
       sinkSkip: "{name} не играет такие файлы: этот звучит здесь, в браузере.",
-      sinkFetch: "Файлы на устройство", sinkItself: "качает само", sinkBrowser: "через браузер", sinkVis: "Звук анализатора", sinkVisDevice: "с устройства", sinkVisLocal: "в браузере", sinkVisNone: "(пусто: файлы мимо)",
+      sinkFetch: "Файлы на устройство", sinkItself: "качает само", sinkBrowser: "через браузер", sinkVis: "Звук анализатора", sinkVisAuto: "как файлы", sinkVisDevice: "с устройства", sinkVisLocal: "в браузере", sinkVisNone: "(пусто: файлы мимо)",
       plugin: "Плагин", panel: "Панель плагина", view: "Вид плагина", views: ["в окне", "фон страницы", "весь экран"], none: "нет", plugFail: "плагин не запустился",
       on: "вкл", off: "выкл", shown: "показан", hidden: "скрыт", na: "недоступно",
       keys: "↑↓ выбор   ←→ пробел изменить   O Esc закрыть", keysSub: "↑↓ выбор   ←→ пробел изменить   Esc назад", zx: "ZX Spectrum" },
@@ -357,7 +357,7 @@
       goneMany: "Три треки поспіль не відкрилися: плеєр зупинено.",
       sinkDenied: "{name} не пустив: токен у розширенні quasar-sink не той, що на пристрої.",
       sinkSkip: "{name} не грає такі файли: цей звучить тут, у браузері.",
-      sinkFetch: "Файли на пристрій", sinkItself: "качає сам", sinkBrowser: "через браузер", sinkVis: "Звук аналізатора", sinkVisDevice: "з пристрою", sinkVisLocal: "у браузері", sinkVisNone: "(порожньо: файли повз)",
+      sinkFetch: "Файли на пристрій", sinkItself: "качає сам", sinkBrowser: "через браузер", sinkVis: "Звук аналізатора", sinkVisAuto: "як файли", sinkVisDevice: "з пристрою", sinkVisLocal: "у браузері", sinkVisNone: "(порожньо: файли повз)",
       plugin: "Плагін", panel: "Панель плагіна", view: "Вид плагіна", views: ["у вікні", "тло сторінки", "весь екран"], none: "немає", plugFail: "плагін не запустився",
       on: "увімк", off: "вимк", shown: "показано", hidden: "приховано", na: "недоступно",
       keys: "↑↓ вибір   ←→ пробіл змінити   O Esc закрити", keysSub: "↑↓ вибір   ←→ пробіл змінити   Esc назад", zx: "ZX Spectrum" },
@@ -1770,7 +1770,10 @@ html[data-tp-mini] body { padding-bottom: var(--tp-mini-h, 0px); }
     // remote: the device's sound back (its `vis` pieces) for the analysers, played silently
     // on this context when it is heard; where the hearing is (its last `time`, on this clock)
     let shadow = null, visAsked = false, visId = 0, visNext = -1, visEnd = 0;
-    let visWanted = cfg.sinkVis !== false, visTapped = false;   // the visitor's choice; an analyser listens
+    // the visitor's choice of the analysers' sound: "device", "local" or "" — as the files go
+    // (the device downloads them: its sound back; the page sends them: decoded here too)
+    let visMode = cfg.sinkVis || "", visTapped = false;   // ...; an analyser listens
+    const visWanted = () => visMode === "device" || (visMode === "" && viaDevice);
     const visSrcs = new Set();
     let heard = { id: 0, frames: 0, at: 0 }, heardAt = 0;
     let devVis = true, sinkVersion = "";                   // the device can send its sound back (its hello says)
@@ -1785,7 +1788,14 @@ html[data-tp-mini] body { padding-bottom: var(--tp-mini-h, 0px); }
     const lpost = (m, transfer = []) => (localPort ? localPort.postMessage(m, transfer) : localQueue.push([m, transfer]));
     // the page is where the device's bytes come from (else the local worklet has none)
     const localFed = () => !(fetches && viaDevice);
-    const localShown = () => visTapped && (!visWanted || !devVis) && localFed();
+    const localShown = () => visTapped && (!visWanted() || !devVis) && localFed();
+    // the device's sound back asked or stopped by the choice, the decoding here with it
+    function visApply() {
+      if (!remote) return;
+      if (visWanted() && visTapped && !visAsked) { visAsked = true; post({ t: "vis", on: true }); }
+      if (!visWanted() && visAsked) { visAsked = false; post({ t: "vis", on: false }); visQuiet(); }
+      localSync();
+    }
     if (remote) {
       shadow = ctx.createGain();
       const mute = ctx.createGain();
@@ -2781,7 +2791,7 @@ html[data-tp-mini] body { padding-bottom: var(--tp-mini-h, 0px); }
       // quasar-sink: whether it downloads the files itself (when it can; else the page
       // sends their bytes) and sends its sound back for the analyzer; both at once
       get sinkFetch() { return viaDevice; },
-      set sinkFetch(on) { viaDevice = cfg.sinkFetch = !!on; localSync(); },
+      set sinkFetch(on) { viaDevice = cfg.sinkFetch = !!on; visApply(); },
       // quasar-sink: how DSD goes out from now on (a DSD track playing goes on that way)
       get sinkDsd() { return remote ? remote.dsd || "" : ""; },
       set sinkDsd(mode) {
@@ -2792,15 +2802,12 @@ html[data-tp-mini] body { padding-bottom: var(--tp-mini-h, 0px); }
       // where the analysers' sound comes from: "device", "local" (decoded here) or "" (none:
       // the device's own sound not wanted, and it downloads the files itself)
       get sinkVisFrom() {
-        return !remote ? "" : visWanted && devVis ? "device" : localFed() ? "local" : "";
+        return !remote ? "" : visWanted() && devVis ? "device" : localFed() ? "local" : "";
       },
-      get sinkVis() { return visWanted; },
-      set sinkVis(on) {
-        visWanted = cfg.sinkVis = !!on;
-        if (!remote) return;
-        if (visWanted && visTapped && !visAsked) { visAsked = true; post({ t: "vis", on: true }); }
-        if (!visWanted && visAsked) { visAsked = false; post({ t: "vis", on: false }); visQuiet(); }
-        localSync();
+      get sinkVis() { return visMode; },
+      set sinkVis(mode) {
+        visMode = cfg.sinkVis = mode === "device" || mode === "local" ? mode : "";
+        visApply();
       },
       // the rate the track's samples come at, once decoding says it (0 before): another
       // than outputRate is converted by the engine
@@ -2882,7 +2889,7 @@ html[data-tp-mini] body { padding-bottom: var(--tp-mini-h, 0px); }
         if (shadow) {
           shadow.connect(an);
           visTapped = true;
-          if (!visAsked && visWanted) { visAsked = true; post({ t: "vis", on: true }); }
+          if (!visAsked && visWanted()) { visAsked = true; post({ t: "vis", on: true }); }
           localSync();
         } else if (node) node.connect(an);
         else taps.push(an);
@@ -2972,7 +2979,7 @@ html[data-tp-mini] body { padding-bottom: var(--tp-mini-h, 0px); }
       wasm: o.engine.wasm, worklet: o.engine.worklet, silence: o.engine.silence,
       gapless: readCookie(o.gaplessCookie) ? readCookie(o.gaplessCookie) === "1" : o.gapless,
       sinkFetch: readCookie(o.sinkFetchCookie) !== "0",
-      sinkVis: readCookie(o.sinkVisCookie) !== "0",
+      sinkVis: ["device", "local"].find((m) => m === readCookie(o.sinkVisCookie)) || "",
       buffering: new Buffering(),
       // a file's bytes a second by its link (size and length), before decoding says it
       rate: (url) => {
@@ -4777,12 +4784,18 @@ html[data-tp-mini] body { padding-bottom: var(--tp-mini-h, 0px); }
           sinkDsdSet(sink, undefined, ids[(i + (back ? ids.length - 1 : 1)) % ids.length]);
         } },
       { label: optsText.sinkVis, can: () => sinkDevice(sink),
-        value: () => `‹ ${engineCfg.sinkVis ? optsText.sinkVisDevice : optsText.sinkVisLocal} ›`
-          + (audio.sinkVisFrom === "" && !engineCfg.sinkVis ? ` ${optsText.sinkVisNone}` : ""),
-        change: () => {
-          engineCfg.sinkVis = !engineCfg.sinkVis;
+        value: () => {
+          const m = engineCfg.sinkVis || "", from = audio.sinkVisFrom;
+          const what = { "": optsText.sinkVisAuto, device: optsText.sinkVisDevice, local: optsText.sinkVisLocal }[m];
+          // auto: what it is now; the browser's chosen with the device downloading: nothing
+          return `‹ ${what} ›` + (m === "" && from ? ` (${from === "device" ? optsText.sinkVisDevice : optsText.sinkVisLocal})`
+            : m === "local" && from === "" ? ` ${optsText.sinkVisNone}` : "");
+        },
+        change: (back) => {
+          const ids = ["", "device", "local"], i = Math.max(0, ids.indexOf(engineCfg.sinkVis || ""));
+          engineCfg.sinkVis = ids[(i + (back ? 2 : 1)) % 3];
           if ("sinkVis" in audio) audio.sinkVis = engineCfg.sinkVis;
-          writeCookie(o.sinkVisCookie, engineCfg.sinkVis ? "1" : "0");
+          writeCookie(o.sinkVisCookie, engineCfg.sinkVis);
         } }] : []),
       // cast: the browser's device picker for the track playing (a file a device plays)
       ...(canCast ? [{ label: optsText.cast, can: () => !!cast || (cur >= 0 && castable(links[cur].href)),
