@@ -324,17 +324,39 @@ pub fn write_gopher(s: &Settings, menus: &[(String, String)]) -> Result<()> {
     replace_dir(&s.build.join("gopher"), menus)
 }
 
+/// The list of the libraries' files Gopher may send, in its tree (gopherd's `LISTED`): a
+/// path a line, as the catalog has them; no selector reaches it (a dot in front).
+pub const GOPHER_FILES: &str = ".files";
+
 /// Gopher's tree of a catalog: the menus, robots.txt, the open sections' playlists
 /// (`.m3u`: the Spectrum's players know no other; in Gopher's own tree — the web's are
-/// everyone's in one tree, checked per request by the site application).
+/// everyone's in one tree, checked per request by the site application) and the list of
+/// the open sections' files ([`GOPHER_FILES`]: gopherd sends no other library's file —
+/// a closed section's folder may be in the same library).
 pub fn gopher_files(catalog: &Catalog, s: &Settings) -> Result<Vec<(String, String)>> {
     let mut menus = gopher::menus(catalog, &s.server)?;
     menus.push(("robots.txt".to_owned(), crate::ROBOTS_TXT.to_owned()));
+    let mut files: Vec<&str> = Vec::new();
     for section in catalog.sections.iter().filter(|s| s.public()) {
         for (rel, text) in build::section_playlists(section) {
             menus.push((podscan::m3u::m3u_path(&rel), text));
         }
+        files.extend(
+            section
+                .folders
+                .iter()
+                .flat_map(|f| &f.episodes)
+                .map(|e| e.path.as_str()),
+        );
     }
+    files.sort_unstable();
+    files.dedup();
+    let mut list = String::with_capacity(files.iter().map(|f| f.len() + 1).sum());
+    for f in files {
+        list.push_str(f);
+        list.push('\n');
+    }
+    menus.push((GOPHER_FILES.to_owned(), list));
     Ok(menus)
 }
 

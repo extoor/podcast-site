@@ -78,8 +78,10 @@ move a section); `◆` marks a section not open to everyone. A section's form:
 | group by podcast | episodes under podcasts as well as under folders |
 
 The root can't be hidden or closed. Whoever may not see a section gets «not found» for its
-pages, playlists and files, as if it were not there; Gopher has only the sections open to
-everyone.
+pages, playlists and files, as if it were not there — the built-in libraries' files too
+(a closed section may take its folders from them); Gopher has only the sections open to
+everyone and sends only their files. A file of a section open to everyone is neither
+counted nor logged.
 
 A saved change is on the site at once: the folders of the last scan are split again, no file
 is read. New files in the libraries need a scan: **Rescan** in the **Libraries** frame (the

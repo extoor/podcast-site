@@ -15,7 +15,7 @@
 
   // Semantic version of this module, its only copy: the title and TextPlayer.version
   // show it. Bump it with every change and add a CHANGELOG.md entry (CI checks).
-  const VERSION = "0.37.0";
+  const VERSION = "0.38.0";
 
   const DEFAULTS = {
     links: "a[data-tp]",                 // CSS selector or an array of <a> elements
@@ -28,6 +28,8 @@
     buffering: null,                     // with the engine: a URL of the site's Buffering settings (JSON), else the defaults
     signer: null,                        // with quasar-sink: a URL that signs a link to a file of the site (POST {path} →
                                          // {url, until}): the device downloads a closed section's file itself
+    home: null,                          // where to go when the site refuses a track and the page itself is gone
+                                         // too (a closed section no longer the visitor's); null: stay
     spectrum: true,                      // spectrum analyzer under "Buf" (same-origin audio only)
     spectrumRows: 18,                    // segments per bar (a segment is about a third of a line)
     spectrumCookie: "tp_spectrum",       // cookie that keeps the A key choice (shown / hidden)
@@ -301,6 +303,12 @@
       castFail: "The device couldn't play this file. Files of closed sections need a sign-in, which a device can't do yet.",
       castSkip: "This file is for the player only (the device can't play it): it plays here.",
       sinkLost: "{name} is not answering: the sound plays here, in the browser. Pick it in Options (O) again to retry.",
+      goneTitle: "Playback",
+      goneSignIn: "Your session has ended: sign in again (here or in another tab) and the track goes on by itself.",
+      goneLimit: "The limit of files or data for now is reached: the player is paused. Try again later.",
+      goneSection: "This section is no longer open to you: the player is closed.",
+      goneFile: "The file of “{name}” is not on the site any more: the next track plays.",
+      goneMany: "Three tracks in a row could not be had: the player stopped.",
       sinkDenied: "{name} refused the connection: its token in the quasar-sink extension is not the device's.",
       sinkSkip: "{name} doesn't play this kind of file: it plays here, in the browser.",
       sinkFetch: "Files to the device", sinkItself: "it downloads", sinkBrowser: "via the browser", sinkVis: "Analyzer sound", sinkVisDevice: "from the device", sinkVisLocal: "in the browser", sinkVisNone: "(empty: files go direct)",
@@ -313,6 +321,12 @@
       castFail: "Устройство не смогло сыграть этот файл. Файлам закрытых разделов нужен вход, а устройство пока так не умеет.",
       castSkip: "Этот файл играет только сам плеер (устройство его не сыграет): он звучит здесь.",
       sinkLost: "{name} не отвечает: звук играет здесь, в браузере. Чтобы попробовать снова, выберите его в настройках (O).",
+      goneTitle: "Воспроизведение",
+      goneSignIn: "Сессия закончилась: войдите снова (здесь или в другой вкладке), и трек продолжится сам.",
+      goneLimit: "Лимит файлов или трафика на сейчас исчерпан: плеер на паузе. Попробуйте позже.",
+      goneSection: "Этот раздел вам больше не доступен: плеер закрыт.",
+      goneFile: "Файла «{name}» на сайте больше нет: играет следующий трек.",
+      goneMany: "Три трека подряд не открылись: плеер остановлен.",
       sinkDenied: "{name} не пустил: токен в расширении quasar-sink не тот, что на устройстве.",
       sinkSkip: "{name} не играет такие файлы: этот звучит здесь, в браузере.",
       sinkFetch: "Файлы на устройство", sinkItself: "качает само", sinkBrowser: "через браузер", sinkVis: "Звук анализатора", sinkVisDevice: "с устройства", sinkVisLocal: "в браузере", sinkVisNone: "(пусто: файлы мимо)",
@@ -325,6 +339,12 @@
       castFail: "Пристрій не зміг зіграти цей файл. Файлам закритих розділів потрібен вхід, а пристрій поки так не вміє.",
       castSkip: "Цей файл грає лише сам плеєр (пристрій його не зіграє): він звучить тут.",
       sinkLost: "{name} не відповідає: звук грає тут, у браузері. Щоб спробувати знову, виберіть його в налаштуваннях (O).",
+      goneTitle: "Відтворення",
+      goneSignIn: "Сесія закінчилася: увійдіть знову (тут або в іншій вкладці), і трек продовжиться сам.",
+      goneLimit: "Ліміт файлів або трафіку на зараз вичерпано: плеєр на паузі. Спробуйте пізніше.",
+      goneSection: "Цей розділ вам більше не доступний: плеєр закрито.",
+      goneFile: "Файлу «{name}» на сайті більше немає: грає наступний трек.",
+      goneMany: "Три треки поспіль не відкрилися: плеєр зупинено.",
       sinkDenied: "{name} не пустив: токен у розширенні quasar-sink не той, що на пристрої.",
       sinkSkip: "{name} не грає такі файли: цей звучить тут, у браузері.",
       sinkFetch: "Файли на пристрій", sinkItself: "качає сам", sinkBrowser: "через браузер", sinkVis: "Звук аналізатора", sinkVisDevice: "з пристрою", sinkVisLocal: "у браузері", sinkVisNone: "(порожньо: файли повз)",
@@ -1578,7 +1598,10 @@ html[data-tp-mini] body { padding-bottom: var(--tp-mini-h, 0px); }
   // for a file picked through the File System Access API; slicing the file does not.
   const files = new Map();
   const blobs = new Map();
-  async function getBytes(url, from, to, signal) {
+  // The music itself never goes into the browser's cache (`no-store`: it would only swell
+  // it; every byte comes from the server, kept in memory while it is needed); `cached` —
+  // the site's static files (a SoundFont), the browser's cache as usual.
+  async function getBytes(url, from, to, signal, cached = false) {
     if (url.startsWith("blob:")) {
       const key = url.split("#")[0];
       if (!blobs.has(key)) blobs.set(key, files.get(key) || await (await global.fetch(key, { signal })).blob());
@@ -1589,7 +1612,8 @@ html[data-tp-mini] body { padding-bottom: var(--tp-mini-h, 0px); }
         headers: { "Content-Range": `bytes ${from}-${Math.max(from, end - 1)}/${b.size}` },
       });
     }
-    const res = await global.fetch(url, to === undefined && !from ? { signal } : { signal, headers: { Range: `bytes=${from}-${to ?? ""}` } });
+    const cache = cached ? "default" : "no-store";
+    const res = await global.fetch(url, to === undefined && !from ? { signal, cache } : { signal, cache, headers: { Range: `bytes=${from}-${to ?? ""}` } });
     DBG.bump("net.req");
     DBG.bump("net.bytes", Number(res.headers.get("Content-Length")) || 0);
     return res;
@@ -1838,6 +1862,7 @@ html[data-tp-mini] body { padding-bottom: var(--tp-mini-h, 0px); }
     // A track: one download of one file into one worklet stream. A seek is a new track
     // of the same file that starts at `base` seconds; it keeps the file's format.
     let seq = 0, cur = null, next = null, paused = true, ended = false;
+    let refusal = null;                  // the site's last "no" for the playing track ({ status, url })
     let ticks = [];                      // downloads waiting for the next position report
     const tick = () => new Promise((r) => ticks.push(r));
     const byId = (id) => (cur && cur.id === id ? cur : next && next.id === id ? next : null);
@@ -1956,6 +1981,23 @@ html[data-tp-mini] body { padding-bottom: var(--tp-mini-h, 0px); }
       DBG.add(`${who}.ms`, ms);
       if (n >= 65536 && ms > 0) DBG.add(`${who}.speed`, n / 1048576 / (ms / 1000));
     }
+    // The site refused a file (see siteapp's private.rs): 401 — signed out (a session
+    // ended): tried again as any failure (signing in, in another tab too, lets it go on),
+    // told once; 403, 404, 410, 429 — not to be had (no access any more, no such file, a
+    // limit reached): no more tries; told for the track playing, a track ahead is only
+    // dropped (asked again when its turn comes). A local file is never refused.
+    const REFUSED = new Set([401, 403, 404, 410, 429]);
+    const httpError = (status) => Object.assign(new Error(`HTTP ${status}`), { status });
+    function refused(t, status) {
+      if (!REFUSED.has(status) || t.url.startsWith("blob:")) return false;
+      if (status === 401) {
+        if (!t.signedOut && t === cur) { t.signedOut = true; refusal = { status, url: t.url }; fire("refused"); }
+        return false;
+      }
+      if (t === next) { stop(next); next = null; return true; }
+      if (t === cur) { refusal = { status, url: t.url }; fire("refused"); }
+      return true;
+    }
     async function pump(t, offset) {
       const ctrl = t.ctrl = new AbortController();
       let pos = offset, tries = 0, out = offset, gz = null;
@@ -2027,7 +2069,7 @@ html[data-tp-mini] body { padding-bottom: var(--tp-mini-h, 0px); }
       while ((t.kind === "flac" || t.kind === "wav" || t.kind === "dsd" || t.kind === "ogg") && t.head && !ctrl.signal.aborted) {
         try {
           const res = await getBytes(t.url, 0, (short ? FLAC_INFO : t.head) - 1, ctrl.signal);
-          if (!res.ok) throw new Error(`HTTP ${res.status}`);
+          if (!res.ok) throw httpError(res.status);
           const buf = await res.arrayBuffer();
           if (short) {
             const b = new Uint8Array(buf);
@@ -2039,6 +2081,7 @@ html[data-tp-mini] body { padding-bottom: var(--tp-mini-h, 0px); }
           break;
         } catch (e) {
           if (ctrl.signal.aborted) return;
+          if (e.status && refused(t, e.status)) return;
           global.console.warn(`textplayer: ${t.url}: its head: ${e.message}; trying again`);
           await new Promise((r) => global.setTimeout(r, Math.min(15000, 1000 * 2 ** tries++)));
         }
@@ -2048,7 +2091,7 @@ html[data-tp-mini] body { padding-bottom: var(--tp-mini-h, 0px); }
         try {
           if (!t.file) {
             const res = await getBytes(t.url, 0, undefined, ctrl.signal);
-            if (!res.ok) throw new Error(`HTTP ${res.status}`);
+            if (!res.ok) throw httpError(res.status);
             t.file = await res.arrayBuffer();
             t.size = t.file.byteLength;
           }
@@ -2056,6 +2099,7 @@ html[data-tp-mini] body { padding-bottom: var(--tp-mini-h, 0px); }
           break;
         } catch (e) {
           if (ctrl.signal.aborted) return;
+          if (e.status && refused(t, e.status)) return;
           global.console.warn(`textplayer: ${t.url}: ${e.message}; trying again`);
           if (t === cur) fire("waiting");
           await new Promise((r) => global.setTimeout(r, Math.min(15000, 1000 * 2 ** tries++)));
@@ -2101,7 +2145,7 @@ html[data-tp-mini] body { padding-bottom: var(--tp-mini-h, 0px); }
           // asked elsewhere meanwhile: these bytes are not wanted
           if (epoch !== t.epoch) { await res.arrayBuffer().catch(() => {}); continue; }
           if (res.status === 416) break;                  // asked past the end
-          if (!res.ok) throw new Error(`HTTP ${res.status}`);
+          if (!res.ok) throw httpError(res.status);
           if (res.status !== 206) {
             // no range support: the whole file in one answer, usable only from the start
             if (pos) throw new Error("the server ignores Range");
@@ -2116,9 +2160,11 @@ html[data-tp-mini] body { padding-bottom: var(--tp-mini-h, 0px); }
           if (epoch !== t.epoch) continue;
           const n = give(body);
           tries = 0;
+          t.signedOut = false;
           if (!n || (t.size && pos >= t.size)) break;
         } catch (e) {
           if (ctrl.signal.aborted) return;
+          if (e.status && refused(t, e.status)) return;
           global.console.warn(`textplayer: ${t.url} from byte ${pos}: ${e.message}; trying again`);
           if (t === cur) fire("waiting");
           await new Promise((r) => global.setTimeout(r, Math.min(15000, 1000 * 2 ** tries++)));
@@ -2204,7 +2250,7 @@ html[data-tp-mini] body { padding-bottom: var(--tp-mini-h, 0px); }
         let buf = parts.get(key);
         for (let tries = 0; !buf; tries++) {
           try {
-            const res = await getBytes(font.url, at, at + len - 1);
+            const res = await getBytes(font.url, at, at + len - 1, undefined, true);
             if (!res.ok) throw new Error(`HTTP ${res.status}`);
             buf = await res.arrayBuffer();
             parts.set(key, buf);
@@ -2658,6 +2704,8 @@ html[data-tp-mini] body { padding-bottom: var(--tp-mini-h, 0px); }
       ctx,
       // the engine's version, once the worklet has said it
       get engineVersion() { return engineVersion; },
+      // the site's last "no" for the playing track ("refused": { status, url })
+      get refusal() { return refusal; },
       get src() { return cur ? cur.url : ""; },
       set src(url) { start(url, 0); },
       get paused() { return paused; },
@@ -2833,6 +2881,8 @@ html[data-tp-mini] body { padding-bottom: var(--tp-mini-h, 0px); }
     // closed (not folded into the bar): nothing playing to show; the links of a page the
     // site showed after the one the list played came from (adopt)
     let closed = true, shown = null;
+    // the address of the page the list played came from (the site may show others meanwhile)
+    let listPage = global.location.href;
     // detached (D): the Picture-in-Picture window the player is in, or null; the frames
     // of the analyzer come from the window it is shown in (a page in the background gets
     // none)
@@ -2955,7 +3005,7 @@ html[data-tp-mini] body { padding-bottom: var(--tp-mini-h, 0px); }
       try { u = new URL(url, global.location.href); } catch { return null; }
       if (!/^https?:$/.test(u.protocol) || u.origin !== global.location.origin) return null;
       const plain = { url: u.href, until: Infinity };
-      if (!o.signer || !u.pathname.startsWith("/lib/")) return plain;
+      if (!o.signer || !/^\/(lib|media|modules|ay)\//.test(u.pathname)) return plain;
       const r = await global.fetch(o.signer, {
         method: "POST", credentials: "same-origin", cache: "no-store",
         headers: { "Content-Type": "application/json" }, body: JSON.stringify({ path: u.pathname }),
@@ -4843,6 +4893,7 @@ html[data-tp-mini] body { padding-bottom: var(--tp-mini-h, 0px); }
       if (i < 0 && shown && (i = shown.indexOf(a)) >= 0) {
         links.splice(0, links.length, ...shown);
         shown = null;
+        listPage = global.location.href;
       }
       if (i < 0) return;
       e.preventDefault();
@@ -4862,6 +4913,7 @@ html[data-tp-mini] body { padding-bottom: var(--tp-mini-h, 0px); }
       audio.pause();
       cur = -1;
       shown = null;
+      listPage = global.location.href;
       links.splice(0, links.length, ...(typeof list === "string" ? doc.querySelectorAll(list) : list));
       links.forEach(bindLink);
       mark();
@@ -4875,10 +4927,12 @@ html[data-tp-mini] body { padding-bottom: var(--tp-mini-h, 0px); }
       if (cur < 0 || closed) {
         cur = -1;
         shown = null;
+        listPage = global.location.href;
         links.splice(0, links.length, ...fresh);
       } else if (fresh.length === links.length && fresh.every((a, i) => a.href === links[i].href)) {
         links.splice(0, links.length, ...fresh);
         shown = null;
+        listPage = global.location.href;
       } else {
         shown = fresh;
       }
@@ -4962,6 +5016,41 @@ html[data-tp-mini] body { padding-bottom: var(--tp-mini-h, 0px); }
       },
     };
 
+    // The site said no to the playing track (the engine's "refused", see wasmAudio):
+    // signed out — told once, the download goes on trying (signing in, here or in another
+    // tab, lets it play on); a limit — paused, told; 403/404/410 — the page of the list
+    // asked again: not there for them either (their section closed) — the player closed,
+    // told, then `home`; else the file is gone — told, the next track. Three tracks in a row
+    // refused without one played — stopped, told; never round the list.
+    let refusedRow = 0;
+    const trackName = (i) => links[i].dataset.title || links[i].textContent.trim();
+    async function onRefused(r) {
+      if (!r || cur < 0 || closed) return;
+      const say = (text) => message({ title: optsText.goneTitle, text, lookCookie: o.lookCookie });
+      if (r.status === 401) { say(optsText.goneSignIn); return; }
+      if (r.status === 429) { audio.pause(); say(optsText.goneLimit); return; }
+      const at = cur;
+      const page = await global.fetch(listPage, { method: "HEAD", credentials: "same-origin", cache: "no-store" })
+        .then((p) => p.status).catch(() => 0);
+      if (at !== cur || closed) return;                 // another track meanwhile
+      if (page === 401 || page === 404) {
+        close();
+        await say(optsText.goneSection);
+        // home: from the list's page, or another page of the site that is gone for them too
+        const here = global.location.href === listPage ? 404
+          : await global.fetch(global.location.href, { method: "HEAD", credentials: "same-origin", cache: "no-store" })
+            .then((p) => p.status).catch(() => 0);
+        if (o.home && (here === 401 || here === 404)) global.location.assign(o.home);
+        return;
+      }
+      if (++refusedRow >= 3 || cur + 1 >= links.length) {
+        audio.pause();
+        say(refusedRow >= 3 ? optsText.goneMany : optsText.goneFile.replace("{name}", trackName(cur)));
+        return;
+      }
+      say(optsText.goneFile.replace("{name}", trackName(cur)));
+      open(cur + 1);
+    }
     function bind(a) {
       a.addEventListener("play", () => { if (a === audio) wake(); });
       // the snake looks at the time while it should play
@@ -4975,6 +5064,9 @@ html[data-tp-mini] body { padding-bottom: var(--tp-mini-h, 0px); }
         a.addEventListener(ev, () => { if (a !== audio) return; if (!overlay.hidden) render(); else if (miniOn()) miniDraw(); });
       }
       a.addEventListener("ended", () => { if (a === audio && cur + 1 < links.length) open(cur + 1); });
+      a.addEventListener("refused", () => { if (a === audio) onRefused(a.refusal); });
+      // a track that plays: the run of refused ones ends
+      a.addEventListener("timeupdate", () => { if (refusedRow && a === audio && a.currentTime > 1) refusedRow = 0; });
       for (const ev of ["play", "pause", "durationchange", "seeked", "timeupdate"]) {
         a.addEventListener(ev, () => { if (a === audio) sessionState(); });
       }

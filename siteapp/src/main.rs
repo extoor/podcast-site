@@ -370,19 +370,20 @@ fn publish(settings: &Settings, app: &AppState, catalog: Catalog) -> Result<usiz
     Ok(pages)
 }
 
-/// The added libraries' files (`lib/…`) and the sections each one is in.
+/// The libraries' files (the added ones and the built-in ones: every episode's file) and
+/// the sections each one is in (a section's id once, shared by its files).
+#[allow(clippy::type_complexity)]
 fn library_files(
     catalog: &podscan::catalog::Catalog,
-) -> std::collections::HashMap<String, (Vec<String>, u64)> {
-    let mut files: std::collections::HashMap<String, (Vec<String>, u64)> = Default::default();
+) -> std::collections::HashMap<String, (Vec<Arc<str>>, u64)> {
+    let mut files: std::collections::HashMap<String, (Vec<Arc<str>>, u64)> = Default::default();
     for s in &catalog.sections {
+        let id: Arc<str> = Arc::from(s.id.as_str());
         for e in s.folders.iter().flat_map(|f| &f.episodes) {
-            if e.path.starts_with("lib/") {
-                let (ids, size) = files.entry(e.path.clone()).or_default();
-                *size = e.size;
-                if !ids.contains(&s.id) {
-                    ids.push(s.id.clone());
-                }
+            let (ids, size) = files.entry(e.path.clone()).or_default();
+            *size = e.size;
+            if !ids.contains(&id) {
+                ids.push(id.clone());
             }
         }
     }

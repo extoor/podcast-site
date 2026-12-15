@@ -264,7 +264,9 @@ and `--rescan <hours>` (6; 0: only on start); `kill -HUP` rebuilds at once. It w
 pages into the build folder, as sitegen does; nginx hands it the pages, sign-in and the
 admin pages with `-e PAGES=app` (`APP_UPSTREAM`, default `127.0.0.1:8082`). What the
 application lets through goes by `X-Accel-Redirect` to an internal path (`/_site/…`,
-`/_lib/…`, `/_error/<code>`), which nginx maps to its files and error pages. Signed links
+`/_lib/…`, `/_media/…`, `/_modules/…`, `/_ay/…`, `/_error/<code>`), which nginx maps to its
+files and error pages; with it the built-in libraries' files (`/media/…`, `/modules/…`,
+`/ay/…`) are asked of it as well (a closed section's only to those who see it). Signed links
 (`/sig/<session>.<until>.<signature>/lib/…`, for quasar-sink: it downloads a closed
 section's file without the visitor's cookie) go to the application as well; the player
 gets them from `POST /auth/link` (siteapp `links`).
