@@ -15,7 +15,7 @@
 
   // Semantic version of this module, its only copy: the title and TextPlayer.version
   // show it. Bump it with every change and add a CHANGELOG.md entry (CI checks).
-  const VERSION = "0.43.0";
+  const VERSION = "0.43.1";
 
   const DEFAULTS = {
     links: "a[data-tp]",                 // CSS selector or an array of <a> elements
@@ -1770,10 +1770,16 @@ html[data-tp-mini] body { padding-bottom: var(--tp-mini-h, 0px); }
     // remote: the device's sound back (its `vis` pieces) for the analysers, played silently
     // on this context when it is heard; where the hearing is (its last `time`, on this clock)
     let shadow = null, visAsked = false, visId = 0, visNext = -1, visEnd = 0;
-    // the visitor's choice of the analysers' sound: "device", "local" or "" — as the files go
-    // (the device downloads them: its sound back; the page sends them: decoded here too)
+    // the device downloads the track itself: it can, the visitor lets it, and the file is the
+    // site's own (a LOCAL file, a blob, it can't reach: the page sends those)
+    const devGets = (t) => {
+      if (!(fetches && viaDevice && t)) return false;
+      try { const u = new URL(t.url, global.location.href); return /^https?:$/.test(u.protocol) && u.origin === global.location.origin; } catch { return false; }
+    };
+    // the visitor's choice of the analysers' sound: "device", "local" or "" — as the track's
+    // bytes go (the device downloads them: its sound back; the page sends them: decoded here too)
     let visMode = cfg.sinkVis || "", visTapped = false;   // ...; an analyser listens
-    const visWanted = () => visMode === "device" || (visMode === "" && viaDevice);
+    const visWanted = () => visMode === "device" || (visMode === "" && devGets(cur));
     const visSrcs = new Set();
     let heard = { id: 0, frames: 0, at: 0 }, heardAt = 0;
     let devVis = true, sinkVersion = "";                   // the device can send its sound back (its hello says)
@@ -1787,7 +1793,7 @@ html[data-tp-mini] body { padding-bottom: var(--tp-mini-h, 0px); }
     const localQueue = [];
     const lpost = (m, transfer = []) => (localPort ? localPort.postMessage(m, transfer) : localQueue.push([m, transfer]));
     // the page is where the device's bytes come from (else the local worklet has none)
-    const localFed = () => !(fetches && viaDevice);
+    const localFed = () => !devGets(cur);
     const localShown = () => visTapped && (!visWanted() || !devVis) && localFed();
     // the device's sound back asked or stopped by the choice, the decoding here with it
     function visApply() {
@@ -1809,7 +1815,7 @@ html[data-tp-mini] body { padding-bottom: var(--tp-mini-h, 0px); }
       // the same to the local worklet (its bytes copied: these go on), but its pause and
       // resume are its own (localSync), and what only the device does stays there
       if (local && m.t !== "pause" && m.t !== "resume" && m.t !== "vis" && m.t !== "fetch"
-        && (m.t !== "data" || localFed())) lpost(m.t === "data" ? Object.assign({}, m, { buf: m.buf.slice(0) }) : m);
+        && (m.t !== "data" || !devGets(byId(m.id)))) lpost(m.t === "data" ? Object.assign({}, m, { buf: m.buf.slice(0) }) : m);
       if (remote && m.t === "data") DBG.bump("sink.sent", m.buf.byteLength);
       return port ? port.postMessage(m, transfer) : queue.push([m, transfer]);
     };
@@ -2461,12 +2467,14 @@ html[data-tp-mini] body { padding-bottom: var(--tp-mini-h, 0px); }
         cur = next;
         next = null;
         post({ t: "play", id: cur.id });
+        visApply();
       } else {
         const from = cur && cur.url === url && cur.rate ? cur : null;
         stop(cur);
         stop(next);
         next = null;
         cur = track(url, at, from);
+        visApply();
         // a seek: the byte for that time (constant bitrate), and the end cut kept exact
         let offset = at && from ? Math.floor(from.start + (at / duration(from)) * body(from)) : 0;
         if (cur.kind === "flac") {
@@ -2744,6 +2752,7 @@ html[data-tp-mini] body { padding-bottom: var(--tp-mini-h, 0px); }
           if (m.next !== null && next && m.next === next.id) {
             cur = next;                                   // went on without a gap
             next = null;
+            visApply();
             fire("advance");
             fire("durationchange");
             preload();

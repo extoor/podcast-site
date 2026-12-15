@@ -5,6 +5,12 @@ MAJOR for incompatible changes to options, the API or the CSS variables, MINOR f
 features, PATCH for fixes. The version lives in one place, `VERSION` in `textplayer.js`;
 CI checks that every change to the file bumps it and that this file has an entry for it.
 
+## 0.43.1
+
+- "Analyzer sound" `‹ as the files ›` looks at the track playing, not at the option: a LOCAL
+  file (the device can't reach it, the page sends its bytes even with "it downloads") is
+  decoded in the browser too, and the device is not asked for its sound back then.
+
 ## 0.43.0
 
 - Output: "Analyzer sound" gets `‹ as the files ›`, the default — the device's sound back while

@@ -430,8 +430,8 @@ moment it is heard (by the program's position reports; the DAC's buffer ahead); 
 program — the sound decoded here (below). Two options of the Output page, while a device is the output, choose the way:
 **Files to the device** — `‹ it downloads ›` (as above) or `‹ via the browser ›` (the page
 fetches everything and sends it the bytes; cookie `tp_sink_fetch`), and **Analyzer sound** —
-`‹ as the files ›` (0.43.0, the default: from the device while it downloads, in the browser
-while the files go via the browser; the row says which, in brackets), `‹ from the device ›` (as
+`‹ as the files ›` (0.43.0, the default: from the device while it downloads the track, in the browser
+while the page sends its bytes — via the browser, and always for a LOCAL file; the row says which, in brackets), `‹ from the device ›` (as
 above) or `‹ in the browser ›` (cookie `tp_sink_vis_from`, `device` / `local`): a second,
 silent worklet on the page decodes the very bytes it sends the device and plays into the
 analyzer and the plugin, held to where the device is heard (it waits when ahead and drops
