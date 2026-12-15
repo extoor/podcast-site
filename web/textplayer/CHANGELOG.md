@@ -5,6 +5,14 @@ MAJOR for incompatible changes to options, the API or the CSS variables, MINOR f
 features, PATCH for fixes. The version lives in one place, `VERSION` in `textplayer.js`;
 CI checks that every change to the file bumps it and that this file has an entry for it.
 
+## 0.39.0
+
+- `snapshot()` and `resume(s)`: what plays (the track, its time, playing or paused, the
+  window or the bar) kept before the page is left for another load and taken up there — the
+  site keeps it while the visitor is on its admin pages or profile and goes on with it on
+  their way back. A paused one is fetched only on ▶; the window and the bar show its time
+  meanwhile. Nothing runs in between.
+
 ## 0.38.0
 
 - The site's "no" for a track (the engine): 401 — a message, the download keeps trying (a

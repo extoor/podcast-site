@@ -15,7 +15,7 @@
 
   // Semantic version of this module, its only copy: the title and TextPlayer.version
   // show it. Bump it with every change and add a CHANGELOG.md entry (CI checks).
-  const VERSION = "0.38.0";
+  const VERSION = "0.39.0";
 
   const DEFAULTS = {
     links: "a[data-tp]",                 // CSS selector or an array of <a> elements
@@ -2878,6 +2878,9 @@ html[data-tp-mini] body { padding-bottom: var(--tp-mini-h, 0px); }
     let optsPage = "", optsMainAt = 0;    // a page of them ("output", "zx"; "" the main one) and the main row to go back to
     const BROWSER = browserName();
     let cur = -1;
+    // a time to be set once the track's length is known (resumeAt), and the time shown
+    let held = null;
+    const position = () => (held && held.a === audio && held.i === cur && !(audio.duration > 0) ? held.at : audio.currentTime);
     // closed (not folded into the bar): nothing playing to show; the links of a page the
     // site showed after the one the list played came from (adopt)
     let closed = true, shown = null;
@@ -3204,7 +3207,7 @@ html[data-tp-mini] body { padding-bottom: var(--tp-mini-h, 0px); }
 
       const title = ` ${fit(o.title, W - 4)} `;
       const left = Math.floor((W - title.length) / 2);
-      const ct = time(audio.currentTime), dt = time(dur);
+      const ct = time(position()), dt = time(dur);
       const pw = W - 2 - 2 - ct.length - 1 - 1 - dt.length;   // "► " time " " bar " " time
 
       let html = [
@@ -4821,7 +4824,7 @@ html[data-tp-mini] body { padding-bottom: var(--tp-mini-h, 0px); }
       const ttl = ` ${fit(name, room)} `;
       miniSet("ttl", ttl);
       miniSet("fill", "═".repeat(Math.max(1, N - 4 - textCols(ttl) - 6)));
-      const ct = time(audio.currentTime), dt = time(audio.duration);
+      const ct = time(position()), dt = time(audio.duration);
       const volW = mini.narrow ? 4 : 8;
       // the progress bar: the rest of its line
       const pw = mini.narrow ? N - 4 - ct.length - dt.length - 2
@@ -5132,7 +5135,7 @@ html[data-tp-mini] body { padding-bottom: var(--tp-mini-h, 0px); }
       writeCookie(o.outputCookie, sink);
       if (cast) return;                   // the cast's device plays it: the output waits
       if (!audio.tap) { sinkElement(); return; }
-      engineAgain(audio.currentTime, !audio.paused);
+      engineAgain(position(), !audio.paused);
     }
     // the engine made again (another output; quasar-sink or this browser for the track),
     // the track going on where it was
@@ -5148,16 +5151,19 @@ html[data-tp-mini] body { padding-bottom: var(--tp-mini-h, 0px); }
       bind(audio);
       if (spec.an) Object.assign(spec, { an: null, ctx: null });   // rebuilt on the new context
     }
-    // the track opened again at a time: the time is set once its length is known
-    function resumeAt(i, at, playing) {
-      open(i);
+    // the track opened again at a time: the time is set once its length is known (paused,
+    // nothing is fetched: then on ▶); till then the window and the bar show it (`held`)
+    function resumeAt(i, at, playing, stay = miniOn()) {
+      open(i, stay);
       if (!playing) audio.pause();
       if (!(at > 0.5)) return;
       const a = audio;
+      held = { a, i, at };
       const go = () => {
         if (a !== audio || !(a.duration > 0)) return;
         a.removeEventListener("durationchange", go);
         a.removeEventListener("loadedmetadata", go);
+        if (held && held.a === a) held = null;
         a.currentTime = Math.min(at, a.duration - 0.5);
       };
       a.addEventListener("durationchange", go);
@@ -5201,7 +5207,7 @@ html[data-tp-mini] body { padding-bottom: var(--tp-mini-h, 0px); }
       });
     }
     function castOn(el) {
-      const at = audio.currentTime, playing = !audio.paused;
+      const at = position(), playing = !audio.paused;
       if (audio.destroy) audio.destroy(); else { audio.pause(); audio.removeAttribute("src"); }
       cast = el;
       audio = el;
@@ -5501,6 +5507,25 @@ html[data-tp-mini] body { padding-bottom: var(--tp-mini-h, 0px); }
       },
       // the address of the track in the window or the bar ("" none)
       get current() { return cur >= 0 && !closed ? links[cur].href : ""; },
+      // What plays, to be taken up on another load of a page (a site leaving for pages of
+      // its own: its admin pages, a sign-in): { href, at, playing, folded, list } (list —
+      // the path of the page whose list plays); null — nothing, or a file only this page
+      // has (a local one, blob:).
+      snapshot() {
+        if (cur < 0 || closed || !/^https?:/.test(links[cur].href)) return null;
+        return { href: links[cur].href, at: position() || 0, playing: !audio.paused, folded: miniOn(), list: new URL(listPage).pathname };
+      },
+      // Takes up a snapshot: the track of this list with that address, from where it was,
+      // in the window or the bar as it was, playing if it was (a browser that wants a click
+      // first keeps it paused there: ▶ plays). Whether the track is in the list.
+      resume(s) {
+        const i = s && typeof s.href === "string" ? links.findIndex((a) => a.href === s.href) : -1;
+        if (i < 0) return false;
+        const bar = !!s.folded && !!o.mini;
+        resumeAt(i, Math.max(0, Number(s.at) || 0), !!s.playing, bar);
+        if (bar) miniShow();
+        return true;
+      },
     };
   }
 

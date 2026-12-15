@@ -52,6 +52,9 @@ pub fn admin_js_url() -> &'static str {
 /// The script of the application's pages, served as `/admin/admin.<hash>.js` (they allow
 /// only their own script files, no inline ones; the hash of the contents in the name, so a
 /// browser keeps it for a year and takes a new one at once, see [`admin_js_url`]):
+/// - the ways back to the site (`a[href="/"]`: the title, «◄ to the site», Q) lead to the
+///   page the site was left from (its script keeps it in the tab: sessionStorage `back`),
+///   where what played goes on;
 /// - every `<time datetime>` in the browser's time zone (the visitor's computer's), as
 ///   `ДД.ММ.ГГГГ ЧЧ:ММ`, the zone's name as its title;
 /// - keys, as in a text-mode program: ↑↓ move through the list (`.row`), Home/End to its
@@ -69,6 +72,9 @@ pub fn admin_js_url() -> &'static str {
 ///   back; the place is kept in the browser (`localStorage`, `admin_split`).
 pub const ADMIN_JS: &str = r#"(function(){
 var d=document,p=function(n){return(n<10?'0':'')+n};
+try{var back=JSON.parse(sessionStorage.getItem('back')||'null');back=back&&back.page;
+if(typeof back=='string'&&/^\/[A-Za-z0-9._~%\/-]*$/.test(back)&&!/^\/(admin|account|auth|lang|sig)(\/|$)/.test(back))
+d.querySelectorAll('a[href="/"]').forEach(function(a){a.setAttribute('href',back)})}catch(e){}
 d.querySelectorAll('time[datetime]').forEach(function(t){
 var x=new Date(t.dateTime);if(isNaN(x))return;
 t.textContent=p(x.getDate())+'.'+p(x.getMonth()+1)+'.'+x.getFullYear()+' '+p(x.getHours())+':'+p(x.getMinutes());

@@ -14,8 +14,12 @@ switch it on (the Google client, the Secret, the administrators) is in
 - An administrator is an e-mail from the list given at start (`SITE_ADMINS`, in the chart
   `app.auth.admins`). Signing in never makes anyone an administrator, and the list is not
   kept in the database: to add or remove one, change the list and restart.
-- An administrator sees `[⚙]` on the site (or presses G): that is `/admin`. To everyone else
-  the admin pages answer «not found», just as a page that does not exist.
+- An administrator finds «admin» in the menu of the account button on the site (or presses G):
+  that is `/admin`. To everyone else the admin pages answer «not found», just as a page that
+  does not exist.
+- The ways back to the site (the title «quasar radio», «◄ to the site», Q) lead to the page
+  the admin pages (or the profile) were opened from, and the track that played there goes on
+  from where it was — in the player's window or its bar, paused if it was paused.
 
 ## The screen
 
