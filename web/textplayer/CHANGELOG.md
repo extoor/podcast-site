@@ -5,6 +5,50 @@ MAJOR for incompatible changes to options, the API or the CSS variables, MINOR f
 features, PATCH for fixes. The version lives in one place, `VERSION` in `textplayer.js`;
 CI checks that every change to the file bumps it and that this file has an entry for it.
 
+## 0.43.1
+
+- "Analyzer sound" `‹ as the files ›` looks at the track playing, not at the option: a LOCAL
+  file (the device can't reach it, the page sends its bytes even with "it downloads") is
+  decoded in the browser too, and the device is not asked for its sound back then.
+
+## 0.43.0
+
+- Output: "Analyzer sound" gets `‹ as the files ›`, the default — the device's sound back while
+  it downloads the files itself, decoded in the browser while the files go via the browser
+  (the row says which, in brackets). Before, the device's sound was taken unless chosen
+  otherwise, also with the bytes passing the page. The choice is kept in a new cookie,
+  `tp_sink_vis_from` (`device`, `local`, none); the old `tp_sink_vis` is no longer read.
+- A page playing on a quasar-sink device that is left (another site, or kept frozen in the
+  back/forward cache) pauses and lets the device go at once; back to the page, the track
+  waits there, paused, where it was. The device had played on for nobody.
+
+## 0.42.0
+
+- Output: `DSD → PCM` for a quasar-sink output (quasar-sink 0.8.0) — the rate DSD the output
+  takes neither way (or with DSD off) is made PCM at: auto (the device's own), 88.2, 176.4,
+  352.8, 705.6, 1411.2 kHz (those the output takes) or max; kept with the DSD mode in
+  `tp_sink_dsd` (`<mode>@<rate>`).
+
+## 0.41.0
+
+- Output: `DSD` for a quasar-sink output (quasar-sink 0.7.0) — auto, native, DoP or off (→ PCM),
+  only the modes the output says it can do; kept by output (`tp_sink_dsd`), told to the device
+  on connecting and at once on a change (a DSD track playing goes on that way). DSD the device
+  made PCM shows so: `Out: Mac DSD256→PCM 88.2 kHz`.
+
+
+- Output: a quasar-sink device lists its outputs (quasar-sink 0.6.0, extension 0.4.0), each a
+  choice of its own (`Mac: USB HIFI Audio`, kept as `qs:<id>/<output>`), besides the device's
+  own choice (`Mac: auto`). They are asked each time the Output page opens, by a connection
+  that doesn't take the device over (`peek`); the engine says the output picked first thing
+  on connecting (`{ t: "output", id }`), and an output gone (unplugged) is told in a message
+  and plays on the device's own choice.
+- With a device on this very computer listing its outputs, the browser's own outputs are left
+  out of the list (the device has them all, bit for bit); "system default" stays.
+- A file the device doesn't play (modules, AY, VGM, MIDI) plays in the browser on the
+  browser's output of the same name as the device's output picked, when the browser names
+  its outputs; else on the system's.
+
 ## 0.39.1
 
 - `resume` into the bar starts the plugin as the page's background, as folding does (it

@@ -121,7 +121,7 @@ the options (`O`) turns it off (then no metadata is kept).
 | `coverCookie`  | `"tp_cover"`            | cookie that keeps the choice made in the options (`O`); it wins over `cover` |
 | `outputCookie` | `"tp_output"`           | cookie that keeps the audio output picked in the options (a device id; none: the system's) |
 | `sinkFetchCookie` | `"tp_sink_fetch"` | quasar-sink: `"0"` — the page sends the device the files' bytes, though it can download them itself |
-| `sinkVisCookie` | `"tp_sink_vis"` | quasar-sink: `"0"` — the analyzer's sound decoded in the browser, not the device's |
+| `sinkVisCookie` | `"tp_sink_vis_from"` | quasar-sink: the analyzer's sound — `"device"` (its sound back) or `"local"` (decoded in the browser); none: as the files go |
 | `plugins`      | `null`                  | visualizer plugins by id, `{ milkdrop: { script, wasm, presets, list, textures, first } }`: URLs of `milkviz.js`, its engine, the presets' folder, their list, the shaders' pictures (see below); `first` — the preset to start with |
 | `plugin`       | `"milkdrop"`            | the plugin picked until the visitor picks another in the options (`""`: none) |
 | `pluginCookie` | `"tp_plugin"`           | cookie that keeps the plugin picked in the options (`-`: none) |
@@ -406,7 +406,7 @@ page can't do that: it takes a native player).
 [quasar-sink](https://github.com/extoor/audiocore/tree/main/sink) (a program that plays on a
 DAC exclusively, bit for bit: a Raspberry Pi in the home network, say), the output also lists
 the devices the extension knows, by the names given there (`‹ Pi ›`), kept in the same cookie
-(`qs:<id>`). The page talks to the program by the worklet's protocol; a program that can
+(`qs:<id>`). A program that lists its outputs (quasar-sink 0.6.0, extension 0.4.0) adds each of them under its own name (`‹ Mac: USB HIFI Audio ›`, cookie `qs:<id>/<output>`), asked each time the Output page opens without taking the device from whoever plays there; `‹ Mac: auto ›` is the device's own choice (a USB DAC, else the system's output). While a device on this very computer lists them, the browser's own outputs are left out (`system default` stays). A file the device doesn't play goes, in the browser, to the browser's output of the same name, when the browser names its outputs. Below the device, `DSD` (quasar-sink 0.7.0) says how DSD goes out on the output picked, among the modes it can do (with its outputs): `‹ auto ›` (the device's own choice: native, else DoP, else PCM), `‹ native ›`, `‹ DoP ›` (a DAC that does not decode DoP plays it as loud noise: pick it only for one known to), `‹ off (→ PCM) ›`; a rate the output takes neither way becomes PCM there (`Out: Mac DSD256→PCM 88.2 kHz`, not bit-perfect). `DSD → PCM` (quasar-sink 0.8.0): the rate it is made PCM at there — `‹ auto ›` (the device's own, 88.2 kHz unless set), 88.2 … 1411.2 kHz among those the output takes, or `‹ max ›`; the same sound at that rate, so the DAC's filters need not raise it. Both kept by output in the cookie `tp_sink_dsd`. The page talks to the program by the worklet's protocol; a program that can
 (quasar-sink 0.4.0) downloads the files itself, each range the page asks for, from the
 site's link of the file — signed by the site for a closed section's file (the `signer`
 option; the link dies with the visitor's session) — so a track goes from the site to the
@@ -430,7 +430,9 @@ moment it is heard (by the program's position reports; the DAC's buffer ahead); 
 program — the sound decoded here (below). Two options of the Output page, while a device is the output, choose the way:
 **Files to the device** — `‹ it downloads ›` (as above) or `‹ via the browser ›` (the page
 fetches everything and sends it the bytes; cookie `tp_sink_fetch`), and **Analyzer sound** —
-`‹ from the device ›` (as above) or `‹ in the browser ›` (cookie `tp_sink_vis`, `"0"`): a second,
+`‹ as the files ›` (0.43.0, the default: from the device while it downloads the track, in the browser
+while the page sends its bytes — via the browser, and always for a LOCAL file; the row says which, in brackets), `‹ from the device ›` (as
+above) or `‹ in the browser ›` (cookie `tp_sink_vis_from`, `device` / `local`): a second,
 silent worklet on the page decodes the very bytes it sends the device and plays into the
 analyzer and the plugin, held to where the device is heard (it waits when ahead and drops
 frames when behind — within ~20 ms); it needs the bytes to pass the page, so with `‹ it
