@@ -491,7 +491,7 @@ ${lookCss}
 .tp-win .tp-pipbtn > span { transform: translateY(.13em); }
 .tp-win .tp-pipbtn > .tp-glyph-arrow { font-weight: bold; transform: translateY(.03em) scale(1.1); }
 .tp-win .tp-pipbtn > .tp-glyph-close { font-weight: bold; transform: translateY(.13em) scale(1.1); }
-.tp-win .tp-pipbtn > .tp-glyph-fold { font-family: var(--tp-mark-font, "JetBrains Mono Box", "JetBrains Mono", "DejaVu Sans Mono", monospace); transform: translateY(.15em) scale(.8, .88); }
+.tp-win .tp-pipbtn > .tp-glyph-fold { font-family: var(--tp-mark-font, "JetBrains Mono Box", "JetBrains Mono", "DejaVu Sans Mono", monospace); transform: translateY(.165em) scale(.8, .72); }
 .tp-win .tp-pipbtn:hover { background: var(--tp-title-bg, #fff); color: var(--tp-title, #555); }
 .tp-win { margin: 0; padding: .5lh 1ch; background: var(--tp-bg, #aaa); color: var(--tp-label, #00a);
   user-select: none; font: bold var(--tp-font-size, min(16px, calc((100vw - 2rem) / 46))) / normal

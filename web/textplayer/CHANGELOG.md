@@ -12,7 +12,7 @@ CI checks that every change to the file bumps it and that this file has an entry
   could be closed only from the bar. All of them, `[↗]` and the bar's `[▲][×]` too, are
   drawn alike: three one-column cells, the brackets level with the border's double line,
   the glyph of one weight and size centred between them (within a quarter pixel; the
-  bar's ▲ was larger and its × thinner than the rest).
+  bar's ▲ was larger and its × thinner than the rest), the triangles equilateral.
 - quasar-sink (0.11.0): the DSD filter is three choices, three rows on the Output page —
   `DSD filter` (sharp, soft roll-off), `DSD phase` (linear, minimum), `DSD band` (normal,
   wide: at 176.4 kHz and up, from DSD128, flat to 80 kHz, DSD128 to 50), each `auto` (the
