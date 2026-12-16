@@ -2006,7 +2006,9 @@ mod tests {
             r#""account":{"admin":"админка","failed":"passkey: не получилось","google":"Google","in":"войти","out":"выйти","passkey":"Passkey","player":"/player/textplayer."#
         ));
         assert!(page.contains(r#".js","profile":"профиль","sink":["Звук прямо на ЦАП"#));
-        assert!(page.contains(r#""https://github.com/extoor/audiocore/blob/main/sink/README.ru.md","закрыть"]}"#));
+        assert!(page.contains(
+            r#""https://github.com/extoor/audiocore/blob/main/sink/README.ru.md","закрыть"]}"#
+        ));
         only_script_files(&page);
     }
 
