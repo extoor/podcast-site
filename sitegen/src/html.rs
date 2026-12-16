@@ -167,6 +167,14 @@ a.lf-dir:hover, a.lf-dir:focus-visible { background: var(--hi); color: var(--bg)
 .acct-menu .acct-btn { color: var(--fg); }
 .acct-btn:hover, .acct-btn:focus-visible { background: var(--link); color: var(--bg); outline: none; }
 .lead { margin: 0 0 .5rem; }
+/* the quasar-sink hint: one line over the page, warm (noticed, not alarming), closed for good */
+.sink-hint { max-width: 52rem; margin: 0 auto; padding: .5rem 1rem 0; }
+.sink-hint p { margin: 0; padding: .3rem 1ch; color: #ffc46b; background: rgba(255, 170, 60, .08);
+  display: flex; align-items: baseline; gap: 1ch; }
+.sink-hint .txt { flex: 1; }
+.sink-hint a, .sink-hint button { white-space: nowrap; }
+.sink-hint button { font: inherit; color: var(--dim); background: none; border: 0; padding: 0; cursor: pointer; }
+.sink-hint button:hover, .sink-hint button:focus-visible { color: var(--bg); background: var(--link); outline: none; }
 /* a section's search: a text field between brackets, the button a link */
 .search { display: flex; align-items: baseline; margin: 0 0 1rem; white-space: pre; }
 .search .brk { color: var(--dim); }
@@ -249,6 +257,7 @@ fn script_tag(url: &str) -> String {
 /// a `<` is escaped, so nothing in it closes the element.
 fn page_data(lang: &Lang, attach: &[(&str, serde_json::Value)]) -> String {
     let [sign_in, profile, admin, sign_out, google, passkey, failed] = lang.account;
+    let [sink, sink_more, sink_url, sink_close] = lang.sink;
     let data = serde_json::json!({
         "attach": attach.iter().map(|(m, o)| serde_json::json!([m, o])).collect::<Vec<_>>(),
         "account": {
@@ -256,6 +265,7 @@ fn page_data(lang: &Lang, attach: &[(&str, serde_json::Value)]) -> String {
             "google": google, "passkey": passkey, "failed": failed,
             // the player's file: its message window shows what went wrong
             "player": crate::assets::assets().textplayer.url,
+            "sink": [sink, sink_more, sink_url, sink_close],
         },
     });
     format!(
@@ -417,6 +427,9 @@ pub struct Lang {
     /// The account menu in the nav row (with sign-in): sign in, the profile, the admin
     /// pages, sign out; the ways to sign in (Google, a passkey) and a failed passkey.
     account: [&'static str; 7],
+    /// The hint over the page to a signed-in visitor in a desktop Chromium without the
+    /// quasar-sink extension: its text, the link's text, the README's address, "close".
+    sink: [&'static str; 4],
     /// The error pages (`error_pages`): the link home, then each code's title and the line
     /// under it, in the order of `ERROR_CODES`.
     errors: (
@@ -480,6 +493,12 @@ pub const LANGS: [Lang; 3] = [
             "Google",
             "Passkey",
             "passkey: did not work",
+        ],
+        sink: [
+            "Bit-perfect sound straight to your DAC, DSD too: quasar-sink and its browser extension",
+            "how to install",
+            "https://github.com/extoor/audiocore/blob/main/sink/README.md",
+            "close",
         ],
         errors: (
             "◄ home",
@@ -583,6 +602,12 @@ pub const LANGS: [Lang; 3] = [
             "Passkey",
             "passkey: не вийшло",
         ],
+        sink: [
+            "Звук просто на ЦАП, біт у біт, і DSD: quasar-sink і розширення для браузера",
+            "як поставити",
+            "https://github.com/extoor/audiocore/blob/main/sink/README.uk.md",
+            "закрити",
+        ],
         errors: (
             "◄ на головну",
             [
@@ -669,6 +694,12 @@ pub const LANGS: [Lang; 3] = [
             "Google",
             "Passkey",
             "passkey: не получилось",
+        ],
+        sink: [
+            "Звук прямо на ЦАП, бит в бит, и DSD: quasar-sink и расширение для браузера",
+            "как поставить",
+            "https://github.com/extoor/audiocore/blob/main/sink/README.ru.md",
+            "закрыть",
         ],
         errors: (
             "◄ на главную",
@@ -1974,7 +2005,10 @@ mod tests {
         assert!(page.contains(
             r#""account":{"admin":"админка","failed":"passkey: не получилось","google":"Google","in":"войти","out":"выйти","passkey":"Passkey","player":"/player/textplayer."#
         ));
-        assert!(page.contains(r#".js","profile":"профиль"}"#));
+        assert!(page.contains(r#".js","profile":"профиль","sink":["Звук прямо на ЦАП"#));
+        assert!(page.contains(
+            r#""https://github.com/extoor/audiocore/blob/main/sink/README.ru.md","закрыть"]}"#
+        ));
         only_script_files(&page);
     }
 

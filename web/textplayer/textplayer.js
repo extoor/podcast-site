@@ -15,7 +15,7 @@
 
   // Semantic version of this module, its only copy: the title and TextPlayer.version
   // show it. Bump it with every change and add a CHANGELOG.md entry (CI checks).
-  const VERSION = "0.43.1";
+  const VERSION = "0.44.0";
 
   const DEFAULTS = {
     links: "a[data-tp]",                 // CSS selector or an array of <a> elements
@@ -1779,6 +1779,7 @@ html[data-tp-mini] body { padding-bottom: var(--tp-mini-h, 0px); }
     // the visitor's choice of the analysers' sound: "device", "local" or "" — as the track's
     // bytes go (the device downloads them: its sound back; the page sends them: decoded here too)
     let visMode = cfg.sinkVis || "", visTapped = false;   // ...; an analyser listens
+    let visLooked = true;                                  // ... and something draws it now (look)
     const visWanted = () => visMode === "device" || (visMode === "" && devGets(cur));
     const visSrcs = new Set();
     let heard = { id: 0, frames: 0, at: 0 }, heardAt = 0;
@@ -1798,8 +1799,9 @@ html[data-tp-mini] body { padding-bottom: var(--tp-mini-h, 0px); }
     // the device's sound back asked or stopped by the choice, the decoding here with it
     function visApply() {
       if (!remote) return;
-      if (visWanted() && visTapped && !visAsked) { visAsked = true; post({ t: "vis", on: true }); }
-      if (!visWanted() && visAsked) { visAsked = false; post({ t: "vis", on: false }); visQuiet(); }
+      const on = visWanted() && visTapped && visLooked;
+      if (on && !visAsked) { visAsked = true; post({ t: "vis", on: true }); }
+      if (!on && visAsked) { visAsked = false; post({ t: "vis", on: false }); visQuiet(); }
       localSync();
     }
     if (remote) {
@@ -1933,7 +1935,13 @@ html[data-tp-mini] body { padding-bottom: var(--tp-mini-h, 0px); }
     // storage gives) from the length and the bitrate
     const body = (t) => (t.size > t.start ? t.size - t.start : rateOf(t) * duration(t) || 0);
     const params = (t) => cfg.buffering.of(t.kind);
-    const maxBytes = (t) => params(t).maxMb * 1048576;
+    // (a device that downloads itself, from quasar-sink 0.10.0, holds up to SINK_MB: the
+    // bytes are its, not this page's — 23 s of DSD512 instead of 5.7)
+    const maxBytes = (t) => (devGets(t) && sinkBig() ? Math.max(params(t).maxMb, SINK_MB) : params(t).maxMb) * 1048576;
+    const sinkBig = () => {
+      const [a, b] = sinkVersion.split(".").map(Number);
+      return a > 0 || b >= 10;
+    };
     // the seconds to have ahead now (see Buffering): only what plays grows it, so a track
     // fetched ahead for a gapless change gets `initial`
     const goal = (t) => {
@@ -1941,10 +1949,15 @@ html[data-tp-mini] body { padding-bottom: var(--tp-mini-h, 0px); }
       return Math.min(p.reserve, Math.max(p.initial, p.growth * played));
     };
     // the bytes of the next request: `first` seconds after a start or a seek, then `chunk`
-    const chunkOf = (t) => {
+    // (quasar-sink downloading itself: its bytes don't pass the page, and each request costs
+    // a round trip and the server's start — at DSD512, 5.6 MB/s, pieces of 4 MB came barely
+    // faster than they played: up to half the reserve a piece)
+    const SINK_MB = 128, SINK_CHUNK = 16 << 20, SINK_EASY = 20, SINK_PACE = 1.5;
+    const chunkOf = (t, device) => {
       const p = params(t), secs = t.asked ? Math.min(p.chunk, goal(t)) : p.first;
       if (!rateOf(t)) return CHUNK;
-      return Math.min(p.chunkMaxKb * 1024, Math.max(p.chunkMinKb * 1024, Math.round(rateOf(t) * secs)));
+      const most = device ? Math.max(p.chunkMaxKb * 1024, Math.min(SINK_CHUNK, maxBytes(t) / 2)) : p.chunkMaxKb * 1024;
+      return Math.min(most, Math.max(p.chunkMinKb * 1024, Math.round(rateOf(t) * secs)));
     };
     // the reserve full: `reserve` seconds, or as many as `maxMb` are
     const full = (t) => Math.min(params(t).reserve, rateOf(t) ? maxBytes(t) / rateOf(t) : params(t).reserve);
@@ -1966,7 +1979,9 @@ html[data-tp-mini] body { padding-bottom: var(--tp-mini-h, 0px); }
     }
     // quasar-sink: bytes `from`..`to` of `t`'s file, fetched by the device from the file's
     // link (asked anew when a third of its time is left); its "got" ({ status, size, n,
-    // error, cancelled }); no link — { status: 0 } (the page fetches)
+    // error, cancelled }); no link — { status: 0 } (the page fetches). With `SINK_EASY`
+    // seconds ahead, at SINK_PACE times the sound's rate, not the line's (DSD512 is 45
+    // Mbit/s: the page's own requests to the site waited behind it)
     async function sinkGet(t, from, to) {
       if (!t.link || t.link.until - Date.now() / 1000 < 300) {
         t.link = await remote.link(t.url).catch(() => null);
@@ -1977,7 +1992,8 @@ html[data-tp-mini] body { padding-bottom: var(--tp-mini-h, 0px); }
         const end = (g) => { gets.delete(t.id); done(g); };
         gets.set(t.id, end);
         t.ctrl.signal.addEventListener("abort", () => end({ cancelled: true }), { once: true });
-        post({ t: "fetch", id: t.id, url: t.link.url, from, to });
+        const pace = rateOf(t) && ahead(t) >= Math.min(SINK_EASY, full(t) / 2) ? Math.round(rateOf(t) * SINK_PACE) : 0;
+        post({ t: "fetch", id: t.id, url: t.link.url, from, to, pace });
       });
     }
     // quasar-sink: a piece of the sound the DAC got (see vis.rs there), played silently into
@@ -2175,7 +2191,7 @@ html[data-tp-mini] body { padding-bottom: var(--tp-mini-h, 0px); }
         // the picture's bytes (a seek's from the start: no tags read there), by the file's link
         if (remote && fetches && viaDevice && !t.feed && (t.asked || offset) && !t.meta) {
           const t0 = global.performance.now();
-          const g = await sinkGet(t, pos, pos + chunkOf(t) - 1);
+          const g = await sinkGet(t, pos, pos + chunkOf(t, true) - 1);
           if (ctrl.signal.aborted) return;
           if (g.n) { DBG.bump("sink.fetch"); DBG.bump("sink.bytes", g.n); netStats(t, t0, g.n, "sink"); }
           if (g.cancelled) continue;                      // asked elsewhere meanwhile (`want`)
@@ -2610,6 +2626,7 @@ html[data-tp-mini] body { padding-bottom: var(--tp-mini-h, 0px); }
           sinkVersion = typeof m.version === "string" ? m.version : "";
           fetches = !!m.fetch;
           devVis = !!m.vis;
+          visApply();                                      // "as the files": now it is known how they go
           break;
         case "vis":
           DBG.tick("sink.vis");
@@ -2892,14 +2909,20 @@ html[data-tp-mini] body { padding-bottom: var(--tp-mini-h, 0px); }
         if (keep) keep.pause();
         fire("pause");
       },
+      // whether an analyser or the plugin is drawn now (the window open, the page seen):
+      // quasar-sink computes its sound back only then (DSD512 — half a Raspberry Pi's core)
+      look(on) {
+        if (visLooked === !!on) return;
+        visLooked = !!on;
+        visApply();
+      },
       // the analyser listens to the worklet's output (before the volume)
       tap(an) {
         // quasar-sink: the device's sound, once asked for (only while something shows it)
         if (shadow) {
           shadow.connect(an);
           visTapped = true;
-          if (!visAsked && visWanted()) { visAsked = true; post({ t: "vis", on: true }); }
-          localSync();
+          visApply();
         } else if (node) node.connect(an);
         else taps.push(an);
       },
@@ -4140,7 +4163,18 @@ html[data-tp-mini] body { padding-bottom: var(--tp-mini-h, 0px); }
       if (!specGraph()) return;
       if (spec.ctx.state === "suspended") spec.ctx.resume().catch(() => {});
       if (!spec.raf) spec.raf = frame(specTick);
+      soundLook();
     }
+    // the sound tells the engine whether anything draws it (the analyzer or the plugin
+    // running, the page seen): checked at each of their frames and when they stop
+    function soundLook() {
+      const on = !!(spec.raf || plug.raf) && !doc.hidden;
+      if (on !== spec.looked) {
+        spec.looked = on;
+        if (audio.look) audio.look(on);
+      }
+    }
+    doc.addEventListener("visibilitychange", () => soundLook());
 
     // --- a visualizer plugin (M) ------------------------------------------------------
     // One of o.plugins (MilkDrop: milkviz) in a panel in the analyzer's place (the analyzer
@@ -4329,10 +4363,11 @@ html[data-tp-mini] body { padding-bottom: var(--tp-mini-h, 0px); }
           .finally(() => { plug.loading = null; });
       }
       if (!plug.raf) plug.raf = frame(plugTick);
+      soundLook();
     }
     function plugTick() {
       plug.raf = 0;
-      if (!plugShows() || !plugRuns() || plug.error) return;
+      if (!plugShows() || !plugRuns() || plug.error) { soundLook(); return; }
       if (plug.api && spec.anL) {
         spec.anL.getFloatTimeDomainData(spec.waveL);
         spec.anR.getFloatTimeDomainData(spec.waveR);
@@ -4352,10 +4387,12 @@ html[data-tp-mini] body { padding-bottom: var(--tp-mini-h, 0px); }
           plugDrop();
           plug.error = `${optsText.plugFail}: ${e.message}`;
           render();
+          soundLook();
           return;
         }
       }
       plug.raf = frame(plugTick);
+      soundLook();
     }
     // the plugin gone (another picked): its canvas and its context with it
     function plugDrop() {
@@ -4402,7 +4439,7 @@ html[data-tp-mini] body { padding-bottom: var(--tp-mini-h, 0px); }
     };
     function specTick() {
       spec.raf = 0;
-      if (overlay.hidden || !spec.an || !spec.shown || plugPanel()) { spec.last = 0; return; }
+      if (overlay.hidden || !spec.an || !spec.shown || plugPanel()) { spec.last = 0; soundLook(); return; }
       // the page's clock, not the frame's time: a detached window (D) counts its own time
       // from when it opened, and the levels would rise instead of falling
       const now = global.performance.now();
@@ -4446,6 +4483,7 @@ html[data-tp-mini] body { padding-bottom: var(--tp-mini-h, 0px); }
       DBG.spend("spec.cpu", ms / 10);
       DBG.tick("spec.fps");
       spec.raf = frame(specTick);
+      soundLook();
     }
     // the spectrum bands (and their peaks) from the analyser
     function specBands(now, dt) {

@@ -40,7 +40,10 @@ The Helm chart `deploy/helm/podcast-site` deploys everything:
   default), so the chart keeps every pod of the release on one node (`podAffinity`). With a
   node-local class the site is down while that node is; with a replicated one (OpenEBS
   Mayastor such as `mayastor-thin-r3`, Ceph RBD) the pods move to another node together. Gopher
-  needs its network interface on that node: limit the nodes with `nodeSelector`;
+  needs its network interface on that node: limit the nodes with `nodeSelector`. A changed
+  `nodeSelector` that leaves the node the pods run on stalls the rollout: the new pods must
+  join the old ones, which may not stay — scale the old ReplicaSets to zero (or delete them)
+  by hand, the site is down for a minute;
 - the audio is a read-only PV of the rclone CSI driver
   ([veloxpack/csi-driver-rclone](https://github.com/veloxpack/csi-driver-rclone),
   `<remote>:<path>`, both set in your values); its configuration (key `configData`, the whole `rclone.conf`) is

@@ -296,11 +296,25 @@ list.forEach(function(s,i){if(i){var p=d.createElement("span");p.className="sep"
 var a;if(s.id==cur){a=d.createElement("span");a.className="cur";a.setAttribute("aria-current","true")}
 else{a=d.createElement("a");a.href="/"+s.path}a.textContent=s.label;nav.append(a)});
 nav.hidden=list.length<2;nav.classList.remove("pending")}
+// quasar-sink's hint: a signed-in visitor, a desktop Chromium (the extension is for Chrome
+// and Edge), no extension on this page (its content script marks the page at its start),
+// not closed before. Over <main>: it stays as pages change without loading.
+function hint(){var H=T.sink,k="sink-hint";if(!H||d.querySelector("."+k))return;
+try{if(localStorage.getItem(k))return}catch(e){return}
+var ud=navigator.userAgentData;
+if(!ud||!ud.brands.some(function(b){return b.brand=="Chromium"})||ud.mobile||!matchMedia("(pointer: fine)").matches)return;
+setTimeout(function(){if(d.documentElement.hasAttribute("data-quasar-sink"))return;
+var box=d.createElement("div"),p=d.createElement("p"),t=d.createElement("span"),a=d.createElement("a"),x=d.createElement("button");
+box.className=k;box.setAttribute("role","note");t.className="txt";t.textContent="♪ "+H[0];
+a.href=H[2];a.target="_blank";a.rel="noopener";a.textContent="["+H[1]+"]";
+x.type="button";x.textContent="[×]";x.title=H[3];x.setAttribute("aria-label",H[3]);
+x.onclick=function(){try{localStorage.setItem(k,"closed")}catch(e){}box.remove()};
+p.append(t,a,x);box.append(p);var m=d.querySelector("main");if(m)m.before(box)},500)}
 function keep(list){try{sessionStorage.setItem("sections",JSON.stringify(list||[]))}catch(e){}}
 try{var nav0=d.querySelector("nav.sections"),kept=JSON.parse(sessionStorage.getItem("sections")||"null");
 if(nav0&&kept&&kept.some(function(s){return s.id==nav0.getAttribute("data-cur")}))sections(kept)}catch(e){}
 fetch("/auth/me",{credentials:"same-origin",cache:"no-store"}).then(function(r){
-if(r.status==200)return r.json().then(function(j){me=j;known=true;list=j.sections;draw();keep(j.sections);sections(j.sections)});
+if(r.status==200)return r.json().then(function(j){me=j;known=true;list=j.sections;draw();keep(j.sections);sections(j.sections);hint()});
 if(r.status==401)return r.json().then(function(j){known=true;list=j.sections;draw();keep(j.sections);sections(j.sections)},function(){known=true;draw()})}).catch(function(){});
 d.addEventListener("click",function(e){if(menu&&el&&e.composedPath().indexOf(el)<0)close(false)});
 d.addEventListener("keydown",function(e){
