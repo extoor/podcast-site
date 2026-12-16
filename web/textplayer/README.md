@@ -119,7 +119,7 @@ the options (`O`) turns it off (then no metadata is kept).
 | `lookCookie`   | `"tp_look"`             | cookie that keeps the choice made in the options (`O`); it wins over `look` |
 | `cover`        | `true`                  | with the engine: the picture the file carries beside the analyzer (see below) |
 | `coverCookie`  | `"tp_cover"`            | cookie that keeps the choice made in the options (`O`); it wins over `cover` |
-| `outputCookie` | `"tp_output"`           | cookie that keeps the audio output picked in the options (a device id; none: the system's) |
+| `outputCookie` | `"tp_output"`           | cookie that keeps the audio output picked in the options (a device id; none: the system's; no cookie yet: quasar-sink on this computer once it answers, else the system's) |
 | `sinkFetchCookie` | `"tp_sink_fetch"` | quasar-sink: `"0"` — the page sends the device the files' bytes, though it can download them itself |
 | `sinkVisCookie` | `"tp_sink_vis_from"` | quasar-sink: the analyzer's sound — `"device"` (its sound back) or `"local"` (decoded in the browser); none: as the files go |
 | `plugins`      | `null`                  | visualizer plugins by id, `{ milkdrop: { script, wasm, presets, list, textures, first } }`: URLs of `milkviz.js`, its engine, the presets' folder, their list, the shaders' pictures (see below); `first` — the preset to start with |
