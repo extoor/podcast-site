@@ -5,6 +5,16 @@ MAJOR for incompatible changes to options, the API or the CSS variables, MINOR f
 features, PATCH for fixes. The version lives in one place, `VERSION` in `textplayer.js`;
 CI checks that every change to the file bumps it and that this file has an entry for it.
 
+## 0.46.0
+
+- quasar-sink (0.11.0): the Output page has `DSD filter` under `DSD → PCM` — how DSD made
+  PCM on the device rolls off at the top of the band: `auto` (the device's own, sharp unless
+  set), `sharp` (flat to 40 kHz), `soft roll-off` (flat to 22.05 kHz, ringing three times
+  shorter) or `minimum phase` (no ringing before a sound). Kept by output with the DSD mode
+  and rate in `tp_sink_dsd` (`<mode>@<rate>@<filter>`), said to the device in `dsd`
+  (`filter`); the codec line says `soft` or `min-phase` after `DSD64→PCM 88.2 kHz` when it
+  fits.
+
 ## 0.45.0
 
 - quasar-sink on this computer is the output by itself: with no output picked yet (no
