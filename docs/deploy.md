@@ -43,7 +43,11 @@ The Helm chart `deploy/helm/podcast-site` deploys everything:
   needs its network interface on that node: limit the nodes with `nodeSelector`. A changed
   `nodeSelector` that leaves the node the pods run on stalls the rollout: the new pods must
   join the old ones, which may not stay — scale the old ReplicaSets to zero (or delete them)
-  by hand, the site is down for a minute;
+  by hand, the site is down for a minute. A preferred rule in `affinity` (say, a
+  `podAntiAffinity` keeping the pods off the nodes of a busy storage service) never moves
+  running pods by itself: the new ones follow the old through `podAffinity`. To move them,
+  cordon the node, delete the old ReplicaSets and uncordon it. The site is down until the
+  new node has pulled the images (a few minutes);
 - the audio is a read-only PV of the rclone CSI driver
   ([veloxpack/csi-driver-rclone](https://github.com/veloxpack/csi-driver-rclone),
   `<remote>:<path>`, both set in your values); its configuration (key `configData`, the whole `rclone.conf`) is
