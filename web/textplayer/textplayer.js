@@ -15,7 +15,7 @@
 
   // Semantic version of this module, its only copy: the title and TextPlayer.version
   // show it. Bump it with every change and add a CHANGELOG.md entry (CI checks).
-  const VERSION = "0.44.0";
+  const VERSION = "0.45.0";
 
   const DEFAULTS = {
     links: "a[data-tp]",                 // CSS selector or an array of <a> elements
@@ -3004,6 +3004,9 @@ html[data-tp-mini] body { padding-bottom: var(--tp-mini-h, 0px); }
     // The audio output picked in the options (a device id; "": the system's): the
     // engine opens its context on it, an element is sent to it (setSinkId).
     let sink = readCookie(o.outputCookie) || "";
+    // picked by the visitor (the cookie is there, the browser's own output too); not:
+    // quasar-sink on this computer plays once it answers (sinkAuto)
+    let sinkPicked = readCookie(o.outputCookie) !== null;
     // casting (below): the element on the device while connected; why it can't
     let cast = null, castNote = "";
     const engineCfg = {
@@ -3085,6 +3088,7 @@ html[data-tp-mini] body { padding-bottom: var(--tp-mini-h, 0px); }
         if (r) sinkOuts.set(d.id, r); else sinkOuts.delete(d.id);
       }))).then(() => {
         sinkAsking = false;
+        sinkAuto();
         if (optsShown && !overlay.hidden) render();
       });
     }
@@ -3190,8 +3194,19 @@ html[data-tp-mini] body { padding-bottom: var(--tp-mini-h, 0px); }
       const j = await r.json();
       return typeof j.url === "string" && j.url.startsWith("/") ? { url: new URL(j.url, global.location.href).href, until: Number(j.until) || 0 } : null;
     }
+    // Nothing picked yet: quasar-sink on this computer is the output once it answers (it
+    // lists its outputs) — installed, it is there to play (the owner's wish, 16.12.2026).
+    // Not remembered: the visitor's own pick wins, the browser's output too, and a device
+    // that leaves the extension's list gives the output back to the browser.
+    function sinkAuto() {
+      if (sinkPicked || cast || !canEngine) return;
+      const here = sinkDevices.find((d) => d.local && (sinkOuts.get(d.id) || { list: [] }).list.length);
+      const id = here ? `qs:${here.id}` : "";
+      if (id !== sink && (here || !sinkDevices.some((d) => `qs:${d.id}` === sink))) sinkSet(id, false);
+    }
     sinkBridge.watch((list) => {
       sinkDevices = list;
+      sinkAuto();
       sinkOutsAsk();
       if (optsShown && !overlay.hidden) render();
     });
@@ -4802,7 +4817,7 @@ html[data-tp-mini] body { padding-bottom: var(--tp-mini-h, 0px); }
             ...((sinkOuts.get(x.id) || { list: [] }).list.map((y) => `qs:${x.id}/${encodeURIComponent(y.id)}`))]),
           ...(own ? sinks.map((x) => x.id) : []), ...(own && canSink && !sinks.length ? ["?"] : [])];
           const i = Math.max(0, ids.indexOf(sink)), id = ids[(i + (back ? ids.length - 1 : 1)) % ids.length];
-          if (id === "?") sinkAsk(); else if (id !== sink || sinkDevice(id)) sinkSet(id);
+          if (id === "?") sinkAsk(); else if (id !== sink || sinkDevice(id) || !sinkPicked) sinkSet(id);
         } },
       // quasar-sink picked: who downloads the files (the device itself, by their links, or
       // the page, sending it their bytes) and whether its sound comes back for the analyzer
@@ -5346,10 +5361,13 @@ html[data-tp-mini] body { padding-bottom: var(--tp-mini-h, 0px); }
     }
     // another output picked: the engine is made again on it (its rate the device's) and
     // goes on where it was; an element is just sent there
-    function sinkSet(id) {
+    function sinkSet(id, picked = true) {
       sink = id;
       sinkDown = "";                      // picked again: tried again
-      writeCookie(o.outputCookie, sink);
+      if (picked) {
+        sinkPicked = true;
+        writeCookie(o.outputCookie, sink);
+      }
       if (cast) return;                   // the cast's device plays it: the output waits
       if (!audio.tap) { sinkElement(); return; }
       engineAgain(position(), !audio.paused);

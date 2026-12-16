@@ -5,6 +5,14 @@ MAJOR for incompatible changes to options, the API or the CSS variables, MINOR f
 features, PATCH for fixes. The version lives in one place, `VERSION` in `textplayer.js`;
 CI checks that every change to the file bumps it and that this file has an entry for it.
 
+## 0.45.0
+
+- quasar-sink on this computer is the output by itself: with no output picked yet (no
+  `tp_output` cookie), once the device the extension marks `local` answers (lists its
+  outputs), the player plays there. That is not remembered, so the visitor's own pick
+  wins, the browser's output too. A device that leaves the extension's list gives the
+  output back to the browser; one that doesn't answer was never taken.
+
 ## 0.44.0
 
 - quasar-sink: the device is asked for its sound back (the analyzer's) only while the
