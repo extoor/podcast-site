@@ -15,7 +15,7 @@
 
   // Semantic version of this module, its only copy: the title and TextPlayer.version
   // show it. Bump it with every change and add a CHANGELOG.md entry (CI checks).
-  const VERSION = "0.46.0";
+  const VERSION = "0.47.0";
 
   const DEFAULTS = {
     links: "a[data-tp]",                 // CSS selector or an array of <a> elements
@@ -82,11 +82,11 @@
   // The bar's buttons and sliders, for a screen reader (the bar shows only glyphs).
   const MINI = {
     en: { bar: "Player", prev: "Previous track", play: "Play", pause: "Pause", next: "Next track",
-      open: "Open the player", close: "Close the player", seek: "Position", vol: "Volume" },
+      open: "Open the player", fold: "Fold the player into a bar", close: "Close the player", seek: "Position", vol: "Volume" },
     ru: { bar: "Плеер", prev: "Предыдущий трек", play: "Играть", pause: "Пауза", next: "Следующий трек",
-      open: "Развернуть плеер", close: "Закрыть плеер", seek: "Позиция", vol: "Громкость" },
+      open: "Развернуть плеер", fold: "Свернуть плеер в полосу", close: "Закрыть плеер", seek: "Позиция", vol: "Громкость" },
     uk: { bar: "Плеєр", prev: "Попередній трек", play: "Грати", pause: "Пауза", next: "Наступний трек",
-      open: "Розгорнути плеєр", close: "Закрити плеєр", seek: "Позиція", vol: "Гучність" },
+      open: "Розгорнути плеєр", fold: "Згорнути плеєр у смугу", close: "Закрити плеєр", seek: "Позиція", vol: "Гучність" },
   };
 
   // Visualizer plugins the player knows: a script that defines `global` with
@@ -121,7 +121,7 @@
         ["I", "debug: what each module of the player uses (CPU, time, memory), now and at most; R resets the maxima"],
         ["D", "detach into a small window over all others, or [↗]"],
         ["F", "full screen and back"],
-        ["Esc  Bksp", "fold the player into the bar at the bottom (the music goes on; there S, Space and P still pause and change the track, the other keys are the page's; [×] closes it)"],
+        ["Esc  Bksp", "fold the player into the bar at the bottom, or [▼] up right (the music goes on; there S, Space and P still pause and change the track, the other keys are the page's); [×] up right, here or in the bar, closes it and stops the music"],
         ["Mouse", "the progress and volume bars, key hints, titles and options are buttons (Shift+click on H is Shift+H); a click outside the window folds it into the bar"],
       ],
     },
@@ -143,7 +143,7 @@
         ["I", "отладка: что тратит каждый модуль плеера (ЦП, время, память), сейчас и в максимуме; R сбрасывает максимумы"],
         ["D", "открепить в маленькое окно поверх всех, или [↗]"],
         ["F", "полный экран и обратно"],
-        ["Esc  Bksp", "свернуть плеер в полосу внизу (музыка играет дальше; в ней S, Space и P — пауза и смена трека, остальные клавиши — страницы; [×] закрывает)"],
+        ["Esc  Bksp", "свернуть плеер в полосу внизу, или [▼] справа вверху (музыка играет дальше; в ней S, Space и P — пауза и смена трека, остальные клавиши — страницы); [×] справа вверху, здесь или в полосе, — закрыть и остановить музыку"],
         ["Мышь", "полосы перемотки и громкости, подсказки, заголовки и опции — кнопки (Shift+клик по H — это Shift+H); клик мимо окна сворачивает плеер в полосу"],
       ],
     },
@@ -165,7 +165,7 @@
         ["I", "налагодження: що витрачає кожен модуль плеєра (ЦП, час, пам'ять), зараз і в максимумі; R скидає максимуми"],
         ["D", "відкріпити в маленьке вікно поверх усіх, або [↗]"],
         ["F", "повний екран і назад"],
-        ["Esc  Bksp", "згорнути плеєр у смугу внизу (музика грає далі; у ній S, Space і P — пауза й зміна треку, решта клавіш — сторінки; [×] закриває)"],
+        ["Esc  Bksp", "згорнути плеєр у смугу внизу, або [▼] праворуч угорі (музика грає далі; у ній S, Space і P — пауза й зміна треку, решта клавіш — сторінки); [×] праворуч угорі, тут або в смузі, — закрити й зупинити музику"],
         ["Миша", "смуги перемотки й гучності, підказки, заголовки та опції — кнопки (Shift+клік по H — це Shift+H); клік поза вікном згортає плеєр у смугу"],
       ],
     },
@@ -305,7 +305,9 @@
       castSkip: "This file is for the player only (the device can't play it): it plays here.",
       sinkDsd: "DSD", dsdModes: { "": "auto", native: "native", dop: "DoP", pcm: "off (→ PCM)" },
       sinkPcm: "DSD → PCM", pcmMax: "max",
-      sinkFilter: "DSD filter", dsdFilters: { "": "auto", sharp: "sharp", soft: "soft roll-off", minimum: "minimum phase" },
+      sinkFilter: "DSD filter", dsdFilters: { "": "auto", sharp: "sharp", soft: "soft roll-off" },
+      sinkPhase: "DSD phase", dsdPhases: { "": "auto", linear: "linear", minimum: "minimum" },
+      sinkBand: "DSD band", dsdBands: { "": "auto", normal: "normal", wide: "wide (176.4 kHz+, DSD128+)" },
       sinkAuto: "auto", sinkOutGone: "{name}: the output picked is not there now: it plays where the device plays by itself.",
       sinkLost: "{name} is not answering: the sound plays here, in the browser. Pick it in Options (O) again to retry.",
       goneTitle: "Playback",
@@ -327,7 +329,9 @@
       castSkip: "Этот файл играет только сам плеер (устройство его не сыграет): он звучит здесь.",
       sinkDsd: "DSD", dsdModes: { "": "авто", native: "native", dop: "DoP", pcm: "выкл. (→ PCM)" },
       sinkPcm: "DSD → PCM", pcmMax: "макс.",
-      sinkFilter: "DSD фильтр", dsdFilters: { "": "авто", sharp: "резкий", soft: "мягкий спад", minimum: "мин. фаза" },
+      sinkFilter: "DSD фильтр", dsdFilters: { "": "авто", sharp: "резкий", soft: "мягкий спад" },
+      sinkPhase: "DSD фаза", dsdPhases: { "": "авто", linear: "линейная", minimum: "минимальная" },
+      sinkBand: "DSD полоса", dsdBands: { "": "авто", normal: "обычная", wide: "широкая (от 176,4 кГц, DSD128+)" },
       sinkAuto: "авто", sinkOutGone: "{name}: выбранного выхода сейчас нет — играет там, где устройство играет само.",
       sinkLost: "{name} не отвечает: звук играет здесь, в браузере. Чтобы попробовать снова, выберите его в настройках (O).",
       goneTitle: "Воспроизведение",
@@ -349,7 +353,9 @@
       castSkip: "Цей файл грає лише сам плеєр (пристрій його не зіграє): він звучить тут.",
       sinkDsd: "DSD", dsdModes: { "": "авто", native: "native", dop: "DoP", pcm: "вимк. (→ PCM)" },
       sinkPcm: "DSD → PCM", pcmMax: "макс.",
-      sinkFilter: "DSD фільтр", dsdFilters: { "": "авто", sharp: "різкий", soft: "м'який спад", minimum: "мін. фаза" },
+      sinkFilter: "DSD фільтр", dsdFilters: { "": "авто", sharp: "різкий", soft: "м'який спад" },
+      sinkPhase: "DSD фаза", dsdPhases: { "": "авто", linear: "лінійна", minimum: "мінімальна" },
+      sinkBand: "DSD смуга", dsdBands: { "": "авто", normal: "звичайна", wide: "широка (від 176,4 кГц, DSD128+)" },
       sinkAuto: "авто", sinkOutGone: "{name}: вибраного виходу зараз немає — грає там, де пристрій грає сам.",
       sinkLost: "{name} не відповідає: звук грає тут, у браузері. Щоб спробувати знову, виберіть його в налаштуваннях (O).",
       goneTitle: "Відтворення",
@@ -483,7 +489,8 @@ ${lookCss}
 .tp-win .tp-pipbtn > .tp-arrow { font-weight: bold; transform: scale(1.1); }
 /* a bracket's middle sits a little above the line's: down to the double line */
 .tp-win .tp-pipbtn > span:not(.tp-arrow) { transform: translateY(.13em); }
-.tp-win .tp-pipbtn:hover { background: var(--tp-title-bg, #fff); color: var(--tp-title, #555); }
+.tp-win .tp-pipbtn:hover, .tp-win .tp-tbtn:hover { background: var(--tp-title-bg, #fff); color: var(--tp-title, #555); }
+.tp-win .tp-tbtn { cursor: pointer; }
 .tp-win { margin: 0; padding: .5lh 1ch; background: var(--tp-bg, #aaa); color: var(--tp-label, #00a);
   user-select: none; font: bold var(--tp-font-size, min(16px, calc((100vw - 2rem) / 46))) / normal
   var(--tp-font, "DejaVu Sans Mono", Menlo, Consolas, "Liberation Mono", monospace); }
@@ -2760,7 +2767,7 @@ html[data-tp-mini] body { padding-bottom: var(--tp-mini-h, 0px); }
         // refused (the token) or ended
         case "out":
           out = { format: String(m.format || ""), rate: Number(m.rate) || 0, dop: !!m.dop, dsd: Number(m.dsd) || 0,
-            filter: m.filter === "soft" || m.filter === "minimum" ? m.filter : "" };
+            filter: /^[a-z]+(-[a-z]+)*$/.test(m.filter || "") ? m.filter : "" };
           fire("timeupdate");
           break;
         case "denied":
@@ -3104,12 +3111,19 @@ html[data-tp-mini] body { padding-bottom: var(--tp-mini-h, 0px); }
     })();
     // "<mode>@<rate>@<filter>": the mode ("" — the device's own), the rate DSD made PCM is
     // made at (88.2 kHz times 1, 2, 4, 8, 16; 0 — the most the output takes; none — the
-    // device's own) and the filter making it ("sharp", "soft", "minimum"; none — the device's)
+    // device's own) and the filter making it: words with "-" between, one of each choice the
+    // listener made — "sharp" or "soft", "linear" or "minimum", "normal" or "wide" (none:
+    // the device's own; quasar-sink takes a choice not named as it is set there)
     const sinkDsdOf = (id) => (sinkDevice(id) && typeof sinkDsd[id] === "string" ? sinkDsd[id] : "");
     const dsdParts = (v) => {
       const [mode = "", rate = "", filter = ""] = String(v).split("@");
       return { mode, rate, filter };
     };
+    // the filter's choices: the word picked of each ("" — the device's own), and set
+    const FILTER_CHOICES = [["sharp", "soft"], ["linear", "minimum"], ["normal", "wide"]];
+    const filterWord = (filter, c) => filter.split("-").find((w) => FILTER_CHOICES[c].includes(w)) || "";
+    const filterWith = (filter, c, word) => FILTER_CHOICES.map((_, i) => (i === c ? word : filterWord(filter, i)))
+      .filter(Boolean).join("-");
     function sinkDsdSet(id, mode, rate, filter) {
       const was = dsdParts(sinkDsdOf(id));
       if (mode === undefined) mode = was.mode;
@@ -3158,7 +3172,8 @@ html[data-tp-mini] body { padding-bottom: var(--tp-mini-h, 0px); }
       const k = +(out.rate / 1000).toFixed(1), bits = /^DSD_U(8|16|32)/.exec(out.format);
       // DSD the device takes neither way (or told so) made PCM there: not bit for bit
       if (out.dsd) {
-        const f = { soft: " soft", minimum: " min-phase" }[out.filter] || "";
+        // the filter at work, what differs from sharp, linear, normal: " wide soft min-phase"
+        const f = out.filter.split("-").map((w) => ({ wide: " wide", soft: " soft", minimum: " min-phase" })[w] || "").join("");
         return [`${name} DSD${Math.round(out.dsd / 44100)}→PCM ${k} kHz${f}`, `${name} DSD${Math.round(out.dsd / 44100)}→PCM ${k} kHz`,
           `${name} ${k} kHz`, name];
       }
@@ -3404,7 +3419,18 @@ html[data-tp-mini] body { padding-bottom: var(--tp-mini-h, 0px); }
       // there: with nothing left to download, what is ahead is the rest of the track.
       if (idle && isFinite(dur)) ahead = Math.max(ahead, Math.min(dur - now, target));
 
-      const title = ` ${fit(o.title, W - 4)} `;
+      // on the right of the top border, before "═╗": [↗] where the browser can detach the
+      // player (D): three cells each of one column (the arrow may come from a fallback font
+      // of another width), centred on the line, level with the double line of the border;
+      // then [▼] fold into the bar (as Esc; with the bar) and [×] close (the music too),
+      // plain text as the bar's [▲][×]
+      const tbtns = [
+        ...(canDetach || canFull ? [`<span class="tp-fr tp-pipbtn" data-key="${canDetach ? "KeyD" : "KeyF"}" title="${canDetach ? "D" : "F"}">`
+          + `<span>[</span><span class="tp-arrow">${pip || isFull() ? "↙" : "↗"}</span><span>]</span></span>`] : []),
+        ...(o.mini ? [`<span class="tp-fr tp-tbtn" data-key="Fold" role="button" title="Esc" aria-label="${esc(miniT.fold)}">[${tri("▼")}]</span>`] : []),
+        `<span class="tp-fr tp-tbtn" data-key="Close" role="button" aria-label="${esc(miniT.close)}">[×]</span>`,
+      ];
+      const title = ` ${fit(o.title, W - 4 - 2 * 3 * tbtns.length)} `;
       const left = Math.floor((W - title.length) / 2);
       const ct = time(position()), dt = time(dur);
       const pw = W - 2 - 2 - ct.length - 1 - 1 - dt.length;   // "► " time " " bar " " time
@@ -3412,13 +3438,7 @@ html[data-tp-mini] body { padding-bottom: var(--tp-mini-h, 0px); }
       let html = [
         // the title: a button for About (Ctrl+A)
         `<span class="tp-fr">╔${"═".repeat(left)}</span><span class="tp-ttl" data-key="About" title="Ctrl+A">${esc(title)}</span>` +
-          // D: on the right of the top border, where the browser can detach the player
-          (canDetach || canFull
-            // "[↗]═╗" in place of the last four "═" and the corner: three cells of one
-            // column each (the arrow may come from a fallback font of another width), their
-            // glyphs centred on the line, level with the double line of the border
-            ? `<span class="tp-fr">${"═".repeat(W - left - title.length - 4)}</span><span class="tp-fr tp-pipbtn" data-key="${canDetach ? "KeyD" : "KeyF"}" title="${canDetach ? "D" : "F"}"><span>[</span><span class="tp-arrow">${pip || isFull() ? "↙" : "↗"}</span><span>]</span></span><span class="tp-fr">═╗</span>`
-            : `<span class="tp-fr">${"═".repeat(W - left - title.length)}╗</span>`),
+          `<span class="tp-fr">${"═".repeat(W - left - title.length - 3 * tbtns.length - 1)}</span>${tbtns.join("")}<span class="tp-fr">═╗</span>`,
         row(L("File:    "), V(fit(a.file || fileName(link.href), W - 11))),
         sep(),
         row(L("Title:   "), V(fit(a.title || link.textContent.trim(), W - 11))),
@@ -4858,14 +4878,17 @@ html[data-tp-mini] body { padding-bottom: var(--tp-mini-h, 0px); }
           const ids = ["", ...sinkPcms(sink)], i = Math.max(0, ids.indexOf(dsdParts(sinkDsdOf(sink)).rate));
           sinkDsdSet(sink, undefined, ids[(i + (back ? ids.length - 1 : 1)) % ids.length]);
         } },
-      // the filter making it PCM there: the top of the band (sharp, a soft roll-off, or
-      // minimum phase: no ringing before a sound)
-      { label: optsText.sinkFilter, can: () => sinkDevice(sink),
-        value: () => { const f = dsdParts(sinkDsdOf(sink)).filter; return `‹ ${optsText.dsdFilters[f] || f} ›`; },
+      // the filter making it PCM there, three choices each on its own: the top of the band
+      // (sharp, a soft roll-off), the phase (linear; minimum: no ringing before a sound),
+      // the band (normal; wide: to 80 kHz at 176.4 kHz and up)
+      ...[[optsText.sinkFilter, optsText.dsdFilters], [optsText.sinkPhase, optsText.dsdPhases],
+        [optsText.sinkBand, optsText.dsdBands]].map(([label, names], c) => ({ label, can: () => sinkDevice(sink),
+        value: () => `‹ ${names[filterWord(dsdParts(sinkDsdOf(sink)).filter, c)]} ›`,
         change: (back) => {
-          const ids = Object.keys(optsText.dsdFilters), i = Math.max(0, ids.indexOf(dsdParts(sinkDsdOf(sink)).filter));
-          sinkDsdSet(sink, undefined, undefined, ids[(i + (back ? ids.length - 1 : 1)) % ids.length]);
-        } },
+          const ids = Object.keys(names), f = dsdParts(sinkDsdOf(sink)).filter;
+          const i = Math.max(0, ids.indexOf(filterWord(f, c)));
+          sinkDsdSet(sink, undefined, undefined, filterWith(f, c, ids[(i + (back ? ids.length - 1 : 1)) % ids.length]));
+        } })),
       { label: optsText.sinkVis, can: () => sinkDevice(sink),
         value: () => {
           const m = engineCfg.sinkVis || "", from = audio.sinkVisFrom;
@@ -5598,6 +5621,8 @@ html[data-tp-mini] body { padding-bottom: var(--tp-mini-h, 0px); }
         Space: () => open(cur + 1), KeyP: () => open(cur - 1), KeyS: toggle, KeyA: specToggle, KeyT: () => specTheme(shift), KeyV: () => specMode(shift), KeyH: () => (shift ? spec.on && helpToggle(helpShown === "viz" ? false : "viz") : helpToggle(helpShown !== true)),
         KeyO: () => optsToggle(), KeyM: () => (shift ? plugViewNext() : plugToggle()), KeyD: () => detachToggle(), KeyF: () => fullscreen(!isFull()), Escape: back, Backspace: back,
         About: () => helpToggle(helpShown === "about" ? false : "about"),
+        // [▼] and [×] in the top border
+        Fold: fold, Close: close,
         KeyI: () => helpToggle(helpShown === "debug" ? false : "debug"),
         ...(helpShown === "debug" ? { KeyR: () => { dbgReset(); render(); } } : {}),
         Comma: () => seekBy(-10), Period: () => seekBy(10), ArrowLeft: () => seekBy(-10), ArrowRight: () => seekBy(10),

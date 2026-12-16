@@ -137,7 +137,7 @@ character has its own cell, and the frame and the bars are lines and rectangles.
 What the script adds to the drawing, as the player draws it:
 
 - the top border: the title `Browser Player v<VERSION>` (`VERSION` from
-  `web/textplayer/textplayer.js`) centred, `[↗]` on the right;
+  `web/textplayer/textplayer.js`) centred, `[↗][▼][×]` on the right;
 - under the progress line, the LED spectrum analyzer (23 bars, 18 segments, held peaks,
   the Rainbow theme) with fixed sample levels;
 - the window alone, as in the player (the frame with padding around it), nothing outside it,

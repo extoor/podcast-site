@@ -5,6 +5,18 @@ MAJOR for incompatible changes to options, the API or the CSS variables, MINOR f
 features, PATCH for fixes. The version lives in one place, `VERSION` in `textplayer.js`;
 CI checks that every change to the file bumps it and that this file has an entry for it.
 
+## 0.47.0
+
+- The window's top border has `[▼]` (fold into the bar, as `Esc`; with `mini`) and `[×]`
+  (close the player and stop the music) on the right, as the bar's `[▲][×]`: the music
+  could be closed only from the bar.
+- quasar-sink (0.11.0): the DSD filter is three choices, three rows on the Output page —
+  `DSD filter` (sharp, soft roll-off), `DSD phase` (linear, minimum), `DSD band` (normal,
+  wide: at 176.4 kHz and up, from DSD128, flat to 80 kHz, DSD128 to 50), each `auto` (the
+  device's own). `tp_sink_dsd` keeps them as words (`<mode>@<rate>@soft-minimum`), the
+  device takes a choice not named as it is set there; 0.46.0's values read as they were.
+  The codec line names what differs from sharp, linear, normal (`wide soft min-phase`).
+
 ## 0.46.0
 
 - quasar-sink (0.11.0): the Output page has `DSD filter` under `DSD → PCM` — how DSD made
