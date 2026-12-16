@@ -15,7 +15,7 @@
 
   // Semantic version of this module, its only copy: the title and TextPlayer.version
   // show it. Bump it with every change and add a CHANGELOG.md entry (CI checks).
-  const VERSION = "0.47.0";
+  const VERSION = "0.48.0";
 
   const DEFAULTS = {
     links: "a[data-tp]",                 // CSS selector or an array of <a> elements
@@ -304,7 +304,7 @@
       castFail: "The device couldn't play this file. Files of closed sections need a sign-in, which a device can't do yet.",
       castSkip: "This file is for the player only (the device can't play it): it plays here.",
       sinkDsd: "DSD", dsdModes: { "": "auto", native: "native", dop: "DoP", pcm: "off (→ PCM)" },
-      sinkPcm: "DSD → PCM", pcmMax: "max",
+      sinkPcm: "DSD → PCM", pcmMax: "max", sinkUnused: "not in use",
       sinkFilter: "DSD filter", dsdFilters: { "": "auto", sharp: "sharp", soft: "soft roll-off" },
       sinkPhase: "DSD phase", dsdPhases: { "": "auto", linear: "linear", minimum: "minimum" },
       sinkBand: "DSD band", dsdBands: { "": "auto", normal: "normal", wide: "wide (176.4 kHz+, DSD128+)" },
@@ -328,7 +328,7 @@
       castFail: "Устройство не смогло сыграть этот файл. Файлам закрытых разделов нужен вход, а устройство пока так не умеет.",
       castSkip: "Этот файл играет только сам плеер (устройство его не сыграет): он звучит здесь.",
       sinkDsd: "DSD", dsdModes: { "": "авто", native: "native", dop: "DoP", pcm: "выкл. (→ PCM)" },
-      sinkPcm: "DSD → PCM", pcmMax: "макс.",
+      sinkPcm: "DSD → PCM", pcmMax: "макс.", sinkUnused: "не используется",
       sinkFilter: "DSD фильтр", dsdFilters: { "": "авто", sharp: "резкий", soft: "мягкий спад" },
       sinkPhase: "DSD фаза", dsdPhases: { "": "авто", linear: "линейная", minimum: "минимальная" },
       sinkBand: "DSD полоса", dsdBands: { "": "авто", normal: "обычная", wide: "широкая (от 176,4 кГц, DSD128+)" },
@@ -352,7 +352,7 @@
       castFail: "Пристрій не зміг зіграти цей файл. Файлам закритих розділів потрібен вхід, а пристрій поки так не вміє.",
       castSkip: "Цей файл грає лише сам плеєр (пристрій його не зіграє): він звучить тут.",
       sinkDsd: "DSD", dsdModes: { "": "авто", native: "native", dop: "DoP", pcm: "вимк. (→ PCM)" },
-      sinkPcm: "DSD → PCM", pcmMax: "макс.",
+      sinkPcm: "DSD → PCM", pcmMax: "макс.", sinkUnused: "не використовується",
       sinkFilter: "DSD фільтр", dsdFilters: { "": "авто", sharp: "різкий", soft: "м'який спад" },
       sinkPhase: "DSD фаза", dsdPhases: { "": "авто", linear: "лінійна", minimum: "мінімальна" },
       sinkBand: "DSD смуга", dsdBands: { "": "авто", normal: "звичайна", wide: "широка (від 176,4 кГц, DSD128+)" },
@@ -3121,6 +3121,14 @@ html[data-tp-mini] body { padding-bottom: var(--tp-mini-h, 0px); }
       const [mode = "", rate = "", filter = ""] = String(v).split("@");
       return { mode, rate, filter };
     };
+    // the DSD playing on a quasar-sink output, as it goes out (its `out`): "native", "dop" or
+    // "pcm" (its rate, kHz, and the filter at work); none — no DSD there now
+    const dsdNow = () => {
+      const out = audio.tap && audio.remote && audio.remote.out;
+      if (!out || !out.rate) return null;
+      if (out.dsd) return { mode: "pcm", k: +(out.rate / 1000).toFixed(1), filter: out.filter || "" };
+      return out.dop ? { mode: "dop" } : /^DSD_U/.test(out.format) ? { mode: "native" } : null;
+    };
     // the filter's choices: the word picked of each ("" — the device's own), and set
     const FILTER_CHOICES = [["sharp", "soft"], ["linear", "minimum"], ["normal", "wide"]];
     const filterWord = (filter, c) => filter.split("-").find((w) => FILTER_CHOICES[c].includes(w)) || "";
@@ -4865,9 +4873,13 @@ html[data-tp-mini] body { padding-bottom: var(--tp-mini-h, 0px); }
           if ("sinkFetch" in audio) audio.sinkFetch = engineCfg.sinkFetch;
           writeCookie(o.sinkFetchCookie, engineCfg.sinkFetch ? "1" : "0");
         } },
-      // how DSD goes out there: the modes the output can do (asked with its outputs)
+      // how DSD goes out there: the modes the output can do (asked with its outputs); "auto"
+      // says what the DSD playing there went out as
       { label: optsText.sinkDsd, can: () => sinkDevice(sink),
-        value: () => { const m = dsdParts(sinkDsdOf(sink)).mode; return `‹ ${optsText.dsdModes[m] || m} ›`; },
+        value: () => {
+          const m = dsdParts(sinkDsdOf(sink)).mode, now = dsdNow();
+          return `‹ ${optsText.dsdModes[m] || m} ›` + (m === "" && now ? ` (${now.mode === "pcm" ? "PCM" : optsText.dsdModes[now.mode]})` : "");
+        },
         change: (back) => {
           const ids = ["", ...sinkModes(sink)], i = Math.max(0, ids.indexOf(dsdParts(sinkDsdOf(sink)).mode));
           sinkDsdSet(sink, ids[(i + (back ? ids.length - 1 : 1)) % ids.length]);
@@ -4875,8 +4887,9 @@ html[data-tp-mini] body { padding-bottom: var(--tp-mini-h, 0px); }
       // the rate DSD is made PCM at, where the output takes it neither way (or "off")
       { label: optsText.sinkPcm, can: () => sinkDevice(sink),
         value: () => {
-          const r = dsdParts(sinkDsdOf(sink)).rate;
-          return `‹ ${r === "" ? optsText.dsdModes[""] : r === "0" ? optsText.pcmMax : `${+(88.2 * r).toFixed(1)} kHz`} ›`;
+          const r = dsdParts(sinkDsdOf(sink)).rate, now = dsdNow();
+          return `‹ ${r === "" ? optsText.dsdModes[""] : r === "0" ? optsText.pcmMax : `${+(88.2 * r).toFixed(1)} kHz`} ›`
+            + (r !== "" && r !== "0" || !now ? "" : ` (${now.mode === "pcm" ? `${now.k} kHz` : optsText.sinkUnused})`);
         },
         change: (back) => {
           const ids = ["", ...sinkPcms(sink)], i = Math.max(0, ids.indexOf(dsdParts(sinkDsdOf(sink)).rate));
@@ -4887,7 +4900,11 @@ html[data-tp-mini] body { padding-bottom: var(--tp-mini-h, 0px); }
       // the band (normal; wide: to 80 kHz at 176.4 kHz and up)
       ...[[optsText.sinkFilter, optsText.dsdFilters], [optsText.sinkPhase, optsText.dsdPhases],
         [optsText.sinkBand, optsText.dsdBands]].map(([label, names], c) => ({ label, can: () => sinkDevice(sink),
-        value: () => `‹ ${names[filterWord(dsdParts(sinkDsdOf(sink)).filter, c)]} ›`,
+        value: () => {
+          const w = filterWord(dsdParts(sinkDsdOf(sink)).filter, c), now = dsdNow();
+          return `‹ ${names[w]} ›` + (w !== "" || !now ? ""
+            : ` (${now.mode === "pcm" ? names[filterWord(now.filter, c) || FILTER_CHOICES[c][0]] : optsText.sinkUnused})`);
+        },
         change: (back) => {
           const ids = Object.keys(names), f = dsdParts(sinkDsdOf(sink)).filter;
           const i = Math.max(0, ids.indexOf(filterWord(f, c)));

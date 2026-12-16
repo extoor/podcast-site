@@ -5,6 +5,13 @@ MAJOR for incompatible changes to options, the API or the CSS variables, MINOR f
 features, PATCH for fixes. The version lives in one place, `VERSION` in `textplayer.js`;
 CI checks that every change to the file bumps it and that this file has an entry for it.
 
+## 0.48.0
+
+- quasar-sink's Output page: while DSD plays on the device, each `‹ auto ›` of the DSD rows
+  says what is at work there, from the device's `out`: the mode (`(DoP)`, `(native)`,
+  `(PCM)`), the PCM rate (`(352.8 kHz)`) and each filter choice (`(sharp)`, `(linear)`,
+  `(normal)`), or `(not in use)` when the DSD goes out as DSD.
+
 ## 0.47.0
 
 - The window's top border has `[▼]` (fold into the bar, as `Esc`; with `mini`) and `[×]`
