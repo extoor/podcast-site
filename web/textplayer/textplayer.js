@@ -486,11 +486,13 @@ ${lookCss}
    border's double line is); the arrow bold and larger (the scale doesn't move the line) */
 .tp-win .tp-pipbtn { display: inline-flex; vertical-align: top; height: 1lh; }
 .tp-win .tp-pipbtn > span { display: inline-flex; align-items: center; justify-content: center; width: 1ch; height: 1lh; line-height: 1; }
-.tp-win .tp-pipbtn > .tp-arrow { font-weight: bold; transform: scale(1.1); }
-/* a bracket's middle sits a little above the line's: down to the double line */
-.tp-win .tp-pipbtn > span:not(.tp-arrow) { transform: translateY(.13em); }
-.tp-win .tp-pipbtn:hover, .tp-win .tp-tbtn:hover { background: var(--tp-title-bg, #fff); color: var(--tp-title, #555); }
-.tp-win .tp-tbtn { cursor: pointer; }
+/* a bracket's middle sits a little above the line's: down to the double line, and the
+   glyphs between to the brackets' middle, of one weight and size */
+.tp-win .tp-pipbtn > span { transform: translateY(.13em); }
+.tp-win .tp-pipbtn > .tp-glyph-arrow { font-weight: bold; transform: translateY(.03em) scale(1.1); }
+.tp-win .tp-pipbtn > .tp-glyph-close { font-weight: bold; transform: translateY(.13em) scale(1.1); }
+.tp-win .tp-pipbtn > .tp-glyph-fold { font-family: var(--tp-mark-font, "JetBrains Mono Box", "JetBrains Mono", "DejaVu Sans Mono", monospace); transform: translateY(.15em) scale(.8, .88); }
+.tp-win .tp-pipbtn:hover { background: var(--tp-title-bg, #fff); color: var(--tp-title, #555); }
 .tp-win { margin: 0; padding: .5lh 1ch; background: var(--tp-bg, #aaa); color: var(--tp-label, #00a);
   user-select: none; font: bold var(--tp-font-size, min(16px, calc((100vw - 2rem) / 46))) / normal
   var(--tp-font, "DejaVu Sans Mono", Menlo, Consolas, "Liberation Mono", monospace); }
@@ -3420,15 +3422,17 @@ html[data-tp-mini] body { padding-bottom: var(--tp-mini-h, 0px); }
       if (idle && isFinite(dur)) ahead = Math.max(ahead, Math.min(dur - now, target));
 
       // on the right of the top border, before "═╗": [↗] where the browser can detach the
-      // player (D): three cells each of one column (the arrow may come from a fallback font
-      // of another width), centred on the line, level with the double line of the border;
-      // then [▼] fold into the bar (as Esc; with the bar) and [×] close (the music too),
-      // plain text as the bar's [▲][×]
+      // player (D), [▼] fold into the bar (as Esc; with the bar), [×] close (the music too);
+      // all alike: three cells each of one column (a glyph may come from a fallback font of
+      // another width), the glyph centred in its brackets, the brackets level with the
+      // border's double line
+      const tbtn = (key, hint, label, glyph, kind) => `<span class="tp-fr tp-pipbtn" data-key="${key}" role="button"`
+        + `${hint ? ` title="${hint}"` : ""}${label ? ` aria-label="${esc(label)}"` : ""}>`
+        + `<span>[</span><span class="tp-glyph tp-glyph-${kind}">${glyph}</span><span>]</span></span>`;
       const tbtns = [
-        ...(canDetach || canFull ? [`<span class="tp-fr tp-pipbtn" data-key="${canDetach ? "KeyD" : "KeyF"}" title="${canDetach ? "D" : "F"}">`
-          + `<span>[</span><span class="tp-arrow">${pip || isFull() ? "↙" : "↗"}</span><span>]</span></span>`] : []),
-        ...(o.mini ? [`<span class="tp-fr tp-tbtn" data-key="Fold" role="button" title="Esc" aria-label="${esc(miniT.fold)}">[${tri("▼")}]</span>`] : []),
-        `<span class="tp-fr tp-tbtn" data-key="Close" role="button" aria-label="${esc(miniT.close)}">[×]</span>`,
+        ...(canDetach || canFull ? [tbtn(canDetach ? "KeyD" : "KeyF", canDetach ? "D" : "F", "", pip || isFull() ? "↙" : "↗", "arrow")] : []),
+        ...(o.mini ? [tbtn("Fold", "Esc", miniT.fold, "▼", "fold")] : []),
+        tbtn("Close", "", miniT.close, "×", "close"),
       ];
       const title = ` ${fit(o.title, W - 4 - 2 * 3 * tbtns.length)} `;
       const left = Math.floor((W - title.length) / 2);
@@ -5058,11 +5062,13 @@ html[data-tp-mini] body { padding-bottom: var(--tp-mini-h, 0px); }
     }
     function miniBuild() {
       const N = miniCols(), narrow = N < 60;
-      const btn = (act, text, label, cls = "") => `<button type="button" data-mini="${act}" aria-label="${esc(label)}"${cls ? ` class="${cls}"` : ""}>${tri(esc(text))}</button>`;
+      // [▲] [×]: as the window's [▼] [×] (cells, the glyph centred in its brackets)
+      const tbtn = (act, label, glyph, kind) => `<button type="button" class="tp-fr tp-pipbtn" data-mini="${act}" aria-label="${esc(label)}">`
+        + `<span>[</span><span class="tp-glyph tp-glyph-${kind}">${glyph}</span><span>]</span></button>`;
       const part = (name, cls = "", attrs = "") => `<span data-m="${name}"${cls ? ` class="${cls}"` : ""}${attrs ? ` ${attrs}` : ""}></span>`;
       const fr = (t) => `<span class="tp-fr">${t}</span>`;
       const top = fr("╔═") + part("ttl", "tp-ttl") + part("fill", "tp-fr")
-        + btn("open", "[▲]", miniT.open, "tp-fr") + btn("close", "[×]", miniT.close, "tp-fr") + fr("═╗");
+        + tbtn("open", miniT.open, "▲", "fold") + tbtn("close", miniT.close, "×", "close") + fr("═╗");
       // the transport: shapes in boxes two cells wide (in equal cells on a narrow bar)
       const icon = (act, kind, label) => `<button type="button" class="tp-ctl" data-mini="${act}" aria-label="${esc(label)}"><span class="tp-ico tp-ico-${kind}"></span></button>`;
       const ctl = (w) => [icon("prev", "prev", miniT.prev), icon("pp", "pause", miniT.pause), icon("next", "next", miniT.next)]
