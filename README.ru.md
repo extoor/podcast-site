@@ -146,6 +146,7 @@ TLS в siteapp — для обеих целей; Zig и cargo-zigbuild закр�
 - По шагам (значения вне git, Secret для rclone, установка, сеть, обновление, ArgoCD):
   [docs/deploy.ru.md](docs/deploy.ru.md).
 - Админка (пользователи, журнал входов, разделы, плеер, клавиши): [docs/admin.ru.md](docs/admin.ru.md).
+- Как плеер качает и буферизует, со схемами по форматам и для quasar-sink: [docs/buffering.ru.md](docs/buffering.ru.md).
 - Если что-то не работает: [docs/troubleshooting.ru.md](docs/troubleshooting.ru.md).
 
 ## Непрерывная интеграция

@@ -150,6 +150,7 @@ with Helm or ArgoCD.
 - Step by step (values outside git, the rclone Secret, install, network, updates, ArgoCD):
   [docs/deploy.md](docs/deploy.md).
 - The admin pages (users, sign-in log, sections, player, keys): [docs/admin.md](docs/admin.md).
+- How the player downloads and buffers, with diagrams per format and for quasar-sink: [docs/buffering.md](docs/buffering.md).
 - When something doesn't work: [docs/troubleshooting.md](docs/troubleshooting.md).
 
 ## Continuous integration

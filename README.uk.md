@@ -146,6 +146,7 @@ musl-файли через `cargo-zigbuild` (Zig компілює й лінку�
 - Покроково (значення поза git, Secret для rclone, встановлення, мережа, оновлення, ArgoCD):
   [docs/deploy.uk.md](docs/deploy.uk.md).
 - Адмінка (користувачі, журнал входів, розділи, плеєр, клавіші): [docs/admin.uk.md](docs/admin.uk.md).
+- Як плеєр завантажує і буферизує, зі схемами за форматами і для quasar-sink: [docs/buffering.uk.md](docs/buffering.uk.md).
 - Якщо щось не працює: [docs/troubleshooting.uk.md](docs/troubleshooting.uk.md).
 
 ## Безперервна інтеграція
