@@ -15,7 +15,7 @@
 
   // Semantic version of this module, its only copy: the title and TextPlayer.version
   // show it. Bump it with every change and add a CHANGELOG.md entry (CI checks).
-  const VERSION = "0.51.1";
+  const VERSION = "0.52.0";
 
   const DEFAULTS = {
     links: "a[data-tp]",                 // CSS selector or an array of <a> elements
@@ -299,7 +299,7 @@
   // The O key options, in the page's language.
   const OPTIONS = {
     en: { title: "Options", font: "MIDI SoundFont", machine: "AY machine", chip: "AY chip", stereo: "AY stereo", gapless: "Gapless playback", spectrum: "Analyzer", mode: "Analyzer mode", theme: "Analyzer theme", fps: "Analyzer frame rate", fpsUnit: "fps", fpsScreen: "the screen's", fullscreen: "Full screen on open", look: "Window", cover: "Cover",
-      output: "Output", outDevice: "Device", system: "system default", device: "a device", list: "Enter: list the devices", gone: "not connected",
+      output: "Output", outDevice: "Device", system: "system default", device: "a device", list: "Enter: list the devices", listAsk: "the browser's devices…", gone: "not connected",
       cast: "Play on", castPick: "Enter: Chromecast / AirPlay", casting: "the device", castNo: "not in this browser",
       castFail: "The device couldn't play this file. Files of closed sections need a sign-in, which a device can't do yet.",
       castSkip: "This file is for the player only (the device can't play it): it plays here.",
@@ -327,9 +327,9 @@
       sinkFetch: "Files to the device", sinkItself: "it downloads", sinkBrowser: "via the browser", sinkVis: "Analyzer sound", sinkVisAuto: "as the files", sinkVisDevice: "from the device", sinkVisLocal: "in the browser", sinkVisNone: "(empty: files go direct)",
       plugin: "Plugin", panel: "Plugin panel", view: "Plugin view", views: ["in the window", "page background", "full screen"], none: "none", plugFail: "the plugin did not start",
       on: "on", off: "off", shown: "shown", hidden: "hidden", na: "not available",
-      keys: "↑↓ select   ←→ Space change   O Esc close", keysSub: "↑↓ select   ←→ Space change   Esc back", zx: "ZX Spectrum" },
+      keys: "↑↓ select   ←→ Space change   Enter list   O Esc close", keysSub: "↑↓ select   ←→ Space change   Enter list   Esc back", zx: "ZX Spectrum" },
     ru: { title: "Настройки", font: "SoundFont для MIDI", machine: "Машина для AY", chip: "Чип AY", stereo: "Стерео AY", gapless: "Бесшовное воспроизведение", spectrum: "Анализатор", mode: "Режим анализатора", theme: "Тема анализатора", fps: "Кадры анализатора", fpsUnit: "в секунду", fpsScreen: "как у экрана", fullscreen: "Открывать на весь экран", look: "Окно", cover: "Обложка",
-      output: "Выход", outDevice: "Устройство", system: "по умолчанию в системе", device: "устройство", list: "Enter: список устройств", gone: "не подключено",
+      output: "Выход", outDevice: "Устройство", system: "по умолчанию в системе", device: "устройство", list: "Enter: список устройств", listAsk: "устройства браузера…", gone: "не подключено",
       cast: "Играть на", castPick: "Enter: Chromecast / AirPlay", casting: "устройстве", castNo: "нет в этом браузере",
       castFail: "Устройство не смогло сыграть этот файл. Файлам закрытых разделов нужен вход, а устройство пока так не умеет.",
       castSkip: "Этот файл играет только сам плеер (устройство его не сыграет): он звучит здесь.",
@@ -357,9 +357,9 @@
       sinkFetch: "Файлы на устройство", sinkItself: "качает само", sinkBrowser: "через браузер", sinkVis: "Звук анализатора", sinkVisAuto: "как файлы", sinkVisDevice: "с устройства", sinkVisLocal: "в браузере", sinkVisNone: "(пусто: файлы мимо)",
       plugin: "Плагин", panel: "Панель плагина", view: "Вид плагина", views: ["в окне", "фон страницы", "весь экран"], none: "нет", plugFail: "плагин не запустился",
       on: "вкл", off: "выкл", shown: "показан", hidden: "скрыт", na: "недоступно",
-      keys: "↑↓ выбор   ←→ пробел изменить   O Esc закрыть", keysSub: "↑↓ выбор   ←→ пробел изменить   Esc назад", zx: "ZX Spectrum" },
+      keys: "↑↓ выбор   ←→ пробел изменить   Enter список   O Esc закрыть", keysSub: "↑↓ выбор   ←→ пробел изменить   Enter список   Esc назад", zx: "ZX Spectrum" },
     uk: { title: "Налаштування", font: "SoundFont для MIDI", machine: "Машина для AY", chip: "Чип AY", stereo: "Стерео AY", gapless: "Безшовне відтворення", spectrum: "Аналізатор", mode: "Режим аналізатора", theme: "Тема аналізатора", fps: "Кадри аналізатора", fpsUnit: "на секунду", fpsScreen: "як у екрана", fullscreen: "Відкривати на весь екран", look: "Вікно", cover: "Обкладинка",
-      output: "Вихід", outDevice: "Пристрій", system: "типовий у системі", device: "пристрій", list: "Enter: список пристроїв", gone: "не підключено",
+      output: "Вихід", outDevice: "Пристрій", system: "типовий у системі", device: "пристрій", list: "Enter: список пристроїв", listAsk: "пристрої браузера…", gone: "не підключено",
       cast: "Грати на", castPick: "Enter: Chromecast / AirPlay", casting: "пристрої", castNo: "немає в цьому браузері",
       castFail: "Пристрій не зміг зіграти цей файл. Файлам закритих розділів потрібен вхід, а пристрій поки так не вміє.",
       castSkip: "Цей файл грає лише сам плеєр (пристрій його не зіграє): він звучить тут.",
@@ -387,7 +387,7 @@
       sinkFetch: "Файли на пристрій", sinkItself: "качає сам", sinkBrowser: "через браузер", sinkVis: "Звук аналізатора", sinkVisAuto: "як файли", sinkVisDevice: "з пристрою", sinkVisLocal: "у браузері", sinkVisNone: "(порожньо: файли повз)",
       plugin: "Плагін", panel: "Панель плагіна", view: "Вид плагіна", views: ["у вікні", "тло сторінки", "весь екран"], none: "немає", plugFail: "плагін не запустився",
       on: "увімк", off: "вимк", shown: "показано", hidden: "приховано", na: "недоступно",
-      keys: "↑↓ вибір   ←→ пробіл змінити   O Esc закрити", keysSub: "↑↓ вибір   ←→ пробіл змінити   Esc назад", zx: "ZX Spectrum" },
+      keys: "↑↓ вибір   ←→ пробіл змінити   Enter список   O Esc закрити", keysSub: "↑↓ вибір   ←→ пробіл змінити   Enter список   Esc назад", zx: "ZX Spectrum" },
   };
   OPTIONS.ua = OPTIONS.uk;
   // The window's looks, switched in the options: the grey DOS window, or dark neon glass
@@ -515,6 +515,12 @@ ${lookCss}
   user-select: none; font: bold var(--tp-font-size, min(16px, calc((100vw - 2rem) / 46))) / normal
   var(--tp-font, "DejaVu Sans Mono", Menlo, Consolas, "Liberation Mono", monospace); }
 .tp-win:focus { outline: none; }
+/* a row's choices listed (Enter, a click on the row): a frame over the window under the
+   row, opaque in every look */
+.tp-overlay .tp-win.tp-drop { position: absolute; z-index: 2; margin: 0; padding: 0;
+  background: var(--tp-solid, var(--tp-bg, #aaa)); box-shadow: 0 .4rem 1.2rem rgb(0 0 0 / .6); }
+.tp-drop .tp-dropi { cursor: pointer; color: var(--tp-value, #ff5); }
+.tp-drop .tp-dropi.tp-at { background: var(--tp-title-bg, #fff); color: var(--tp-title, #555); }
 /* a message's button */
 .tp-win .tp-ok { color: var(--tp-value, #ff5); cursor: pointer; }
 .tp-win .tp-ok:focus, .tp-win .tp-ok:hover { background: var(--tp-title-bg, #fff); color: var(--tp-title, #555); outline: none; }
@@ -3690,6 +3696,7 @@ html[data-tp-mini] body { padding-bottom: var(--tp-mini-h, 0px); }
       DBG.spend("ui.cpu", ms / 10);           // ms a second / 10: percent
       if (global.performance.memory) DBG.add("heap", global.performance.memory.usedJSHeapSize / 1048576);
       dbgWatch();
+      if (drop) dropDraw();
     }
     function draw() {
       const link = links[cur], a = link.dataset;
@@ -4463,8 +4470,10 @@ html[data-tp-mini] body { padding-bottom: var(--tp-mini-h, 0px); }
     }
     // T / Shift+T: the next / previous color theme, remembered in a cookie for a year.
     function specTheme(back) {
-      if (!spec.on) return;
-      spec.theme = (spec.theme + (back ? THEMES.length - 1 : 1)) % THEMES.length;
+      if (spec.on) specThemeSet((spec.theme + (back ? THEMES.length - 1 : 1)) % THEMES.length);
+    }
+    function specThemeSet(i) {
+      spec.theme = i;
       writeCookie(o.spectrumThemeCookie, THEMES[spec.theme].id);
       specFlash(THEMES[spec.theme].name);
     }
@@ -4475,6 +4484,11 @@ html[data-tp-mini] body { padding-bottom: var(--tp-mini-h, 0px); }
       const n = VISUALIZERS.length, kind = playing();
       let m = VISUALIZERS.indexOf(spec.viz);
       do m = (m + (back ? n - 1 : 1)) % n; while (!fits(VISUALIZERS[m], kind));
+      specModeSet(m);
+    }
+    // the analyzer's mode for the kind of music playing (one that fits it)
+    function specModeSet(m) {
+      const kind = playing();
       spec.modes[kind] = m;
       writeCookie({ tracker: o.trackerVisualizerCookie, ay: o.ayVisualizerCookie }[kind] || o.visualizerCookie, spec.viz.id);
       specFlash(spec.viz.name);
@@ -4692,6 +4706,13 @@ html[data-tp-mini] body { padding-bottom: var(--tp-mini-h, 0px); }
       const i = PLUG_VIEWS.indexOf(plug.view);
       plugViewSet(PLUG_VIEWS[(i + (back ? PLUG_VIEWS.length - 1 : 1)) % PLUG_VIEWS.length]);
     }
+    // a view picked from the options' list: as M would show it
+    function plugViewPick(view) {
+      if (!plugIds.length || !spec.on || pip) return;
+      if (!plug.id) plug.id = plugIds[0];
+      if (!plug.shown) { plug.shown = true; writeCookie(o.pluginShownCookie, "1"); }
+      plugViewSet(view);
+    }
     // the plugin's script, once (it defines its global)
     function plugScript(def, cfg) {
       if (global[def.global]) return Promise.resolve(global[def.global]);
@@ -4778,8 +4799,11 @@ html[data-tp-mini] body { padding-bottom: var(--tp-mini-h, 0px); }
     // the options: the next plugin, or none
     function plugPick(back) {
       const ids = ["", ...plugIds], i = Math.max(0, ids.indexOf(plug.id));
+      plugSet(ids[(i + (back ? ids.length - 1 : 1)) % ids.length]);
+    }
+    function plugSet(id) {
       plugDrop();
-      plug.id = ids[(i + (back ? ids.length - 1 : 1)) % ids.length];
+      plug.id = id;
       writeCookie(o.pluginCookie, plug.id || "-");
       if (plug.id) plugFlash();
       render();
@@ -5074,73 +5098,87 @@ html[data-tp-mini] body { padding-bottom: var(--tp-mini-h, 0px); }
       render();
       plugStart();                          // closed: the plugin's panel back
     }
-    // The options: each with its current value; ←→ (or Space, Enter) change the one
-    // picked with ↑↓. Every change is kept in a cookie, like the A and T keys.
+    // The options: each with its current value; ←→ (or Space) change the one picked with
+    // ↑↓, Enter (or a click) lists the choices of a row that has them. Every change is kept in a cookie, like the A and T keys.
     let optsText = OPTIONS[lang] || OPTIONS.en;
+    // a row of choices: ←→ and Space step through them, Enter or a click lists them all
+    // (`list`: their names, the one now, how to pick one)
+    const choice = (label, can, names, at, set) => ({ label, can,
+      value: () => `‹ ${names()[Math.max(0, at())]} ›`,
+      change: (back) => { const n = names().length; set((Math.max(0, at()) + (back ? n - 1 : 1)) % n); },
+      list: () => ({ names: names(), at: Math.max(0, at()), pick: set }) });
+    // an on/off row listed too: its two words, the one now
+    const twoWay = (r, on, yes, no) => ({ ...r, list: () => ({ names: [yes, no], at: on() ? 0 : 1,
+      pick: (i) => { if ((i === 0) !== !!on()) r.change(); } }) });
     const optsMain = () => [
-      { label: optsText.look, can: () => true,
-        value: () => `‹ ${LOOKS[look].name} ›`,
-        change: (back) => {
-          look = (look + (back ? LOOKS.length - 1 : 1)) % LOOKS.length;
-          writeCookie(o.lookCookie, LOOKS[look].id);
-          applyLook();
-        } },
-      ...(touch && canFull ? [{ label: optsText.fullscreen, can: () => true,
+      choice(optsText.look, () => true, () => LOOKS.map((x) => x.name), () => look, (i) => {
+        look = i;
+        writeCookie(o.lookCookie, LOOKS[look].id);
+        applyLook();
+      }),
+      ...(touch && canFull ? [twoWay({ label: optsText.fullscreen, can: () => true,
         value: () => (autoFull ? `[■] ${optsText.on}` : `[ ] ${optsText.off}`),
         change: () => {
           autoFull = !autoFull;
           writeCookie(o.fullscreenCookie, autoFull ? "1" : "0");
-        } }] : []),
+        } }, () => autoFull, optsText.on, optsText.off)] : []),
       // the output and all that goes with it: a page of its own
       ...(canSink || (canEngine && (sinkBridge.there() || !touch)) || canCast ? [{ label: optsText.output, sub: "output", can: () => true,
         value: () => (cast ? optsText.casting : sinkName()),
         change: () => optsOpen("output") }] : []),
-      { label: optsText.gapless, can: () => "gapless" in audio,
+      twoWay({ label: optsText.gapless, can: () => "gapless" in audio,
         value: () => (audio.gapless ? `[■] ${optsText.on}` : `[ ] ${optsText.off}`),
         change: () => {
           audio.gapless = !audio.gapless;
           writeCookie(o.gaplessCookie, audio.gapless ? "1" : "0");
-        } },
-      { label: optsText.cover, can: () => spec.on && !!audio.tap,
+        } }, () => audio.gapless, optsText.on, optsText.off),
+      twoWay({ label: optsText.cover, can: () => spec.on && !!audio.tap,
         value: () => (coverOn() ? `[■] ${optsText.shown}` : `[ ] ${optsText.hidden}`),
         change: () => {
           const out = plugOutside(), on = !coverOn();
           cover[out ? "out" : "panel"] = on;
           writeCookie(out ? o.pluginCoverCookie : o.coverCookie, on ? "1" : "0");
           coverFetch();
-        } },
-      { label: optsText.spectrum, can: () => spec.on,
+        } }, () => coverOn(), optsText.shown, optsText.hidden),
+      twoWay({ label: optsText.spectrum, can: () => spec.on,
         value: () => (spec.shown ? `[■] ${optsText.shown}` : `[ ] ${optsText.hidden}`),
-        change: () => specToggle() },
+        change: () => specToggle() }, () => spec.shown, optsText.shown, optsText.hidden),
       { label: optsText.mode, can: () => spec.on,
         value: () => `‹ ${spec.viz.name} ›`,
-        change: (back) => specMode(back) },
+        change: (back) => specMode(back),
+        list: () => {
+          const vs = VISUALIZERS.filter((v) => fits(v, playing()));
+          return { names: vs.map((v) => v.name), at: Math.max(0, vs.indexOf(spec.viz)), pick: (i) => specModeSet(VISUALIZERS.indexOf(vs[i])) };
+        } },
       { label: optsText.theme, can: () => spec.on,
         value: () => `‹ ${THEMES[spec.theme].name} ›`,
-        change: (back) => specTheme(back) },
-      { label: optsText.fps, can: () => spec.on,
-        value: () => `‹ ${spec.fps ? `${spec.fps} ${optsText.fpsUnit}` : optsText.fpsScreen} ›`,
-        change: (back) => {
-          const i = FPS_STEPS.indexOf(spec.fps), n = FPS_STEPS.length;
-          spec.fps = FPS_STEPS[(i + (back ? n - 1 : 1)) % n];
+        change: (back) => specTheme(back),
+        list: () => ({ names: THEMES.map((x) => x.name), at: spec.theme, pick: specThemeSet }) },
+      choice(optsText.fps, () => spec.on, () => FPS_STEPS.map((f) => (f ? `${f} ${optsText.fpsUnit}` : optsText.fpsScreen)),
+        () => FPS_STEPS.indexOf(spec.fps), (i) => {
+          spec.fps = FPS_STEPS[i];
           writeCookie(o.spectrumFpsCookie, String(spec.fps));
-        } },
+        }),
       ...(plugIds.length ? [{ label: optsText.plugin, can: () => spec.on,
         value: () => `‹ ${plugName()} ›`,
-        change: (back) => plugPick(back) },
-      { label: optsText.panel, can: () => spec.on && !!plug.id,
+        change: (back) => plugPick(back),
+        list: () => {
+          const ids = ["", ...plugIds];
+          return { names: ids.map((id) => plugName(id)), at: Math.max(0, ids.indexOf(plug.id)), pick: (i) => plugSet(ids[i]) };
+        } },
+      twoWay({ label: optsText.panel, can: () => spec.on && !!plug.id,
         value: () => (plug.shown ? `[■] ${optsText.shown}` : `[ ] ${optsText.hidden}`),
-        change: () => plugToggle() },
+        change: () => plugToggle() }, () => plug.shown, optsText.shown, optsText.hidden),
       { label: optsText.view, can: () => spec.on && !!plug.id && !pip,
         value: () => `‹ ${optsText.views[PLUG_VIEWS.indexOf(plugView())]} ›`,
-        change: (back) => plugViewNext(back) }] : []),
-      { label: optsText.font, can: () => "midiFont" in audio && audio.fonts.length > 0,
-        value: () => `‹ ${audio.fonts[audio.midiFont].name || audio.fonts[audio.midiFont].id} ›`,
-        change: (back) => {
-          const n = audio.fonts.length;
-          audio.midiFont = (audio.midiFont + (back ? n - 1 : 1)) % n;
+        change: (back) => plugViewNext(back),
+        list: () => ({ names: PLUG_VIEWS.map((v, i) => optsText.views[i]), at: Math.max(0, PLUG_VIEWS.indexOf(plugView())),
+          pick: (i) => plugViewPick(PLUG_VIEWS[i]) }) }] : []),
+      choice(optsText.font, () => "midiFont" in audio && audio.fonts.length > 0, () => audio.fonts.map((f) => f.name || f.id),
+        () => audio.midiFont, (i) => {
+          audio.midiFont = i;
           writeCookie(o.soundfontCookie, audio.fonts[audio.midiFont].id);
-        } },
+        }),
       // the music of the ZX Spectrum (AY): a page of its own
       { label: optsText.zx, sub: "zx", can: () => "ayMachine" in audio,
         value: () => `${MACHINES[audio.ayMachine].name}, ${CHIPS[audio.ayChip].name}, ${STEREOS[audio.ayStereo].name}`,
@@ -5148,6 +5186,24 @@ html[data-tp-mini] body { padding-bottom: var(--tp-mini-h, 0px); }
     ];
     // the options' pages: the output (the device, quasar-sink's ways, cast) and the ZX
     // Spectrum's (AY); the first row of each goes back to the main page
+    // the outputs in the Output page's list: the system's; each device as it plays by
+    // itself, then each of its outputs; the browser's own outputs only when no device on
+    // this computer lists them ("?": ask the browser to name them)
+    const outIds = () => {
+      const own = !sinkLocal();
+      return ["", ...sinkDevices.flatMap((x) => [`qs:${x.id}`,
+        ...((sinkOuts.get(x.id) || { list: [] }).list.map((y) => `qs:${x.id}/${encodeURIComponent(y.id)}`))]),
+      ...(own ? sinks.map((x) => x.id) : []), ...(own && canSink && !sinks.length ? ["?"] : [])];
+    };
+    const outPick = (id) => {
+      if (id === "?") sinkAsk(); else if (id !== sink || sinkDevice(id) || !sinkPicked) sinkSet(id);
+    };
+    const pcmName = (r) => (r === "" ? optsText.dsdModes[""] : r === "0" ? optsText.pcmMax : `${+(88.2 * r).toFixed(1)} kHz`);
+    const sinkVisSet = (m) => {
+      engineCfg.sinkVis = m;
+      if ("sinkVis" in audio) audio.sinkVis = engineCfg.sinkVis;
+      writeCookie(o.sinkVisCookie, engineCfg.sinkVis);
+    };
     const optsBackRow = () => ({ label: `◄ ${optsText.title}`, can: () => true, value: () => "", change: () => optsBack() });
     const optsOutput = () => [
       optsBackRow(),
@@ -5157,14 +5213,13 @@ html[data-tp-mini] body { padding-bottom: var(--tp-mini-h, 0px); }
       ...(canSink || (canEngine && sinkBridge.there()) ? [{ label: optsText.outDevice, can: () => !cast,
         value: () => (sinks.length || sinkDevices.length || !canSink ? `‹ ${sinkName()} ›` : `${sinkName()} (${optsText.list})`),
         change: (back) => {
-          // each device: as it plays by itself, then each of its outputs; the browser's own
-          // outputs only when no device on this computer lists them
-          const own = !sinkLocal();
-          const ids = ["", ...sinkDevices.flatMap((x) => [`qs:${x.id}`,
-            ...((sinkOuts.get(x.id) || { list: [] }).list.map((y) => `qs:${x.id}/${encodeURIComponent(y.id)}`))]),
-          ...(own ? sinks.map((x) => x.id) : []), ...(own && canSink && !sinks.length ? ["?"] : [])];
-          const i = Math.max(0, ids.indexOf(sink)), id = ids[(i + (back ? ids.length - 1 : 1)) % ids.length];
-          if (id === "?") sinkAsk(); else if (id !== sink || sinkDevice(id) || !sinkPicked) sinkSet(id);
+          const ids = outIds(), i = Math.max(0, ids.indexOf(sink));
+          outPick(ids[(i + (back ? ids.length - 1 : 1)) % ids.length]);
+        },
+        list: () => {
+          const ids = outIds();
+          return { names: ids.map((id) => (id === "?" ? optsText.listAsk : sinkName(id))), at: Math.max(0, ids.indexOf(sink)),
+            pick: (i) => outPick(ids[i]) };
         } },
       // quasar-sink on this computer without the extension: connect it (Chrome asks once
       // whether the site may reach apps here), or forget it; with the extension it is there
@@ -5173,13 +5228,12 @@ html[data-tp-mini] body { padding-bottom: var(--tp-mini-h, 0px); }
         change: () => sinkHereToggle() }] : []),
       // quasar-sink picked: who downloads the files (the device itself, by their links, or
       // the page, sending it their bytes) and whether its sound comes back for the analyzer
-      { label: optsText.sinkFetch, can: () => sinkDevice(sink),
-        value: () => `‹ ${engineCfg.sinkFetch ? optsText.sinkItself : optsText.sinkBrowser} ›`,
-        change: () => {
-          engineCfg.sinkFetch = !engineCfg.sinkFetch;
+      choice(optsText.sinkFetch, () => sinkDevice(sink), () => [optsText.sinkItself, optsText.sinkBrowser],
+        () => (engineCfg.sinkFetch ? 0 : 1), (i) => {
+          engineCfg.sinkFetch = i === 0;
           if ("sinkFetch" in audio) audio.sinkFetch = engineCfg.sinkFetch;
           writeCookie(o.sinkFetchCookie, engineCfg.sinkFetch ? "1" : "0");
-        } },
+        }),
       // how DSD goes out there: the modes the output can do (asked with its outputs); "auto"
       // says what the DSD playing there went out as
       { label: optsText.sinkDsd, can: () => sinkDevice(sink),
@@ -5190,17 +5244,27 @@ html[data-tp-mini] body { padding-bottom: var(--tp-mini-h, 0px); }
         change: (back) => {
           const ids = ["", ...sinkModes(sink)], i = Math.max(0, ids.indexOf(dsdParts(sinkDsdOf(sink)).mode));
           sinkDsdSet(sink, ids[(i + (back ? ids.length - 1 : 1)) % ids.length]);
+        },
+        list: () => {
+          const ids = ["", ...sinkModes(sink)];
+          return { names: ids.map((m) => optsText.dsdModes[m] || m), at: Math.max(0, ids.indexOf(dsdParts(sinkDsdOf(sink)).mode)),
+            pick: (i) => sinkDsdSet(sink, ids[i]) };
         } },
       // the rate DSD is made PCM at, where the output takes it neither way (or "off")
       { label: optsText.sinkPcm, can: () => sinkDevice(sink),
         value: () => {
           const r = dsdParts(sinkDsdOf(sink)).rate, now = dsdNow();
-          return `‹ ${r === "" ? optsText.dsdModes[""] : r === "0" ? optsText.pcmMax : `${+(88.2 * r).toFixed(1)} kHz`} ›`
+          return `‹ ${pcmName(r)} ›`
             + (r !== "" && r !== "0" ? "" : ` (${now && now.mode === "pcm" ? `${now.k} kHz` : optsText.sinkUnused})`);
         },
         change: (back) => {
           const ids = ["", ...sinkPcms(sink)], i = Math.max(0, ids.indexOf(dsdParts(sinkDsdOf(sink)).rate));
           sinkDsdSet(sink, undefined, ids[(i + (back ? ids.length - 1 : 1)) % ids.length]);
+        },
+        list: () => {
+          const ids = ["", ...sinkPcms(sink)];
+          return { names: ids.map(pcmName), at: Math.max(0, ids.indexOf(dsdParts(sinkDsdOf(sink)).rate)),
+            pick: (i) => sinkDsdSet(sink, undefined, ids[i]) };
         } },
       // the filter making it PCM there, three choices each on its own: the top of the band
       // (sharp, a soft roll-off), the phase (linear; minimum: no ringing before a sound),
@@ -5216,6 +5280,11 @@ html[data-tp-mini] body { padding-bottom: var(--tp-mini-h, 0px); }
           const ids = Object.keys(names), f = dsdParts(sinkDsdOf(sink)).filter;
           const i = Math.max(0, ids.indexOf(filterWord(f, c)));
           sinkDsdSet(sink, undefined, undefined, filterWith(f, c, ids[(i + (back ? ids.length - 1 : 1)) % ids.length]));
+        },
+        list: () => {
+          const ids = Object.keys(names), f = dsdParts(sinkDsdOf(sink)).filter;
+          return { names: ids.map((w) => names[w]), at: Math.max(0, ids.indexOf(filterWord(f, c))),
+            pick: (i) => sinkDsdSet(sink, undefined, undefined, filterWith(dsdParts(sinkDsdOf(sink)).filter, c, ids[i])) };
         } })),
       { label: optsText.sinkVis, can: () => sinkDevice(sink),
         value: () => {
@@ -5227,9 +5296,12 @@ html[data-tp-mini] body { padding-bottom: var(--tp-mini-h, 0px); }
         },
         change: (back) => {
           const ids = ["", "device", "local"], i = Math.max(0, ids.indexOf(engineCfg.sinkVis || ""));
-          engineCfg.sinkVis = ids[(i + (back ? 2 : 1)) % 3];
-          if ("sinkVis" in audio) audio.sinkVis = engineCfg.sinkVis;
-          writeCookie(o.sinkVisCookie, engineCfg.sinkVis);
+          sinkVisSet(ids[(i + (back ? 2 : 1)) % 3]);
+        },
+        list: () => {
+          const ids = ["", "device", "local"];
+          return { names: [optsText.sinkVisAuto, optsText.sinkVisDevice, optsText.sinkVisLocal],
+            at: Math.max(0, ids.indexOf(engineCfg.sinkVis || "")), pick: (i) => sinkVisSet(ids[i]) };
         } }] : []),
       // cast: the browser's device picker for the track playing (a file a device plays)
       ...(canCast ? [{ label: optsText.cast, can: () => !!cast || (cur >= 0 && castable(links[cur].href)),
@@ -5238,24 +5310,18 @@ html[data-tp-mini] body { padding-bottom: var(--tp-mini-h, 0px); }
     ];
     const optsZx = () => [
       optsBackRow(),
-      { label: optsText.machine, can: () => "ayMachine" in audio,
-        value: () => `‹ ${MACHINES[audio.ayMachine].name} ›`,
-        change: () => {
-          audio.ayMachine = (audio.ayMachine + 1) % MACHINES.length;
-          writeCookie(o.ayMachineCookie, MACHINES[audio.ayMachine].id);
-        } },
-      { label: optsText.chip, can: () => "ayChip" in audio,
-        value: () => `‹ ${CHIPS[audio.ayChip].name} ›`,
-        change: () => {
-          audio.ayChip = (audio.ayChip + 1) % CHIPS.length;
-          writeCookie(o.ayChipCookie, CHIPS[audio.ayChip].id);
-        } },
-      { label: optsText.stereo, can: () => "ayStereo" in audio,
-        value: () => `‹ ${STEREOS[audio.ayStereo].name} ›`,
-        change: (back) => {
-          audio.ayStereo = (audio.ayStereo + (back ? STEREOS.length - 1 : 1)) % STEREOS.length;
-          writeCookie(o.ayStereoCookie, STEREOS[audio.ayStereo].id);
-        } },
+      choice(optsText.machine, () => "ayMachine" in audio, () => MACHINES.map((x) => x.name), () => audio.ayMachine, (i) => {
+        audio.ayMachine = i;
+        writeCookie(o.ayMachineCookie, MACHINES[audio.ayMachine].id);
+      }),
+      choice(optsText.chip, () => "ayChip" in audio, () => CHIPS.map((x) => x.name), () => audio.ayChip, (i) => {
+        audio.ayChip = i;
+        writeCookie(o.ayChipCookie, CHIPS[audio.ayChip].id);
+      }),
+      choice(optsText.stereo, () => "ayStereo" in audio, () => STEREOS.map((x) => x.name), () => audio.ayStereo, (i) => {
+        audio.ayStereo = i;
+        writeCookie(o.ayStereoCookie, STEREOS[audio.ayStereo].id);
+      }),
     ];
     const optsList = () => (optsPage === "output" ? optsOutput() : optsPage === "zx" ? optsZx() : optsMain());
     const optsPageTitle = () => {
@@ -5289,16 +5355,115 @@ html[data-tp-mini] body { padding-bottom: var(--tp-mini-h, 0px); }
     }
     function optsToggle(on = !optsShown) {
       optsShown = on;
+      dropClose();
       if (optsPage) optsBack();           // opened again: on the main page
       if (on) helpShown = false;
       render();
       plugStart();
+    }
+    // The list of a row's choices (Enter or a click on the row): a frame under the row
+    // (above it where there is no room), over the window; ↑↓ Home End PgUp PgDn, the
+    // wheel and the mouse move, Enter / Space / a click pick, Esc, Backspace, ←→ or a
+    // click elsewhere close it. Drawn again only when its text changes, placed again only
+    // when it or the window does.
+    let drop = null, dropEl = null, dropHtml = "";
+    const DROP_ROWS = 12;
+    const dropRow = () => {
+      const x = drop && optsShown && !overlay.hidden && optsList()[drop.row];
+      return x && x.list && x.can() ? x : null;
+    };
+    function dropOpen(i) {
+      const x = optsList()[i];
+      if (!x || !x.list || !x.can()) return;
+      drop = { row: i, at: x.list().at, top: 0, rows: DROP_ROWS, shell: null };
+      if (!dropEl) {
+        dropEl = doc.createElement("pre");
+        dropEl.className = "tp-win tp-drop";
+        dropEl.setAttribute("role", "listbox");
+        dropEl.addEventListener("pointermove", (e) => {
+          const it = drop && e.target.closest("[data-drop]");
+          if (it && Number(it.dataset.drop) !== drop.at) { drop.at = Number(it.dataset.drop); dropDraw(); }
+        });
+        dropEl.addEventListener("wheel", (e) => {
+          e.preventDefault();
+          if (drop && e.deltaY) { drop.at += Math.sign(e.deltaY); dropDraw(); }
+        }, { passive: false });
+      }
+      overlay.append(dropEl);
+      dropHtml = "";
+    }
+    function dropClose() {
+      drop = null;
+      if (dropEl) dropEl.remove();
+    }
+    function dropPick(i) {
+      const x = dropRow();
+      dropClose();
+      if (x) x.list().pick(i);
+      render();
+    }
+    function dropDraw() {
+      const x = dropRow();
+      if (!x) { dropClose(); return; }
+      const l = x.list(), n = l.names.length;
+      if (!n) { dropClose(); return; }
+      const vis = Math.min(n, drop.rows);
+      drop.at = Math.min(Math.max(0, drop.at), n - 1);
+      if (drop.at < drop.top) drop.top = drop.at;
+      else if (drop.at >= drop.top + vis) drop.top = drop.at - vis + 1;
+      drop.top = Math.min(Math.max(0, drop.top), n - vis);
+      // the names a column apart from the frame, after the mark of the one now
+      const tw = Math.min(W - 8, Math.max(...l.names.map((y) => textCols(y))));
+      const edge = (a, b, more, mark) => {
+        const half = (tw + 4 - 1) >> 1;
+        return `<span class="tp-fr">${a}${tri(more ? `${"─".repeat(half)}${mark}${"─".repeat(tw + 4 - 1 - half)}` : "─".repeat(tw + 4))}${b}</span>`;
+      };
+      const lines = [edge("┌", "┐", drop.top > 0, "▲")];
+      for (let i = drop.top; i < drop.top + vis; i++) {
+        const t = fit(l.names[i], tw);
+        lines.push(`<span class="tp-fr">│</span><span class="tp-dropi${i === drop.at ? " tp-at" : ""}" data-drop="${i}" role="option" aria-selected="${i === l.at}"> ${
+          i === l.at ? "•" : " "} ${tri(esc(t))}${" ".repeat(Math.max(0, tw - textCols(t)))} </span><span class="tp-fr">│</span>`);
+      }
+      lines.push(edge("└", "┘", drop.top + vis < n, "▼"));
+      const html = lines.join("\n");
+      if (html !== dropHtml) { dropHtml = html; dropEl.innerHTML = html; drop.shell = null; }
+      if (drop.shell !== shell) { drop.shell = shell; dropPlace(n); }
+    }
+    // under the row's value, its names over the value's text; above where there is no
+    // room; fewer rows (scrolled) where neither fits
+    function dropPlace(n) {
+      const segs = win.querySelectorAll(`[data-opt="${drop.row}"]`), v = segs[segs.length - 1];
+      if (!v) return;
+      dropEl.style.fontSize = global.getComputedStyle(win).fontSize;
+      const box = overlay.getBoundingClientRect(), r = v.getBoundingClientRect(), d = dropEl.getBoundingClientRect();
+      const lh = d.height / (Math.min(n, drop.rows) + 2), ch = d.width / (textCols(dropEl.textContent.split("\n")[0]) || 1);
+      const room = Math.max(3, Math.floor(box.height / lh) - 2);
+      if (room < Math.min(n, drop.rows)) { drop.rows = room; dropDraw(); return; }
+      let top = r.bottom - box.top;
+      if (top + d.height > box.height) top = r.top - box.top - d.height;
+      if (top < 0) top = Math.max(0, box.height - d.height);
+      const left = Math.min(Math.max(0, r.left - box.left - 2 * ch), Math.max(0, box.width - d.width));
+      dropEl.style.left = `${Math.round(left)}px`;
+      dropEl.style.top = `${Math.round(top)}px`;
+    }
+    // a key while the list is open: all keys are its
+    function dropKey(code) {
+      const x = dropRow();
+      if (!x) { dropClose(); return false; }
+      const n = x.list().names.length, page = Math.max(1, Math.min(n, drop.rows) - 1);
+      const to = { ArrowUp: drop.at - 1, ArrowDown: drop.at + 1, Home: 0, End: n - 1, PageUp: drop.at - page, PageDown: drop.at + page }[code];
+      if (to !== undefined) { drop.at = Math.min(Math.max(0, to), n - 1); dropDraw(); }
+      else if (code === "Enter" || code === "NumpadEnter" || code === "Space") dropPick(drop.at);
+      else if (["Escape", "Backspace", "ArrowLeft", "ArrowRight", "Tab"].includes(code)) { dropClose(); render(); }
+      return true;
     }
     // a key while the options are open: true if it was theirs
     function optsKey(code, shift) {
       const list = optsList(), x = list[optsAt];
       if (code === "ArrowUp" || code === "ArrowDown") {
         optsAt = (optsAt + (code === "ArrowUp" ? list.length - 1 : 1)) % list.length;
+      } else if ((code === "Enter" || code === "NumpadEnter") && x.list && x.can()) {
+        dropOpen(optsAt);
       } else if (["ArrowLeft", "ArrowRight", "Space", "Enter", "NumpadEnter"].includes(code)) {
         if (x.can()) x.change(code === "ArrowLeft" || shift);
       } else {
@@ -5319,6 +5484,7 @@ html[data-tp-mini] body { padding-bottom: var(--tp-mini-h, 0px); }
       snake.stop();
       helpShown = false;
       optsShown = false;
+      dropClose();
       fullscreen(false);
       overlay.hidden = true;
       plugAway();
@@ -5797,20 +5963,20 @@ html[data-tp-mini] body { padding-bottom: var(--tp-mini-h, 0px); }
       a.addEventListener("loadedmetadata", go);
       go();
     }
-    const sinkName = () => {
-      if (!sink) return optsText.system;
-      if (sinkDevice(sink)) {
-        const { dev, out } = sinkOf(sink), r = sinkOuts.get(dev);
+    const sinkName = (id = sink) => {
+      if (!id) return optsText.system;
+      if (sinkDevice(id)) {
+        const { dev, out } = sinkOf(id), r = sinkOuts.get(dev);
         if (!sinkDevices.some((x) => x.id === dev)) return `quasar-sink: ${optsText.gone}`;
-        if (`qs:${dev}` === sinkDown) return `${sinkLabel(sink)}: ${optsText.gone}`;
+        if (`qs:${dev}` === sinkDown) return `${sinkLabel(id)}: ${optsText.gone}`;
         if (!out) {
           // what auto plays on: the device says it (`auto`); else its only output
           const now = outName(dev, null) || (r && r.list.length === 1 ? outName(dev, r.list[0].id) : "");
-          return `${sinkLabel(sink)}: ${optsText.sinkAuto}${now ? ` (${now})` : ""}`;
+          return `${sinkLabel(id)}: ${optsText.sinkAuto}${now ? ` (${now})` : ""}`;
         }
-        return `${sinkLabel(sink)}: ${outName(dev, out) || (r ? optsText.gone : out)}`;
+        return `${sinkLabel(id)}: ${outName(dev, out) || (r ? optsText.gone : out)}`;
       }
-      const s = sinks.find((x) => x.id === sink);
+      const s = sinks.find((x) => x.id === id);
       return s ? s.label || optsText.device : sinks.length ? optsText.gone : optsText.device;
     };
 
@@ -5917,6 +6083,14 @@ html[data-tp-mini] body { padding-bottom: var(--tp-mini-h, 0px); }
       }
     };
     overlay.addEventListener("pointerdown", (e) => {
+      // the list of choices open: a click picks from it, anywhere else only closes it
+      if (drop) {
+        e.preventDefault();
+        const it = e.target.closest("[data-drop]");
+        if (it) dropPick(Number(it.dataset.drop));
+        else if (!dropEl.contains(e.target)) { dropClose(); render(); }
+        return;
+      }
       if (e.target === overlay) return fold();
       if (e.button !== 0) return;
       const k = e.target.closest("[data-key]"), op = e.target.closest("[data-opt]");
@@ -5925,7 +6099,8 @@ html[data-tp-mini] body { padding-bottom: var(--tp-mini-h, 0px); }
         if (k) action(k.dataset.key, e.shiftKey)?.();
         else {
           const x = optsList()[optsAt = Number(op.dataset.opt)];
-          if (x && x.can()) x.change(e.shiftKey);
+          // a row of choices lists them (Shift+click: the one before, as ever)
+          if (x && x.can()) { if (x.list && !e.shiftKey) dropOpen(optsAt); else x.change(e.shiftKey); }
           render();
         }
         return;
@@ -5972,6 +6147,7 @@ html[data-tp-mini] body { padding-bottom: var(--tp-mini-h, 0px); }
       if (e.ctrlKey || e.metaKey || e.altKey) return;
       if (overlay.hidden) { if (miniOn()) miniKey(e); return; }
       // e.code, so the keys work in any keyboard layout
+      if (drop && dropKey(e.code)) { e.preventDefault(); return; }
       if (optsShown && optsKey(e.code, e.shiftKey)) { e.preventDefault(); return; }
       const act = action(e.code, e.shiftKey);
       if (act) { e.preventDefault(); act(); }

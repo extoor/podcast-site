@@ -322,8 +322,10 @@ touch screen the `[↗]` in the top border is this button, as a phone can't deta
 keeps the player open), `Shift+H` — in the same
 place, what the analyzer's current mode shows (its own text for each mode; it follows a
 change of mode), `O` — the options in its
-  place: the window (Grey or a dark neon look: Synthwave, Cyberpunk, Acid, Sunset, Midnight, Black edge), **Output** — a page of its own (the device, quasar-sink's ways, casting; see below), gapless playback, the cover, the analyzer, its mode, theme and frame rate, the plugin and its panel (`M`, see below), the MIDI SoundFont, **ZX Spectrum** — a page of its own (the AY machine, chip and stereo; see the engine above), full screen on open (touch screens only) (`↑↓` pick, `←→` / Space / Enter
-  change, on a page's row: open it; each choice is kept in a cookie; a page goes back to the
+  place: the window (Grey or a dark neon look: Synthwave, Cyberpunk, Acid, Sunset, Midnight, Black edge), **Output** — a page of its own (the device, quasar-sink's ways, casting; see below), gapless playback, the cover, the analyzer, its mode, theme and frame rate, the plugin and its panel (`M`, see below), the MIDI SoundFont, **ZX Spectrum** — a page of its own (the AY machine, chip and stereo; see the engine above), full screen on open (touch screens only) (`↑↓` pick, `←→` / Space
+  change, `Enter` or a click lists a row's choices in a frame under it (`↑↓` and the mouse
+  move, `Enter` or a click picks, `Esc` or a click elsewhere closes the list), on a page's
+  row: open it; each choice is kept in a cookie; a page goes back to the
   main options by its first row `◄ Options`, `Esc` or Backspace), `Esc` or
   Backspace — fold the player into the bar (with the help open: close the help). Keys are matched by `e.code`, so they
   work in any keyboard layout. Back to the browser (from another app or tab), the focus is

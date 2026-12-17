@@ -5,7 +5,7 @@ MAJOR for incompatible changes to options, the API or the CSS variables, MINOR f
 features, PATCH for fixes. The version lives in one place, `VERSION` in `textplayer.js`;
 CI checks that every change to the file bumps it and that this file has an entry for it.
 
-## 0.51.1
+## 0.52.0
 
 - Back from quasar-sink's page with a track playing there, the track waited for nothing:
   the player took it up before the site had its new key, connected without one and fell
@@ -20,6 +20,14 @@ CI checks that every change to the file bumps it and that this file has an entry
 - Chrome blocking the site from this computer (it may do so without asking, in Incognito
   too): "connect" says so and where to allow it (the icon left of the address), not "did
   not answer".
+- The options: `Enter` or a click on a row of choices (the look, the output and its
+  device's ways, the analyzer's mode, theme and frame rate, the plugin and its view, the
+  SoundFont, the ZX Spectrum's machine, chip and stereo; on/off rows too) lists them all in
+  a frame under the row, as the site's sign-in menu: `↑↓`, `Home`/`End`, `PgUp`/`PgDn`,
+  the wheel and the mouse move, `Enter`, Space or a click pick, `Esc`, Backspace, `←→` or a
+  click elsewhere close it. `←→` and Space still step through the choices; the key line
+  says `Enter list`. The browser's outputs not named yet: "the browser's devices…" in the
+  list asks for them.
 
 ## 0.51.0
 
