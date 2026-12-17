@@ -136,8 +136,13 @@ device is in **Device** as with the extension.
 The key is given once, and only within an hour after quasar-sink starts. If it says pairing
 is closed (another browser took it first, or the hour has passed): in the menu of the
 quasar-sink icon by the clock choose **Pair a browser** (it opens for 10 minutes), or restart
-the service (on a Mac: `quasar-sink service restart`), then connect again. A device in the
-home network still needs the extension.
+the service (on a Mac: `quasar-sink service restart`), then connect again.
+
+A device in the home network (a Raspberry Pi) works without the extension too, through
+quasar-sink on this computer (0.14.0 or newer here and there): **Devices in the network** ›
+*find*. quasar-sink here looks for it, takes its key (the same way: once, within an hour of
+that device's start) and keeps it; the device then comes into **Device** by its name. If it
+says the device didn't give its key, restart quasar-sink on it and look again.
 
 ## In the player
 

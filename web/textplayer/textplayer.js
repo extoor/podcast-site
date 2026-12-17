@@ -15,7 +15,7 @@
 
   // Semantic version of this module, its only copy: the title and TextPlayer.version
   // show it. Bump it with every change and add a CHANGELOG.md entry (CI checks).
-  const VERSION = "0.49.0";
+  const VERSION = "0.50.0";
 
   const DEFAULTS = {
     links: "a[data-tp]",                 // CSS selector or an array of <a> elements
@@ -317,6 +317,10 @@
       goneFile: "The file of “{name}” is not on the site any more: the next track plays.",
       goneMany: "Three tracks in a row could not be had: the player stopped.",
       sinkDenied: "{name} refused the connection: its token in the quasar-sink extension is not the device's.",
+      sinkLan: "Devices in the network", sinkFind: "find", sinkFinding: "looking…",
+      sinkFound: "Found: {names}. Pick it in Device.", sinkFoundNone: "No quasar-sink answered in the network (0.14.0 or newer, running, in this network).",
+      sinkFoundDenied: "{name} did not give its key: its pairing is closed. Restart quasar-sink there (or its icon › “Pair a browser”) and look again.",
+      sinkLanDenied: "{name} no longer takes the key it gave: look for it again (Options › Output › Devices in the network).",
       sinkHere: "quasar-sink here", sinkConnect: "connect", sinkConnected: "connected", sinkConnecting: "connecting…",
       sinkPairOk: "{name} is connected: the music plays there now (Options › Output).",
       sinkPairDown: "quasar-sink on this computer did not answer: it isn't running, it is older than 0.13.0, or the browser hasn't let this site reach apps on this computer (the icon left of the address).",
@@ -347,6 +351,10 @@
       goneFile: "Файла «{name}» на сайте больше нет: играет следующий трек.",
       goneMany: "Три трека подряд не открылись: плеер остановлен.",
       sinkDenied: "{name} не пустил: токен в расширении quasar-sink не тот, что на устройстве.",
+      sinkLan: "Устройства в сети", sinkFind: "найти", sinkFinding: "ищу…",
+      sinkFound: "Найдено: {names}. Выберите в строке «Устройство».", sinkFoundNone: "В сети не ответил ни один quasar-sink (0.14.0 и новее, запущенный, в этой сети).",
+      sinkFoundDenied: "{name} не отдал ключ: сопряжение на нём закрыто. Перезапустите там quasar-sink (или его значок › «Подключить браузер») и поищите снова.",
+      sinkLanDenied: "{name} больше не принимает выданный ключ: найдите его снова (Настройки › Выход › Устройства в сети).",
       sinkHere: "quasar-sink здесь", sinkConnect: "подключить", sinkConnected: "подключён", sinkConnecting: "подключаю…",
       sinkPairOk: "{name} подключён: музыка теперь играет там (Настройки › Выход).",
       sinkPairDown: "quasar-sink на этом компьютере не ответил: он не запущен, старше 0.13.0, или браузер не разрешил сайту доступ к приложениям этого компьютера (значок слева от адреса).",
@@ -377,6 +385,10 @@
       goneFile: "Файлу «{name}» на сайті більше немає: грає наступний трек.",
       goneMany: "Три треки поспіль не відкрилися: плеєр зупинено.",
       sinkDenied: "{name} не пустив: токен у розширенні quasar-sink не той, що на пристрої.",
+      sinkLan: "Пристрої в мережі", sinkFind: "знайти", sinkFinding: "шукаю…",
+      sinkFound: "Знайдено: {names}. Виберіть у рядку «Пристрій».", sinkFoundNone: "У мережі не відповів жоден quasar-sink (0.14.0 і новіший, запущений, у цій мережі).",
+      sinkFoundDenied: "{name} не віддав ключ: сполучення на ньому закрите. Перезапустіть там quasar-sink (або його значок › «Підключити браузер») і пошукайте знову.",
+      sinkLanDenied: "{name} більше не приймає виданий ключ: знайдіть його знову (Налаштування › Вихід › Пристрої в мережі).",
       sinkHere: "quasar-sink тут", sinkConnect: "підключити", sinkConnected: "підключено", sinkConnecting: "підключаю…",
       sinkPairOk: "{name} підключено: музика тепер грає там (Налаштування › Вихід).",
       sinkPairDown: "quasar-sink на цьому комп'ютері не відповів: його не запущено, він старший за 0.13.0, або браузер не дозволив сайту доступ до застосунків цього комп'ютера (значок ліворуч від адреси).",
@@ -1733,9 +1745,42 @@ html[data-tp-mini] body { padding-bottom: var(--tp-mini-h, 0px); }
     };
     let direct = stored();
     const there = () => ext() || !!direct;
-    const directList = () => (direct ? [{ id: HERE, name: direct.name, local: true }] : []);
-    // the WebSocket to the device here, carried over a MessagePort as the extension's link
-    function directLink(peek) {
+    // and the devices in the network the device here carries the page to (quasar-sink
+    // 0.14.0, `relay`): "lan:<its id>", named by its host
+    let lan = [];
+    const lanName = (id) => id.replace(/^quasar-/, "").slice(0, 40);
+    const directList = () => (direct ? [{ id: HERE, name: direct.name, local: true },
+      ...lan.map((id) => ({ id: `lan:${id}`, name: lanName(id), local: false }))] : []);
+    // one question to the device here, its answer (null: none)
+    function directAsk(q) {
+      return new Promise((done) => {
+        let ws, over = false;
+        const end = (v) => {
+          if (over) return;
+          over = true;
+          global.clearTimeout(timer);
+          try { ws.close(); } catch { /* closed */ }
+          done(v);
+        };
+        const timer = global.setTimeout(() => end(null), q.t === "find" ? 30000 : 8000);
+        try { ws = new global.WebSocket(URL_HERE); } catch { end(null); return; }
+        ws.onopen = () => ws.send(JSON.stringify(Object.assign({ token: direct ? direct.token : "" }, q)));
+        ws.onmessage = (x) => {
+          let v;
+          try { v = JSON.parse(x.data); } catch { return; }
+          if (v && typeof v.t === "string") end(v);
+        };
+        ws.onerror = ws.onclose = () => end(null);
+      });
+    }
+    const lanTake = (v) => {
+      if (!v || v.t !== "devices" || !Array.isArray(v.list)) return;
+      lan = v.list.map((d) => d && d.id).filter((id) => typeof id === "string" && /^[a-z0-9-]{1,63}$/.test(id));
+      tell();
+    };
+    // the WebSocket to the device here, carried over a MessagePort as the extension's link;
+    // `to`: carried on by it to that device in the network
+    function directLink(peek, to) {
       const ch = new global.MessageChannel(), port = ch.port2;
       let ws, open = false, done = false;
       const queue = [];
@@ -1751,8 +1796,9 @@ html[data-tp-mini] body { padding-bottom: var(--tp-mini-h, 0px); }
       const send = (x) => (open ? ws.send(x) : queue.push(x));
       ws.onopen = () => {
         if (!direct) { end(); return; }
-        if (peek) { ws.send(JSON.stringify({ t: "outputs", token: direct.token })); return; }
-        ws.send(JSON.stringify({ t: "hello", token: direct.token, site: global.location.origin }));
+        const via = to ? { to } : {};
+        if (peek) { ws.send(JSON.stringify(Object.assign({ t: "outputs", token: direct.token }, via))); return; }
+        ws.send(JSON.stringify(Object.assign({ t: "hello", token: direct.token, site: global.location.origin }, via)));
         open = true;
         for (const x of queue.splice(0)) ws.send(x);
       };
@@ -1809,7 +1855,10 @@ html[data-tp-mini] body { padding-bottom: var(--tp-mini-h, 0px); }
       // here connected or forgotten)
       watch(f) {
         watchers.add(f);
-        if (!ext()) global.queueMicrotask(() => f(directList()));
+        if (!ext()) {
+          global.queueMicrotask(() => f(directList()));
+          if (direct && watchers.size === 1) directAsk({ t: "devices" }).then(lanTake);
+        }
         else if (!asked) { asked = true; ask("devices"); } else global.queueMicrotask(() => f(list));
       },
       // the device here: whether connected, connect it (its key asked while it pairs:
@@ -1835,21 +1884,36 @@ html[data-tp-mini] body { padding-bottom: var(--tp-mini-h, 0px); }
               direct = { token: v.token, name: typeof v.name === "string" && v.name ? v.name.slice(0, 40) : "quasar-sink" };
               try { global.localStorage.setItem(STORE, JSON.stringify(direct)); } catch { /* kept for this page only */ }
               tell();
+              directAsk({ t: "devices" }).then(lanTake);
               end({ ok: true, name: direct.name });
             } else if (v && v.t === "denied") end({ why: typeof v.why === "string" ? v.why : "paired" });
           };
           ws.onerror = ws.onclose = () => end({ why: "down" });
         });
       },
+      // looks for devices in the network through the device here: { found: [names],
+      // denied: [{ name, why }] } or null (no answer: an older quasar-sink)
+      find() {
+        return directAsk({ t: "find" }).then((v) => {
+          if (!v || v.t !== "devices") return null;
+          lanTake(v);
+          return {
+            found: (Array.isArray(v.found) ? v.found : []).filter((x) => typeof x === "string").map(lanName),
+            denied: (Array.isArray(v.denied) ? v.denied : []).filter((x) => x && typeof x.id === "string")
+              .map((x) => ({ name: lanName(x.id), why: String(x.why || "") })),
+          };
+        });
+      },
       forget() {
         direct = null;
+        lan = [];
         try { global.localStorage.removeItem(STORE); } catch { /* none */ }
         tell();
       },
       // a connection to a device: { port, close() }
       connect(id, peek = false) {
-        if (id === HERE && !ext()) {
-          const port = directLink(peek);
+        if ((id === HERE || id.startsWith("lan:")) && !ext()) {
+          const port = directLink(peek, id.startsWith("lan:") ? id.slice(4) : null);
           return Promise.resolve({ port, close: () => { port.postMessage({ t: "close" }); global.setTimeout(() => port.close(), 0); } });
         }
         const n = ++seq;
@@ -3365,9 +3429,10 @@ html[data-tp-mini] body { padding-bottom: var(--tp-mini-h, 0px); }
         else sinkDown = `qs:${id}`;
         // the device here without the extension no longer takes the page's key (a new
         // token there): forgotten, to be connected again
-        const here = id === "here" && !sinkBridge.extension();
+        const here = id === "here" && !sinkBridge.extension(), far = id.startsWith("lan:") && !sinkBridge.extension();
         if (here && why === "denied") sinkBridge.forget();
-        const text = why === "unsupported" ? optsText.sinkSkip : why === "denied" ? (here ? optsText.sinkDirectDenied : optsText.sinkDenied) : optsText.sinkLost;
+        const text = why === "unsupported" ? optsText.sinkSkip
+          : why === "denied" ? (here ? optsText.sinkDirectDenied : far ? optsText.sinkLanDenied : optsText.sinkDenied) : optsText.sinkLost;
         message({ title: "quasar-sink", text: text.replace("{name}", name), lookCookie: o.lookCookie });
         engineAgain(at, playing);
       },
@@ -3426,6 +3491,25 @@ html[data-tp-mini] body { padding-bottom: var(--tp-mini-h, 0px); }
         } else {
           const text = r.why === "down" || r.why === "origin" ? optsText.sinkPairDown : r.why === "off" ? optsText.sinkPairOff : optsText.sinkPairClosed;
           message({ title: "quasar-sink", text, lookCookie: o.lookCookie });
+        }
+        if (optsShown && !overlay.hidden) render();
+      });
+    }
+    // the devices in the network, looked for through quasar-sink here
+    let sinkFinding = false;
+    function sinkFind() {
+      if (sinkFinding) return;
+      sinkFinding = true;
+      render();
+      sinkBridge.find().then((r) => {
+        sinkFinding = false;
+        const say = (text) => message({ title: "quasar-sink", text, lookCookie: o.lookCookie });
+        if (!r) say(optsText.sinkPairDown);
+        else {
+          const parts = r.denied.map((d) => optsText.sinkFoundDenied.replace("{name}", d.name));
+          const ok = r.found.filter((n) => !r.denied.some((d) => d.name === n));
+          if (ok.length) parts.unshift(optsText.sinkFound.replace("{names}", ok.join(", ")));
+          say(parts.length ? parts.join("\n\n") : optsText.sinkFoundNone);
         }
         if (optsShown && !overlay.hidden) render();
       });
@@ -5074,7 +5158,10 @@ html[data-tp-mini] body { padding-bottom: var(--tp-mini-h, 0px); }
       // whether the site may reach apps here), or forget it; with the extension it is there
       ...(canEngine && !touch && !sinkBridge.extension() ? [{ label: optsText.sinkHere, can: () => !cast,
         value: () => `‹ ${sinkPairing ? optsText.sinkConnecting : sinkBridge.paired() ? optsText.sinkConnected : optsText.sinkConnect} ›`,
-        change: () => sinkHereToggle() }] : []),
+        change: () => sinkHereToggle() },
+      { label: optsText.sinkLan, can: () => !cast && sinkBridge.paired(),
+        value: () => `‹ ${sinkFinding ? optsText.sinkFinding : optsText.sinkFind} ›`,
+        change: () => sinkFind() }] : []),
       // quasar-sink picked: who downloads the files (the device itself, by their links, or
       // the page, sending it their bytes) and whether its sound comes back for the analyzer
       { label: optsText.sinkFetch, can: () => sinkDevice(sink),
