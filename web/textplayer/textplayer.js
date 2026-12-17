@@ -15,7 +15,7 @@
 
   // Semantic version of this module, its only copy: the title and TextPlayer.version
   // show it. Bump it with every change and add a CHANGELOG.md entry (CI checks).
-  const VERSION = "0.50.2";
+  const VERSION = "0.51.0";
 
   const DEFAULTS = {
     links: "a[data-tp]",                 // CSS selector or an array of <a> elements
@@ -317,16 +317,11 @@
       goneFile: "The file of “{name}” is not on the site any more: the next track plays.",
       goneMany: "Three tracks in a row could not be had: the player stopped.",
       sinkDenied: "{name} refused the connection: its token in the quasar-sink extension is not the device's.",
-      sinkLan: "Devices in the network", sinkFind: "find", sinkFinding: "looking…",
-      sinkFound: "Found: {names}. Pick it in Device.", sinkFoundNone: "No quasar-sink answered in the network (0.14.0 or newer, running, in this network).",
-      sinkFoundDenied: "{name} did not give its key: its pairing is closed. Restart quasar-sink there (or its icon › “Pair a browser”) and look again.",
-      sinkLanDenied: "{name} no longer takes the key it gave: look for it again (Options › Output › Devices in the network).",
+      sinkLanDenied: "{name} no longer takes the key it gave: find it again on quasar-sink's page (its icon › “Sites and devices…”).",
       sinkHere: "quasar-sink here", sinkConnect: "connect", sinkConnected: "connected", sinkConnecting: "connecting…",
       sinkPairOk: "{name} is connected: the music plays there now (Options › Output).",
-      sinkPairDown: "quasar-sink on this computer did not answer: it isn't running, it is older than 0.13.0, or the browser hasn't let this site reach apps on this computer (the icon left of the address).",
-      sinkPairClosed: "quasar-sink gives its key by itself only once, and only for a while after it starts. Open pairing again — the quasar-sink icon's menu › “Pair a browser”, or restart the service (Mac: quasar-sink service restart) — then connect here again.",
-      sinkPairOff: "quasar-sink on this computer gives its key to no one by itself (--no-auto-token).",
-      sinkDirectDenied: "{name} no longer takes this page's key: connect again (Options › Output › quasar-sink here).",
+      sinkPairDown: "quasar-sink on this computer did not answer: it isn't running, it is older than 0.16.0, or the browser hasn't let this site reach apps on this computer (the icon left of the address).",
+      sinkDirectDenied: "{name} no longer takes this site's key (removed on quasar-sink's page?): connect again (Options › Output › quasar-sink here).",
       sinkSkip: "{name} doesn't play this kind of file: it plays here, in the browser.",
       sinkFetch: "Files to the device", sinkItself: "it downloads", sinkBrowser: "via the browser", sinkVis: "Analyzer sound", sinkVisAuto: "as the files", sinkVisDevice: "from the device", sinkVisLocal: "in the browser", sinkVisNone: "(empty: files go direct)",
       plugin: "Plugin", panel: "Plugin panel", view: "Plugin view", views: ["in the window", "page background", "full screen"], none: "none", plugFail: "the plugin did not start",
@@ -351,16 +346,11 @@
       goneFile: "Файла «{name}» на сайте больше нет: играет следующий трек.",
       goneMany: "Три трека подряд не открылись: плеер остановлен.",
       sinkDenied: "{name} не пустил: токен в расширении quasar-sink не тот, что на устройстве.",
-      sinkLan: "Устройства в сети", sinkFind: "найти", sinkFinding: "ищу…",
-      sinkFound: "Найдено: {names}. Выберите в строке «Устройство».", sinkFoundNone: "В сети не ответил ни один quasar-sink (0.14.0 и новее, запущенный, в этой сети).",
-      sinkFoundDenied: "{name} не отдал ключ: сопряжение на нём закрыто. Перезапустите там quasar-sink (или его значок › «Подключить браузер») и поищите снова.",
-      sinkLanDenied: "{name} больше не принимает выданный ключ: найдите его снова (Настройки › Выход › Устройства в сети).",
+      sinkLanDenied: "{name} больше не принимает выданный ключ: найдите его снова на странице quasar-sink (его значок › «Сайты и устройства…»).",
       sinkHere: "quasar-sink здесь", sinkConnect: "подключить", sinkConnected: "подключён", sinkConnecting: "подключаю…",
       sinkPairOk: "{name} подключён: музыка теперь играет там (Настройки › Выход).",
-      sinkPairDown: "quasar-sink на этом компьютере не ответил: он не запущен, старше 0.13.0, или браузер не разрешил сайту доступ к приложениям этого компьютера (значок слева от адреса).",
-      sinkPairClosed: "quasar-sink отдаёт ключ сам только один раз и только какое-то время после запуска. Откройте сопряжение снова — меню значка quasar-sink › «Подключить браузер» или перезапуск службы (Mac: quasar-sink service restart) — и подключите здесь ещё раз.",
-      sinkPairOff: "quasar-sink на этом компьютере никому не отдаёт ключ сам (--no-auto-token).",
-      sinkDirectDenied: "{name} больше не принимает ключ этой страницы: подключите снова (Настройки › Выход › quasar-sink здесь).",
+      sinkPairDown: "quasar-sink на этом компьютере не ответил: он не запущен, старше 0.16.0, или браузер не разрешил сайту доступ к приложениям этого компьютера (значок слева от адреса).",
+      sinkDirectDenied: "{name} больше не принимает ключ этого сайта (убран на странице quasar-sink?): подключите снова (Настройки › Выход › quasar-sink здесь).",
       sinkSkip: "{name} не играет такие файлы: этот звучит здесь, в браузере.",
       sinkFetch: "Файлы на устройство", sinkItself: "качает само", sinkBrowser: "через браузер", sinkVis: "Звук анализатора", sinkVisAuto: "как файлы", sinkVisDevice: "с устройства", sinkVisLocal: "в браузере", sinkVisNone: "(пусто: файлы мимо)",
       plugin: "Плагин", panel: "Панель плагина", view: "Вид плагина", views: ["в окне", "фон страницы", "весь экран"], none: "нет", plugFail: "плагин не запустился",
@@ -385,16 +375,11 @@
       goneFile: "Файлу «{name}» на сайті більше немає: грає наступний трек.",
       goneMany: "Три треки поспіль не відкрилися: плеєр зупинено.",
       sinkDenied: "{name} не пустив: токен у розширенні quasar-sink не той, що на пристрої.",
-      sinkLan: "Пристрої в мережі", sinkFind: "знайти", sinkFinding: "шукаю…",
-      sinkFound: "Знайдено: {names}. Виберіть у рядку «Пристрій».", sinkFoundNone: "У мережі не відповів жоден quasar-sink (0.14.0 і новіший, запущений, у цій мережі).",
-      sinkFoundDenied: "{name} не віддав ключ: сполучення на ньому закрите. Перезапустіть там quasar-sink (або його значок › «Підключити браузер») і пошукайте знову.",
-      sinkLanDenied: "{name} більше не приймає виданий ключ: знайдіть його знову (Налаштування › Вихід › Пристрої в мережі).",
+      sinkLanDenied: "{name} більше не приймає виданий ключ: знайдіть його знову на сторінці quasar-sink (його значок › «Сайти та пристрої…»).",
       sinkHere: "quasar-sink тут", sinkConnect: "підключити", sinkConnected: "підключено", sinkConnecting: "підключаю…",
       sinkPairOk: "{name} підключено: музика тепер грає там (Налаштування › Вихід).",
-      sinkPairDown: "quasar-sink на цьому комп'ютері не відповів: його не запущено, він старший за 0.13.0, або браузер не дозволив сайту доступ до застосунків цього комп'ютера (значок ліворуч від адреси).",
-      sinkPairClosed: "quasar-sink віддає ключ сам лише один раз і лише якийсь час після запуску. Відкрийте сполучення знову — меню значка quasar-sink › «Підключити браузер» або перезапуск служби (Mac: quasar-sink service restart) — і підключіть тут ще раз.",
-      sinkPairOff: "quasar-sink на цьому комп'ютері нікому не віддає ключ сам (--no-auto-token).",
-      sinkDirectDenied: "{name} більше не приймає ключ цієї сторінки: підключіть знову (Налаштування › Вихід › quasar-sink тут).",
+      sinkPairDown: "quasar-sink на цьому комп'ютері не відповів: його не запущено, він старший за 0.16.0, або браузер не дозволив сайту доступ до застосунків цього комп'ютера (значок ліворуч від адреси).",
+      sinkDirectDenied: "{name} більше не приймає ключ цього сайту (прибрано на сторінці quasar-sink?): підключіть знову (Налаштування › Вихід › quasar-sink тут).",
       sinkSkip: "{name} не грає такі файли: цей звучить тут, у браузері.",
       sinkFetch: "Файли на пристрій", sinkItself: "качає сам", sinkBrowser: "через браузер", sinkVis: "Звук аналізатора", sinkVisAuto: "як файли", sinkVisDevice: "з пристрою", sinkVisLocal: "у браузері", sinkVisNone: "(порожньо: файли повз)",
       plugin: "Плагін", panel: "Панель плагіна", view: "Вид плагіна", views: ["у вікні", "тло сторінки", "весь екран"], none: "немає", plugFail: "плагін не запустився",
@@ -1745,6 +1730,15 @@ html[data-tp-mini] body { padding-bottom: var(--tp-mini-h, 0px); }
     };
     let direct = stored();
     const there = () => ext() || !!direct;
+    // the page around took the key (back from quasar-sink's page, 0.51.0): read again —
+    // our own word after `pair` finds the same key and does nothing
+    global.addEventListener("quasar-sink-paired", () => {
+      const v = stored();
+      if (!v || (direct && v.token === direct.token)) return;
+      direct = v;
+      tell();
+      directAsk({ t: "devices" }).then(lanTake);
+    });
     // and the devices in the network the device here carries the page to (quasar-sink
     // 0.14.0, `relay`): "lan:<its id>", named by its host
     let lan = [];
@@ -1861,8 +1855,9 @@ html[data-tp-mini] body { padding-bottom: var(--tp-mini-h, 0px); }
         }
         else if (!asked) { asked = true; ask("devices"); } else global.queueMicrotask(() => f(list));
       },
-      // the device here: whether connected, connect it (its key asked while it pairs:
-      // { ok: true, name } or { why: "paired" | "late" | "off" | "origin" | "down" }), forget it
+      // the device here: whether connected, connect it (its site's key, quasar-sink 0.16.0:
+      // { ok: true, name }, or { why: "site" } — this site not allowed on its page yet —
+      // or { why: "down" | … }), forget it (`ask`: and say so to the page — "quasar-sink-ask")
       paired: () => !!direct,
       pair() {
         return new Promise((done) => {
@@ -1893,25 +1888,15 @@ html[data-tp-mini] body { padding-bottom: var(--tp-mini-h, 0px); }
           ws.onerror = ws.onclose = () => end({ why: "down" });
         });
       },
-      // looks for devices in the network through the device here: { found: [names],
-      // denied: [{ name, why }] } or null (no answer: an older quasar-sink)
-      find() {
-        return directAsk({ t: "find" }).then((v) => {
-          if (!v || v.t !== "devices") return null;
-          lanTake(v);
-          return {
-            found: (Array.isArray(v.found) ? v.found : []).filter((x) => typeof x === "string").map(lanName),
-            denied: (Array.isArray(v.denied) ? v.denied : []).filter((x) => x && typeof x.id === "string")
-              .map((x) => ({ name: lanName(x.id), why: String(x.why || "") })),
-          };
-        });
-      },
-      forget() {
+      forget(ask) {
         direct = null;
         lan = [];
         try { global.localStorage.removeItem(STORE); } catch { /* none */ }
         tell();
+        if (ask) try { global.dispatchEvent(new global.Event("quasar-sink-ask")); } catch { /* old browser */ }
       },
+      // where this site is allowed: quasar-sink's own page, back to this one after
+      allowUrl: () => `http://127.0.0.1:7700/allow/${encodeURIComponent(global.location.origin + global.location.pathname)}`,
       // a connection to a device: { port, close() }
       connect(id, peek = false) {
         if ((id === HERE || id.startsWith("lan:")) && !ext()) {
@@ -3437,7 +3422,7 @@ html[data-tp-mini] body { padding-bottom: var(--tp-mini-h, 0px); }
         // the device here without the extension no longer takes the page's key (a new
         // token there): forgotten, to be connected again
         const here = id === "here" && !sinkBridge.extension(), far = id.startsWith("lan:") && !sinkBridge.extension();
-        if (here && why === "denied") sinkBridge.forget();
+        if (here && why === "denied") sinkBridge.forget(true);
         const text = why === "unsupported" ? optsText.sinkSkip
           : why === "denied" ? (here ? optsText.sinkDirectDenied : far ? optsText.sinkLanDenied : optsText.sinkDenied) : optsText.sinkLost;
         message({ title: "quasar-sink", text: text.replace("{name}", name), lookCookie: o.lookCookie });
@@ -3495,29 +3480,12 @@ html[data-tp-mini] body { padding-bottom: var(--tp-mini-h, 0px); }
         if (r.ok) {
           sinkSet("qs:here");
           message({ title: "quasar-sink", text: optsText.sinkPairOk.replace("{name}", r.name), lookCookie: o.lookCookie });
-        } else {
-          const text = r.why === "down" || r.why === "origin" ? optsText.sinkPairDown : r.why === "off" ? optsText.sinkPairOff : optsText.sinkPairClosed;
-          message({ title: "quasar-sink", text, lookCookie: o.lookCookie });
-        }
-        if (optsShown && !overlay.hidden) render();
-      });
-    }
-    // the devices in the network, looked for through quasar-sink here
-    let sinkFinding = false;
-    function sinkFind() {
-      if (sinkFinding) return;
-      sinkFinding = true;
-      render();
-      sinkBridge.find().then((r) => {
-        sinkFinding = false;
-        const say = (text) => message({ title: "quasar-sink", text, lookCookie: o.lookCookie });
-        if (!r) say(optsText.sinkPairDown);
-        else {
-          const parts = r.denied.map((d) => optsText.sinkFoundDenied.replace("{name}", d.name));
-          const ok = r.found.filter((n) => !r.denied.some((d) => d.name === n));
-          if (ok.length) parts.unshift(optsText.sinkFound.replace("{names}", ok.join(", ")));
-          say(parts.length ? parts.join("\n\n") : optsText.sinkFoundNone);
-        }
+        } else if (r.why === "site") {
+          // not allowed yet: quasar-sink's page asks the visitor, then comes back here; the
+          // page around may take the way (keeping what plays) — "quasar-sink-connect"
+          const url = sinkBridge.allowUrl(), go = new global.CustomEvent("quasar-sink-connect", { cancelable: true, detail: url });
+          if (global.dispatchEvent(go)) global.location.href = url;
+        } else message({ title: "quasar-sink", text: optsText.sinkPairDown, lookCookie: o.lookCookie });
         if (optsShown && !overlay.hidden) render();
       });
     }
@@ -5165,10 +5133,7 @@ html[data-tp-mini] body { padding-bottom: var(--tp-mini-h, 0px); }
       // whether the site may reach apps here), or forget it; with the extension it is there
       ...(canEngine && !touch && !sinkBridge.extension() ? [{ label: optsText.sinkHere, can: () => !cast,
         value: () => `‹ ${sinkPairing ? optsText.sinkConnecting : sinkBridge.paired() ? optsText.sinkConnected : optsText.sinkConnect} ›`,
-        change: () => sinkHereToggle() },
-      { label: optsText.sinkLan, can: () => !cast && sinkBridge.paired(),
-        value: () => `‹ ${sinkFinding ? optsText.sinkFinding : optsText.sinkFind} ›`,
-        change: () => sinkFind() }] : []),
+        change: () => sinkHereToggle() }] : []),
       // quasar-sink picked: who downloads the files (the device itself, by their links, or
       // the page, sending it their bytes) and whether its sound comes back for the analyzer
       { label: optsText.sinkFetch, can: () => sinkDevice(sink),

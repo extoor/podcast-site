@@ -127,22 +127,28 @@ that is expected while it isn't in a store. After an update press ↻ on its car
 
 ## Without the extension
 
-For quasar-sink on this very computer (quasar-sink 0.13.0 or newer) the extension is not
-needed: in the player press **O**, **Output**, then **quasar-sink here** › *connect*. Chrome
-asks once whether the site may reach apps and services on this device — allow it. The player
-takes the key from quasar-sink by itself and remembers it in this browser; from then on the
-device is in **Device** as with the extension.
+For quasar-sink on this very computer (0.16.0 or newer) the extension is not needed. The site
+is connected once, on quasar-sink's own page:
 
-The key is given once, and only within an hour after quasar-sink starts. If it says pairing
-is closed (another browser took it first, or the hour has passed): in the menu of the
-quasar-sink icon by the clock choose **Pair a browser** (it opens for 10 minutes), or restart
-the service (on a Mac: `quasar-sink service restart`), then connect again.
+1. Click **connect** — in the strip at the top of the site's pages, on this guide's page
+   (above), or in the player: **O**, **Output**, then **quasar-sink here** › *connect*. You
+   don't have to play anything first.
+2. quasar-sink's page opens (`http://127.0.0.1:7700/`, on this computer only) and asks
+   whether this site may use it: **allow**.
+3. You're back where you were (what played plays on). Chrome may ask once whether the site
+   may reach apps and services on this device — allow it. From then on the device is in
+   **Device** as with the extension.
+
+Each site allowed gets its own key, and only its pages can use it; quasar-sink's page lists
+the sites allowed — remove one, and its key stops working. The page opens from the menu of
+the quasar-sink icon by the clock too: **Sites and devices…**.
 
 A device in the home network (a Raspberry Pi) works without the extension too, through
-quasar-sink on this computer (0.14.0 or newer here and there): **Devices in the network** ›
-*find*. quasar-sink here looks for it, takes its key (the same way: once, within an hour of
-that device's start) and keeps it; the device then comes into **Device** by its name. If it
-says the device didn't give its key, restart quasar-sink on it and look again.
+quasar-sink on this computer (0.14.0 or newer here and there): on quasar-sink's page,
+**Devices in the network** › *find in the network*. quasar-sink here looks for it, takes its
+key (given only within an hour of that device's start) and keeps it; the device then comes
+into **Device** in the player by its name. If it says the device didn't give its key,
+restart quasar-sink on it and look again. *forget* there drops a device.
 
 ## In the player
 

@@ -331,28 +331,88 @@ list.forEach(function(s,i){if(i){var p=d.createElement("span");p.className="sep"
 var a;if(s.id==cur){a=d.createElement("span");a.className="cur";a.setAttribute("aria-current","true")}
 else{a=d.createElement("a");a.href="/"+s.path}a.textContent=s.label;nav.append(a)});
 nav.hidden=list.length<2;nav.classList.remove("pending")}
-// quasar-sink's hint: a signed-in visitor, a desktop Chromium (the extension is for Chrome
-// and Edge), no extension on this page (its content script marks the page at its start),
-// the player not connected to quasar-sink without it (its key "quasar-sink"; it tells
-// "quasar-sink-paired" when it connects), not closed before. Over <main>: it stays as
-// pages change without loading.
-window.addEventListener("quasar-sink-paired",function(){var b=d.querySelector(".sink-hint");if(b)b.remove()});
-function hint(){var H=T.sink,k="sink-hint";if(!H||d.querySelector("."+k))return;
-try{if(localStorage.getItem(k)||localStorage.getItem("quasar-sink"))return}catch(e){return}
-var ud=navigator.userAgentData;
-if(!ud||!ud.brands.some(function(b){return b.brand=="Chromium"})||ud.mobile||!matchMedia("(pointer: fine)").matches)return;
-setTimeout(function(){if(d.documentElement.hasAttribute("data-quasar-sink"))return;
-var box=d.createElement("div"),p=d.createElement("p"),t=d.createElement("span"),a=d.createElement("a"),x=d.createElement("button");
-box.className=k;box.setAttribute("role","note");t.className="txt";t.textContent="♪ "+H[0];
-a.href=H[2];a.target="_blank";a.rel="noopener";a.textContent="["+H[1]+"]";
-x.type="button";x.textContent="[×]";x.title=H[3];x.setAttribute("aria-label",H[3]);
-x.onclick=function(){try{localStorage.setItem(k,"closed")}catch(e){}box.remove()};
-p.append(t,a,x);box.append(p);var m=d.querySelector("main");if(m)m.before(box)},500)}
+// quasar-sink's strip over <main> (any visitor in a desktop Chromium — the extension is for
+// Chrome and Edge — no extension on this page: its content script marks the page at its
+// start): not installed — "how to install" and "connect"; installed, but this site not
+// allowed yet — "connect"; just back from quasar-sink's page — what came of it. "connect"
+// leads to quasar-sink's own page (http://127.0.0.1:7700/allow/<this page>), where the
+// visitor allows this site; it comes back here and the site's own key is taken
+// (localStorage "quasar-sink", as the player keeps it; "quasar-sink-paired" tells the
+// player). This computer is asked by itself only if the browser already lets the site reach
+// it (else Chrome would ask the visitor out of the blue). Closing the install strip or the
+// "connect" one is kept, each by itself; the guide's page (/docs/quasar-sink/) always has it.
+var SINK = "quasar-sink", SINK_BACK = "sink-back";
+function sinkUrl() { return "http://127.0.0.1:7700/allow/" + encodeURIComponent(location.origin + location.pathname); }
+function sinkGo(u) { try { sessionStorage.setItem(SINK_BACK, "1"); } catch (e) { /* no word back */ } leave(); location.href = u || sinkUrl(); }
+// the player's "connect" (Options › Output): this way, keeping what plays
+window.addEventListener("quasar-sink-connect", function (e) { e.preventDefault(); sinkGo(e.detail); });
+// the player's key no longer taken: the strip again, closed or not
+window.addEventListener("quasar-sink-ask", function () { strip("ask", true); });
+window.addEventListener("quasar-sink-paired", function () { var b = d.querySelector(".sink-hint"); if (b && b.getAttribute("data-state") != "ok") b.remove(); });
+// asks quasar-sink here for this site's key: done("ok" | "site" | "down")
+function sinkAsk(wait, done) {
+  var ws, over = false, tm, end = function (v) { if (over) return; over = true; clearTimeout(tm); try { ws.close(); } catch (e) { /* closed */ } done(v); };
+  tm = setTimeout(function () { end("down"); }, wait);
+  try { ws = new WebSocket("ws://127.0.0.1:7700"); } catch (e) { end("down"); return; }
+  ws.onopen = function () { ws.send('{"t":"token"}'); };
+  ws.onmessage = function (x) {
+    var v; try { v = JSON.parse(x.data); } catch (e) { return; }
+    if (v && v.t == "token" && typeof v.token == "string" && v.token) {
+      try { localStorage.setItem(SINK, JSON.stringify({ token: v.token, name: typeof v.name == "string" && v.name ? v.name.slice(0, 40) : "quasar-sink" })); } catch (e) { /* for this page only */ }
+      end("ok");
+      try { dispatchEvent(new Event("quasar-sink-paired")); } catch (e) { /* old browser */ }
+    } else if (v && v.t == "denied") end(v.why == "site" ? "site" : "down");
+  };
+  ws.onerror = ws.onclose = function () { end("down"); };
+}
+// whether the browser already lets this site reach apps on this computer
+function reach(cb) {
+  var P = navigator.permissions, n = ["loopback-network", "local-network-access"], i = 0;
+  if (!P) { cb(false); return; }
+  (function next() { if (i >= n.length) { cb(false); return; } P.query({ name: n[i++] }).then(function (s) { if (s.state == "granted") cb(true); else next(); }, next); })();
+}
+// the strip: "install" | "ask" (closed for good, each by itself, unless `force`), "ok" (goes
+// by itself), "site" (not allowed), "down" (no answer); `fixed` — no [×] (the guide's page)
+function strip(st, force, fixed) {
+  var H = T.sink, key = { install: "sink-hint", ask: "sink-connect" }[st];
+  if (!H) return;
+  if (!force && key) try { if (localStorage.getItem(key)) return; } catch (e) { return; }
+  var old = d.querySelector(".sink-hint"); if (old) old.remove();
+  var box = d.createElement("div"), p = d.createElement("p"), t = d.createElement("span");
+  box.className = "sink-hint"; box.setAttribute("role", "note"); box.setAttribute("data-state", st);
+  t.className = "txt"; t.textContent = "♪ " + H[{ install: 0, ask: 5, ok: 6, site: 7, down: 8 }[st]]; p.append(t);
+  if ((st == "install" || st == "down") && location.pathname != "/docs/quasar-sink/") { var a = d.createElement("a"); a.href = H[2]; a.target = "_blank"; a.rel = "noopener"; a.textContent = "[" + H[1] + "]"; p.append(a); }
+  if (st != "ok") { var c = d.createElement("a"); c.href = sinkUrl(); c.textContent = "[" + H[4] + "]"; c.onclick = function (e) { e.preventDefault(); sinkGo(); }; p.append(c); }
+  if (!fixed) {
+    var x = d.createElement("button"); x.type = "button"; x.textContent = "[×]"; x.title = H[3]; x.setAttribute("aria-label", H[3]);
+    x.onclick = function () { if (key) try { localStorage.setItem(key, "closed"); } catch (e) { /* this page only */ } box.remove(); };
+    p.append(x);
+  }
+  box.append(p);
+  var m = d.querySelector("main"); if (m) m.before(box);
+  if (st == "ok") setTimeout(function () { box.remove(); }, 12000);
+}
+function hint() {
+  var ud = navigator.userAgentData, back = false, guide = location.pathname == "/docs/quasar-sink/";
+  if (!T.sink || !ud || !ud.brands.some(function (b) { return b.brand == "Chromium"; }) || ud.mobile || !matchMedia("(pointer: fine)").matches) return;
+  try { back = !!sessionStorage.getItem(SINK_BACK); sessionStorage.removeItem(SINK_BACK); } catch (e) { return; }
+  setTimeout(function () {
+    if (d.documentElement.hasAttribute("data-quasar-sink")) return;
+    // back from quasar-sink's page: Chrome may ask the visitor now, so a long wait
+    if (back) { sinkAsk(60000, function (v) { strip(v, true); }); return; }
+    try { if (localStorage.getItem(SINK)) return; } catch (e) { return; }
+    reach(function (yes) {
+      if (!yes) { strip("install", guide, guide); return; }
+      sinkAsk(5000, function (v) { if (v != "ok") strip(v == "site" ? "ask" : "install", guide, guide); });
+    });
+  }, 500);
+}
+hint();
 function keep(list){try{sessionStorage.setItem("sections",JSON.stringify(list||[]))}catch(e){}}
 try{var nav0=d.querySelector("nav.sections"),kept=JSON.parse(sessionStorage.getItem("sections")||"null");
 if(nav0&&kept&&kept.some(function(s){return s.id==nav0.getAttribute("data-cur")}))sections(kept)}catch(e){}
 fetch("/auth/me",{credentials:"same-origin",cache:"no-store"}).then(function(r){
-if(r.status==200)return r.json().then(function(j){me=j;known=true;list=j.sections;draw();keep(j.sections);sections(j.sections);hint()});
+if(r.status==200)return r.json().then(function(j){me=j;known=true;list=j.sections;draw();keep(j.sections);sections(j.sections)});
 if(r.status==401)return r.json().then(function(j){known=true;list=j.sections;draw();keep(j.sections);sections(j.sections)},function(){known=true;draw()})}).catch(function(){});
 d.addEventListener("click",function(e){if(menu&&el&&e.composedPath().indexOf(el)<0)close(false)});
 d.addEventListener("keydown",function(e){

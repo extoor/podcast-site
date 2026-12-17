@@ -291,7 +291,7 @@ fn script_tag(url: &str) -> String {
 /// a `<` is escaped, so nothing in it closes the element.
 fn page_data(lang: &Lang, attach: &[(&str, serde_json::Value)]) -> String {
     let [sign_in, profile, admin, sign_out, google, passkey, failed] = lang.account;
-    let [sink, sink_more, sink_url, sink_close] = lang.sink;
+    let sink = lang.sink;
     let data = serde_json::json!({
         "attach": attach.iter().map(|(m, o)| serde_json::json!([m, o])).collect::<Vec<_>>(),
         "account": {
@@ -299,7 +299,7 @@ fn page_data(lang: &Lang, attach: &[(&str, serde_json::Value)]) -> String {
             "google": google, "passkey": passkey, "failed": failed,
             // the player's file: its message window shows what went wrong
             "player": crate::assets::assets().textplayer.url,
-            "sink": [sink, sink_more, sink_url, sink_close],
+            "sink": sink,
         },
     });
     format!(
@@ -461,12 +461,14 @@ pub struct Lang {
     /// The account menu in the nav row (with sign-in): sign in, the profile, the admin
     /// pages, sign out; the ways to sign in (Google, a passkey) and a failed passkey.
     account: [&'static str; 7],
-    /// The hint over the page to a signed-in visitor in a desktop Chromium without the
-    /// quasar-sink extension: its text, the link's text, the README's address, "close".
-    sink: [&'static str; 4],
+    /// The strip over the page about quasar-sink (a desktop visitor without the extension,
+    /// the player not connected to it): its text, "how to install", the guide's address,
+    /// "close", "connect", its text when quasar-sink is here but this site not allowed yet,
+    /// connected, not allowed, no answer.
+    sink: [&'static str; 9],
     /// The documentation's pages (`/docs/`, `docs`): the link back to the site, the link
-    /// to the contents, the end of each page's title.
-    docs: [&'static str; 3],
+    /// to the contents, the end of each page's title, the footer's link to them.
+    docs: [&'static str; 4],
     /// The error pages (`error_pages`): the link home, then each code's title and the line
     /// under it, in the order of `ERROR_CODES`.
     errors: (
@@ -531,12 +533,17 @@ pub const LANGS: [Lang; 3] = [
             "Passkey",
             "passkey: did not work",
         ],
-        docs: ["◄ to the site", "contents", "Quasar Radio docs"],
+        docs: ["◄ to the site", "contents", "Quasar Radio docs", "docs"],
         sink: [
             "Bit-perfect sound straight to your DAC, DSD too: quasar-sink (the browser extension is optional)",
             "how to install",
             "/docs/quasar-sink/",
             "close",
+            "connect",
+            "quasar-sink is on this computer, but this site isn't connected to it yet",
+            "quasar-sink is connected: the music plays on its DAC (Options › Output)",
+            "quasar-sink: this site was not allowed",
+            "quasar-sink did not answer: is it running, 0.16.0 or newer? Or the browser hasn't let this site reach apps on this computer (the icon left of the address)",
         ],
         errors: (
             "◄ home",
@@ -640,12 +647,17 @@ pub const LANGS: [Lang; 3] = [
             "Passkey",
             "passkey: не вийшло",
         ],
-        docs: ["◄ на сайт", "зміст", "довідка Quasar Radio"],
+        docs: ["◄ на сайт", "зміст", "довідка Quasar Radio", "довідка"],
         sink: [
             "Звук просто на ЦАП, біт у біт, і DSD: quasar-sink (розширення для браузера — за бажанням)",
             "як поставити",
             "/docs/quasar-sink/",
             "закрити",
+            "підключити",
+            "quasar-sink є на цьому комп'ютері, але цей сайт до нього ще не підключено",
+            "quasar-sink підключено: музика грає на його ЦАП (Налаштування › Вихід)",
+            "quasar-sink: цей сайт не дозволено",
+            "quasar-sink не відповів: чи він запущений, 0.16.0 або новіший? Або браузер не дозволив сайту доступ до застосунків цього комп'ютера (значок ліворуч від адреси)",
         ],
         errors: (
             "◄ на головну",
@@ -734,12 +746,17 @@ pub const LANGS: [Lang; 3] = [
             "Passkey",
             "passkey: не получилось",
         ],
-        docs: ["◄ на сайт", "содержание", "справка Quasar Radio"],
+        docs: ["◄ на сайт", "содержание", "справка Quasar Radio", "справка"],
         sink: [
             "Звук прямо на ЦАП, бит в бит, и DSD: quasar-sink (расширение для браузера — по желанию)",
             "как поставить",
             "/docs/quasar-sink/",
             "закрыть",
+            "подключить",
+            "quasar-sink есть на этом компьютере, но этот сайт к нему ещё не подключён",
+            "quasar-sink подключён: музыка играет на его ЦАП (Настройки › Выход)",
+            "quasar-sink: этот сайт не разрешён",
+            "quasar-sink не ответил: он запущен, версии 0.16.0 или новее? Или браузер не разрешил сайту доступ к приложениям этого компьютера (значок слева от адреса)",
         ],
         errors: (
             "◄ на главную",
@@ -1445,10 +1462,11 @@ impl Layout {
         };
         let footer = format!(
             "<footer><div class=\"frow\"><span class=\"keys\">{}</span>\
-             <span class=\"ver\">rev {}</span></div>\n\
+             <span class=\"ver\"><a href=\"/docs/\">{}</a> · rev {}</span></div>\n\
              <div class=\"frow\"><span>░▒▓ {}: {} ▓▒░</span>{label}</div>\n\
              <div class=\"frow\"><span>&gt; {}<span class=\"blink\">█</span></span>{time}</div></footer>",
             esc(keys),
+            esc(lang.docs[3]),
             version(),
             esc(lang.gopher),
             self.gopher,
@@ -1486,7 +1504,7 @@ impl Layout {
     /// A page of the documentation (`crate::docs`): its banner, the links back to the site
     /// and (but on the contents) to the contents, the page drawn from its Markdown.
     fn docs_page(&self, lang: &Lang, path: &str, doc: &crate::docs::Drawn) -> String {
-        let [site, contents, name] = lang.docs;
+        let [site, contents, name, _] = lang.docs;
         let mut nav = format!(r#"<a href="/">{}</a>"#, tri(&esc(site)));
         if !path.is_empty() {
             let _ = write!(
@@ -2101,7 +2119,9 @@ mod tests {
             r#""account":{"admin":"админка","failed":"passkey: не получилось","google":"Google","in":"войти","out":"выйти","passkey":"Passkey","player":"/player/textplayer."#
         ));
         assert!(page.contains(r#".js","profile":"профиль","sink":["Звук прямо на ЦАП"#));
-        assert!(page.contains(r#""/docs/quasar-sink/","закрыть"]}"#));
+        assert!(page.contains(r#""/docs/quasar-sink/","закрыть","подключить","#));
+        // the footer's link to the docs
+        assert!(page.contains(r#"<a href="/docs/">справка</a> · rev "#));
         only_script_files(&page);
     }
 

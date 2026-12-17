@@ -5,6 +5,18 @@ MAJOR for incompatible changes to options, the API or the CSS variables, MINOR f
 features, PATCH for fixes. The version lives in one place, `VERSION` in `textplayer.js`;
 CI checks that every change to the file bumps it and that this file has an entry for it.
 
+## 0.51.0
+
+- quasar-sink on this computer without the extension is connected by the site, not by the
+  pairing window (quasar-sink 0.16.0): Options › Output › “quasar-sink here › connect” asks
+  for this site's own key; not allowed yet — the player goes to quasar-sink's page
+  (`http://127.0.0.1:7700/allow/<this page>`), where the visitor allows the site, and comes
+  back (the page around may take the way first: the cancelable `quasar-sink-connect` event,
+  its `detail` the address — the site keeps what plays). A key no longer taken (the site
+  removed there) is forgotten and the page told so (`quasar-sink-ask`).
+- “Devices in the network › find” is gone: the devices are found and forgotten on
+  quasar-sink's page (its icon › “Sites and devices…”); the player still lists them.
+
 ## 0.50.2
 
 - With quasar-sink the analysers' silent context is opened on no device
