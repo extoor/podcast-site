@@ -5,6 +5,14 @@ MAJOR for incompatible changes to options, the API or the CSS variables, MINOR f
 features, PATCH for fixes. The version lives in one place, `VERSION` in `textplayer.js`;
 CI checks that every change to the file bumps it and that this file has an entry for it.
 
+## 0.48.4
+
+- Every "auto" on the Output page says in brackets what it means, not only while DSD
+  plays there: the device's "auto" — its output (the only one, when the device names
+  none: a Mac without its DAC, its speakers held by quasar-sink, has no default output);
+  DSD — what the output would take it as (native, else DoP, else PCM); DSD → PCM ("auto",
+  "max") and the filter's three — what works while DSD plays, else "not in use".
+
 ## 0.48.3
 
 - The analyzer's side frame is a column of ║ at the window's own line height, cut at the

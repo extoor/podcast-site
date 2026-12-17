@@ -15,7 +15,7 @@
 
   // Semantic version of this module, its only copy: the title and TextPlayer.version
   // show it. Bump it with every change and add a CHANGELOG.md entry (CI checks).
-  const VERSION = "0.48.3";
+  const VERSION = "0.48.4";
 
   const DEFAULTS = {
     links: "a[data-tp]",                 // CSS selector or an array of <a> elements
@@ -3149,6 +3149,15 @@ html[data-tp-mini] body { padding-bottom: var(--tp-mini-h, 0px); }
       if (out.dsd) return { mode: "pcm", k: +(out.rate / 1000).toFixed(1), filter: out.filter || "" };
       return out.dop ? { mode: "dop" } : /^DSD_U/.test(out.format) ? { mode: "native" } : null;
     };
+    // no DSD playing there: what auto would send it as, by what the output can (its `dsd`,
+    // asked with its outputs: native first, then DoP, else PCM); unknown — nothing
+    const dsdGuess = (id) => {
+      const { dev, out } = sinkOf(id), r = sinkOuts.get(dev);
+      const x = r && r.list.find((y) => y.id === (out || r.auto || (r.list.length === 1 ? r.list[0].id : "")));
+      if (!x || !Array.isArray(x.dsd)) return null;
+      const mode = ["native", "dop"].find((m) => x.dsd.includes(m)) || "pcm";
+      return { mode };
+    };
     // the filter's choices: the word picked of each ("" — the device's own), and set
     const FILTER_CHOICES = [["sharp", "soft"], ["linear", "minimum"], ["normal", "wide"]];
     const filterWord = (filter, c) => filter.split("-").find((w) => FILTER_CHOICES[c].includes(w)) || "";
@@ -4915,7 +4924,7 @@ html[data-tp-mini] body { padding-bottom: var(--tp-mini-h, 0px); }
       // says what the DSD playing there went out as
       { label: optsText.sinkDsd, can: () => sinkDevice(sink),
         value: () => {
-          const m = dsdParts(sinkDsdOf(sink)).mode, now = dsdNow();
+          const m = dsdParts(sinkDsdOf(sink)).mode, now = dsdNow() || dsdGuess(sink);
           return `‹ ${optsText.dsdModes[m] || m} ›` + (m === "" && now ? ` (${now.mode === "pcm" ? "PCM" : optsText.dsdModes[now.mode]})` : "");
         },
         change: (back) => {
@@ -4927,7 +4936,7 @@ html[data-tp-mini] body { padding-bottom: var(--tp-mini-h, 0px); }
         value: () => {
           const r = dsdParts(sinkDsdOf(sink)).rate, now = dsdNow();
           return `‹ ${r === "" ? optsText.dsdModes[""] : r === "0" ? optsText.pcmMax : `${+(88.2 * r).toFixed(1)} kHz`} ›`
-            + (r !== "" && r !== "0" || !now ? "" : ` (${now.mode === "pcm" ? `${now.k} kHz` : optsText.sinkUnused})`);
+            + (r !== "" && r !== "0" ? "" : ` (${now && now.mode === "pcm" ? `${now.k} kHz` : optsText.sinkUnused})`);
         },
         change: (back) => {
           const ids = ["", ...sinkPcms(sink)], i = Math.max(0, ids.indexOf(dsdParts(sinkDsdOf(sink)).rate));
@@ -4940,8 +4949,8 @@ html[data-tp-mini] body { padding-bottom: var(--tp-mini-h, 0px); }
         [optsText.sinkBand, optsText.dsdBands]].map(([label, names], c) => ({ label, can: () => sinkDevice(sink),
         value: () => {
           const w = filterWord(dsdParts(sinkDsdOf(sink)).filter, c), now = dsdNow();
-          return `‹ ${names[w]} ›` + (w !== "" || !now ? ""
-            : ` (${now.mode === "pcm" ? names[filterWord(now.filter, c) || FILTER_CHOICES[c][0]] : optsText.sinkUnused})`);
+          return `‹ ${names[w]} ›` + (w !== "" ? ""
+            : ` (${now && now.mode === "pcm" ? names[filterWord(now.filter, c) || FILTER_CHOICES[c][0]] : optsText.sinkUnused})`);
         },
         change: (back) => {
           const ids = Object.keys(names), f = dsdParts(sinkDsdOf(sink)).filter;
@@ -5535,7 +5544,8 @@ html[data-tp-mini] body { padding-bottom: var(--tp-mini-h, 0px); }
         if (!sinkDevices.some((x) => x.id === dev)) return `quasar-sink: ${optsText.gone}`;
         if (`qs:${dev}` === sinkDown) return `${sinkLabel(sink)}: ${optsText.gone}`;
         if (!out) {
-          const now = outName(dev, null);
+          // what auto plays on: the device says it (`auto`); else its only output
+          const now = outName(dev, null) || (r && r.list.length === 1 ? outName(dev, r.list[0].id) : "");
           return `${sinkLabel(sink)}: ${optsText.sinkAuto}${now ? ` (${now})` : ""}`;
         }
         return `${sinkLabel(sink)}: ${outName(dev, out) || (r ? optsText.gone : out)}`;
