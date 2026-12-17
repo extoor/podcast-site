@@ -5,6 +5,13 @@ MAJOR for incompatible changes to options, the API or the CSS variables, MINOR f
 features, PATCH for fixes. The version lives in one place, `VERSION` in `textplayer.js`;
 CI checks that every change to the file bumps it and that this file has an entry for it.
 
+## 0.50.2
+
+- With quasar-sink the analysers' silent context is opened on no device
+  (`sinkId: { type: "none" }`): on the system's output, often the very DAC
+  quasar-sink holds exclusively, it broke off with "an error from the audio
+  device" and the analysers stopped (Windows).
+
 ## 0.50.1
 
 - Connecting to quasar-sink here without the extension tells the page

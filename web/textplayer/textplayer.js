@@ -15,7 +15,7 @@
 
   // Semantic version of this module, its only copy: the title and TextPlayer.version
   // show it. Bump it with every change and add a CHANGELOG.md entry (CI checks).
-  const VERSION = "0.50.1";
+  const VERSION = "0.50.2";
 
   const DEFAULTS = {
     links: "a[data-tp]",                 // CSS selector or an array of <a> elements
@@ -1979,7 +1979,12 @@ html[data-tp-mini] body { padding-bottom: var(--tp-mini-h, 0px); }
     // picked in the options (`sink`, a device id) is opened as the context's own, so
     // that its rate is that device's (setSinkId later would leave the old rate, and the
     // browser would convert again); one no longer there: the system's.
-    for (const opts of [cfg.sink ? { latencyHint: "playback", sinkId: cfg.sink } : null, { latencyHint: "playback" }, undefined]) {
+    // With quasar-sink (`remote`) the context only feeds the analysers, silently: on no
+    // device at all (`sinkId` "none"), since the system's output is often the very DAC
+    // quasar-sink holds exclusively, and a context there breaks off ("an error from the
+    // audio device", Windows, 17.12.2026) and the analysers stop.
+    const none = cfg.remote ? { latencyHint: "playback", sinkId: { type: "none" } } : null;
+    for (const opts of [none, cfg.sink ? { latencyHint: "playback", sinkId: cfg.sink } : null, { latencyHint: "playback" }, undefined]) {
       if (opts === null) continue;
       try { ctx = new AC(opts); break; } catch { /* the next, plainer one */ }
     }
