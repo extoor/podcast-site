@@ -47,16 +47,19 @@ English without it.
 
 ## player-shots.mjs: screenshots of every panel of the player
 
-After any change to the player: screenshots of the window playing, the options (`O`), the
+After any change to the player: screenshots of the window playing (in each analyzer mode, `V`), the options (`O`), the
 help (`H`), the analyzer's help (`Shift+H`) and About (`Ctrl+A`) — with a plugin on the page
-also its panel (`M`) and its own menu —, to look at each one
-(frames closed, columns aligned, nothing cut). Drives headless Chromium on a running
+also its panel (`M`), its own menu and the plugin behind the page (`Shift+M`) —, and the bar
+at the bottom (`Esc`), to look at each one (frames closed, columns aligned, nothing cut).
+`--scale 1.25` — the screen's zoom (Windows at 125%: a CSS pixel is not a whole screen
+pixel, outlines and seams show there). Drives headless Chromium on a running
 `player-test.mjs` page; the first file whose name has wide characters (`山本剛.mp3`) is the
 one opened, if the folder has one. PNG files into `build/player-shots/`.
 
 ```sh
 node utils/player-test.mjs path/to/folder --port 8088 &
 node utils/player-shots.mjs http://127.0.0.1:8088/ build/player-shots --lang ru
+node utils/player-shots.mjs http://127.0.0.1:8088/ build/player-shots-125 --scale 1.25
 ```
 
 ## banner-svg.py: the site banner as SVG
@@ -137,7 +140,7 @@ character has its own cell, and the frame and the bars are lines and rectangles.
 What the script adds to the drawing, as the player draws it:
 
 - the top border: the title `Browser Player v<VERSION>` (`VERSION` from
-  `web/textplayer/textplayer.js`) centred, `[↗]` on the right;
+  `web/textplayer/textplayer.js`) centred, `[↗][▼][×]` on the right;
 - under the progress line, the LED spectrum analyzer (23 bars, 18 segments, held peaks,
   the Rainbow theme) with fixed sample levels;
 - the window alone, as in the player (the frame with padding around it), nothing outside it,

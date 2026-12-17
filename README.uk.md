@@ -147,6 +147,7 @@ musl-файли через `cargo-zigbuild` (Zig компілює й лінку�
   [docs/deploy.uk.md](docs/deploy.uk.md).
 - Адмінка (користувачі, журнал входів, розділи, плеєр, клавіші): [docs/admin.uk.md](docs/admin.uk.md).
 - Як плеєр завантажує і буферизує, зі схемами за форматами і для quasar-sink: [docs/buffering.uk.md](docs/buffering.uk.md).
+- Довідка для слухачів (quasar-sink і його розширення на кожній системі, клавіші, режими й налаштування плеєра, сайт): [docs/user/](docs/user/README.uk.md); sitegen малює ці самі файли сторінками сайту `/docs/` (жодна сторінка сайту туди не посилається).
 - Якщо щось не працює: [docs/troubleshooting.uk.md](docs/troubleshooting.uk.md).
 
 ## Безперервна інтеграція

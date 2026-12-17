@@ -83,6 +83,8 @@ COPY gopherd gopherd
 COPY milkviz milkviz
 # inlined into the pages at compile time (include_str!)
 COPY web web
+# the documentation's pages (/docs/), drawn by sitegen from its Markdown (include_str!)
+COPY docs/user docs/user
 # The crate download caches (crates.io and the git copies of the audio libraries) are
 # shared by the amd64 and arm64 builds running side by side: locked, or they unpack the
 # same crates at once ("File exists").

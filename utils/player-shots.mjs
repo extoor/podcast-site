@@ -6,7 +6,10 @@
 // on a page of utils/player-test.mjs, already running. Not for production.
 //
 //   node utils/player-test.mjs <folder> --port 8088 &
-//   node utils/player-shots.mjs [http://127.0.0.1:8088/] [out-dir] [--lang ru]
+//   node utils/player-shots.mjs [http://127.0.0.1:8088/] [out-dir] [--lang ru] [--scale 1.25]
+//
+// --scale: the screen's zoom (devicePixelRatio), e.g. 1.25 — Windows at 125%, where a CSS
+// pixel is not a whole device pixel and outlines and symbols can shift.
 //
 // A folder with a file whose name has wide characters (山本剛.mp3) checks those too.
 
@@ -17,6 +20,8 @@ import { spawn } from "node:child_process";
 const args = process.argv.slice(2);
 const langAt = args.indexOf("--lang");
 const lang = langAt >= 0 ? args.splice(langAt, 2)[1] : "";
+const scaleAt = args.indexOf("--scale");
+const scale = scaleAt >= 0 ? args.splice(scaleAt, 2)[1] : "1";
 const url = args[0] || "http://127.0.0.1:8088/";
 const out = path.resolve(args[1] || "build/player-shots");
 fs.mkdirSync(out, { recursive: true });
@@ -31,7 +36,7 @@ const env = { ...process.env };
 delete env.DISPLAY;
 delete env.WAYLAND_DISPLAY;
 const chrome = spawn(browser, ["--headless", "--no-sandbox", `--remote-debugging-port=${port}`,
-  "--remote-allow-origins=*", "--window-size=1280,1000",
+  "--remote-allow-origins=*", "--window-size=1280,1000", `--force-device-scale-factor=${scale}`,
   "--use-angle=swiftshader", "--enable-unsafe-swiftshader", `--user-data-dir=${path.join(out, ".profile")}`, "about:blank"],
   { stdio: "ignore", env });
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
@@ -92,6 +97,12 @@ try {
   if (!opened) { console.error("на странице нет ссылок на файлы"); quit(1); }
   await sleep(3000);
   await shot("1-window");
+  // the analyzer's other modes (V), then back to the first
+  for (const name of ["1b-bars", "1c-scope", "1d-vu", "1e-stars"]) {
+    await key("KeyV", "v");
+    await shot(name);
+  }
+  await key("KeyV", "v");
   await key("KeyO", "o");
   await shot("2-options");
   await key("KeyO", "o");
@@ -118,7 +129,17 @@ try {
     await sleep(1000);
     await shot("7-plugin-menu");
     await key("KeyM", "m");
+    // the plugin behind the page (Shift+M: panel → background), the page's outlines over it
+    await key("KeyM", "M", 8);
+    await sleep(2000);
+    await shot("8-plugin-back");
+    await key("KeyM", "M", 8);
+    await sleep(500);
   }
+  // the window folded into the bar at the bottom (Esc)
+  await key("Escape", "Escape");
+  await sleep(800);
+  await shot("9-mini");
   quit(0);
 } catch (e) {
   console.error(e.message);

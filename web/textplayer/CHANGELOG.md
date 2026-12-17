@@ -5,6 +5,70 @@ MAJOR for incompatible changes to options, the API or the CSS variables, MINOR f
 features, PATCH for fixes. The version lives in one place, `VERSION` in `textplayer.js`;
 CI checks that every change to the file bumps it and that this file has an entry for it.
 
+## 0.48.4
+
+- Every "auto" on the Output page says in brackets what it means, not only while DSD
+  plays there: the device's "auto" — its output (the only one, when the device names
+  none: a Mac without its DAC, its speakers held by quasar-sink, has no default output);
+  DSD — what the output would take it as (native, else DoP, else PCM); DSD → PCM ("auto",
+  "max") and the filter's three — what works while DSD plays, else "not in use".
+
+## 0.48.3
+
+- The analyzer's side frame is a column of ║ at the window's own line height, cut at the
+  block's end, as every other line's frame runs: the one ║ stretched by a transform was
+  antialiased grey (not the screen's subpixels) and left a pixel's gap at its top at 125%.
+
+## 0.48.2
+
+- The analyzer's side frame drew a ║ on each of its tight lines, each overlapping the next:
+  at 125% their antialiased edges added up to a brighter frame with a coloured fringe, and
+  a dashed one in the modes with fewer lines. Now one ║ each side, stretched over the
+  analyzer's block, its strokes where every other line's are.
+- A bar's filled part is exactly its line high: in fonts taller than their line (Windows)
+  the bar at the bottom reached a pixel into the title's line above.
+
+## 0.48.1
+
+- At a zoom that isn't whole (Windows at 125%) a bar's filled part (time, Buf, Vol, and in
+  the bar at the bottom) showed light seams between its █ cells and a step in its top edge:
+  the run of █ now lies over a background of its colour, one rectangle. Seen at 100% too.
+- The plugin behind the page: the page's black outline is one screen pixel each way
+  (`--tp-dpx`), not one CSS pixel — at 125% that was a pixel on one side and two on the
+  other.
+
+## 0.48.0
+
+- quasar-sink's Output page: while DSD plays on the device, each `‹ auto ›` of the DSD rows
+  says what is at work there, from the device's `out`: the mode (`(DoP)`, `(native)`,
+  `(PCM)`), the PCM rate (`(352.8 kHz)`) and each filter choice (`(sharp)`, `(linear)`,
+  `(normal)`), or `(not in use)` when the DSD goes out as DSD.
+
+## 0.47.0
+
+- The window's top border has `[▼]` (fold into the bar, as `Esc`; with `mini`) and `[×]`
+  (close the player and stop the music) on the right, as the bar's `[▲][×]`: the music
+  could be closed only from the bar. All of them, `[↗]` and the bar's `[▲][×]` too, are
+  drawn alike: three one-column cells, the brackets level with the border's double line,
+  the glyph of one weight and size centred between them (within a quarter pixel; the
+  bar's ▲ was larger and its × thinner than the rest), the triangles equilateral.
+- quasar-sink (0.11.0): the DSD filter is three choices, three rows on the Output page —
+  `DSD filter` (sharp, soft roll-off), `DSD phase` (linear, minimum), `DSD band` (normal,
+  wide: at 176.4 kHz and up, from DSD128, flat to 80 kHz, DSD128 to 50), each `auto` (the
+  device's own). `tp_sink_dsd` keeps them as words (`<mode>@<rate>@soft-minimum`), the
+  device takes a choice not named as it is set there; 0.46.0's values read as they were.
+  The codec line names what differs from sharp, linear, normal (`wide soft min-phase`).
+
+## 0.46.0
+
+- quasar-sink (0.11.0): the Output page has `DSD filter` under `DSD → PCM` — how DSD made
+  PCM on the device rolls off at the top of the band: `auto` (the device's own, sharp unless
+  set), `sharp` (flat to 40 kHz), `soft roll-off` (flat to 22.05 kHz, ringing three times
+  shorter) or `minimum phase` (no ringing before a sound). Kept by output with the DSD mode
+  and rate in `tp_sink_dsd` (`<mode>@<rate>@<filter>`), said to the device in `dsd`
+  (`filter`); the codec line says `soft` or `min-phase` after `DSD64→PCM 88.2 kHz` when it
+  fits.
+
 ## 0.45.0
 
 - quasar-sink on this computer is the output by itself: with no output picked yet (no

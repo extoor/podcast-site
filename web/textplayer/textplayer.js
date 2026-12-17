@@ -15,7 +15,7 @@
 
   // Semantic version of this module, its only copy: the title and TextPlayer.version
   // show it. Bump it with every change and add a CHANGELOG.md entry (CI checks).
-  const VERSION = "0.45.0";
+  const VERSION = "0.48.4";
 
   const DEFAULTS = {
     links: "a[data-tp]",                 // CSS selector or an array of <a> elements
@@ -64,7 +64,7 @@
     coverCookie: "tp_cover",             // cookie that keeps the choice in the options
     outputCookie: "tp_output",           // the audio output picked in the options (a device id; none: the system's)
     sinkFetchCookie: "tp_sink_fetch",    // quasar-sink: "0" — the page sends it the files' bytes, though it can download them itself
-    sinkDsdCookie: "tp_sink_dsd",        // quasar-sink: how DSD goes out, by output (JSON { output: "<mode>[@<×88.2 kHz, 0: max>]" })
+    sinkDsdCookie: "tp_sink_dsd",        // quasar-sink: how DSD goes out, by output (JSON { output: "<mode>[@<×88.2 kHz, 0: max>[@<filter>]]" })
     sinkVisCookie: "tp_sink_vis_from",   // quasar-sink: the analyzer's sound — "device" (its sound back), "local" (the bytes decoded here); none: as the files go
     plugins: null,                       // visualizer plugins by id: { milkdrop: { script, wasm, presets, list, textures, first } }
                                          // (URLs: milkviz.js, its engine, the presets' folder, their list, pictures);
@@ -82,11 +82,11 @@
   // The bar's buttons and sliders, for a screen reader (the bar shows only glyphs).
   const MINI = {
     en: { bar: "Player", prev: "Previous track", play: "Play", pause: "Pause", next: "Next track",
-      open: "Open the player", close: "Close the player", seek: "Position", vol: "Volume" },
+      open: "Open the player", fold: "Fold the player into a bar", close: "Close the player", seek: "Position", vol: "Volume" },
     ru: { bar: "Плеер", prev: "Предыдущий трек", play: "Играть", pause: "Пауза", next: "Следующий трек",
-      open: "Развернуть плеер", close: "Закрыть плеер", seek: "Позиция", vol: "Громкость" },
+      open: "Развернуть плеер", fold: "Свернуть плеер в полосу", close: "Закрыть плеер", seek: "Позиция", vol: "Громкость" },
     uk: { bar: "Плеєр", prev: "Попередній трек", play: "Грати", pause: "Пауза", next: "Наступний трек",
-      open: "Розгорнути плеєр", close: "Закрити плеєр", seek: "Позиція", vol: "Гучність" },
+      open: "Розгорнути плеєр", fold: "Згорнути плеєр у смугу", close: "Закрити плеєр", seek: "Позиція", vol: "Гучність" },
   };
 
   // Visualizer plugins the player knows: a script that defines `global` with
@@ -121,7 +121,7 @@
         ["I", "debug: what each module of the player uses (CPU, time, memory), now and at most; R resets the maxima"],
         ["D", "detach into a small window over all others, or [↗]"],
         ["F", "full screen and back"],
-        ["Esc  Bksp", "fold the player into the bar at the bottom (the music goes on; there S, Space and P still pause and change the track, the other keys are the page's; [×] closes it)"],
+        ["Esc  Bksp", "fold the player into the bar at the bottom, or [▼] up right (the music goes on; there S, Space and P still pause and change the track, the other keys are the page's); [×] up right, here or in the bar, closes it and stops the music"],
         ["Mouse", "the progress and volume bars, key hints, titles and options are buttons (Shift+click on H is Shift+H); a click outside the window folds it into the bar"],
       ],
     },
@@ -143,7 +143,7 @@
         ["I", "отладка: что тратит каждый модуль плеера (ЦП, время, память), сейчас и в максимуме; R сбрасывает максимумы"],
         ["D", "открепить в маленькое окно поверх всех, или [↗]"],
         ["F", "полный экран и обратно"],
-        ["Esc  Bksp", "свернуть плеер в полосу внизу (музыка играет дальше; в ней S, Space и P — пауза и смена трека, остальные клавиши — страницы; [×] закрывает)"],
+        ["Esc  Bksp", "свернуть плеер в полосу внизу, или [▼] справа вверху (музыка играет дальше; в ней S, Space и P — пауза и смена трека, остальные клавиши — страницы); [×] справа вверху, здесь или в полосе, — закрыть и остановить музыку"],
         ["Мышь", "полосы перемотки и громкости, подсказки, заголовки и опции — кнопки (Shift+клик по H — это Shift+H); клик мимо окна сворачивает плеер в полосу"],
       ],
     },
@@ -165,7 +165,7 @@
         ["I", "налагодження: що витрачає кожен модуль плеєра (ЦП, час, пам'ять), зараз і в максимумі; R скидає максимуми"],
         ["D", "відкріпити в маленьке вікно поверх усіх, або [↗]"],
         ["F", "повний екран і назад"],
-        ["Esc  Bksp", "згорнути плеєр у смугу внизу (музика грає далі; у ній S, Space і P — пауза й зміна треку, решта клавіш — сторінки; [×] закриває)"],
+        ["Esc  Bksp", "згорнути плеєр у смугу внизу, або [▼] праворуч угорі (музика грає далі; у ній S, Space і P — пауза й зміна треку, решта клавіш — сторінки); [×] праворуч угорі, тут або в смузі, — закрити й зупинити музику"],
         ["Миша", "смуги перемотки й гучності, підказки, заголовки та опції — кнопки (Shift+клік по H — це Shift+H); клік поза вікном згортає плеєр у смугу"],
       ],
     },
@@ -304,7 +304,10 @@
       castFail: "The device couldn't play this file. Files of closed sections need a sign-in, which a device can't do yet.",
       castSkip: "This file is for the player only (the device can't play it): it plays here.",
       sinkDsd: "DSD", dsdModes: { "": "auto", native: "native", dop: "DoP", pcm: "off (→ PCM)" },
-      sinkPcm: "DSD → PCM", pcmMax: "max",
+      sinkPcm: "DSD → PCM", pcmMax: "max", sinkUnused: "not in use",
+      sinkFilter: "DSD filter", dsdFilters: { "": "auto", sharp: "sharp", soft: "soft roll-off" },
+      sinkPhase: "DSD phase", dsdPhases: { "": "auto", linear: "linear", minimum: "minimum" },
+      sinkBand: "DSD band", dsdBands: { "": "auto", normal: "normal", wide: "wide (176.4 kHz+, DSD128+)" },
       sinkAuto: "auto", sinkOutGone: "{name}: the output picked is not there now: it plays where the device plays by itself.",
       sinkLost: "{name} is not answering: the sound plays here, in the browser. Pick it in Options (O) again to retry.",
       goneTitle: "Playback",
@@ -325,7 +328,10 @@
       castFail: "Устройство не смогло сыграть этот файл. Файлам закрытых разделов нужен вход, а устройство пока так не умеет.",
       castSkip: "Этот файл играет только сам плеер (устройство его не сыграет): он звучит здесь.",
       sinkDsd: "DSD", dsdModes: { "": "авто", native: "native", dop: "DoP", pcm: "выкл. (→ PCM)" },
-      sinkPcm: "DSD → PCM", pcmMax: "макс.",
+      sinkPcm: "DSD → PCM", pcmMax: "макс.", sinkUnused: "не используется",
+      sinkFilter: "DSD фильтр", dsdFilters: { "": "авто", sharp: "резкий", soft: "мягкий спад" },
+      sinkPhase: "DSD фаза", dsdPhases: { "": "авто", linear: "линейная", minimum: "минимальная" },
+      sinkBand: "DSD полоса", dsdBands: { "": "авто", normal: "обычная", wide: "широкая (от 176,4 кГц, DSD128+)" },
       sinkAuto: "авто", sinkOutGone: "{name}: выбранного выхода сейчас нет — играет там, где устройство играет само.",
       sinkLost: "{name} не отвечает: звук играет здесь, в браузере. Чтобы попробовать снова, выберите его в настройках (O).",
       goneTitle: "Воспроизведение",
@@ -346,7 +352,10 @@
       castFail: "Пристрій не зміг зіграти цей файл. Файлам закритих розділів потрібен вхід, а пристрій поки так не вміє.",
       castSkip: "Цей файл грає лише сам плеєр (пристрій його не зіграє): він звучить тут.",
       sinkDsd: "DSD", dsdModes: { "": "авто", native: "native", dop: "DoP", pcm: "вимк. (→ PCM)" },
-      sinkPcm: "DSD → PCM", pcmMax: "макс.",
+      sinkPcm: "DSD → PCM", pcmMax: "макс.", sinkUnused: "не використовується",
+      sinkFilter: "DSD фільтр", dsdFilters: { "": "авто", sharp: "різкий", soft: "м'який спад" },
+      sinkPhase: "DSD фаза", dsdPhases: { "": "авто", linear: "лінійна", minimum: "мінімальна" },
+      sinkBand: "DSD смуга", dsdBands: { "": "авто", normal: "звичайна", wide: "широка (від 176,4 кГц, DSD128+)" },
       sinkAuto: "авто", sinkOutGone: "{name}: вибраного виходу зараз немає — грає там, де пристрій грає сам.",
       sinkLost: "{name} не відповідає: звук грає тут, у браузері. Щоб спробувати знову, виберіть його в налаштуваннях (O).",
       goneTitle: "Відтворення",
@@ -477,9 +486,12 @@ ${lookCss}
    border's double line is); the arrow bold and larger (the scale doesn't move the line) */
 .tp-win .tp-pipbtn { display: inline-flex; vertical-align: top; height: 1lh; }
 .tp-win .tp-pipbtn > span { display: inline-flex; align-items: center; justify-content: center; width: 1ch; height: 1lh; line-height: 1; }
-.tp-win .tp-pipbtn > .tp-arrow { font-weight: bold; transform: scale(1.1); }
-/* a bracket's middle sits a little above the line's: down to the double line */
-.tp-win .tp-pipbtn > span:not(.tp-arrow) { transform: translateY(.13em); }
+/* a bracket's middle sits a little above the line's: down to the double line, and the
+   glyphs between to the brackets' middle, of one weight and size */
+.tp-win .tp-pipbtn > span { transform: translateY(.13em); }
+.tp-win .tp-pipbtn > .tp-glyph-arrow { font-weight: bold; transform: translateY(.03em) scale(1.1); }
+.tp-win .tp-pipbtn > .tp-glyph-close { font-weight: bold; transform: translateY(.13em) scale(1.1); }
+.tp-win .tp-pipbtn > .tp-glyph-fold { font-family: var(--tp-mark-font, "JetBrains Mono Box", "JetBrains Mono", "DejaVu Sans Mono", monospace); transform: translateY(.165em) scale(.8, .72); }
 .tp-win .tp-pipbtn:hover { background: var(--tp-title-bg, #fff); color: var(--tp-title, #555); }
 .tp-win { margin: 0; padding: .5lh 1ch; background: var(--tp-bg, #aaa); color: var(--tp-label, #00a);
   user-select: none; font: bold var(--tp-font-size, min(16px, calc((100vw - 2rem) / 46))) / normal
@@ -539,6 +551,13 @@ ${lookCss}
    paint containment: the spectrum's segments overflow their tight lines, on purpose) */
 .tp-win .tp-specin { display: inline-block; vertical-align: top;
   width: var(--tp-spec-w); height: var(--tp-spec-h); contain: size layout style; }
+/* the frame beside it: a column of ║ at the window's own line height, cut at the block's
+   end (sideFit) — as the frame of every other line runs, the same glyphs, joins and
+   antialiasing. A ║ on each of its tight lines overlapped the next, their antialiased edges
+   added up (a brighter frame with a coloured fringe at 125%, dashed in some modes); one ║
+   stretched (transform) was antialiased grey and left a pixel's gap at the top. */
+.tp-win .tp-specbox { position: relative; }
+.tp-win .tp-side { position: absolute; top: 0; height: 100%; overflow: hidden; line-height: normal; }
 /* a file's cover at the analyzer's left, square, the same space on its four sides; its
    place and size set by coverFit, its pixels the screen's own (coverDraw); the
    analyzer's lines squeezed into the columns beside it */
@@ -563,10 +582,14 @@ ${lookCss}
 .tp-overlay.tp-plugback { background: none; }
 /* the page over it: everything it draws outlined in black (text, its banner, frames), else
    light text on a light picture can't be read; a filter, not text-shadow: a shadow would
-   cover text drawn with a background through transparent letters (a gradient banner) */
+   cover text drawn with a background through transparent letters (a gradient banner).
+   One screen pixel each way (--tp-dpx, set with the class): a CSS pixel at a zoom of 125%
+   is 1.25 of them, and the outline came out a pixel on one side and two on the other */
 html.tp-plugback-page body > :not(.tp-overlay):not(.tp-plughost):not(.tp-mini) {
-  filter: drop-shadow(1px 0 0 var(--tp-plug-back-outline, #000)) drop-shadow(-1px 0 0 var(--tp-plug-back-outline, #000))
-    drop-shadow(0 1px 0 var(--tp-plug-back-outline, #000)) drop-shadow(0 -1px 0 var(--tp-plug-back-outline, #000)); }
+  filter: drop-shadow(var(--tp-dpx, 1px) 0 0 var(--tp-plug-back-outline, #000))
+    drop-shadow(calc(-1 * var(--tp-dpx, 1px)) 0 0 var(--tp-plug-back-outline, #000))
+    drop-shadow(0 var(--tp-dpx, 1px) 0 var(--tp-plug-back-outline, #000))
+    drop-shadow(0 calc(-1 * var(--tp-dpx, 1px)) 0 var(--tp-plug-back-outline, #000)); }
 .tp-win .tp-cover { position: absolute; left: 1ch; top: 0; display: block; }
 .tp-win .tp-hascover .tp-spec { display: inline-block; vertical-align: top;
   transform: scaleX(var(--tp-cover-k, 1)); transform-origin: right; }
@@ -585,6 +608,11 @@ html.tp-plugback-page body > :not(.tp-overlay):not(.tp-plughost):not(.tp-mini) {
 .tp-win .tp-cbt { background-image: radial-gradient(rgb(255 255 255 / .6) 40%, transparent 45%);
   background-size: .25em .25em; }
 /* the labels beside them, each centred on its bar (smaller with thin bars) */
+/* exactly its line, no taller: the font's box is taller than the line in some fonts
+   (Windows' metrics), and it reached a pixel into the line above (the bar at the bottom:
+   onto the title's plate); the glyphs themselves not drawn, the background is the bar */
+.tp-full { display: inline-block; vertical-align: top; height: 1lh; background: currentColor;
+  -webkit-text-fill-color: transparent; }
 .tp-win .tp-cl { display: inline-block; vertical-align: top; position: relative; height: 1lh; }
 .tp-win .tp-cl > span { position: absolute; left: 0; transform: translateY(-50%); white-space: pre;
   line-height: 1; }
@@ -680,8 +708,12 @@ html[data-tp-mini] body { padding-bottom: var(--tp-mini-h, 0px); }
   const TRI = /[◄►◀▶▲▼]/g;
   const triHtml = (c) => `<span class="tp-tri tp-tri-${"◄►◀▶".includes(c) ? "h" : "v"}">${c === "◄" ? "◀" : c === "►" ? "▶" : c}</span>`;
   const tri = (h) => h.replace(TRI, triHtml);
+  // a bar's run of █ over a background of its colour: glyph after glyph, their antialiased
+  // edges left light seams between the cells (at 125%, and a step where a cell's top fell
+  // on another pixel row); the background is one rectangle under them
+  const fullHtml = (h) => h.replace(/█+/, (m) => `<span class="tp-full">${m}</span>`);
   const html = (s) => {
-    const body = s.inner ?? tri(esc(s.t).replace(wideAll, (c) => `<span class="tp-w">${c}</span>`));
+    const body = s.inner ?? tri((s.cls && s.t.includes("█") ? fullHtml(esc(s.t)) : esc(s.t)).replace(wideAll, (c) => `<span class="tp-w">${c}</span>`));
     return s.cls || s.attrs ? `<span class="${s.cls}" ${s.attrs}>${body}</span>` : body;
   };
   const width = (segs) => segs.reduce((n, s) => n + textCols(s.t), 0);
@@ -1723,10 +1755,10 @@ html[data-tp-mini] body { padding-bottom: var(--tp-mini-h, 0px); }
   })();
   // "fLaC" and the STREAMINFO block (its 4-byte header and 34 bytes): a FLAC's seek head
   const FLAC_INFO = 42;
-  // quasar-sink's `dsd`: "<mode>@<rate>" (see sinkDsdOf) as the device takes it
+  // quasar-sink's `dsd`: "<mode>@<rate>@<filter>" (see sinkDsdOf) as the device takes it
   const dsdSay = (v) => {
-    const [mode = "", rate = ""] = String(v || "").split("@");
-    return { t: "dsd", mode: mode || null, rate: rate === "" ? null : Number(rate) };
+    const [mode = "", rate = "", filter = ""] = String(v || "").split("@");
+    return { t: "dsd", mode: mode || null, rate: rate === "" ? null : Number(rate), filter: filter || null };
   };
   // the files quasar-sink plays (the others play in the browser, by the engine there)
   const SINK_PLAYS = (url) => /\.mp3$/i.test(pathOf(url)) || FLAC.test(pathOf(url)) || WAV.test(pathOf(url))
@@ -2756,7 +2788,8 @@ html[data-tp-mini] body { padding-bottom: var(--tp-mini-h, 0px); }
         // quasar-sink: the DAC opened for the track (its format, rate, DoP); the connection
         // refused (the token) or ended
         case "out":
-          out = { format: String(m.format || ""), rate: Number(m.rate) || 0, dop: !!m.dop, dsd: Number(m.dsd) || 0 };
+          out = { format: String(m.format || ""), rate: Number(m.rate) || 0, dop: !!m.dop, dsd: Number(m.dsd) || 0,
+            filter: /^[a-z]+(-[a-z]+)*$/.test(m.filter || "") ? m.filter : "" };
           fire("timeupdate");
           break;
         case "denied":
@@ -3098,15 +3131,44 @@ html[data-tp-mini] body { padding-bottom: var(--tp-mini-h, 0px); }
     const sinkDsd = (() => {
       try { return JSON.parse(decodeURIComponent(readCookie(o.sinkDsdCookie) || "{}")) || {}; } catch { return {}; }
     })();
-    // "<mode>@<rate>": the mode ("" — the device's own), the rate DSD made PCM is made at
-    // (88.2 kHz times 1, 2, 4, 8, 16; 0 — the most the output takes; none — the device's own)
+    // "<mode>@<rate>@<filter>": the mode ("" — the device's own), the rate DSD made PCM is
+    // made at (88.2 kHz times 1, 2, 4, 8, 16; 0 — the most the output takes; none — the
+    // device's own) and the filter making it: words with "-" between, one of each choice the
+    // listener made — "sharp" or "soft", "linear" or "minimum", "normal" or "wide" (none:
+    // the device's own; quasar-sink takes a choice not named as it is set there)
     const sinkDsdOf = (id) => (sinkDevice(id) && typeof sinkDsd[id] === "string" ? sinkDsd[id] : "");
-    const dsdParts = (v) => { const [mode = "", rate = ""] = String(v).split("@"); return { mode, rate }; };
-    function sinkDsdSet(id, mode, rate) {
+    const dsdParts = (v) => {
+      const [mode = "", rate = "", filter = ""] = String(v).split("@");
+      return { mode, rate, filter };
+    };
+    // the DSD playing on a quasar-sink output, as it goes out (its `out`): "native", "dop" or
+    // "pcm" (its rate, kHz, and the filter at work); none — no DSD there now
+    const dsdNow = () => {
+      const out = audio.tap && audio.remote && audio.remote.out;
+      if (!out || !out.rate) return null;
+      if (out.dsd) return { mode: "pcm", k: +(out.rate / 1000).toFixed(1), filter: out.filter || "" };
+      return out.dop ? { mode: "dop" } : /^DSD_U/.test(out.format) ? { mode: "native" } : null;
+    };
+    // no DSD playing there: what auto would send it as, by what the output can (its `dsd`,
+    // asked with its outputs: native first, then DoP, else PCM); unknown — nothing
+    const dsdGuess = (id) => {
+      const { dev, out } = sinkOf(id), r = sinkOuts.get(dev);
+      const x = r && r.list.find((y) => y.id === (out || r.auto || (r.list.length === 1 ? r.list[0].id : "")));
+      if (!x || !Array.isArray(x.dsd)) return null;
+      const mode = ["native", "dop"].find((m) => x.dsd.includes(m)) || "pcm";
+      return { mode };
+    };
+    // the filter's choices: the word picked of each ("" — the device's own), and set
+    const FILTER_CHOICES = [["sharp", "soft"], ["linear", "minimum"], ["normal", "wide"]];
+    const filterWord = (filter, c) => filter.split("-").find((w) => FILTER_CHOICES[c].includes(w)) || "";
+    const filterWith = (filter, c, word) => FILTER_CHOICES.map((_, i) => (i === c ? word : filterWord(filter, i)))
+      .filter(Boolean).join("-");
+    function sinkDsdSet(id, mode, rate, filter) {
       const was = dsdParts(sinkDsdOf(id));
       if (mode === undefined) mode = was.mode;
       if (rate === undefined) rate = was.rate;
-      const v = rate !== "" ? `${mode}@${rate}` : mode;
+      if (filter === undefined) filter = was.filter;
+      const v = filter !== "" ? `${mode}@${rate}@${filter}` : rate !== "" ? `${mode}@${rate}` : mode;
       mode = v;
       delete sinkDsd[id];
       if (v) sinkDsd[id] = v;
@@ -3148,7 +3210,12 @@ html[data-tp-mini] body { padding-bottom: var(--tp-mini-h, 0px); }
       if (!out || !out.rate) return [name];
       const k = +(out.rate / 1000).toFixed(1), bits = /^DSD_U(8|16|32)/.exec(out.format);
       // DSD the device takes neither way (or told so) made PCM there: not bit for bit
-      if (out.dsd) return [`${name} DSD${Math.round(out.dsd / 44100)}→PCM ${k} kHz`, `${name} ${k} kHz`, name];
+      if (out.dsd) {
+        // the filter at work, what differs from sharp, linear, normal: " wide soft min-phase"
+        const f = out.filter.split("-").map((w) => ({ wide: " wide", soft: " soft", minimum: " min-phase" })[w] || "").join("");
+        return [`${name} DSD${Math.round(out.dsd / 44100)}→PCM ${k} kHz${f}`, `${name} DSD${Math.round(out.dsd / 44100)}→PCM ${k} kHz`,
+          `${name} ${k} kHz`, name];
+      }
       if (out.dop || bits) {
         const n = Math.round(out.rate * (out.dop ? 16 : Number(bits[1])) / 44100);
         return [`${name} DSD${n} ${out.dop ? "DoP" : "native"}`, `${name} DSD${n}`, name];
@@ -3318,6 +3385,10 @@ html[data-tp-mini] body { padding-bottom: var(--tp-mini-h, 0px); }
     // middle of its own line, which already leaves space below)
     const gaps = () => (spec.viz.rows ? [0.4, 0] : [0.05, 0.35]);   // the same sum: the same height
     const gapLine = (em) => `<span class="tp-gap tp-fr" style="--tp-gap:${em}em">║${" ".repeat(W)}║</span>`;
+    // the analyzer's: its frame drawn once beside the whole block (tp-side), not on each line
+    const gapBlank = (em) => `<span class="tp-gap" style="--tp-gap:${em}em">${" ".repeat(W + 2)}</span>`;
+    const SIDES = '<span class="tp-side tp-fr" style="left:0">║</span><span class="tp-side tp-fr" style="right:0">║</span>';
+    let sideRows = 1;
     // A separator with labels: `center` in the middle (the open panel's title), `right`
     // near the right end (a theme's name): ╟──── Options ──────── Fire ─╢. Without
     // room for both, the right one is left out.
@@ -3391,7 +3462,20 @@ html[data-tp-mini] body { padding-bottom: var(--tp-mini-h, 0px); }
       // there: with nothing left to download, what is ahead is the rest of the track.
       if (idle && isFinite(dur)) ahead = Math.max(ahead, Math.min(dur - now, target));
 
-      const title = ` ${fit(o.title, W - 4)} `;
+      // on the right of the top border, before "═╗": [↗] where the browser can detach the
+      // player (D), [▼] fold into the bar (as Esc; with the bar), [×] close (the music too);
+      // all alike: three cells each of one column (a glyph may come from a fallback font of
+      // another width), the glyph centred in its brackets, the brackets level with the
+      // border's double line
+      const tbtn = (key, hint, label, glyph, kind) => `<span class="tp-fr tp-pipbtn" data-key="${key}" role="button"`
+        + `${hint ? ` title="${hint}"` : ""}${label ? ` aria-label="${esc(label)}"` : ""}>`
+        + `<span>[</span><span class="tp-glyph tp-glyph-${kind}">${glyph}</span><span>]</span></span>`;
+      const tbtns = [
+        ...(canDetach || canFull ? [tbtn(canDetach ? "KeyD" : "KeyF", canDetach ? "D" : "F", "", pip || isFull() ? "↙" : "↗", "arrow")] : []),
+        ...(o.mini ? [tbtn("Fold", "Esc", miniT.fold, "▼", "fold")] : []),
+        tbtn("Close", "", miniT.close, "×", "close"),
+      ];
+      const title = ` ${fit(o.title, W - 4 - 2 * 3 * tbtns.length)} `;
       const left = Math.floor((W - title.length) / 2);
       const ct = time(position()), dt = time(dur);
       const pw = W - 2 - 2 - ct.length - 1 - 1 - dt.length;   // "► " time " " bar " " time
@@ -3399,13 +3483,7 @@ html[data-tp-mini] body { padding-bottom: var(--tp-mini-h, 0px); }
       let html = [
         // the title: a button for About (Ctrl+A)
         `<span class="tp-fr">╔${"═".repeat(left)}</span><span class="tp-ttl" data-key="About" title="Ctrl+A">${esc(title)}</span>` +
-          // D: on the right of the top border, where the browser can detach the player
-          (canDetach || canFull
-            // "[↗]═╗" in place of the last four "═" and the corner: three cells of one
-            // column each (the arrow may come from a fallback font of another width), their
-            // glyphs centred on the line, level with the double line of the border
-            ? `<span class="tp-fr">${"═".repeat(W - left - title.length - 4)}</span><span class="tp-fr tp-pipbtn" data-key="${canDetach ? "KeyD" : "KeyF"}" title="${canDetach ? "D" : "F"}"><span>[</span><span class="tp-arrow">${pip || isFull() ? "↙" : "↗"}</span><span>]</span></span><span class="tp-fr">═╗</span>`
-            : `<span class="tp-fr">${"═".repeat(W - left - title.length)}╗</span>`),
+          `<span class="tp-fr">${"═".repeat(W - left - title.length - 3 * tbtns.length - 1)}</span>${tbtns.join("")}<span class="tp-fr">═╗</span>`,
         row(L("File:    "), V(fit(a.file || fileName(link.href), W - 11))),
         sep(),
         row(L("Title:   "), V(fit(a.title || link.textContent.trim(), W - 11))),
@@ -3458,7 +3536,7 @@ html[data-tp-mini] body { padding-bottom: var(--tp-mini-h, 0px); }
         // the cover at its left, the analyzer narrowed beside it (coverFit); the analyzer
         // hidden (A): the cover alone
         // (its lines' drawing put in below, SPEC_AT: see there)
-        ...(spec.on && (spec.shown || coverNow()) && !plugPanel() ? [`<span class="tp-specbox${coverNow() ? " tp-hascover" : ""}">${coverNow() ? '<canvas class="tp-cover"></canvas>' : ""}${gapLine(gaps()[0])}\n<span class="tp-specin" style="line-height:${spec.lineHeight()}em;--tp-spec-w:${W + 2}ch;--tp-spec-h:${spec.lines()}lh">${SPEC_AT}</span>\n${gapLine(gaps()[1])}</span>`] : []),
+        ...(spec.on && (spec.shown || coverNow()) && !plugPanel() ? [`<span class="tp-specbox${coverNow() ? " tp-hascover" : ""}">${coverNow() ? '<canvas class="tp-cover"></canvas>' : ""}${SIDES.replaceAll("║", Array(sideRows).fill("║").join("\n"))}${gapBlank(gaps()[0])}\n<span class="tp-specin" style="line-height:${spec.lineHeight()}em;--tp-spec-w:${W + 2}ch;--tp-spec-h:${spec.lines()}lh">${SPEC_AT}</span>\n${gapBlank(gaps()[1])}</span>`] : []),
         // a plugin (M): its panel, in the playback section as the analyzer is (no title line:
         // its name shows for a while in the line below it, at the right)
         ...(plugVisible() ? [plugBox()] : []),
@@ -3484,9 +3562,10 @@ html[data-tp-mini] body { padding-bottom: var(--tp-mini-h, 0px); }
         const rows = !spec.shown ? Array.from({ length: spec.lines() }, () => " ".repeat(W - 2))
           : spec.els && spec.els[0] && spec.els[0].isConnected && spec.wrote.length === spec.lines() ? spec.wrote : spec.draw();
         html = html.replace(SPEC_AT, rows.map((l) =>
-          `<span class="tp-fr">║</span> <span class="tp-spec">${l}</span> <span class="tp-fr">║</span>`).join("\n"));
+          `  <span class="tp-spec">${l}</span>  `).join("\n"));
       }
       win.innerHTML = html;
+      sideFit();
       coverFit();
       plugFit(plugFocus);
       lines = html.split("\n").length;
@@ -4066,6 +4145,18 @@ html[data-tp-mini] body { padding-bottom: var(--tp-mini-h, 0px); }
     // from the separator's line below (half a line under the box), from the frame's inner
     // line on the left and from the analyzer on the right (its lines squeezed, scaleX from
     // the right, into the columns left) — drawn in the screen's own pixels (coverDraw).
+    // the analyzer's frame (tp-side): enough window lines of ║ to cover the block (the
+    // count kept: the window drawn again puts them in at once)
+    function sideFit() {
+      const box = win.querySelector(".tp-specbox"), sides = box ? box.querySelectorAll(".tp-side") : [];
+      if (!sides.length) return;
+      // a line's height: what its lines take (scrollHeight: they overflow the block, clipped)
+      const one = sides[0].scrollHeight / sides[0].textContent.split("\n").length;
+      const rows = one ? Math.max(1, Math.ceil(box.offsetHeight / one) + 1) : sideRows;
+      sideRows = rows;
+      const text = Array(rows).fill("║").join("\n");
+      for (const s of sides) if (s.textContent !== text) s.textContent = text;
+    }
     function coverFit() {
       const box = win.querySelector(".tp-hascover");
       if (!box) return;
@@ -4254,6 +4345,7 @@ html[data-tp-mini] body { padding-bottom: var(--tp-mini-h, 0px); }
       const back = plugOn() && plugView() === "back" && plugShows();
       overlay.classList.toggle("tp-plugback", back);
       doc.documentElement.classList.toggle("tp-plugback-page", back);
+      if (back) doc.documentElement.style.setProperty("--tp-dpx", `${1 / ((doc.defaultView || global).devicePixelRatio || 1)}px`);
       if (plugOn() && plugView() !== "panel") return plugOut(focused);
       if (plug.host) plug.host.hidden = true;
       const box = win.querySelector(".tp-plugbox");
@@ -4828,9 +4920,13 @@ html[data-tp-mini] body { padding-bottom: var(--tp-mini-h, 0px); }
           if ("sinkFetch" in audio) audio.sinkFetch = engineCfg.sinkFetch;
           writeCookie(o.sinkFetchCookie, engineCfg.sinkFetch ? "1" : "0");
         } },
-      // how DSD goes out there: the modes the output can do (asked with its outputs)
+      // how DSD goes out there: the modes the output can do (asked with its outputs); "auto"
+      // says what the DSD playing there went out as
       { label: optsText.sinkDsd, can: () => sinkDevice(sink),
-        value: () => { const m = dsdParts(sinkDsdOf(sink)).mode; return `‹ ${optsText.dsdModes[m] || m} ›`; },
+        value: () => {
+          const m = dsdParts(sinkDsdOf(sink)).mode, now = dsdNow() || dsdGuess(sink);
+          return `‹ ${optsText.dsdModes[m] || m} ›` + (m === "" && now ? ` (${now.mode === "pcm" ? "PCM" : optsText.dsdModes[now.mode]})` : "");
+        },
         change: (back) => {
           const ids = ["", ...sinkModes(sink)], i = Math.max(0, ids.indexOf(dsdParts(sinkDsdOf(sink)).mode));
           sinkDsdSet(sink, ids[(i + (back ? ids.length - 1 : 1)) % ids.length]);
@@ -4838,13 +4934,29 @@ html[data-tp-mini] body { padding-bottom: var(--tp-mini-h, 0px); }
       // the rate DSD is made PCM at, where the output takes it neither way (or "off")
       { label: optsText.sinkPcm, can: () => sinkDevice(sink),
         value: () => {
-          const r = dsdParts(sinkDsdOf(sink)).rate;
-          return `‹ ${r === "" ? optsText.dsdModes[""] : r === "0" ? optsText.pcmMax : `${+(88.2 * r).toFixed(1)} kHz`} ›`;
+          const r = dsdParts(sinkDsdOf(sink)).rate, now = dsdNow();
+          return `‹ ${r === "" ? optsText.dsdModes[""] : r === "0" ? optsText.pcmMax : `${+(88.2 * r).toFixed(1)} kHz`} ›`
+            + (r !== "" && r !== "0" ? "" : ` (${now && now.mode === "pcm" ? `${now.k} kHz` : optsText.sinkUnused})`);
         },
         change: (back) => {
           const ids = ["", ...sinkPcms(sink)], i = Math.max(0, ids.indexOf(dsdParts(sinkDsdOf(sink)).rate));
           sinkDsdSet(sink, undefined, ids[(i + (back ? ids.length - 1 : 1)) % ids.length]);
         } },
+      // the filter making it PCM there, three choices each on its own: the top of the band
+      // (sharp, a soft roll-off), the phase (linear; minimum: no ringing before a sound),
+      // the band (normal; wide: to 80 kHz at 176.4 kHz and up)
+      ...[[optsText.sinkFilter, optsText.dsdFilters], [optsText.sinkPhase, optsText.dsdPhases],
+        [optsText.sinkBand, optsText.dsdBands]].map(([label, names], c) => ({ label, can: () => sinkDevice(sink),
+        value: () => {
+          const w = filterWord(dsdParts(sinkDsdOf(sink)).filter, c), now = dsdNow();
+          return `‹ ${names[w]} ›` + (w !== "" ? ""
+            : ` (${now && now.mode === "pcm" ? names[filterWord(now.filter, c) || FILTER_CHOICES[c][0]] : optsText.sinkUnused})`);
+        },
+        change: (back) => {
+          const ids = Object.keys(names), f = dsdParts(sinkDsdOf(sink)).filter;
+          const i = Math.max(0, ids.indexOf(filterWord(f, c)));
+          sinkDsdSet(sink, undefined, undefined, filterWith(f, c, ids[(i + (back ? ids.length - 1 : 1)) % ids.length]));
+        } })),
       { label: optsText.sinkVis, can: () => sinkDevice(sink),
         value: () => {
           const m = engineCfg.sinkVis || "", from = audio.sinkVisFrom;
@@ -5014,11 +5126,13 @@ html[data-tp-mini] body { padding-bottom: var(--tp-mini-h, 0px); }
     }
     function miniBuild() {
       const N = miniCols(), narrow = N < 60;
-      const btn = (act, text, label, cls = "") => `<button type="button" data-mini="${act}" aria-label="${esc(label)}"${cls ? ` class="${cls}"` : ""}>${tri(esc(text))}</button>`;
+      // [▲] [×]: as the window's [▼] [×] (cells, the glyph centred in its brackets)
+      const tbtn = (act, label, glyph, kind) => `<button type="button" class="tp-fr tp-pipbtn" data-mini="${act}" aria-label="${esc(label)}">`
+        + `<span>[</span><span class="tp-glyph tp-glyph-${kind}">${glyph}</span><span>]</span></button>`;
       const part = (name, cls = "", attrs = "") => `<span data-m="${name}"${cls ? ` class="${cls}"` : ""}${attrs ? ` ${attrs}` : ""}></span>`;
       const fr = (t) => `<span class="tp-fr">${t}</span>`;
       const top = fr("╔═") + part("ttl", "tp-ttl") + part("fill", "tp-fr")
-        + btn("open", "[▲]", miniT.open, "tp-fr") + btn("close", "[×]", miniT.close, "tp-fr") + fr("═╗");
+        + tbtn("open", miniT.open, "▲", "fold") + tbtn("close", miniT.close, "×", "close") + fr("═╗");
       // the transport: shapes in boxes two cells wide (in equal cells on a narrow bar)
       const icon = (act, kind, label) => `<button type="button" class="tp-ctl" data-mini="${act}" aria-label="${esc(label)}"><span class="tp-ico tp-ico-${kind}"></span></button>`;
       const ctl = (w) => [icon("prev", "prev", miniT.prev), icon("pp", "pause", miniT.pause), icon("next", "next", miniT.next)]
@@ -5046,7 +5160,8 @@ html[data-tp-mini] body { padding-bottom: var(--tp-mini-h, 0px); }
     const miniSet = (name, text) => {
       if (mini.last[name] === text) return;
       mini.last[name] = text;
-      mini.parts[name].textContent = text;
+      if (text.includes("█")) mini.parts[name].innerHTML = fullHtml(esc(text));
+      else mini.parts[name].textContent = text;
     };
     function miniDraw() {
       if (!mini || cur < 0) return;
@@ -5429,7 +5544,8 @@ html[data-tp-mini] body { padding-bottom: var(--tp-mini-h, 0px); }
         if (!sinkDevices.some((x) => x.id === dev)) return `quasar-sink: ${optsText.gone}`;
         if (`qs:${dev}` === sinkDown) return `${sinkLabel(sink)}: ${optsText.gone}`;
         if (!out) {
-          const now = outName(dev, null);
+          // what auto plays on: the device says it (`auto`); else its only output
+          const now = outName(dev, null) || (r && r.list.length === 1 ? outName(dev, r.list[0].id) : "");
           return `${sinkLabel(sink)}: ${optsText.sinkAuto}${now ? ` (${now})` : ""}`;
         }
         return `${sinkLabel(sink)}: ${outName(dev, out) || (r ? optsText.gone : out)}`;
@@ -5577,6 +5693,8 @@ html[data-tp-mini] body { padding-bottom: var(--tp-mini-h, 0px); }
         Space: () => open(cur + 1), KeyP: () => open(cur - 1), KeyS: toggle, KeyA: specToggle, KeyT: () => specTheme(shift), KeyV: () => specMode(shift), KeyH: () => (shift ? spec.on && helpToggle(helpShown === "viz" ? false : "viz") : helpToggle(helpShown !== true)),
         KeyO: () => optsToggle(), KeyM: () => (shift ? plugViewNext() : plugToggle()), KeyD: () => detachToggle(), KeyF: () => fullscreen(!isFull()), Escape: back, Backspace: back,
         About: () => helpToggle(helpShown === "about" ? false : "about"),
+        // [▼] and [×] in the top border
+        Fold: fold, Close: close,
         KeyI: () => helpToggle(helpShown === "debug" ? false : "debug"),
         ...(helpShown === "debug" ? { KeyR: () => { dbgReset(); render(); } } : {}),
         Comma: () => seekBy(-10), Period: () => seekBy(10), ArrowLeft: () => seekBy(-10), ArrowRight: () => seekBy(10),

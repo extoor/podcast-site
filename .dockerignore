@@ -4,3 +4,5 @@
 target
 build
 **/*.md
+# but the documentation's Markdown: sitegen draws its pages from it (/docs/)
+!docs/user/*.md
