@@ -15,7 +15,7 @@
 
   // Semantic version of this module, its only copy: the title and TextPlayer.version
   // show it. Bump it with every change and add a CHANGELOG.md entry (CI checks).
-  const VERSION = "0.48.4";
+  const VERSION = "0.49.0";
 
   const DEFAULTS = {
     links: "a[data-tp]",                 // CSS selector or an array of <a> elements
@@ -317,6 +317,12 @@
       goneFile: "The file of “{name}” is not on the site any more: the next track plays.",
       goneMany: "Three tracks in a row could not be had: the player stopped.",
       sinkDenied: "{name} refused the connection: its token in the quasar-sink extension is not the device's.",
+      sinkHere: "quasar-sink here", sinkConnect: "connect", sinkConnected: "connected", sinkConnecting: "connecting…",
+      sinkPairOk: "{name} is connected: the music plays there now (Options › Output).",
+      sinkPairDown: "quasar-sink on this computer did not answer: it isn't running, it is older than 0.13.0, or the browser hasn't let this site reach apps on this computer (the icon left of the address).",
+      sinkPairClosed: "quasar-sink gives its key by itself only once, and only for a while after it starts. Open pairing again — the quasar-sink icon's menu › “Pair a browser”, or restart the service (Mac: quasar-sink service restart) — then connect here again.",
+      sinkPairOff: "quasar-sink on this computer gives its key to no one by itself (--no-auto-token).",
+      sinkDirectDenied: "{name} no longer takes this page's key: connect again (Options › Output › quasar-sink here).",
       sinkSkip: "{name} doesn't play this kind of file: it plays here, in the browser.",
       sinkFetch: "Files to the device", sinkItself: "it downloads", sinkBrowser: "via the browser", sinkVis: "Analyzer sound", sinkVisAuto: "as the files", sinkVisDevice: "from the device", sinkVisLocal: "in the browser", sinkVisNone: "(empty: files go direct)",
       plugin: "Plugin", panel: "Plugin panel", view: "Plugin view", views: ["in the window", "page background", "full screen"], none: "none", plugFail: "the plugin did not start",
@@ -341,6 +347,12 @@
       goneFile: "Файла «{name}» на сайте больше нет: играет следующий трек.",
       goneMany: "Три трека подряд не открылись: плеер остановлен.",
       sinkDenied: "{name} не пустил: токен в расширении quasar-sink не тот, что на устройстве.",
+      sinkHere: "quasar-sink здесь", sinkConnect: "подключить", sinkConnected: "подключён", sinkConnecting: "подключаю…",
+      sinkPairOk: "{name} подключён: музыка теперь играет там (Настройки › Выход).",
+      sinkPairDown: "quasar-sink на этом компьютере не ответил: он не запущен, старше 0.13.0, или браузер не разрешил сайту доступ к приложениям этого компьютера (значок слева от адреса).",
+      sinkPairClosed: "quasar-sink отдаёт ключ сам только один раз и только какое-то время после запуска. Откройте сопряжение снова — меню значка quasar-sink › «Подключить браузер» или перезапуск службы (Mac: quasar-sink service restart) — и подключите здесь ещё раз.",
+      sinkPairOff: "quasar-sink на этом компьютере никому не отдаёт ключ сам (--no-auto-token).",
+      sinkDirectDenied: "{name} больше не принимает ключ этой страницы: подключите снова (Настройки › Выход › quasar-sink здесь).",
       sinkSkip: "{name} не играет такие файлы: этот звучит здесь, в браузере.",
       sinkFetch: "Файлы на устройство", sinkItself: "качает само", sinkBrowser: "через браузер", sinkVis: "Звук анализатора", sinkVisAuto: "как файлы", sinkVisDevice: "с устройства", sinkVisLocal: "в браузере", sinkVisNone: "(пусто: файлы мимо)",
       plugin: "Плагин", panel: "Панель плагина", view: "Вид плагина", views: ["в окне", "фон страницы", "весь экран"], none: "нет", plugFail: "плагин не запустился",
@@ -365,6 +377,12 @@
       goneFile: "Файлу «{name}» на сайті більше немає: грає наступний трек.",
       goneMany: "Три треки поспіль не відкрилися: плеєр зупинено.",
       sinkDenied: "{name} не пустив: токен у розширенні quasar-sink не той, що на пристрої.",
+      sinkHere: "quasar-sink тут", sinkConnect: "підключити", sinkConnected: "підключено", sinkConnecting: "підключаю…",
+      sinkPairOk: "{name} підключено: музика тепер грає там (Налаштування › Вихід).",
+      sinkPairDown: "quasar-sink на цьому комп'ютері не відповів: його не запущено, він старший за 0.13.0, або браузер не дозволив сайту доступ до застосунків цього комп'ютера (значок ліворуч від адреси).",
+      sinkPairClosed: "quasar-sink віддає ключ сам лише один раз і лише якийсь час після запуску. Відкрийте сполучення знову — меню значка quasar-sink › «Підключити браузер» або перезапуск служби (Mac: quasar-sink service restart) — і підключіть тут ще раз.",
+      sinkPairOff: "quasar-sink на цьому комп'ютері нікому не віддає ключ сам (--no-auto-token).",
+      sinkDirectDenied: "{name} більше не приймає ключ цієї сторінки: підключіть знову (Налаштування › Вихід › quasar-sink тут).",
       sinkSkip: "{name} не грає такі файли: цей звучить тут, у браузері.",
       sinkFetch: "Файли на пристрій", sinkItself: "качає сам", sinkBrowser: "через браузер", sinkVis: "Звук аналізатора", sinkVisAuto: "як файли", sinkVisDevice: "з пристрою", sinkVisLocal: "у браузері", sinkVisNone: "(порожньо: файли повз)",
       plugin: "Плагін", panel: "Панель плагіна", view: "Вид плагіна", views: ["у вікні", "тло сторінки", "весь екран"], none: "немає", plugFail: "плагін не запустився",
@@ -1693,9 +1711,79 @@ html[data-tp-mini] body { padding-bottom: var(--tp-mini-h, 0px); }
   // ways; the extension says "hello" once in, "denied" for a wrong token, "gone" when the
   // connection ends. "connect" with peek (extension 0.4.0, quasar-sink 0.6.0): the device's
   // outputs only, without taking it over from whoever plays there.
+  //
+  // Without the extension (textplayer 0.49.0, quasar-sink 0.13.0): quasar-sink on this
+  // computer, straight from the page — ws://127.0.0.1:7700 is no mixed content, and
+  // Chrome asks the visitor once whether the site may reach apps on this computer. Only
+  // when the visitor connects it (Options › Output): a page never knocks by itself, or
+  // every visitor would be asked. The key comes as the extension's does (`token` while
+  // the device pairs) and stays in this site's localStorage; the device is "here". The
+  // page speaks the extension's link itself (its sink/extension/link.js): the worklet's
+  // messages as JSON, a stream's bytes as binary frames (its id, 4 bytes little-endian,
+  // then the bytes), the device's sound back as { t: "vis", buf }.
   const sinkBridge = (() => {
     const doc = global.document, KEY = "quasarSink";
-    const there = () => !!doc && doc.documentElement.hasAttribute("data-quasar-sink");
+    const HERE = "here", URL_HERE = "ws://127.0.0.1:7700", STORE = "quasar-sink", PIECE = 1 << 20;
+    const ext = () => !!doc && doc.documentElement.hasAttribute("data-quasar-sink");
+    const stored = () => {
+      try {
+        const v = JSON.parse(global.localStorage.getItem(STORE) || "null");
+        return v && typeof v.token === "string" && v.token ? { token: v.token, name: typeof v.name === "string" && v.name ? v.name.slice(0, 40) : "quasar-sink" } : null;
+      } catch { return null; }
+    };
+    let direct = stored();
+    const there = () => ext() || !!direct;
+    const directList = () => (direct ? [{ id: HERE, name: direct.name, local: true }] : []);
+    // the WebSocket to the device here, carried over a MessagePort as the extension's link
+    function directLink(peek) {
+      const ch = new global.MessageChannel(), port = ch.port2;
+      let ws, open = false, done = false;
+      const queue = [];
+      const end = () => {
+        if (done) return;
+        done = true;
+        try { ws.close(); } catch { /* closed */ }
+        port.postMessage({ t: "gone" });
+        port.close();
+      };
+      try { ws = new global.WebSocket(URL_HERE); } catch { global.queueMicrotask(end); return ch.port1; }
+      ws.binaryType = "arraybuffer";
+      const send = (x) => (open ? ws.send(x) : queue.push(x));
+      ws.onopen = () => {
+        if (!direct) { end(); return; }
+        if (peek) { ws.send(JSON.stringify({ t: "outputs", token: direct.token })); return; }
+        ws.send(JSON.stringify({ t: "hello", token: direct.token, site: global.location.origin }));
+        open = true;
+        for (const x of queue.splice(0)) ws.send(x);
+      };
+      ws.onmessage = (x) => {
+        if (x.data instanceof ArrayBuffer) {
+          if (x.data.byteLength > 24 && new Uint8Array(x.data, 0, 1)[0] === 1) port.postMessage({ t: "vis", buf: x.data }, [x.data]);
+          return;
+        }
+        let v;
+        try { v = JSON.parse(x.data); } catch { return; }
+        if (v && typeof v.t === "string") port.postMessage(v);
+      };
+      ws.onclose = end;
+      port.addEventListener("close", end);
+      port.onmessage = (x) => {
+        const v = x.data;
+        if (!v || typeof v.t !== "string") return;
+        if (v.t === "data" && v.buf instanceof ArrayBuffer) {
+          const id = v.id >>> 0, all = new Uint8Array(v.buf);
+          for (let at = 0; at < all.length; at += PIECE) {
+            const piece = all.subarray(at, Math.min(all.length, at + PIECE));
+            const frame = new Uint8Array(4 + piece.length);
+            new DataView(frame.buffer).setUint32(0, id, true);
+            frame.set(piece, 4);
+            send(frame.buffer);
+          }
+        } else if (v.t === "close") end();
+        else if (v.t !== "hello") send(JSON.stringify(v));
+      };
+      return ch.port1;
+    }
     let list = [], asked = false, seq = 0;
     const watchers = new Set(), waiting = new Map();
     global.addEventListener("message", (e) => {
@@ -1712,16 +1800,58 @@ html[data-tp-mini] body { padding-bottom: var(--tp-mini-h, 0px); }
       }
     });
     const ask = (what, extra) => global.postMessage(Object.assign({ [KEY]: what }, extra), global.location.origin);
+    const tell = () => { if (!ext()) watchers.forEach((f) => f(directList())); };
     return {
       there,
-      // the devices now, and each new list (the extension's options changed)
+      // the extension is on the page (it answers for the devices), or none: "here" only
+      extension: ext,
+      // the devices now, and each new list (the extension's options changed, the device
+      // here connected or forgotten)
       watch(f) {
-        if (!there()) return;
         watchers.add(f);
-        if (!asked) { asked = true; ask("devices"); } else global.queueMicrotask(() => f(list));
+        if (!ext()) global.queueMicrotask(() => f(directList()));
+        else if (!asked) { asked = true; ask("devices"); } else global.queueMicrotask(() => f(list));
+      },
+      // the device here: whether connected, connect it (its key asked while it pairs:
+      // { ok: true, name } or { why: "paired" | "late" | "off" | "origin" | "down" }), forget it
+      paired: () => !!direct,
+      pair() {
+        return new Promise((done) => {
+          let ws, over = false;
+          const end = (v) => {
+            if (over) return;
+            over = true;
+            global.clearTimeout(timer);
+            try { ws.close(); } catch { /* closed */ }
+            done(v);
+          };
+          const timer = global.setTimeout(() => end({ why: "down" }), 20000);  // Chrome's question waits for the visitor
+          try { ws = new global.WebSocket(URL_HERE); } catch { end({ why: "down" }); return; }
+          ws.onopen = () => ws.send(JSON.stringify({ t: "token" }));
+          ws.onmessage = (x) => {
+            let v;
+            try { v = JSON.parse(x.data); } catch { return; }
+            if (v && v.t === "token" && typeof v.token === "string" && v.token) {
+              direct = { token: v.token, name: typeof v.name === "string" && v.name ? v.name.slice(0, 40) : "quasar-sink" };
+              try { global.localStorage.setItem(STORE, JSON.stringify(direct)); } catch { /* kept for this page only */ }
+              tell();
+              end({ ok: true, name: direct.name });
+            } else if (v && v.t === "denied") end({ why: typeof v.why === "string" ? v.why : "paired" });
+          };
+          ws.onerror = ws.onclose = () => end({ why: "down" });
+        });
+      },
+      forget() {
+        direct = null;
+        try { global.localStorage.removeItem(STORE); } catch { /* none */ }
+        tell();
       },
       // a connection to a device: { port, close() }
       connect(id, peek = false) {
+        if (id === HERE && !ext()) {
+          const port = directLink(peek);
+          return Promise.resolve({ port, close: () => { port.postMessage({ t: "close" }); global.setTimeout(() => port.close(), 0); } });
+        }
         const n = ++seq;
         return new Promise((ok, no) => {
           waiting.set(n, { ok, no });
@@ -3233,7 +3363,11 @@ html[data-tp-mini] body { padding-bottom: var(--tp-mini-h, 0px); }
         const at = audio.currentTime, playing = !audio.paused, name = sinkLabel(`qs:${id}`);
         if (why === "unsupported" && cur >= 0) sinkRefused.add(links[cur].href);
         else sinkDown = `qs:${id}`;
-        const text = why === "unsupported" ? optsText.sinkSkip : why === "denied" ? optsText.sinkDenied : optsText.sinkLost;
+        // the device here without the extension no longer takes the page's key (a new
+        // token there): forgotten, to be connected again
+        const here = id === "here" && !sinkBridge.extension();
+        if (here && why === "denied") sinkBridge.forget();
+        const text = why === "unsupported" ? optsText.sinkSkip : why === "denied" ? (here ? optsText.sinkDirectDenied : optsText.sinkDenied) : optsText.sinkLost;
         message({ title: "quasar-sink", text: text.replace("{name}", name), lookCookie: o.lookCookie });
         engineAgain(at, playing);
       },
@@ -3270,6 +3404,31 @@ html[data-tp-mini] body { padding-bottom: var(--tp-mini-h, 0px); }
       const here = sinkDevices.find((d) => d.local && (sinkOuts.get(d.id) || { list: [] }).list.length);
       const id = here ? `qs:${here.id}` : "";
       if (id !== sink && (here || !sinkDevices.some((d) => `qs:${d.id}` === sink))) sinkSet(id, false);
+    }
+    // quasar-sink here without the extension (Options › Output): connected — it is the
+    // output; forgotten — the browser's again
+    let sinkPairing = false;
+    function sinkHereToggle() {
+      if (sinkPairing) return;
+      if (sinkBridge.paired()) {
+        sinkBridge.forget();
+        if (sinkOf(sink).dev === "here") sinkSet("", sinkPicked);
+        render();
+        return;
+      }
+      sinkPairing = true;
+      render();
+      sinkBridge.pair().then((r) => {
+        sinkPairing = false;
+        if (r.ok) {
+          sinkSet("qs:here");
+          message({ title: "quasar-sink", text: optsText.sinkPairOk.replace("{name}", r.name), lookCookie: o.lookCookie });
+        } else {
+          const text = r.why === "down" || r.why === "origin" ? optsText.sinkPairDown : r.why === "off" ? optsText.sinkPairOff : optsText.sinkPairClosed;
+          message({ title: "quasar-sink", text, lookCookie: o.lookCookie });
+        }
+        if (optsShown && !overlay.hidden) render();
+      });
     }
     sinkBridge.watch((list) => {
       sinkDevices = list;
@@ -4837,7 +4996,7 @@ html[data-tp-mini] body { padding-bottom: var(--tp-mini-h, 0px); }
           writeCookie(o.fullscreenCookie, autoFull ? "1" : "0");
         } }] : []),
       // the output and all that goes with it: a page of its own
-      ...(canSink || (canEngine && sinkBridge.there()) || canCast ? [{ label: optsText.output, sub: "output", can: () => true,
+      ...(canSink || (canEngine && (sinkBridge.there() || !touch)) || canCast ? [{ label: optsText.output, sub: "output", can: () => true,
         value: () => (cast ? optsText.casting : sinkName()),
         change: () => optsOpen("output") }] : []),
       { label: optsText.gapless, can: () => "gapless" in audio,
@@ -4911,6 +5070,11 @@ html[data-tp-mini] body { padding-bottom: var(--tp-mini-h, 0px); }
           const i = Math.max(0, ids.indexOf(sink)), id = ids[(i + (back ? ids.length - 1 : 1)) % ids.length];
           if (id === "?") sinkAsk(); else if (id !== sink || sinkDevice(id) || !sinkPicked) sinkSet(id);
         } },
+      // quasar-sink on this computer without the extension: connect it (Chrome asks once
+      // whether the site may reach apps here), or forget it; with the extension it is there
+      ...(canEngine && !touch && !sinkBridge.extension() ? [{ label: optsText.sinkHere, can: () => !cast,
+        value: () => `‹ ${sinkPairing ? optsText.sinkConnecting : sinkBridge.paired() ? optsText.sinkConnected : optsText.sinkConnect} ›`,
+        change: () => sinkHereToggle() }] : []),
       // quasar-sink picked: who downloads the files (the device itself, by their links, or
       // the page, sending it their bytes) and whether its sound comes back for the analyzer
       { label: optsText.sinkFetch, can: () => sinkDevice(sink),

@@ -11,7 +11,8 @@ DAC's knob is the volume.
 
 The player on the site stays where it is: you choose tracks, seek and see the analyzer as
 always; only the sound goes to quasar-sink. A browser extension connects the two (a page
-alone may not talk to programs on your computer or in your home network).
+alone may not talk to programs in your home network); for quasar-sink on this very computer the
+player can do without it, see [Without the extension](#without-the-extension).
 
 Two ways to use it:
 
@@ -124,6 +125,20 @@ quasar-sink on this computer is found by itself, token and all; a device in the 
 added in its window (above). The browser may remind you of extensions in developer mode —
 that is expected while it isn't in a store. After an update press ↻ on its card.
 
+## Without the extension
+
+For quasar-sink on this very computer (quasar-sink 0.13.0 or newer) the extension is not
+needed: in the player press **O**, **Output**, then **quasar-sink here** › *connect*. Chrome
+asks once whether the site may reach apps and services on this device — allow it. The player
+takes the key from quasar-sink by itself and remembers it in this browser; from then on the
+device is in **Device** as with the extension.
+
+The key is given once, and only within an hour after quasar-sink starts. If it says pairing
+is closed (another browser took it first, or the hour has passed): in the menu of the
+quasar-sink icon by the clock choose **Pair a browser** (it opens for 10 minutes), or restart
+the service (on a Mac: `quasar-sink service restart`), then connect again. A device in the
+home network still needs the extension.
+
 ## In the player
 
 Open the player, press **O** (the options), then **Output**. Under **Device** your devices
@@ -146,8 +161,8 @@ The rows of the Output page while a device is the output:
   roll-off, *linear* or *minimum* phase (no ringing before a sound), a *normal* or *wide*
   band (from DSD128: up to 80 kHz). A matter of taste: try them while it plays.
 
-While DSD plays, each *auto* says in brackets what is at work: `auto (DoP)`, `auto (352.8
-kHz)`, `auto (sharp)`.
+Each *auto* says in brackets what it means: `auto (DoP)`, `auto (352.8 kHz)`, `auto (sharp)`,
+or `(not in use)` while nothing is made PCM.
 
 ## If something goes wrong
 

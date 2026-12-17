@@ -5,6 +5,15 @@ MAJOR for incompatible changes to options, the API or the CSS variables, MINOR f
 features, PATCH for fixes. The version lives in one place, `VERSION` in `textplayer.js`;
 CI checks that every change to the file bumps it and that this file has an entry for it.
 
+## 0.49.0
+
+- quasar-sink on this very computer without the extension (quasar-sink 0.13.0): the Output
+  page's row "quasar-sink here" › connect opens ws://127.0.0.1:7700 from the page (Chrome
+  asks once whether the site may reach apps on this device; never knocked by itself),
+  takes the device's key while it pairs, keeps it in localStorage and plays there as
+  through the extension (`qs:here`). Refused — a word why (pairing closed: the tray icon's
+  "Pair a browser" or a restart opens it again); "connected" › forgets it.
+
 ## 0.48.4
 
 - Every "auto" on the Output page says in brackets what it means, not only while DSD
