@@ -5,6 +5,15 @@ MAJOR for incompatible changes to options, the API or the CSS variables, MINOR f
 features, PATCH for fixes. The version lives in one place, `VERSION` in `textplayer.js`;
 CI checks that every change to the file bumps it and that this file has an entry for it.
 
+## 0.48.1
+
+- At a zoom that isn't whole (Windows at 125%) a bar's filled part (time, Buf, Vol, and in
+  the bar at the bottom) showed light seams between its █ cells and a step in its top edge:
+  the run of █ now lies over a background of its colour, one rectangle. Seen at 100% too.
+- The plugin behind the page: the page's black outline is one screen pixel each way
+  (`--tp-dpx`), not one CSS pixel — at 125% that was a pixel on one side and two on the
+  other.
+
 ## 0.48.0
 
 - quasar-sink's Output page: while DSD plays on the device, each `‹ auto ›` of the DSD rows

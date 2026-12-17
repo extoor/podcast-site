@@ -15,7 +15,7 @@
 
   // Semantic version of this module, its only copy: the title and TextPlayer.version
   // show it. Bump it with every change and add a CHANGELOG.md entry (CI checks).
-  const VERSION = "0.48.0";
+  const VERSION = "0.48.1";
 
   const DEFAULTS = {
     links: "a[data-tp]",                 // CSS selector or an array of <a> elements
@@ -575,10 +575,14 @@ ${lookCss}
 .tp-overlay.tp-plugback { background: none; }
 /* the page over it: everything it draws outlined in black (text, its banner, frames), else
    light text on a light picture can't be read; a filter, not text-shadow: a shadow would
-   cover text drawn with a background through transparent letters (a gradient banner) */
+   cover text drawn with a background through transparent letters (a gradient banner).
+   One screen pixel each way (--tp-dpx, set with the class): a CSS pixel at a zoom of 125%
+   is 1.25 of them, and the outline came out a pixel on one side and two on the other */
 html.tp-plugback-page body > :not(.tp-overlay):not(.tp-plughost):not(.tp-mini) {
-  filter: drop-shadow(1px 0 0 var(--tp-plug-back-outline, #000)) drop-shadow(-1px 0 0 var(--tp-plug-back-outline, #000))
-    drop-shadow(0 1px 0 var(--tp-plug-back-outline, #000)) drop-shadow(0 -1px 0 var(--tp-plug-back-outline, #000)); }
+  filter: drop-shadow(var(--tp-dpx, 1px) 0 0 var(--tp-plug-back-outline, #000))
+    drop-shadow(calc(-1 * var(--tp-dpx, 1px)) 0 0 var(--tp-plug-back-outline, #000))
+    drop-shadow(0 var(--tp-dpx, 1px) 0 var(--tp-plug-back-outline, #000))
+    drop-shadow(0 calc(-1 * var(--tp-dpx, 1px)) 0 var(--tp-plug-back-outline, #000)); }
 .tp-win .tp-cover { position: absolute; left: 1ch; top: 0; display: block; }
 .tp-win .tp-hascover .tp-spec { display: inline-block; vertical-align: top;
   transform: scaleX(var(--tp-cover-k, 1)); transform-origin: right; }
@@ -597,6 +601,7 @@ html.tp-plugback-page body > :not(.tp-overlay):not(.tp-plughost):not(.tp-mini) {
 .tp-win .tp-cbt { background-image: radial-gradient(rgb(255 255 255 / .6) 40%, transparent 45%);
   background-size: .25em .25em; }
 /* the labels beside them, each centred on its bar (smaller with thin bars) */
+.tp-full { background: currentColor; }
 .tp-win .tp-cl { display: inline-block; vertical-align: top; position: relative; height: 1lh; }
 .tp-win .tp-cl > span { position: absolute; left: 0; transform: translateY(-50%); white-space: pre;
   line-height: 1; }
@@ -692,8 +697,12 @@ html[data-tp-mini] body { padding-bottom: var(--tp-mini-h, 0px); }
   const TRI = /[◄►◀▶▲▼]/g;
   const triHtml = (c) => `<span class="tp-tri tp-tri-${"◄►◀▶".includes(c) ? "h" : "v"}">${c === "◄" ? "◀" : c === "►" ? "▶" : c}</span>`;
   const tri = (h) => h.replace(TRI, triHtml);
+  // a bar's run of █ over a background of its colour: glyph after glyph, their antialiased
+  // edges left light seams between the cells (at 125%, and a step where a cell's top fell
+  // on another pixel row); the background is one rectangle under them
+  const fullHtml = (h) => h.replace(/█+/, (m) => `<span class="tp-full">${m}</span>`);
   const html = (s) => {
-    const body = s.inner ?? tri(esc(s.t).replace(wideAll, (c) => `<span class="tp-w">${c}</span>`));
+    const body = s.inner ?? tri((s.cls && s.t.includes("█") ? fullHtml(esc(s.t)) : esc(s.t)).replace(wideAll, (c) => `<span class="tp-w">${c}</span>`));
     return s.cls || s.attrs ? `<span class="${s.cls}" ${s.attrs}>${body}</span>` : body;
   };
   const width = (segs) => segs.reduce((n, s) => n + textCols(s.t), 0);
@@ -4299,6 +4308,7 @@ html[data-tp-mini] body { padding-bottom: var(--tp-mini-h, 0px); }
       const back = plugOn() && plugView() === "back" && plugShows();
       overlay.classList.toggle("tp-plugback", back);
       doc.documentElement.classList.toggle("tp-plugback-page", back);
+      if (back) doc.documentElement.style.setProperty("--tp-dpx", `${1 / ((doc.defaultView || global).devicePixelRatio || 1)}px`);
       if (plugOn() && plugView() !== "panel") return plugOut(focused);
       if (plug.host) plug.host.hidden = true;
       const box = win.querySelector(".tp-plugbox");
@@ -5113,7 +5123,8 @@ html[data-tp-mini] body { padding-bottom: var(--tp-mini-h, 0px); }
     const miniSet = (name, text) => {
       if (mini.last[name] === text) return;
       mini.last[name] = text;
-      mini.parts[name].textContent = text;
+      if (text.includes("█")) mini.parts[name].innerHTML = fullHtml(esc(text));
+      else mini.parts[name].textContent = text;
     };
     function miniDraw() {
       if (!mini || cur < 0) return;
