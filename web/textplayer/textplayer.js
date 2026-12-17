@@ -15,7 +15,7 @@
 
   // Semantic version of this module, its only copy: the title and TextPlayer.version
   // show it. Bump it with every change and add a CHANGELOG.md entry (CI checks).
-  const VERSION = "0.48.4";
+  const VERSION = "0.52.1";
 
   const DEFAULTS = {
     links: "a[data-tp]",                 // CSS selector or an array of <a> elements
@@ -299,7 +299,7 @@
   // The O key options, in the page's language.
   const OPTIONS = {
     en: { title: "Options", font: "MIDI SoundFont", machine: "AY machine", chip: "AY chip", stereo: "AY stereo", gapless: "Gapless playback", spectrum: "Analyzer", mode: "Analyzer mode", theme: "Analyzer theme", fps: "Analyzer frame rate", fpsUnit: "fps", fpsScreen: "the screen's", fullscreen: "Full screen on open", look: "Window", cover: "Cover",
-      output: "Output", outDevice: "Device", system: "system default", device: "a device", list: "Enter: list the devices", gone: "not connected",
+      output: "Output", outDevice: "Device", system: "system default", device: "a device", list: "Enter: list the devices", listAsk: "the browser's devices…", gone: "not connected",
       cast: "Play on", castPick: "Enter: Chromecast / AirPlay", casting: "the device", castNo: "not in this browser",
       castFail: "The device couldn't play this file. Files of closed sections need a sign-in, which a device can't do yet.",
       castSkip: "This file is for the player only (the device can't play it): it plays here.",
@@ -317,13 +317,19 @@
       goneFile: "The file of “{name}” is not on the site any more: the next track plays.",
       goneMany: "Three tracks in a row could not be had: the player stopped.",
       sinkDenied: "{name} refused the connection: its token in the quasar-sink extension is not the device's.",
+      sinkLanDenied: "{name} no longer takes the key it gave: find it again on quasar-sink's page (its icon › “Sites and devices…”).",
+      sinkHere: "quasar-sink here", sinkConnect: "connect", sinkConnected: "connected", sinkConnecting: "connecting…",
+      sinkPairOk: "{name} is connected: the music plays there now (Options › Output).",
+      sinkPairDown: "quasar-sink on this computer did not answer: it isn't running, it is older than 0.16.0, or the browser hasn't let this site reach apps on this computer (the icon left of the address).",
+      sinkPairBlocked: "The browser blocks this site from apps on this computer: the icon left of the address › allow apps on this device, then connect again.",
+      sinkDirectDenied: "{name} no longer takes this site's key (removed on quasar-sink's page?): connect again (Options › Output › quasar-sink here).",
       sinkSkip: "{name} doesn't play this kind of file: it plays here, in the browser.",
       sinkFetch: "Files to the device", sinkItself: "it downloads", sinkBrowser: "via the browser", sinkVis: "Analyzer sound", sinkVisAuto: "as the files", sinkVisDevice: "from the device", sinkVisLocal: "in the browser", sinkVisNone: "(empty: files go direct)",
       plugin: "Plugin", panel: "Plugin panel", view: "Plugin view", views: ["in the window", "page background", "full screen"], none: "none", plugFail: "the plugin did not start",
       on: "on", off: "off", shown: "shown", hidden: "hidden", na: "not available",
-      keys: "↑↓ select   ←→ Space change   O Esc close", keysSub: "↑↓ select   ←→ Space change   Esc back", zx: "ZX Spectrum" },
+      keys: "↑↓ select   ←→ Space change   Enter list   O Esc close", keysSub: "↑↓ select   ←→ Space change   Enter list   Esc back", zx: "ZX Spectrum" },
     ru: { title: "Настройки", font: "SoundFont для MIDI", machine: "Машина для AY", chip: "Чип AY", stereo: "Стерео AY", gapless: "Бесшовное воспроизведение", spectrum: "Анализатор", mode: "Режим анализатора", theme: "Тема анализатора", fps: "Кадры анализатора", fpsUnit: "в секунду", fpsScreen: "как у экрана", fullscreen: "Открывать на весь экран", look: "Окно", cover: "Обложка",
-      output: "Выход", outDevice: "Устройство", system: "по умолчанию в системе", device: "устройство", list: "Enter: список устройств", gone: "не подключено",
+      output: "Выход", outDevice: "Устройство", system: "по умолчанию в системе", device: "устройство", list: "Enter: список устройств", listAsk: "устройства браузера…", gone: "не подключено",
       cast: "Играть на", castPick: "Enter: Chromecast / AirPlay", casting: "устройстве", castNo: "нет в этом браузере",
       castFail: "Устройство не смогло сыграть этот файл. Файлам закрытых разделов нужен вход, а устройство пока так не умеет.",
       castSkip: "Этот файл играет только сам плеер (устройство его не сыграет): он звучит здесь.",
@@ -341,13 +347,19 @@
       goneFile: "Файла «{name}» на сайте больше нет: играет следующий трек.",
       goneMany: "Три трека подряд не открылись: плеер остановлен.",
       sinkDenied: "{name} не пустил: токен в расширении quasar-sink не тот, что на устройстве.",
+      sinkLanDenied: "{name} больше не принимает выданный ключ: найдите его снова на странице quasar-sink (его значок › «Сайты и устройства…»).",
+      sinkHere: "quasar-sink здесь", sinkConnect: "подключить", sinkConnected: "подключён", sinkConnecting: "подключаю…",
+      sinkPairOk: "{name} подключён: музыка теперь играет там (Настройки › Выход).",
+      sinkPairDown: "quasar-sink на этом компьютере не ответил: он не запущен, старше 0.16.0, или браузер не разрешил сайту доступ к приложениям этого компьютера (значок слева от адреса).",
+      sinkPairBlocked: "Браузер не пускает этот сайт к приложениям этого компьютера: значок слева от адреса › разрешить приложения на устройстве, потом подключите снова.",
+      sinkDirectDenied: "{name} больше не принимает ключ этого сайта (убран на странице quasar-sink?): подключите снова (Настройки › Выход › quasar-sink здесь).",
       sinkSkip: "{name} не играет такие файлы: этот звучит здесь, в браузере.",
       sinkFetch: "Файлы на устройство", sinkItself: "качает само", sinkBrowser: "через браузер", sinkVis: "Звук анализатора", sinkVisAuto: "как файлы", sinkVisDevice: "с устройства", sinkVisLocal: "в браузере", sinkVisNone: "(пусто: файлы мимо)",
       plugin: "Плагин", panel: "Панель плагина", view: "Вид плагина", views: ["в окне", "фон страницы", "весь экран"], none: "нет", plugFail: "плагин не запустился",
       on: "вкл", off: "выкл", shown: "показан", hidden: "скрыт", na: "недоступно",
-      keys: "↑↓ выбор   ←→ пробел изменить   O Esc закрыть", keysSub: "↑↓ выбор   ←→ пробел изменить   Esc назад", zx: "ZX Spectrum" },
+      keys: "↑↓ выбор   ←→ пробел изменить   Enter список   O Esc закрыть", keysSub: "↑↓ выбор   ←→ пробел изменить   Enter список   Esc назад", zx: "ZX Spectrum" },
     uk: { title: "Налаштування", font: "SoundFont для MIDI", machine: "Машина для AY", chip: "Чип AY", stereo: "Стерео AY", gapless: "Безшовне відтворення", spectrum: "Аналізатор", mode: "Режим аналізатора", theme: "Тема аналізатора", fps: "Кадри аналізатора", fpsUnit: "на секунду", fpsScreen: "як у екрана", fullscreen: "Відкривати на весь екран", look: "Вікно", cover: "Обкладинка",
-      output: "Вихід", outDevice: "Пристрій", system: "типовий у системі", device: "пристрій", list: "Enter: список пристроїв", gone: "не підключено",
+      output: "Вихід", outDevice: "Пристрій", system: "типовий у системі", device: "пристрій", list: "Enter: список пристроїв", listAsk: "пристрої браузера…", gone: "не підключено",
       cast: "Грати на", castPick: "Enter: Chromecast / AirPlay", casting: "пристрої", castNo: "немає в цьому браузері",
       castFail: "Пристрій не зміг зіграти цей файл. Файлам закритих розділів потрібен вхід, а пристрій поки так не вміє.",
       castSkip: "Цей файл грає лише сам плеєр (пристрій його не зіграє): він звучить тут.",
@@ -365,11 +377,17 @@
       goneFile: "Файлу «{name}» на сайті більше немає: грає наступний трек.",
       goneMany: "Три треки поспіль не відкрилися: плеєр зупинено.",
       sinkDenied: "{name} не пустив: токен у розширенні quasar-sink не той, що на пристрої.",
+      sinkLanDenied: "{name} більше не приймає виданий ключ: знайдіть його знову на сторінці quasar-sink (його значок › «Сайти та пристрої…»).",
+      sinkHere: "quasar-sink тут", sinkConnect: "підключити", sinkConnected: "підключено", sinkConnecting: "підключаю…",
+      sinkPairOk: "{name} підключено: музика тепер грає там (Налаштування › Вихід).",
+      sinkPairDown: "quasar-sink на цьому комп'ютері не відповів: його не запущено, він старший за 0.16.0, або браузер не дозволив сайту доступ до застосунків цього комп'ютера (значок ліворуч від адреси).",
+      sinkPairBlocked: "Браузер не пускає цей сайт до застосунків цього комп'ютера: значок ліворуч від адреси › дозволити застосунки на пристрої, потім підключіть знову.",
+      sinkDirectDenied: "{name} більше не приймає ключ цього сайту (прибрано на сторінці quasar-sink?): підключіть знову (Налаштування › Вихід › quasar-sink тут).",
       sinkSkip: "{name} не грає такі файли: цей звучить тут, у браузері.",
       sinkFetch: "Файли на пристрій", sinkItself: "качає сам", sinkBrowser: "через браузер", sinkVis: "Звук аналізатора", sinkVisAuto: "як файли", sinkVisDevice: "з пристрою", sinkVisLocal: "у браузері", sinkVisNone: "(порожньо: файли повз)",
       plugin: "Плагін", panel: "Панель плагіна", view: "Вид плагіна", views: ["у вікні", "тло сторінки", "весь екран"], none: "немає", plugFail: "плагін не запустився",
       on: "увімк", off: "вимк", shown: "показано", hidden: "приховано", na: "недоступно",
-      keys: "↑↓ вибір   ←→ пробіл змінити   O Esc закрити", keysSub: "↑↓ вибір   ←→ пробіл змінити   Esc назад", zx: "ZX Spectrum" },
+      keys: "↑↓ вибір   ←→ пробіл змінити   Enter список   O Esc закрити", keysSub: "↑↓ вибір   ←→ пробіл змінити   Enter список   Esc назад", zx: "ZX Spectrum" },
   };
   OPTIONS.ua = OPTIONS.uk;
   // The window's looks, switched in the options: the grey DOS window, or dark neon glass
@@ -497,6 +515,12 @@ ${lookCss}
   user-select: none; font: bold var(--tp-font-size, min(16px, calc((100vw - 2rem) / 46))) / normal
   var(--tp-font, "DejaVu Sans Mono", Menlo, Consolas, "Liberation Mono", monospace); }
 .tp-win:focus { outline: none; }
+/* a row's choices listed (Enter, a click on the row): a frame over the window under the
+   row, opaque in every look */
+.tp-overlay .tp-win.tp-drop { position: absolute; z-index: 2; margin: 0; padding: 0;
+  background: var(--tp-solid, var(--tp-bg, #aaa)); box-shadow: 0 .4rem 1.2rem rgb(0 0 0 / .6); }
+.tp-drop .tp-dropi { cursor: pointer; color: var(--tp-value, #ff5); }
+.tp-drop .tp-dropi.tp-at { background: var(--tp-title-bg, #fff); color: var(--tp-title, #555); }
 /* a message's button */
 .tp-win .tp-ok { color: var(--tp-value, #ff5); cursor: pointer; }
 .tp-win .tp-ok:focus, .tp-win .tp-ok:hover { background: var(--tp-title-bg, #fff); color: var(--tp-title, #555); outline: none; }
@@ -1693,9 +1717,133 @@ html[data-tp-mini] body { padding-bottom: var(--tp-mini-h, 0px); }
   // ways; the extension says "hello" once in, "denied" for a wrong token, "gone" when the
   // connection ends. "connect" with peek (extension 0.4.0, quasar-sink 0.6.0): the device's
   // outputs only, without taking it over from whoever plays there.
+  //
+  // Without the extension (textplayer 0.49.0, quasar-sink 0.13.0): quasar-sink on this
+  // computer, straight from the page — ws://127.0.0.1:7700 is no mixed content, and
+  // Chrome asks the visitor once whether the site may reach apps on this computer. Only
+  // when the visitor connects it (Options › Output): a page never knocks by itself, or
+  // every visitor would be asked. The key comes as the extension's does (`token` while
+  // the device pairs) and stays in this site's localStorage; the device is "here". The
+  // page speaks the extension's link itself (its sink/extension/link.js): the worklet's
+  // messages as JSON, a stream's bytes as binary frames (its id, 4 bytes little-endian,
+  // then the bytes), the device's sound back as { t: "vis", buf }.
   const sinkBridge = (() => {
     const doc = global.document, KEY = "quasarSink";
-    const there = () => !!doc && doc.documentElement.hasAttribute("data-quasar-sink");
+    const HERE = "here", URL_HERE = "ws://127.0.0.1:7700", STORE = "quasar-sink", PIECE = 1 << 20;
+    const ext = () => !!doc && doc.documentElement.hasAttribute("data-quasar-sink");
+    const stored = () => {
+      try {
+        const v = JSON.parse(global.localStorage.getItem(STORE) || "null");
+        return v && typeof v.token === "string" && v.token ? { token: v.token, name: typeof v.name === "string" && v.name ? v.name.slice(0, 40) : "quasar-sink" } : null;
+      } catch { return null; }
+    };
+    let direct = stored();
+    const there = () => ext() || !!direct;
+    // the page around took the key (back from quasar-sink's page, 0.51.0): read again —
+    // our own word after `pair` finds the same key and does nothing
+    // the page around dropped a key quasar-sink no longer takes: dropped here too
+    global.addEventListener("quasar-sink-ask", () => {
+      if (direct && !stored()) { direct = null; lan = []; tell(); }
+    });
+    global.addEventListener("quasar-sink-paired", () => {
+      const v = stored();
+      if (!v || (direct && v.token === direct.token)) return;
+      direct = v;
+      tell();
+      directAsk({ t: "devices" }).then(lanTake);
+    });
+    // and the devices in the network the device here carries the page to (quasar-sink
+    // 0.14.0, `relay`): "lan:<its id>", named by its host
+    let lan = [];
+    const lanName = (id) => id.replace(/^quasar-/, "").slice(0, 40);
+    const directList = () => (direct ? [{ id: HERE, name: direct.name, local: true },
+      ...lan.map((id) => ({ id: `lan:${id}`, name: lanName(id), local: false }))] : []);
+    // one question to the device here, its answer (null: none)
+    function directAsk(q) {
+      return new Promise((done) => {
+        let ws, over = false;
+        const end = (v) => {
+          if (over) return;
+          over = true;
+          global.clearTimeout(timer);
+          try { ws.close(); } catch { /* closed */ }
+          done(v);
+        };
+        const timer = global.setTimeout(() => end(null), q.t === "find" ? 30000 : 8000);
+        try { ws = new global.WebSocket(URL_HERE); } catch { end(null); return; }
+        ws.onopen = () => ws.send(JSON.stringify(Object.assign({ token: direct ? direct.token : "" }, q)));
+        ws.onmessage = (x) => {
+          let v;
+          try { v = JSON.parse(x.data); } catch { return; }
+          if (v && typeof v.t === "string") end(v);
+        };
+        ws.onerror = ws.onclose = () => end(null);
+      });
+    }
+    const lanTake = (v) => {
+      if (!v || v.t !== "devices" || !Array.isArray(v.list)) return;
+      lan = v.list.map((d) => d && d.id).filter((id) => typeof id === "string" && /^[a-z0-9-]{1,63}$/.test(id));
+      tell();
+    };
+    // the WebSocket to the device here, carried over a MessagePort as the extension's link;
+    // `to`: carried on by it to that device in the network
+    function directLink(peek, to) {
+      const ch = new global.MessageChannel(), port = ch.port2;
+      let ws, open = false, done = false;
+      const queue = [];
+      const end = () => {
+        if (done) return;
+        done = true;
+        try { ws.close(); } catch { /* closed */ }
+        port.postMessage({ t: "gone" });
+        port.close();
+      };
+      try { ws = new global.WebSocket(URL_HERE); } catch { global.queueMicrotask(end); return ch.port1; }
+      ws.binaryType = "arraybuffer";
+      const send = (x) => (open ? ws.send(x) : queue.push(x));
+      ws.onopen = () => {
+        // no key (forgotten, or the site's data cleared): refused, as a key not taken
+        if (!direct) {
+          done = true;
+          try { ws.close(); } catch { /* closed */ }
+          port.postMessage({ t: "denied" });
+          port.close();
+          return;
+        }
+        const via = to ? { to } : {};
+        if (peek) { ws.send(JSON.stringify(Object.assign({ t: "outputs", token: direct.token }, via))); return; }
+        ws.send(JSON.stringify(Object.assign({ t: "hello", token: direct.token, site: global.location.origin }, via)));
+        open = true;
+        for (const x of queue.splice(0)) ws.send(x);
+      };
+      ws.onmessage = (x) => {
+        if (x.data instanceof ArrayBuffer) {
+          if (x.data.byteLength > 24 && new Uint8Array(x.data, 0, 1)[0] === 1) port.postMessage({ t: "vis", buf: x.data }, [x.data]);
+          return;
+        }
+        let v;
+        try { v = JSON.parse(x.data); } catch { return; }
+        if (v && typeof v.t === "string") port.postMessage(v);
+      };
+      ws.onclose = end;
+      port.addEventListener("close", end);
+      port.onmessage = (x) => {
+        const v = x.data;
+        if (!v || typeof v.t !== "string") return;
+        if (v.t === "data" && v.buf instanceof ArrayBuffer) {
+          const id = v.id >>> 0, all = new Uint8Array(v.buf);
+          for (let at = 0; at < all.length; at += PIECE) {
+            const piece = all.subarray(at, Math.min(all.length, at + PIECE));
+            const frame = new Uint8Array(4 + piece.length);
+            new DataView(frame.buffer).setUint32(0, id, true);
+            frame.set(piece, 4);
+            send(frame.buffer);
+          }
+        } else if (v.t === "close") end();
+        else if (v.t !== "hello") send(JSON.stringify(v));
+      };
+      return ch.port1;
+    }
     let list = [], asked = false, seq = 0;
     const watchers = new Set(), waiting = new Map();
     global.addEventListener("message", (e) => {
@@ -1712,16 +1860,92 @@ html[data-tp-mini] body { padding-bottom: var(--tp-mini-h, 0px); }
       }
     });
     const ask = (what, extra) => global.postMessage(Object.assign({ [KEY]: what }, extra), global.location.origin);
+    // Chrome's word on this site reaching this computer, after a socket failed: still asking
+    // the visitor (a socket fails meanwhile) — waited for: "granted" | "denied"; blocked
+    // (Chrome may block it without asking) — "denied"; else "" (no such permission, granted,
+    // no answer within a minute)
+    const chromeAsks = () => new Promise((done) => {
+      const P = global.navigator && global.navigator.permissions;
+      if (!P) { done(""); return; }
+      const names = ["loopback-network", "local-network-access"];
+      let left = names.length, over = false;
+      const end = (v) => { if (!over) { over = true; global.clearTimeout(timer); done(v); } };
+      const timer = global.setTimeout(() => end(""), 60000);
+      for (const name of names) {
+        P.query({ name }).then((st) => {
+          if (st.state === "prompt") st.onchange = () => end(st.state === "granted" || st.state === "denied" ? st.state : "");
+          else if (st.state === "denied") end("denied");
+          else if (--left === 0) end("");
+        }, () => { if (--left === 0) end(""); });
+      }
+    });
+    // the device here asked for this site's key: { ok: true, name } or { why }
+    const pairOnce = () => new Promise((done) => {
+      let ws, over = false;
+      const end = (v) => {
+        if (over) return;
+        over = true;
+        global.clearTimeout(timer);
+        try { ws.close(); } catch { /* closed */ }
+        done(v);
+      };
+      const timer = global.setTimeout(() => end({ why: "down" }), 20000);  // Chrome's question waits for the visitor
+      try { ws = new global.WebSocket(URL_HERE); } catch { end({ why: "down" }); return; }
+      ws.onopen = () => ws.send(JSON.stringify({ t: "token" }));
+      ws.onmessage = (x) => {
+        let v;
+        try { v = JSON.parse(x.data); } catch { return; }
+        if (v && v.t === "token" && typeof v.token === "string" && v.token) {
+          direct = { token: v.token, name: typeof v.name === "string" && v.name ? v.name.slice(0, 40) : "quasar-sink" };
+          try { global.localStorage.setItem(STORE, JSON.stringify(direct)); } catch { /* kept for this page only */ }
+          tell();
+          directAsk({ t: "devices" }).then(lanTake);
+          // for the page: whatever asks for quasar-sink may stop asking
+          try { global.dispatchEvent(new global.Event("quasar-sink-paired")); } catch { /* old browser */ }
+          end({ ok: true, name: direct.name });
+        } else if (v && v.t === "denied") end({ why: typeof v.why === "string" ? v.why : "paired" });
+      };
+      ws.onerror = ws.onclose = () => end({ why: "down" });
+    });
+    const tell = () => { if (!ext()) watchers.forEach((f) => f(directList())); };
     return {
       there,
-      // the devices now, and each new list (the extension's options changed)
+      // the extension is on the page (it answers for the devices), or none: "here" only
+      extension: ext,
+      // the devices now, and each new list (the extension's options changed, the device
+      // here connected or forgotten)
       watch(f) {
-        if (!there()) return;
         watchers.add(f);
-        if (!asked) { asked = true; ask("devices"); } else global.queueMicrotask(() => f(list));
+        if (!ext()) {
+          global.queueMicrotask(() => f(directList()));
+          if (direct && watchers.size === 1) directAsk({ t: "devices" }).then(lanTake);
+        }
+        else if (!asked) { asked = true; ask("devices"); } else global.queueMicrotask(() => f(list));
       },
+      // the device here: whether connected, connect it (its site's key, quasar-sink 0.16.0:
+      // { ok: true, name }, or { why: "site" } — this site not allowed on its page yet —
+      // or { why: "down" | … }), forget it (`ask`: and say so to the page — "quasar-sink-ask")
+      paired: () => !!direct,
+      pair() {
+        // Chrome asking the visitor meanwhile fails the socket: asked again once allowed
+        return pairOnce().then((r) => (r.why !== "down" ? r
+          : chromeAsks().then((st) => (st === "granted" ? pairOnce() : st === "denied" ? { why: "blocked" } : r))));
+      },
+      forget(ask) {
+        direct = null;
+        lan = [];
+        try { global.localStorage.removeItem(STORE); } catch { /* none */ }
+        tell();
+        if (ask) try { global.dispatchEvent(new global.Event("quasar-sink-ask")); } catch { /* old browser */ }
+      },
+      // where this site is allowed: quasar-sink's own page, back to this one after
+      allowUrl: () => `http://127.0.0.1:7700/allow/${encodeURIComponent(global.location.origin + global.location.pathname)}`,
       // a connection to a device: { port, close() }
       connect(id, peek = false) {
+        if ((id === HERE || id.startsWith("lan:")) && !ext()) {
+          const port = directLink(peek, id.startsWith("lan:") ? id.slice(4) : null);
+          return Promise.resolve({ port, close: () => { port.postMessage({ t: "close" }); global.setTimeout(() => port.close(), 0); } });
+        }
         const n = ++seq;
         return new Promise((ok, no) => {
           waiting.set(n, { ok, no });
@@ -1783,7 +2007,12 @@ html[data-tp-mini] body { padding-bottom: var(--tp-mini-h, 0px); }
     // picked in the options (`sink`, a device id) is opened as the context's own, so
     // that its rate is that device's (setSinkId later would leave the old rate, and the
     // browser would convert again); one no longer there: the system's.
-    for (const opts of [cfg.sink ? { latencyHint: "playback", sinkId: cfg.sink } : null, { latencyHint: "playback" }, undefined]) {
+    // With quasar-sink (`remote`) the context only feeds the analysers, silently: on no
+    // device at all (`sinkId` "none"), since the system's output is often the very DAC
+    // quasar-sink holds exclusively, and a context there breaks off ("an error from the
+    // audio device", Windows, 17.12.2026) and the analysers stop.
+    const none = cfg.remote ? { latencyHint: "playback", sinkId: { type: "none" } } : null;
+    for (const opts of [none, cfg.sink ? { latencyHint: "playback", sinkId: cfg.sink } : null, { latencyHint: "playback" }, undefined]) {
       if (opts === null) continue;
       try { ctx = new AC(opts); break; } catch { /* the next, plainer one */ }
     }
@@ -3233,7 +3462,12 @@ html[data-tp-mini] body { padding-bottom: var(--tp-mini-h, 0px); }
         const at = audio.currentTime, playing = !audio.paused, name = sinkLabel(`qs:${id}`);
         if (why === "unsupported" && cur >= 0) sinkRefused.add(links[cur].href);
         else sinkDown = `qs:${id}`;
-        const text = why === "unsupported" ? optsText.sinkSkip : why === "denied" ? optsText.sinkDenied : optsText.sinkLost;
+        // the device here without the extension no longer takes the page's key (a new
+        // token there): forgotten, to be connected again
+        const here = id === "here" && !sinkBridge.extension(), far = id.startsWith("lan:") && !sinkBridge.extension();
+        if (here && why === "denied") sinkBridge.forget(true);
+        const text = why === "unsupported" ? optsText.sinkSkip
+          : why === "denied" ? (here ? optsText.sinkDirectDenied : far ? optsText.sinkLanDenied : optsText.sinkDenied) : optsText.sinkLost;
         message({ title: "quasar-sink", text: text.replace("{name}", name), lookCookie: o.lookCookie });
         engineAgain(at, playing);
       },
@@ -3270,6 +3504,33 @@ html[data-tp-mini] body { padding-bottom: var(--tp-mini-h, 0px); }
       const here = sinkDevices.find((d) => d.local && (sinkOuts.get(d.id) || { list: [] }).list.length);
       const id = here ? `qs:${here.id}` : "";
       if (id !== sink && (here || !sinkDevices.some((d) => `qs:${d.id}` === sink))) sinkSet(id, false);
+    }
+    // quasar-sink here without the extension (Options › Output): connected — it is the
+    // output; forgotten — the browser's again
+    let sinkPairing = false;
+    function sinkHereToggle() {
+      if (sinkPairing) return;
+      if (sinkBridge.paired()) {
+        sinkBridge.forget();
+        if (sinkOf(sink).dev === "here") sinkSet("", sinkPicked);
+        render();
+        return;
+      }
+      sinkPairing = true;
+      render();
+      sinkBridge.pair().then((r) => {
+        sinkPairing = false;
+        if (r.ok) {
+          sinkSet("qs:here");
+          message({ title: "quasar-sink", text: optsText.sinkPairOk.replace("{name}", r.name), lookCookie: o.lookCookie });
+        } else if (r.why === "site") {
+          // not allowed yet: quasar-sink's page asks the visitor, then comes back here; the
+          // page around may take the way (keeping what plays) — "quasar-sink-connect"
+          const url = sinkBridge.allowUrl(), go = new global.CustomEvent("quasar-sink-connect", { cancelable: true, detail: url });
+          if (global.dispatchEvent(go)) global.location.href = url;
+        } else message({ title: "quasar-sink", text: r.why === "blocked" ? optsText.sinkPairBlocked : optsText.sinkPairDown, lookCookie: o.lookCookie });
+        if (optsShown && !overlay.hidden) render();
+      });
     }
     sinkBridge.watch((list) => {
       sinkDevices = list;
@@ -3435,6 +3696,7 @@ html[data-tp-mini] body { padding-bottom: var(--tp-mini-h, 0px); }
       DBG.spend("ui.cpu", ms / 10);           // ms a second / 10: percent
       if (global.performance.memory) DBG.add("heap", global.performance.memory.usedJSHeapSize / 1048576);
       dbgWatch();
+      if (drop) dropDraw();
     }
     function draw() {
       const link = links[cur], a = link.dataset;
@@ -4150,8 +4412,11 @@ html[data-tp-mini] body { padding-bottom: var(--tp-mini-h, 0px); }
     function sideFit() {
       const box = win.querySelector(".tp-specbox"), sides = box ? box.querySelectorAll(".tp-side") : [];
       if (!sides.length) return;
-      // a line's height: what its lines take (scrollHeight: they overflow the block, clipped)
-      const one = sides[0].scrollHeight / sides[0].textContent.split("\n").length;
+      // a window line's height: the frame's top line (its own font and line height). Not
+      // the column's own scrollHeight per line: stretched to the block, the column was never
+      // shorter than it, so a few lines read as tall ones and it grew one line a drawing —
+      // the frame crawled down on the first open of a page
+      const fr = win.querySelector(".tp-fr"), one = fr ? fr.getBoundingClientRect().height : 0;
       const rows = one ? Math.max(1, Math.ceil(box.offsetHeight / one) + 1) : sideRows;
       sideRows = rows;
       const text = Array(rows).fill("║").join("\n");
@@ -4208,8 +4473,10 @@ html[data-tp-mini] body { padding-bottom: var(--tp-mini-h, 0px); }
     }
     // T / Shift+T: the next / previous color theme, remembered in a cookie for a year.
     function specTheme(back) {
-      if (!spec.on) return;
-      spec.theme = (spec.theme + (back ? THEMES.length - 1 : 1)) % THEMES.length;
+      if (spec.on) specThemeSet((spec.theme + (back ? THEMES.length - 1 : 1)) % THEMES.length);
+    }
+    function specThemeSet(i) {
+      spec.theme = i;
       writeCookie(o.spectrumThemeCookie, THEMES[spec.theme].id);
       specFlash(THEMES[spec.theme].name);
     }
@@ -4220,6 +4487,11 @@ html[data-tp-mini] body { padding-bottom: var(--tp-mini-h, 0px); }
       const n = VISUALIZERS.length, kind = playing();
       let m = VISUALIZERS.indexOf(spec.viz);
       do m = (m + (back ? n - 1 : 1)) % n; while (!fits(VISUALIZERS[m], kind));
+      specModeSet(m);
+    }
+    // the analyzer's mode for the kind of music playing (one that fits it)
+    function specModeSet(m) {
+      const kind = playing();
       spec.modes[kind] = m;
       writeCookie({ tracker: o.trackerVisualizerCookie, ay: o.ayVisualizerCookie }[kind] || o.visualizerCookie, spec.viz.id);
       specFlash(spec.viz.name);
@@ -4437,6 +4709,13 @@ html[data-tp-mini] body { padding-bottom: var(--tp-mini-h, 0px); }
       const i = PLUG_VIEWS.indexOf(plug.view);
       plugViewSet(PLUG_VIEWS[(i + (back ? PLUG_VIEWS.length - 1 : 1)) % PLUG_VIEWS.length]);
     }
+    // a view picked from the options' list: as M would show it
+    function plugViewPick(view) {
+      if (!plugIds.length || !spec.on || pip) return;
+      if (!plug.id) plug.id = plugIds[0];
+      if (!plug.shown) { plug.shown = true; writeCookie(o.pluginShownCookie, "1"); }
+      plugViewSet(view);
+    }
     // the plugin's script, once (it defines its global)
     function plugScript(def, cfg) {
       if (global[def.global]) return Promise.resolve(global[def.global]);
@@ -4523,8 +4802,11 @@ html[data-tp-mini] body { padding-bottom: var(--tp-mini-h, 0px); }
     // the options: the next plugin, or none
     function plugPick(back) {
       const ids = ["", ...plugIds], i = Math.max(0, ids.indexOf(plug.id));
+      plugSet(ids[(i + (back ? ids.length - 1 : 1)) % ids.length]);
+    }
+    function plugSet(id) {
       plugDrop();
-      plug.id = ids[(i + (back ? ids.length - 1 : 1)) % ids.length];
+      plug.id = id;
       writeCookie(o.pluginCookie, plug.id || "-");
       if (plug.id) plugFlash();
       render();
@@ -4819,73 +5101,87 @@ html[data-tp-mini] body { padding-bottom: var(--tp-mini-h, 0px); }
       render();
       plugStart();                          // closed: the plugin's panel back
     }
-    // The options: each with its current value; ←→ (or Space, Enter) change the one
-    // picked with ↑↓. Every change is kept in a cookie, like the A and T keys.
+    // The options: each with its current value; ←→ (or Space) change the one picked with
+    // ↑↓, Enter (or a click) lists the choices of a row that has them. Every change is kept in a cookie, like the A and T keys.
     let optsText = OPTIONS[lang] || OPTIONS.en;
+    // a row of choices: ←→ and Space step through them, Enter or a click lists them all
+    // (`list`: their names, the one now, how to pick one)
+    const choice = (label, can, names, at, set) => ({ label, can,
+      value: () => `‹ ${names()[Math.max(0, at())]} ›`,
+      change: (back) => { const n = names().length; set((Math.max(0, at()) + (back ? n - 1 : 1)) % n); },
+      list: () => ({ names: names(), at: Math.max(0, at()), pick: set }) });
+    // an on/off row listed too: its two words, the one now
+    const twoWay = (r, on, yes, no) => ({ ...r, list: () => ({ names: [yes, no], at: on() ? 0 : 1,
+      pick: (i) => { if ((i === 0) !== !!on()) r.change(); } }) });
     const optsMain = () => [
-      { label: optsText.look, can: () => true,
-        value: () => `‹ ${LOOKS[look].name} ›`,
-        change: (back) => {
-          look = (look + (back ? LOOKS.length - 1 : 1)) % LOOKS.length;
-          writeCookie(o.lookCookie, LOOKS[look].id);
-          applyLook();
-        } },
-      ...(touch && canFull ? [{ label: optsText.fullscreen, can: () => true,
+      choice(optsText.look, () => true, () => LOOKS.map((x) => x.name), () => look, (i) => {
+        look = i;
+        writeCookie(o.lookCookie, LOOKS[look].id);
+        applyLook();
+      }),
+      ...(touch && canFull ? [twoWay({ label: optsText.fullscreen, can: () => true,
         value: () => (autoFull ? `[■] ${optsText.on}` : `[ ] ${optsText.off}`),
         change: () => {
           autoFull = !autoFull;
           writeCookie(o.fullscreenCookie, autoFull ? "1" : "0");
-        } }] : []),
+        } }, () => autoFull, optsText.on, optsText.off)] : []),
       // the output and all that goes with it: a page of its own
-      ...(canSink || (canEngine && sinkBridge.there()) || canCast ? [{ label: optsText.output, sub: "output", can: () => true,
+      ...(canSink || (canEngine && (sinkBridge.there() || !touch)) || canCast ? [{ label: optsText.output, sub: "output", can: () => true,
         value: () => (cast ? optsText.casting : sinkName()),
         change: () => optsOpen("output") }] : []),
-      { label: optsText.gapless, can: () => "gapless" in audio,
+      twoWay({ label: optsText.gapless, can: () => "gapless" in audio,
         value: () => (audio.gapless ? `[■] ${optsText.on}` : `[ ] ${optsText.off}`),
         change: () => {
           audio.gapless = !audio.gapless;
           writeCookie(o.gaplessCookie, audio.gapless ? "1" : "0");
-        } },
-      { label: optsText.cover, can: () => spec.on && !!audio.tap,
+        } }, () => audio.gapless, optsText.on, optsText.off),
+      twoWay({ label: optsText.cover, can: () => spec.on && !!audio.tap,
         value: () => (coverOn() ? `[■] ${optsText.shown}` : `[ ] ${optsText.hidden}`),
         change: () => {
           const out = plugOutside(), on = !coverOn();
           cover[out ? "out" : "panel"] = on;
           writeCookie(out ? o.pluginCoverCookie : o.coverCookie, on ? "1" : "0");
           coverFetch();
-        } },
-      { label: optsText.spectrum, can: () => spec.on,
+        } }, () => coverOn(), optsText.shown, optsText.hidden),
+      twoWay({ label: optsText.spectrum, can: () => spec.on,
         value: () => (spec.shown ? `[■] ${optsText.shown}` : `[ ] ${optsText.hidden}`),
-        change: () => specToggle() },
+        change: () => specToggle() }, () => spec.shown, optsText.shown, optsText.hidden),
       { label: optsText.mode, can: () => spec.on,
         value: () => `‹ ${spec.viz.name} ›`,
-        change: (back) => specMode(back) },
+        change: (back) => specMode(back),
+        list: () => {
+          const vs = VISUALIZERS.filter((v) => fits(v, playing()));
+          return { names: vs.map((v) => v.name), at: Math.max(0, vs.indexOf(spec.viz)), pick: (i) => specModeSet(VISUALIZERS.indexOf(vs[i])) };
+        } },
       { label: optsText.theme, can: () => spec.on,
         value: () => `‹ ${THEMES[spec.theme].name} ›`,
-        change: (back) => specTheme(back) },
-      { label: optsText.fps, can: () => spec.on,
-        value: () => `‹ ${spec.fps ? `${spec.fps} ${optsText.fpsUnit}` : optsText.fpsScreen} ›`,
-        change: (back) => {
-          const i = FPS_STEPS.indexOf(spec.fps), n = FPS_STEPS.length;
-          spec.fps = FPS_STEPS[(i + (back ? n - 1 : 1)) % n];
+        change: (back) => specTheme(back),
+        list: () => ({ names: THEMES.map((x) => x.name), at: spec.theme, pick: specThemeSet }) },
+      choice(optsText.fps, () => spec.on, () => FPS_STEPS.map((f) => (f ? `${f} ${optsText.fpsUnit}` : optsText.fpsScreen)),
+        () => FPS_STEPS.indexOf(spec.fps), (i) => {
+          spec.fps = FPS_STEPS[i];
           writeCookie(o.spectrumFpsCookie, String(spec.fps));
-        } },
+        }),
       ...(plugIds.length ? [{ label: optsText.plugin, can: () => spec.on,
         value: () => `‹ ${plugName()} ›`,
-        change: (back) => plugPick(back) },
-      { label: optsText.panel, can: () => spec.on && !!plug.id,
+        change: (back) => plugPick(back),
+        list: () => {
+          const ids = ["", ...plugIds];
+          return { names: ids.map((id) => plugName(id)), at: Math.max(0, ids.indexOf(plug.id)), pick: (i) => plugSet(ids[i]) };
+        } },
+      twoWay({ label: optsText.panel, can: () => spec.on && !!plug.id,
         value: () => (plug.shown ? `[■] ${optsText.shown}` : `[ ] ${optsText.hidden}`),
-        change: () => plugToggle() },
+        change: () => plugToggle() }, () => plug.shown, optsText.shown, optsText.hidden),
       { label: optsText.view, can: () => spec.on && !!plug.id && !pip,
         value: () => `‹ ${optsText.views[PLUG_VIEWS.indexOf(plugView())]} ›`,
-        change: (back) => plugViewNext(back) }] : []),
-      { label: optsText.font, can: () => "midiFont" in audio && audio.fonts.length > 0,
-        value: () => `‹ ${audio.fonts[audio.midiFont].name || audio.fonts[audio.midiFont].id} ›`,
-        change: (back) => {
-          const n = audio.fonts.length;
-          audio.midiFont = (audio.midiFont + (back ? n - 1 : 1)) % n;
+        change: (back) => plugViewNext(back),
+        list: () => ({ names: PLUG_VIEWS.map((v, i) => optsText.views[i]), at: Math.max(0, PLUG_VIEWS.indexOf(plugView())),
+          pick: (i) => plugViewPick(PLUG_VIEWS[i]) }) }] : []),
+      choice(optsText.font, () => "midiFont" in audio && audio.fonts.length > 0, () => audio.fonts.map((f) => f.name || f.id),
+        () => audio.midiFont, (i) => {
+          audio.midiFont = i;
           writeCookie(o.soundfontCookie, audio.fonts[audio.midiFont].id);
-        } },
+        }),
       // the music of the ZX Spectrum (AY): a page of its own
       { label: optsText.zx, sub: "zx", can: () => "ayMachine" in audio,
         value: () => `${MACHINES[audio.ayMachine].name}, ${CHIPS[audio.ayChip].name}, ${STEREOS[audio.ayStereo].name}`,
@@ -4893,6 +5189,24 @@ html[data-tp-mini] body { padding-bottom: var(--tp-mini-h, 0px); }
     ];
     // the options' pages: the output (the device, quasar-sink's ways, cast) and the ZX
     // Spectrum's (AY); the first row of each goes back to the main page
+    // the outputs in the Output page's list: the system's; each device as it plays by
+    // itself, then each of its outputs; the browser's own outputs only when no device on
+    // this computer lists them ("?": ask the browser to name them)
+    const outIds = () => {
+      const own = !sinkLocal();
+      return ["", ...sinkDevices.flatMap((x) => [`qs:${x.id}`,
+        ...((sinkOuts.get(x.id) || { list: [] }).list.map((y) => `qs:${x.id}/${encodeURIComponent(y.id)}`))]),
+      ...(own ? sinks.map((x) => x.id) : []), ...(own && canSink && !sinks.length ? ["?"] : [])];
+    };
+    const outPick = (id) => {
+      if (id === "?") sinkAsk(); else if (id !== sink || sinkDevice(id) || !sinkPicked) sinkSet(id);
+    };
+    const pcmName = (r) => (r === "" ? optsText.dsdModes[""] : r === "0" ? optsText.pcmMax : `${+(88.2 * r).toFixed(1)} kHz`);
+    const sinkVisSet = (m) => {
+      engineCfg.sinkVis = m;
+      if ("sinkVis" in audio) audio.sinkVis = engineCfg.sinkVis;
+      writeCookie(o.sinkVisCookie, engineCfg.sinkVis);
+    };
     const optsBackRow = () => ({ label: `◄ ${optsText.title}`, can: () => true, value: () => "", change: () => optsBack() });
     const optsOutput = () => [
       optsBackRow(),
@@ -4902,24 +5216,27 @@ html[data-tp-mini] body { padding-bottom: var(--tp-mini-h, 0px); }
       ...(canSink || (canEngine && sinkBridge.there()) ? [{ label: optsText.outDevice, can: () => !cast,
         value: () => (sinks.length || sinkDevices.length || !canSink ? `‹ ${sinkName()} ›` : `${sinkName()} (${optsText.list})`),
         change: (back) => {
-          // each device: as it plays by itself, then each of its outputs; the browser's own
-          // outputs only when no device on this computer lists them
-          const own = !sinkLocal();
-          const ids = ["", ...sinkDevices.flatMap((x) => [`qs:${x.id}`,
-            ...((sinkOuts.get(x.id) || { list: [] }).list.map((y) => `qs:${x.id}/${encodeURIComponent(y.id)}`))]),
-          ...(own ? sinks.map((x) => x.id) : []), ...(own && canSink && !sinks.length ? ["?"] : [])];
-          const i = Math.max(0, ids.indexOf(sink)), id = ids[(i + (back ? ids.length - 1 : 1)) % ids.length];
-          if (id === "?") sinkAsk(); else if (id !== sink || sinkDevice(id) || !sinkPicked) sinkSet(id);
+          const ids = outIds(), i = Math.max(0, ids.indexOf(sink));
+          outPick(ids[(i + (back ? ids.length - 1 : 1)) % ids.length]);
+        },
+        list: () => {
+          const ids = outIds();
+          return { names: ids.map((id) => (id === "?" ? optsText.listAsk : sinkName(id))), at: Math.max(0, ids.indexOf(sink)),
+            pick: (i) => outPick(ids[i]) };
         } },
+      // quasar-sink on this computer without the extension: connect it (Chrome asks once
+      // whether the site may reach apps here), or forget it; with the extension it is there
+      ...(canEngine && !touch && !sinkBridge.extension() ? [{ label: optsText.sinkHere, can: () => !cast,
+        value: () => `‹ ${sinkPairing ? optsText.sinkConnecting : sinkBridge.paired() ? optsText.sinkConnected : optsText.sinkConnect} ›`,
+        change: () => sinkHereToggle() }] : []),
       // quasar-sink picked: who downloads the files (the device itself, by their links, or
       // the page, sending it their bytes) and whether its sound comes back for the analyzer
-      { label: optsText.sinkFetch, can: () => sinkDevice(sink),
-        value: () => `‹ ${engineCfg.sinkFetch ? optsText.sinkItself : optsText.sinkBrowser} ›`,
-        change: () => {
-          engineCfg.sinkFetch = !engineCfg.sinkFetch;
+      choice(optsText.sinkFetch, () => sinkDevice(sink), () => [optsText.sinkItself, optsText.sinkBrowser],
+        () => (engineCfg.sinkFetch ? 0 : 1), (i) => {
+          engineCfg.sinkFetch = i === 0;
           if ("sinkFetch" in audio) audio.sinkFetch = engineCfg.sinkFetch;
           writeCookie(o.sinkFetchCookie, engineCfg.sinkFetch ? "1" : "0");
-        } },
+        }),
       // how DSD goes out there: the modes the output can do (asked with its outputs); "auto"
       // says what the DSD playing there went out as
       { label: optsText.sinkDsd, can: () => sinkDevice(sink),
@@ -4930,17 +5247,27 @@ html[data-tp-mini] body { padding-bottom: var(--tp-mini-h, 0px); }
         change: (back) => {
           const ids = ["", ...sinkModes(sink)], i = Math.max(0, ids.indexOf(dsdParts(sinkDsdOf(sink)).mode));
           sinkDsdSet(sink, ids[(i + (back ? ids.length - 1 : 1)) % ids.length]);
+        },
+        list: () => {
+          const ids = ["", ...sinkModes(sink)];
+          return { names: ids.map((m) => optsText.dsdModes[m] || m), at: Math.max(0, ids.indexOf(dsdParts(sinkDsdOf(sink)).mode)),
+            pick: (i) => sinkDsdSet(sink, ids[i]) };
         } },
       // the rate DSD is made PCM at, where the output takes it neither way (or "off")
       { label: optsText.sinkPcm, can: () => sinkDevice(sink),
         value: () => {
           const r = dsdParts(sinkDsdOf(sink)).rate, now = dsdNow();
-          return `‹ ${r === "" ? optsText.dsdModes[""] : r === "0" ? optsText.pcmMax : `${+(88.2 * r).toFixed(1)} kHz`} ›`
+          return `‹ ${pcmName(r)} ›`
             + (r !== "" && r !== "0" ? "" : ` (${now && now.mode === "pcm" ? `${now.k} kHz` : optsText.sinkUnused})`);
         },
         change: (back) => {
           const ids = ["", ...sinkPcms(sink)], i = Math.max(0, ids.indexOf(dsdParts(sinkDsdOf(sink)).rate));
           sinkDsdSet(sink, undefined, ids[(i + (back ? ids.length - 1 : 1)) % ids.length]);
+        },
+        list: () => {
+          const ids = ["", ...sinkPcms(sink)];
+          return { names: ids.map(pcmName), at: Math.max(0, ids.indexOf(dsdParts(sinkDsdOf(sink)).rate)),
+            pick: (i) => sinkDsdSet(sink, undefined, ids[i]) };
         } },
       // the filter making it PCM there, three choices each on its own: the top of the band
       // (sharp, a soft roll-off), the phase (linear; minimum: no ringing before a sound),
@@ -4956,6 +5283,11 @@ html[data-tp-mini] body { padding-bottom: var(--tp-mini-h, 0px); }
           const ids = Object.keys(names), f = dsdParts(sinkDsdOf(sink)).filter;
           const i = Math.max(0, ids.indexOf(filterWord(f, c)));
           sinkDsdSet(sink, undefined, undefined, filterWith(f, c, ids[(i + (back ? ids.length - 1 : 1)) % ids.length]));
+        },
+        list: () => {
+          const ids = Object.keys(names), f = dsdParts(sinkDsdOf(sink)).filter;
+          return { names: ids.map((w) => names[w]), at: Math.max(0, ids.indexOf(filterWord(f, c))),
+            pick: (i) => sinkDsdSet(sink, undefined, undefined, filterWith(dsdParts(sinkDsdOf(sink)).filter, c, ids[i])) };
         } })),
       { label: optsText.sinkVis, can: () => sinkDevice(sink),
         value: () => {
@@ -4967,9 +5299,12 @@ html[data-tp-mini] body { padding-bottom: var(--tp-mini-h, 0px); }
         },
         change: (back) => {
           const ids = ["", "device", "local"], i = Math.max(0, ids.indexOf(engineCfg.sinkVis || ""));
-          engineCfg.sinkVis = ids[(i + (back ? 2 : 1)) % 3];
-          if ("sinkVis" in audio) audio.sinkVis = engineCfg.sinkVis;
-          writeCookie(o.sinkVisCookie, engineCfg.sinkVis);
+          sinkVisSet(ids[(i + (back ? 2 : 1)) % 3]);
+        },
+        list: () => {
+          const ids = ["", "device", "local"];
+          return { names: [optsText.sinkVisAuto, optsText.sinkVisDevice, optsText.sinkVisLocal],
+            at: Math.max(0, ids.indexOf(engineCfg.sinkVis || "")), pick: (i) => sinkVisSet(ids[i]) };
         } }] : []),
       // cast: the browser's device picker for the track playing (a file a device plays)
       ...(canCast ? [{ label: optsText.cast, can: () => !!cast || (cur >= 0 && castable(links[cur].href)),
@@ -4978,24 +5313,18 @@ html[data-tp-mini] body { padding-bottom: var(--tp-mini-h, 0px); }
     ];
     const optsZx = () => [
       optsBackRow(),
-      { label: optsText.machine, can: () => "ayMachine" in audio,
-        value: () => `‹ ${MACHINES[audio.ayMachine].name} ›`,
-        change: () => {
-          audio.ayMachine = (audio.ayMachine + 1) % MACHINES.length;
-          writeCookie(o.ayMachineCookie, MACHINES[audio.ayMachine].id);
-        } },
-      { label: optsText.chip, can: () => "ayChip" in audio,
-        value: () => `‹ ${CHIPS[audio.ayChip].name} ›`,
-        change: () => {
-          audio.ayChip = (audio.ayChip + 1) % CHIPS.length;
-          writeCookie(o.ayChipCookie, CHIPS[audio.ayChip].id);
-        } },
-      { label: optsText.stereo, can: () => "ayStereo" in audio,
-        value: () => `‹ ${STEREOS[audio.ayStereo].name} ›`,
-        change: (back) => {
-          audio.ayStereo = (audio.ayStereo + (back ? STEREOS.length - 1 : 1)) % STEREOS.length;
-          writeCookie(o.ayStereoCookie, STEREOS[audio.ayStereo].id);
-        } },
+      choice(optsText.machine, () => "ayMachine" in audio, () => MACHINES.map((x) => x.name), () => audio.ayMachine, (i) => {
+        audio.ayMachine = i;
+        writeCookie(o.ayMachineCookie, MACHINES[audio.ayMachine].id);
+      }),
+      choice(optsText.chip, () => "ayChip" in audio, () => CHIPS.map((x) => x.name), () => audio.ayChip, (i) => {
+        audio.ayChip = i;
+        writeCookie(o.ayChipCookie, CHIPS[audio.ayChip].id);
+      }),
+      choice(optsText.stereo, () => "ayStereo" in audio, () => STEREOS.map((x) => x.name), () => audio.ayStereo, (i) => {
+        audio.ayStereo = i;
+        writeCookie(o.ayStereoCookie, STEREOS[audio.ayStereo].id);
+      }),
     ];
     const optsList = () => (optsPage === "output" ? optsOutput() : optsPage === "zx" ? optsZx() : optsMain());
     const optsPageTitle = () => {
@@ -5029,16 +5358,115 @@ html[data-tp-mini] body { padding-bottom: var(--tp-mini-h, 0px); }
     }
     function optsToggle(on = !optsShown) {
       optsShown = on;
+      dropClose();
       if (optsPage) optsBack();           // opened again: on the main page
       if (on) helpShown = false;
       render();
       plugStart();
+    }
+    // The list of a row's choices (Enter or a click on the row): a frame under the row
+    // (above it where there is no room), over the window; ↑↓ Home End PgUp PgDn, the
+    // wheel and the mouse move, Enter / Space / a click pick, Esc, Backspace, ←→ or a
+    // click elsewhere close it. Drawn again only when its text changes, placed again only
+    // when it or the window does.
+    let drop = null, dropEl = null, dropHtml = "";
+    const DROP_ROWS = 12;
+    const dropRow = () => {
+      const x = drop && optsShown && !overlay.hidden && optsList()[drop.row];
+      return x && x.list && x.can() ? x : null;
+    };
+    function dropOpen(i) {
+      const x = optsList()[i];
+      if (!x || !x.list || !x.can()) return;
+      drop = { row: i, at: x.list().at, top: 0, rows: DROP_ROWS, shell: null };
+      if (!dropEl) {
+        dropEl = doc.createElement("pre");
+        dropEl.className = "tp-win tp-drop";
+        dropEl.setAttribute("role", "listbox");
+        dropEl.addEventListener("pointermove", (e) => {
+          const it = drop && e.target.closest("[data-drop]");
+          if (it && Number(it.dataset.drop) !== drop.at) { drop.at = Number(it.dataset.drop); dropDraw(); }
+        });
+        dropEl.addEventListener("wheel", (e) => {
+          e.preventDefault();
+          if (drop && e.deltaY) { drop.at += Math.sign(e.deltaY); dropDraw(); }
+        }, { passive: false });
+      }
+      overlay.append(dropEl);
+      dropHtml = "";
+    }
+    function dropClose() {
+      drop = null;
+      if (dropEl) dropEl.remove();
+    }
+    function dropPick(i) {
+      const x = dropRow();
+      dropClose();
+      if (x) x.list().pick(i);
+      render();
+    }
+    function dropDraw() {
+      const x = dropRow();
+      if (!x) { dropClose(); return; }
+      const l = x.list(), n = l.names.length;
+      if (!n) { dropClose(); return; }
+      const vis = Math.min(n, drop.rows);
+      drop.at = Math.min(Math.max(0, drop.at), n - 1);
+      if (drop.at < drop.top) drop.top = drop.at;
+      else if (drop.at >= drop.top + vis) drop.top = drop.at - vis + 1;
+      drop.top = Math.min(Math.max(0, drop.top), n - vis);
+      // the names a column apart from the frame, after the mark of the one now
+      const tw = Math.min(W - 8, Math.max(...l.names.map((y) => textCols(y))));
+      const edge = (a, b, more, mark) => {
+        const half = (tw + 4 - 1) >> 1;
+        return `<span class="tp-fr">${a}${tri(more ? `${"─".repeat(half)}${mark}${"─".repeat(tw + 4 - 1 - half)}` : "─".repeat(tw + 4))}${b}</span>`;
+      };
+      const lines = [edge("┌", "┐", drop.top > 0, "▲")];
+      for (let i = drop.top; i < drop.top + vis; i++) {
+        const t = fit(l.names[i], tw);
+        lines.push(`<span class="tp-fr">│</span><span class="tp-dropi${i === drop.at ? " tp-at" : ""}" data-drop="${i}" role="option" aria-selected="${i === l.at}"> ${
+          i === l.at ? "•" : " "} ${tri(esc(t))}${" ".repeat(Math.max(0, tw - textCols(t)))} </span><span class="tp-fr">│</span>`);
+      }
+      lines.push(edge("└", "┘", drop.top + vis < n, "▼"));
+      const html = lines.join("\n");
+      if (html !== dropHtml) { dropHtml = html; dropEl.innerHTML = html; drop.shell = null; }
+      if (drop.shell !== shell) { drop.shell = shell; dropPlace(n); }
+    }
+    // under the row's value, its names over the value's text; above where there is no
+    // room; fewer rows (scrolled) where neither fits
+    function dropPlace(n) {
+      const segs = win.querySelectorAll(`[data-opt="${drop.row}"]`), v = segs[segs.length - 1];
+      if (!v) return;
+      dropEl.style.fontSize = global.getComputedStyle(win).fontSize;
+      const box = overlay.getBoundingClientRect(), r = v.getBoundingClientRect(), d = dropEl.getBoundingClientRect();
+      const lh = d.height / (Math.min(n, drop.rows) + 2), ch = d.width / (textCols(dropEl.textContent.split("\n")[0]) || 1);
+      const room = Math.max(3, Math.floor(box.height / lh) - 2);
+      if (room < Math.min(n, drop.rows)) { drop.rows = room; dropDraw(); return; }
+      let top = r.bottom - box.top;
+      if (top + d.height > box.height) top = r.top - box.top - d.height;
+      if (top < 0) top = Math.max(0, box.height - d.height);
+      const left = Math.min(Math.max(0, r.left - box.left - 2 * ch), Math.max(0, box.width - d.width));
+      dropEl.style.left = `${Math.round(left)}px`;
+      dropEl.style.top = `${Math.round(top)}px`;
+    }
+    // a key while the list is open: all keys are its
+    function dropKey(code) {
+      const x = dropRow();
+      if (!x) { dropClose(); return false; }
+      const n = x.list().names.length, page = Math.max(1, Math.min(n, drop.rows) - 1);
+      const to = { ArrowUp: drop.at - 1, ArrowDown: drop.at + 1, Home: 0, End: n - 1, PageUp: drop.at - page, PageDown: drop.at + page }[code];
+      if (to !== undefined) { drop.at = Math.min(Math.max(0, to), n - 1); dropDraw(); }
+      else if (code === "Enter" || code === "NumpadEnter" || code === "Space") dropPick(drop.at);
+      else if (["Escape", "Backspace", "ArrowLeft", "ArrowRight", "Tab"].includes(code)) { dropClose(); render(); }
+      return true;
     }
     // a key while the options are open: true if it was theirs
     function optsKey(code, shift) {
       const list = optsList(), x = list[optsAt];
       if (code === "ArrowUp" || code === "ArrowDown") {
         optsAt = (optsAt + (code === "ArrowUp" ? list.length - 1 : 1)) % list.length;
+      } else if ((code === "Enter" || code === "NumpadEnter") && x.list && x.can()) {
+        dropOpen(optsAt);
       } else if (["ArrowLeft", "ArrowRight", "Space", "Enter", "NumpadEnter"].includes(code)) {
         if (x.can()) x.change(code === "ArrowLeft" || shift);
       } else {
@@ -5059,6 +5487,7 @@ html[data-tp-mini] body { padding-bottom: var(--tp-mini-h, 0px); }
       snake.stop();
       helpShown = false;
       optsShown = false;
+      dropClose();
       fullscreen(false);
       overlay.hidden = true;
       plugAway();
@@ -5537,20 +5966,20 @@ html[data-tp-mini] body { padding-bottom: var(--tp-mini-h, 0px); }
       a.addEventListener("loadedmetadata", go);
       go();
     }
-    const sinkName = () => {
-      if (!sink) return optsText.system;
-      if (sinkDevice(sink)) {
-        const { dev, out } = sinkOf(sink), r = sinkOuts.get(dev);
+    const sinkName = (id = sink) => {
+      if (!id) return optsText.system;
+      if (sinkDevice(id)) {
+        const { dev, out } = sinkOf(id), r = sinkOuts.get(dev);
         if (!sinkDevices.some((x) => x.id === dev)) return `quasar-sink: ${optsText.gone}`;
-        if (`qs:${dev}` === sinkDown) return `${sinkLabel(sink)}: ${optsText.gone}`;
+        if (`qs:${dev}` === sinkDown) return `${sinkLabel(id)}: ${optsText.gone}`;
         if (!out) {
           // what auto plays on: the device says it (`auto`); else its only output
           const now = outName(dev, null) || (r && r.list.length === 1 ? outName(dev, r.list[0].id) : "");
-          return `${sinkLabel(sink)}: ${optsText.sinkAuto}${now ? ` (${now})` : ""}`;
+          return `${sinkLabel(id)}: ${optsText.sinkAuto}${now ? ` (${now})` : ""}`;
         }
-        return `${sinkLabel(sink)}: ${outName(dev, out) || (r ? optsText.gone : out)}`;
+        return `${sinkLabel(id)}: ${outName(dev, out) || (r ? optsText.gone : out)}`;
       }
-      const s = sinks.find((x) => x.id === sink);
+      const s = sinks.find((x) => x.id === id);
       return s ? s.label || optsText.device : sinks.length ? optsText.gone : optsText.device;
     };
 
@@ -5657,6 +6086,14 @@ html[data-tp-mini] body { padding-bottom: var(--tp-mini-h, 0px); }
       }
     };
     overlay.addEventListener("pointerdown", (e) => {
+      // the list of choices open: a click picks from it, anywhere else only closes it
+      if (drop) {
+        e.preventDefault();
+        const it = e.target.closest("[data-drop]");
+        if (it) dropPick(Number(it.dataset.drop));
+        else if (!dropEl.contains(e.target)) { dropClose(); render(); }
+        return;
+      }
       if (e.target === overlay) return fold();
       if (e.button !== 0) return;
       const k = e.target.closest("[data-key]"), op = e.target.closest("[data-opt]");
@@ -5665,7 +6102,8 @@ html[data-tp-mini] body { padding-bottom: var(--tp-mini-h, 0px); }
         if (k) action(k.dataset.key, e.shiftKey)?.();
         else {
           const x = optsList()[optsAt = Number(op.dataset.opt)];
-          if (x && x.can()) x.change(e.shiftKey);
+          // a row of choices lists them (Shift+click: the one before, as ever)
+          if (x && x.can()) { if (x.list && !e.shiftKey) dropOpen(optsAt); else x.change(e.shiftKey); }
           render();
         }
         return;
@@ -5712,6 +6150,7 @@ html[data-tp-mini] body { padding-bottom: var(--tp-mini-h, 0px); }
       if (e.ctrlKey || e.metaKey || e.altKey) return;
       if (overlay.hidden) { if (miniOn()) miniKey(e); return; }
       // e.code, so the keys work in any keyboard layout
+      if (drop && dropKey(e.code)) { e.preventDefault(); return; }
       if (optsShown && optsKey(e.code, e.shiftKey)) { e.preventDefault(); return; }
       const act = action(e.code, e.shiftKey);
       if (act) { e.preventDefault(); act(); }

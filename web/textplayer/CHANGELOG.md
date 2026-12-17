@@ -5,6 +5,77 @@ MAJOR for incompatible changes to options, the API or the CSS variables, MINOR f
 features, PATCH for fixes. The version lives in one place, `VERSION` in `textplayer.js`;
 CI checks that every change to the file bumps it and that this file has an entry for it.
 
+## 0.52.1
+
+- The analyzer's side frame (`║`) crawled down on the first open of a page: its column,
+  stretched to the analyzer, was measured line by line and grew one line a drawing (once
+  a second while a file loads). The window's line height is taken from its frame: the
+  column is whole at once.
+
+## 0.52.0
+
+- Back from quasar-sink's page with a track playing there, the track waited for nothing:
+  the player took it up before the site had its new key, connected without one and fell
+  back to the browser ("not answering"). The site now takes the key first and the player
+  picks it up (`quasar-sink-paired`) before the track goes on; a device here without a key
+  is a refusal (as a key not taken), not "not answering".
+- "connect" while Chrome asks the visitor whether the site may reach this computer: the
+  socket fails meanwhile, so once the visitor allows it the key is asked again (within a
+  minute) instead of "did not answer".
+- A key the page around dropped (quasar-sink no longer takes it: `quasar-sink-ask`) is
+  dropped here too.
+- Chrome blocking the site from this computer (it may do so without asking, in Incognito
+  too): "connect" says so and where to allow it (the icon left of the address), not "did
+  not answer".
+- The options: `Enter` or a click on a row of choices (the look, the output and its
+  device's ways, the analyzer's mode, theme and frame rate, the plugin and its view, the
+  SoundFont, the ZX Spectrum's machine, chip and stereo; on/off rows too) lists them all in
+  a frame under the row, as the site's sign-in menu: `↑↓`, `Home`/`End`, `PgUp`/`PgDn`,
+  the wheel and the mouse move, `Enter`, Space or a click pick, `Esc`, Backspace, `←→` or a
+  click elsewhere close it. `←→` and Space still step through the choices; the key line
+  says `Enter list`. The browser's outputs not named yet: "the browser's devices…" in the
+  list asks for them.
+
+## 0.51.0
+
+- quasar-sink on this computer without the extension is connected by the site, not by the
+  pairing window (quasar-sink 0.16.0): Options › Output › “quasar-sink here › connect” asks
+  for this site's own key; not allowed yet — the player goes to quasar-sink's page
+  (`http://127.0.0.1:7700/allow/<this page>`), where the visitor allows the site, and comes
+  back (the page around may take the way first: the cancelable `quasar-sink-connect` event,
+  its `detail` the address — the site keeps what plays). A key no longer taken (the site
+  removed there) is forgotten and the page told so (`quasar-sink-ask`).
+- “Devices in the network › find” is gone: the devices are found and forgotten on
+  quasar-sink's page (its icon › “Sites and devices…”); the player still lists them.
+
+## 0.50.2
+
+- With quasar-sink the analysers' silent context is opened on no device
+  (`sinkId: { type: "none" }`): on the system's output, often the very DAC
+  quasar-sink holds exclusively, it broke off with "an error from the audio
+  device" and the analysers stopped (Windows).
+
+## 0.50.1
+
+- Connecting to quasar-sink here without the extension tells the page
+  (`quasar-sink-paired` on `window`): the site hides its hint about quasar-sink.
+
+## 0.50.0
+
+- Without the extension, devices in the network too (quasar-sink 0.14.0 on this computer
+  and there): "Devices in the network" › find asks quasar-sink here to look for them and
+  pair; they come into Device by their names, and play through quasar-sink here, which
+  carries the connection on (a page may not open ws:// into the network).
+
+## 0.49.0
+
+- quasar-sink on this very computer without the extension (quasar-sink 0.13.0): the Output
+  page's row "quasar-sink here" › connect opens ws://127.0.0.1:7700 from the page (Chrome
+  asks once whether the site may reach apps on this device; never knocked by itself),
+  takes the device's key while it pairs, keeps it in localStorage and plays there as
+  through the extension (`qs:here`). Refused — a word why (pairing closed: the tray icon's
+  "Pair a browser" or a restart opens it again); "connected" › forgets it.
+
 ## 0.48.4
 
 - Every "auto" on the Output page says in brackets what it means, not only while DSD

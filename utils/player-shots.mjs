@@ -105,6 +105,28 @@ try {
   await key("KeyV", "v");
   await key("KeyO", "o");
   await shot("2-options");
+  // a row's list of choices: Enter on the first row (the look), a step down; then a click
+  // on the analyzer's mode (the longest list)
+  await key("Enter", "Enter");
+  await shot("2a-options-list");
+  await key("ArrowDown", "ArrowDown");
+  await shot("2b-options-list-moved");
+  await key("Escape", "Escape");
+  if (await run(`(() => {
+    const r = [...document.querySelectorAll(".tp-win [data-opt]")].filter((e) => e.classList.contains("tp-va")).at(-1)
+      && [...document.querySelectorAll(".tp-win [data-opt]")];
+    const rows = [...new Set(r.map((e) => e.dataset.opt))];
+    const at = rows.find((i) => /‹ (Spectrum|Bars|Scope|VU|Stars|Спектр|Полосы|Осциллограф)/.test(
+      r.filter((e) => e.dataset.opt === i).map((e) => e.textContent).join("")));
+    if (at === undefined) return false;
+    const v = r.filter((e) => e.dataset.opt === at).at(-1), b = v.getBoundingClientRect();
+    v.dispatchEvent(new PointerEvent("pointerdown", { bubbles: true, button: 0, clientX: b.left + 2, clientY: b.top + 2 }));
+    return true;
+  })()`)) {
+    await sleep(500);
+    await shot("2c-options-list-mode");
+    await key("Escape", "Escape");
+  }
   await key("KeyO", "o");
   await key("KeyH", "h");
   await shot("3-help");

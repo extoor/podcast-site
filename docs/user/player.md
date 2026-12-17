@@ -69,7 +69,9 @@ are left out unless you choose them in the menu.
 
 ## The options (O)
 
-↑ ↓ choose a row, ← → or Space change it; each choice is remembered in this browser.
+↑ ↓ choose a row, ← → or Space change it; Enter or a click lists all its choices — pick one
+with ↑ ↓ and Enter or a click, Esc or a click elsewhere closes the list. Each choice is
+remembered in this browser.
 
 - **Window** — its look: Grey, or dark and translucent (Synthwave, Cyberpunk, Acid, Sunset,
   Midnight, Black edge).

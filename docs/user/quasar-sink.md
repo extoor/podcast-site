@@ -11,7 +11,8 @@ DAC's knob is the volume.
 
 The player on the site stays where it is: you choose tracks, seek and see the analyzer as
 always; only the sound goes to quasar-sink. A browser extension connects the two (a page
-alone may not talk to programs on your computer or in your home network).
+alone may not talk to programs in your home network); for quasar-sink on this very computer the
+player can do without it, see [Without the extension](#without-the-extension).
 
 Two ways to use it:
 
@@ -124,6 +125,31 @@ quasar-sink on this computer is found by itself, token and all; a device in the 
 added in its window (above). The browser may remind you of extensions in developer mode —
 that is expected while it isn't in a store. After an update press ↻ on its card.
 
+## Without the extension
+
+For quasar-sink on this very computer (0.16.0 or newer) the extension is not needed. The site
+is connected once, on quasar-sink's own page:
+
+1. Click **connect** — in the strip at the top of the site's pages, on this guide's page
+   (above), or in the player: **O**, **Output**, then **quasar-sink here** › *connect*. You
+   don't have to play anything first.
+2. quasar-sink's page opens (`http://127.0.0.1:7700/`, on this computer only) and asks
+   whether this site may use it: **allow**.
+3. You're back where you were (what played plays on). Chrome may ask once whether the site
+   may reach apps and services on this device — allow it. From then on the device is in
+   **Device** as with the extension.
+
+Each site allowed gets its own key, and only its pages can use it; quasar-sink's page lists
+the sites allowed — remove one, and its key stops working. The page opens from the menu of
+the quasar-sink icon by the clock too: **Sites and devices…**.
+
+A device in the home network (a Raspberry Pi) works without the extension too, through
+quasar-sink on this computer (0.14.0 or newer here and there): on quasar-sink's page,
+**Devices in the network** › *find in the network*. quasar-sink here looks for it, takes its
+key (given only within an hour of that device's start) and keeps it; the device then comes
+into **Device** in the player by its name. If it says the device didn't give its key,
+restart quasar-sink on it and look again. *forget* there drops a device.
+
 ## In the player
 
 Open the player, press **O** (the options), then **Output**. Under **Device** your devices
@@ -146,8 +172,8 @@ The rows of the Output page while a device is the output:
   roll-off, *linear* or *minimum* phase (no ringing before a sound), a *normal* or *wide*
   band (from DSD128: up to 80 kHz). A matter of taste: try them while it plays.
 
-While DSD plays, each *auto* says in brackets what is at work: `auto (DoP)`, `auto (352.8
-kHz)`, `auto (sharp)`.
+Each *auto* says in brackets what it means: `auto (DoP)`, `auto (352.8 kHz)`, `auto (sharp)`,
+or `(not in use)` while nothing is made PCM.
 
 ## If something goes wrong
 
