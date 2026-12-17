@@ -71,6 +71,7 @@ const RESERVED: &[&str] = &[
     "account",
     "health",
     "lang",
+    "docs",
 ];
 
 /// A section of the site as an administrator defines it: where it lives, how it looks

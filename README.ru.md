@@ -147,6 +147,7 @@ TLS в siteapp — для обеих целей; Zig и cargo-zigbuild закр�
   [docs/deploy.ru.md](docs/deploy.ru.md).
 - Админка (пользователи, журнал входов, разделы, плеер, клавиши): [docs/admin.ru.md](docs/admin.ru.md).
 - Как плеер качает и буферизует, со схемами по форматам и для quasar-sink: [docs/buffering.ru.md](docs/buffering.ru.md).
+- Справка для слушателей (quasar-sink и его расширение на каждой системе, клавиши, режимы и настройки плеера, сайт): [docs/user/](docs/user/README.ru.md); sitegen рисует эти же файлы страницами сайта `/docs/` (ни одна страница сайта туда не ссылается).
 - Если что-то не работает: [docs/troubleshooting.ru.md](docs/troubleshooting.ru.md).
 
 ## Непрерывная интеграция

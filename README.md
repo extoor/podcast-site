@@ -151,6 +151,7 @@ with Helm or ArgoCD.
   [docs/deploy.md](docs/deploy.md).
 - The admin pages (users, sign-in log, sections, player, keys): [docs/admin.md](docs/admin.md).
 - How the player downloads and buffers, with diagrams per format and for quasar-sink: [docs/buffering.md](docs/buffering.md).
+- Help for listeners (quasar-sink and its extension on each system, the player's keys, modes and options, the site): [docs/user/](docs/user/README.md); sitegen draws the same files as the site's pages `/docs/` (no page of the site links there).
 - When something doesn't work: [docs/troubleshooting.md](docs/troubleshooting.md).
 
 ## Continuous integration

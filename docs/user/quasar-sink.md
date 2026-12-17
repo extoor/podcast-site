@@ -1,0 +1,154 @@
+[English](quasar-sink.md) | [Українська](quasar-sink.uk.md) | [Русский](quasar-sink.ru.md)
+
+# Sound straight to your DAC: quasar-sink
+
+A web page can't play bit for bit: the browser sends its sound through the system's mixer,
+which converts the rate, mixes in other sounds and turns DSD into PCM. **quasar-sink** is a
+small program that does what the page can't: it takes your DAC for itself while it plays
+(exclusive mode), opens it at each track's own rate and depth, sends PCM exactly as it is in
+the file and DSD as DSD (native DSD or DoP), with no volume control of its own — the
+DAC's knob is the volume.
+
+The player on the site stays where it is: you choose tracks, seek and see the analyzer as
+always; only the sound goes to quasar-sink. A browser extension connects the two (a page
+alone may not talk to programs on your computer or in your home network).
+
+Two ways to use it:
+
+- **On this computer** — a USB DAC plugged into the computer you browse on (Windows, macOS,
+  Linux).
+- **In your home network** — a Raspberry Pi or another Linux box next to your hi-fi (with
+  GentooPlayer, say) with a DAC on USB or I2S; the browser on any computer of the network
+  sends it the music.
+
+You need a desktop Chrome, Edge, Brave or another Chromium browser (Firefox and Safari can't
+run the extension yet). Both are free; everything is on the
+[releases page](https://github.com/extoor/audiocore/releases).
+
+## Windows
+
+1. Download `QuasarSink-Setup-<version>.exe` from the
+   [latest release](https://github.com/extoor/audiocore/releases/latest) and run it (or
+   `QuasarSink-<version>.msi`, if you prefer — it is the same). No administrator rights are
+   needed: it installs for you alone.
+2. The installer is not signed yet, so Windows SmartScreen warns once: click **More info**,
+   then **Run anyway**.
+3. At the end the program starts, and a speaker icon appears by the clock. Its menu says
+   what it is doing (the DAC free, playing on it and how, an error), opens its log and the
+   extension's folder, and can turn off starting at sign-in.
+4. Then the installer shows how to add the extension (below): it lies in the program's
+   folder, `%LOCALAPPDATA%\Programs\Quasar Sink\extension`.
+
+The DAC: in Windows' sound settings, the device's **Properties → Advanced**, keep **Allow
+applications to take exclusive control of this device** on (it is by default). DSD goes as
+DoP; native DSD only through the ASIO driver of your DAC's maker, if it has one (quasar-sink
+finds it by itself).
+
+Update: run the newer installer over the old one; the icon closes and starts again by
+itself. Remove: **Settings → Apps → Quasar Sink**. Quietly, without windows (for scripts):
+`QuasarSink-Setup-<version>.exe /S` or `msiexec /i QuasarSink-<version>.msi /qn`.
+
+## macOS
+
+With [Homebrew](https://brew.sh), in Terminal:
+
+```
+brew install extoor/tap/quasar-sink
+quasar-sink service start
+```
+
+The second command makes it start at each login (and restart if it stops). The USB DAC is
+found by itself, also one plugged in later. Update: `brew update && brew upgrade`. Remove:
+`quasar-sink service stop`, then `brew uninstall quasar-sink`.
+
+On a Mac DSD always goes as DoP (macOS has no native DSD). While it plays the DAC is taken
+for quasar-sink alone, so other programs are silent; on a pause it is let go. Set the
+volume on the DAC itself or to the full in **Audio MIDI Setup**: the system's volume would
+change the samples.
+
+## Linux
+
+On a desktop: download `quasar-sink-linux-amd64` (or `-arm64`) from the
+[latest release](https://github.com/extoor/audiocore/releases/latest), then:
+
+```
+chmod +x quasar-sink-linux-amd64 && mv quasar-sink-linux-amd64 ~/.local/bin/quasar-sink
+mkdir -p ~/.config/quasar-sink
+quasar-sink token --new ~/.config/quasar-sink/token
+quasar-sink browser install
+quasar-sink serve --listen 127.0.0.1:7700 --token-file ~/.config/quasar-sink/token
+```
+
+Keep the last one running (a user service of your desktop, or a terminal). Native DSD works
+where the DAC's driver offers it (many USB DACs), otherwise DoP.
+
+## Raspberry Pi and other Linux players
+
+As root on the Pi (GentooPlayer, or any Linux with OpenRC or systemd), one line:
+
+```
+curl -fsSL https://github.com/extoor/audiocore/releases/latest/download/install.sh | sh -s -- --enable
+```
+
+It installs the program as a service that starts at boot, finds a USB DAC by itself (a DAC
+on I2S: add `--device hw:CARD=<name>,DEV=0`; `quasar-sink devices` lists them) and makes
+the pairing token: `cat /etc/quasar-sink/token` shows it. It gets along with mpd, Roon or
+Diretta on the same Pi: it holds the DAC only while it plays, and when another player has
+it, the site's player says so. The same line updates it; `… | sh -s -- --uninstall`
+removes it.
+
+In the extension's window add the device: **Find in the network** fills in its address
+(`ws://quasar-<its host name>.local:7700`, or type its IP), give it a name (it is shown in the player: `Pi`) and paste
+the token.
+
+## The browser extension
+
+Not in the stores yet, so it is added by hand, once:
+
+1. Get its folder: on Windows it came with the program; elsewhere download
+   `quasar-sink-extension-<version>.zip` from its
+   [release](https://github.com/extoor/audiocore/releases) and unpack it.
+2. Open `chrome://extensions` (`edge://extensions`, `brave://extensions`), turn on
+   **Developer mode**, click **Load unpacked** and choose that folder.
+3. Pin its icon (the speaker) next to the address bar. On the site, click it and **Allow on
+   …** (the site's name).
+
+quasar-sink on this computer is found by itself, token and all; a device in the network is
+added in its window (above). The browser may remind you of extensions in developer mode —
+that is expected while it isn't in a store. After an update press ↻ on its card.
+
+## In the player
+
+Open the player, press **O** (the options), then **Output**. Under **Device** your devices
+appear by their names, each with **auto** (its own choice of output) and its outputs: pick
+one. What it can't play (tracker modules, ZX Spectrum music, MIDI) plays in the browser
+and the next track goes back to the device. The line under the track's format says what the
+DAC got: `Out: Pi 96 kHz bit-perfect`, `Out: Mac DSD128 DoP`, `Out: Pi DSD256 native`.
+
+The rows of the Output page while a device is the output:
+
+- **Files to the device** — *it downloads* (the device fetches the track from the site
+  itself: once, not through your computer) or *via the browser* (the page sends it the
+  bytes).
+- **Analyzer sound** — where the analyzer and MilkDrop get their sound: *as the files*
+  (the default), *from the device* or *in the browser*.
+- **DSD** — *auto* (native, else DoP, else PCM), *native*, *DoP*, *off (→ PCM)*. Choose DoP
+  only for a DAC known to take it: one that doesn't plays it as loud noise.
+- **DSD → PCM** — the rate DSD is made PCM at, when it is: 88.2 … 1411.2 kHz or *max*.
+- **DSD filter**, **DSD phase**, **DSD band** — how that PCM is made: a *sharp* or *soft*
+  roll-off, *linear* or *minimum* phase (no ringing before a sound), a *normal* or *wide*
+  band (from DSD128: up to 80 kHz). A matter of taste: try them while it plays.
+
+While DSD plays, each *auto* says in brackets what is at work: `auto (DoP)`, `auto (352.8
+kHz)`, `auto (sharp)`.
+
+## If something goes wrong
+
+- *The device doesn't answer* — is the program running (the icon by the clock,
+  `quasar-sink service status` on a Mac, the service `quasar-sink` on the Pi)? Is the
+  address and the token in the extension right? The track goes on in the browser meanwhile.
+- *ЦАП занят: mpd* (the DAC is busy) — another player holds it: pause it there.
+- *Nothing in Output* — the site not allowed in the extension (its icon → Allow on …), or the
+  page opened before the extension was added: reload it.
+- *Loud noise on DSD* — DoP chosen for a DAC that doesn't decode it: set DSD to *auto* or
+  *off*.

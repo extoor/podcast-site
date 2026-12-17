@@ -182,6 +182,29 @@ a.lf-dir:hover, a.lf-dir:focus-visible { background: var(--hi); color: var(--bg)
   flex: 0 1 40ch; min-width: 10ch; outline: none; border-bottom: 1px dashed var(--dim); }
 .search input:focus { border-bottom-color: var(--link); }
 .search + p { color: var(--dim); }
+/* the documentation (/docs/): Markdown's prose; its lists without the site's one-line rows */
+.nav .sep { white-space: pre; }
+.doc { overflow-wrap: break-word; }
+.doc h2, .doc h3 { text-transform: uppercase; }
+.doc h3 { font: 10px/1.8 "Press Start 2P", monospace; color: var(--hi); margin: 2.2rem 0 .8rem; }
+.doc h4, .doc h5, .doc h6 { font-size: inherit; color: var(--hi); margin: 1.6rem 0 .5rem; }
+.doc p { margin: 0 0 1rem; }
+.doc ul, .doc ol { margin: 0 0 1rem; }
+.doc li ul, .doc li ol, .doc li p { margin: .2rem 0; }
+.doc li { display: block; position: relative; white-space: normal; padding-left: 2ch; margin: 0 0 .3rem; }
+.doc ul > li::before { position: absolute; left: 0; margin: 0; }
+.doc ol { counter-reset: n; }
+.doc ol > li { counter-increment: n; padding-left: 4ch; }
+.doc ol > li::before { content: counter(n) "."; position: absolute; left: 0; color: var(--dim); }
+.doc code { color: var(--hi); }
+.doc pre { margin: 0 0 1rem; padding: .5rem 1ch; overflow-x: auto; background: rgba(255, 255, 255, .05); }
+.doc pre code { color: var(--fg); }
+.doc blockquote { margin: 0 0 1rem; padding-left: 2ch; border-left: 3px double var(--dim); color: var(--dim); }
+.doc table { display: block; overflow-x: auto; border-collapse: collapse; margin: 0 0 1rem; }
+.doc th, .doc td { padding: .1rem 1ch; text-align: left; vertical-align: top; border-bottom: 1px dashed var(--dim); }
+.doc th { color: var(--hi); font-weight: normal; }
+.doc td:first-child { white-space: nowrap; }
+.doc hr { border: 0; border-top: 3px double var(--dim); margin: 2rem 0; }
 footer { margin-top: 3rem; color: var(--dim); font-size: 13px; }
 /* key hints left, the version right, on one row */
 .frow { display: flex; justify-content: space-between; flex-wrap: wrap; gap: 0 2ch; }
@@ -430,6 +453,9 @@ pub struct Lang {
     /// The hint over the page to a signed-in visitor in a desktop Chromium without the
     /// quasar-sink extension: its text, the link's text, the README's address, "close".
     sink: [&'static str; 4],
+    /// The documentation's pages (`/docs/`, `docs`): the link back to the site, the link
+    /// to the contents, the end of each page's title.
+    docs: [&'static str; 3],
     /// The error pages (`error_pages`): the link home, then each code's title and the line
     /// under it, in the order of `ERROR_CODES`.
     errors: (
@@ -494,6 +520,7 @@ pub const LANGS: [Lang; 3] = [
             "Passkey",
             "passkey: did not work",
         ],
+        docs: ["◄ to the site", "contents", "Quasar Radio docs"],
         sink: [
             "Bit-perfect sound straight to your DAC, DSD too: quasar-sink and its browser extension",
             "how to install",
@@ -602,6 +629,7 @@ pub const LANGS: [Lang; 3] = [
             "Passkey",
             "passkey: не вийшло",
         ],
+        docs: ["◄ на сайт", "зміст", "довідка Quasar Radio"],
         sink: [
             "Звук просто на ЦАП, біт у біт, і DSD: quasar-sink і розширення для браузера",
             "як поставити",
@@ -695,6 +723,7 @@ pub const LANGS: [Lang; 3] = [
             "Passkey",
             "passkey: не получилось",
         ],
+        docs: ["◄ на сайт", "содержание", "справка Quasar Radio"],
         sink: [
             "Звук прямо на ЦАП, бит в бит, и DSD: quasar-sink и расширение для браузера",
             "как поставить",
@@ -877,6 +906,9 @@ impl Renderer {
                     out.push(format!("{dir}{at}dir/{}/index.html", f.slug));
                 }
             }
+            for d in &crate::docs::DOCS {
+                out.push(format!("{dir}docs/{}index.html", d.path));
+            }
         }
         out
     }
@@ -884,7 +916,15 @@ impl Renderer {
     /// The page at `path` under the web root (`podcast/zebra/index.html`), or `None` if
     /// the site has no such page.
     pub fn render(&self, path: &str) -> Option<String> {
-        let (lang, section, sub) = self.locate(path.strip_suffix("index.html")?)?;
+        let rest = path.strip_suffix("index.html")?;
+        let (li, at) = lang_of(rest);
+        if let Some(sub) = at.strip_prefix("docs/") {
+            let doc = crate::docs::DOCS.iter().find(|d| d.path == sub)?;
+            let lang = &LANGS[li];
+            let drawn = crate::docs::draw(doc.source[li], tri).ok()?;
+            return Some(self.layout.docs_page(lang, sub, &drawn));
+        }
+        let (lang, section, sub) = self.locate(rest)?;
         let sec = Sec {
             id: &section.id,
             path: &section.path,
@@ -933,12 +973,8 @@ impl Renderer {
     /// A page's language, section and the rest of its path (`podcast/x/`) from its path
     /// under the web root without `index.html` (`ru/trackers/podcast/x/`).
     fn locate<'a>(&self, rest: &'a str) -> Option<(&'static Lang, &Section, &'a str)> {
-        // the language: its directory ("ru/"), else the main one at the root
-        let (lang, rest) = LANGS
-            .iter()
-            .skip(1)
-            .find_map(|l| rest.strip_prefix(&lang_dir(l)).map(|r| (l, r)))
-            .unwrap_or((&LANGS[0], rest));
+        let (li, rest) = lang_of(rest);
+        let lang = &LANGS[li];
         // the section: the longest path in front (the root's, "", last)
         let section = self
             .catalog
@@ -1122,6 +1158,17 @@ pub fn error_pages() -> Result<Vec<(String, String)>> {
 }
 
 /// The directory of a language's pages: "" (the main one) or "ru/".
+/// A path's language (its index in `LANGS`: by its directory, "ru/", else the main one at
+/// the root) and the rest of it.
+fn lang_of(path: &str) -> (usize, &str) {
+    LANGS
+        .iter()
+        .enumerate()
+        .skip(1)
+        .find_map(|(i, l)| path.strip_prefix(&lang_dir(l)).map(|r| (i, r)))
+        .unwrap_or((0, path))
+}
+
 fn lang_dir(lang: &Lang) -> String {
     let dir = lang.prefix.trim_start_matches('/');
     if dir.is_empty() {
@@ -1196,6 +1243,8 @@ struct Layout {
     player: serde_json::Map<String, serde_json::Value>,
     /// The switcher drawn by the account script alone (`Renderer::drawn_switcher`).
     drawn_switcher: bool,
+    /// The documentation's banner (`docs_page`).
+    docs_banner: String,
 }
 
 impl Layout {
@@ -1214,6 +1263,7 @@ impl Layout {
             built: String::new(),
             player: serde_json::Map::new(),
             drawn_switcher: false,
+            docs_banner: Self::banner(&["QUASAR".to_owned(), "DOCS".to_owned()])?,
         })
     }
 
@@ -1319,6 +1369,26 @@ impl Layout {
         body: &str,
         attach: &[(&str, serde_json::Value)],
     ) -> String {
+        let banner = self
+            .banners
+            .iter()
+            .find(|(id, _)| *id == sec.id)
+            .map_or("", |(_, b)| b.as_str());
+        let top = format!("{banner}{}", self.switcher(sec));
+        self.shell(lang, title, &top, body, attach, lang.keys)
+    }
+
+    /// A whole page: `top` (the banner and what goes under it), `body` (its nav row's
+    /// `<!--nav-->` gets the account buttons and the languages), the footer with `keys`.
+    fn shell(
+        &self,
+        lang: &Lang,
+        title: &str,
+        top: &str,
+        body: &str,
+        attach: &[(&str, serde_json::Value)],
+        keys: &str,
+    ) -> String {
         // the account buttons (drawn by `account_script` when sign-in is there), languages
         let mut switch = String::from(
             r#"<span class="navr"><span class="acct" id="acct" hidden></span><nav class="lang" aria-label="Language">"#,
@@ -1367,7 +1437,7 @@ impl Layout {
              <span class=\"ver\">rev {}</span></div>\n\
              <div class=\"frow\"><span>░▒▓ {}: {} ▓▒░</span>{label}</div>\n\
              <div class=\"frow\"><span>&gt; {}<span class=\"blink\">█</span></span>{time}</div></footer>",
-            esc(lang.keys),
+            esc(keys),
             version(),
             esc(lang.gopher),
             self.gopher,
@@ -1390,7 +1460,7 @@ impl Layout {
 </head>
 <body>
 <main>
-{banner}{switcher}{body}
+{top}{body}
 {footer}
 </main>
 {data}
@@ -1399,13 +1469,27 @@ impl Layout {
 "#,
             code = lang.code,
             title = esc(title),
-            banner = self
-                .banners
-                .iter()
-                .find(|(id, _)| *id == sec.id)
-                .map_or("", |(_, b)| b.as_str()),
-            switcher = self.switcher(sec),
         )
+    }
+
+    /// A page of the documentation (`crate::docs`): its banner, the links back to the site
+    /// and (but on the contents) to the contents, the page drawn from its Markdown.
+    fn docs_page(&self, lang: &Lang, path: &str, doc: &crate::docs::Drawn) -> String {
+        let [site, contents, name] = lang.docs;
+        let mut nav = format!(r#"<a href="/">{}</a>"#, tri(&esc(site)));
+        if !path.is_empty() {
+            let _ = write!(
+                nav,
+                r#"<span class="sep"> · </span><a href="/docs/">{}</a>"#,
+                esc(contents)
+            );
+        }
+        let body = format!(
+            r#"<div class="navrow"><p class="nav">{nav}</p><!--nav--></div><article class="doc">{}</article>"#,
+            doc.html
+        );
+        let title = format!("{} — {name}", doc.title);
+        self.shell(lang, &title, &self.docs_banner, &body, &[], "")
     }
 
     /// The player's options: its help in the page's language (the same code as `<html
