@@ -15,7 +15,7 @@
 
   // Semantic version of this module, its only copy: the title and TextPlayer.version
   // show it. Bump it with every change and add a CHANGELOG.md entry (CI checks).
-  const VERSION = "0.52.0";
+  const VERSION = "0.52.1";
 
   const DEFAULTS = {
     links: "a[data-tp]",                 // CSS selector or an array of <a> elements
@@ -4412,8 +4412,11 @@ html[data-tp-mini] body { padding-bottom: var(--tp-mini-h, 0px); }
     function sideFit() {
       const box = win.querySelector(".tp-specbox"), sides = box ? box.querySelectorAll(".tp-side") : [];
       if (!sides.length) return;
-      // a line's height: what its lines take (scrollHeight: they overflow the block, clipped)
-      const one = sides[0].scrollHeight / sides[0].textContent.split("\n").length;
+      // a window line's height: the frame's top line (its own font and line height). Not
+      // the column's own scrollHeight per line: stretched to the block, the column was never
+      // shorter than it, so a few lines read as tall ones and it grew one line a drawing —
+      // the frame crawled down on the first open of a page
+      const fr = win.querySelector(".tp-fr"), one = fr ? fr.getBoundingClientRect().height : 0;
       const rows = one ? Math.max(1, Math.ceil(box.offsetHeight / one) + 1) : sideRows;
       sideRows = rows;
       const text = Array(rows).fill("║").join("\n");

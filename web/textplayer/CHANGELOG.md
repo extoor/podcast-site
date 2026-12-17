@@ -5,6 +5,13 @@ MAJOR for incompatible changes to options, the API or the CSS variables, MINOR f
 features, PATCH for fixes. The version lives in one place, `VERSION` in `textplayer.js`;
 CI checks that every change to the file bumps it and that this file has an entry for it.
 
+## 0.52.1
+
+- The analyzer's side frame (`║`) crawled down on the first open of a page: its column,
+  stretched to the analyzer, was measured line by line and grew one line a drawing (once
+  a second while a file loads). The window's line height is taken from its frame: the
+  column is whole at once.
+
 ## 0.52.0
 
 - Back from quasar-sink's page with a track playing there, the track waited for nothing:
