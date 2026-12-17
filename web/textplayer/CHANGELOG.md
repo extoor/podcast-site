@@ -5,6 +5,12 @@ MAJOR for incompatible changes to options, the API or the CSS variables, MINOR f
 features, PATCH for fixes. The version lives in one place, `VERSION` in `textplayer.js`;
 CI checks that every change to the file bumps it and that this file has an entry for it.
 
+## 0.48.3
+
+- The analyzer's side frame is a column of ║ at the window's own line height, cut at the
+  block's end, as every other line's frame runs: the one ║ stretched by a transform was
+  antialiased grey (not the screen's subpixels) and left a pixel's gap at its top at 125%.
+
 ## 0.48.2
 
 - The analyzer's side frame drew a ║ on each of its tight lines, each overlapping the next:

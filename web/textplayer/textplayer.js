@@ -15,7 +15,7 @@
 
   // Semantic version of this module, its only copy: the title and TextPlayer.version
   // show it. Bump it with every change and add a CHANGELOG.md entry (CI checks).
-  const VERSION = "0.48.2";
+  const VERSION = "0.48.3";
 
   const DEFAULTS = {
     links: "a[data-tp]",                 // CSS selector or an array of <a> elements
@@ -551,13 +551,13 @@ ${lookCss}
    paint containment: the spectrum's segments overflow their tight lines, on purpose) */
 .tp-win .tp-specin { display: inline-block; vertical-align: top;
   width: var(--tp-spec-w); height: var(--tp-spec-h); contain: size layout style; }
-/* the frame beside it: one ║ each side, as tall as a window line, stretched over the whole
-   block (sideFit) — a ║ on each of its tight lines overlapped the next, their antialiased
-   edges added up: a brighter frame with a coloured fringe at 125%, dashed in the modes with
-   fewer lines. Stretched up and down only: its strokes stay where every other line's are */
+/* the frame beside it: a column of ║ at the window's own line height, cut at the block's
+   end (sideFit) — as the frame of every other line runs, the same glyphs, joins and
+   antialiasing. A ║ on each of its tight lines overlapped the next, their antialiased edges
+   added up (a brighter frame with a coloured fringe at 125%, dashed in some modes); one ║
+   stretched (transform) was antialiased grey and left a pixel's gap at the top. */
 .tp-win .tp-specbox { position: relative; }
-.tp-win .tp-side { position: absolute; top: 0; line-height: normal; transform-origin: top;
-  transform: scaleY(var(--tp-side-k, 1)); }
+.tp-win .tp-side { position: absolute; top: 0; height: 100%; overflow: hidden; line-height: normal; }
 /* a file's cover at the analyzer's left, square, the same space on its four sides; its
    place and size set by coverFit, its pixels the screen's own (coverDraw); the
    analyzer's lines squeezed into the columns beside it */
@@ -3379,6 +3379,7 @@ html[data-tp-mini] body { padding-bottom: var(--tp-mini-h, 0px); }
     // the analyzer's: its frame drawn once beside the whole block (tp-side), not on each line
     const gapBlank = (em) => `<span class="tp-gap" style="--tp-gap:${em}em">${" ".repeat(W + 2)}</span>`;
     const SIDES = '<span class="tp-side tp-fr" style="left:0">║</span><span class="tp-side tp-fr" style="right:0">║</span>';
+    let sideRows = 1;
     // A separator with labels: `center` in the middle (the open panel's title), `right`
     // near the right end (a theme's name): ╟──── Options ──────── Fire ─╢. Without
     // room for both, the right one is left out.
@@ -3526,7 +3527,7 @@ html[data-tp-mini] body { padding-bottom: var(--tp-mini-h, 0px); }
         // the cover at its left, the analyzer narrowed beside it (coverFit); the analyzer
         // hidden (A): the cover alone
         // (its lines' drawing put in below, SPEC_AT: see there)
-        ...(spec.on && (spec.shown || coverNow()) && !plugPanel() ? [`<span class="tp-specbox${coverNow() ? " tp-hascover" : ""}">${coverNow() ? '<canvas class="tp-cover"></canvas>' : ""}${SIDES}${gapBlank(gaps()[0])}\n<span class="tp-specin" style="line-height:${spec.lineHeight()}em;--tp-spec-w:${W + 2}ch;--tp-spec-h:${spec.lines()}lh">${SPEC_AT}</span>\n${gapBlank(gaps()[1])}</span>`] : []),
+        ...(spec.on && (spec.shown || coverNow()) && !plugPanel() ? [`<span class="tp-specbox${coverNow() ? " tp-hascover" : ""}">${coverNow() ? '<canvas class="tp-cover"></canvas>' : ""}${SIDES.replaceAll("║", Array(sideRows).fill("║").join("\n"))}${gapBlank(gaps()[0])}\n<span class="tp-specin" style="line-height:${spec.lineHeight()}em;--tp-spec-w:${W + 2}ch;--tp-spec-h:${spec.lines()}lh">${SPEC_AT}</span>\n${gapBlank(gaps()[1])}</span>`] : []),
         // a plugin (M): its panel, in the playback section as the analyzer is (no title line:
         // its name shows for a while in the line below it, at the right)
         ...(plugVisible() ? [plugBox()] : []),
@@ -4135,11 +4136,17 @@ html[data-tp-mini] body { padding-bottom: var(--tp-mini-h, 0px); }
     // from the separator's line below (half a line under the box), from the frame's inner
     // line on the left and from the analyzer on the right (its lines squeezed, scaleX from
     // the right, into the columns left) — drawn in the screen's own pixels (coverDraw).
-    // the analyzer's frame (tp-side): one window line's ║ stretched to the block's height
+    // the analyzer's frame (tp-side): enough window lines of ║ to cover the block (the
+    // count kept: the window drawn again puts them in at once)
     function sideFit() {
-      const box = win.querySelector(".tp-specbox"), side = box && box.querySelector(".tp-side");
-      if (!side || !side.offsetHeight) return;
-      box.style.setProperty("--tp-side-k", (box.offsetHeight / side.offsetHeight).toFixed(5));
+      const box = win.querySelector(".tp-specbox"), sides = box ? box.querySelectorAll(".tp-side") : [];
+      if (!sides.length) return;
+      // a line's height: what its lines take (scrollHeight: they overflow the block, clipped)
+      const one = sides[0].scrollHeight / sides[0].textContent.split("\n").length;
+      const rows = one ? Math.max(1, Math.ceil(box.offsetHeight / one) + 1) : sideRows;
+      sideRows = rows;
+      const text = Array(rows).fill("║").join("\n");
+      for (const s of sides) if (s.textContent !== text) s.textContent = text;
     }
     function coverFit() {
       const box = win.querySelector(".tp-hascover");
