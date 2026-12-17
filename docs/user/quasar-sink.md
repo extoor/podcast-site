@@ -97,9 +97,13 @@ Diretta on the same Pi: it holds the DAC only while it plays, and when another p
 it, the site's player says so. The same line updates it; `… | sh -s -- --uninstall`
 removes it.
 
-In the extension's window add the device: **Find in the network** fills in its address
-(`ws://quasar-<its host name>.local:7700`, or type its IP), give it a name (it is shown in the player: `Pi`) and paste
-the token.
+In the extension's window click **Find in the network**: the device is added with its
+address (`ws://quasar-<its host name>.local:7700`) and its token by itself — it gives its
+token to this extension, and only to it, at an address of your home network. Nothing to
+copy. In a shared or guest network turn that off: put `QS_OPTIONS="--no-auto-token"` in
+`/etc/conf.d/quasar-sink` (`/etc/default/quasar-sink` with systemd) and restart the service;
+then the token is pasted by hand (`cat /etc/quasar-sink/token` on it). A device not found
+(another network): type its IP, a name (it is shown in the player: `Pi`) and the token.
 
 ## The browser extension
 
