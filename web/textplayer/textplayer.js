@@ -15,7 +15,7 @@
 
   // Semantic version of this module, its only copy: the title and TextPlayer.version
   // show it. Bump it with every change and add a CHANGELOG.md entry (CI checks).
-  const VERSION = "0.50.0";
+  const VERSION = "0.50.1";
 
   const DEFAULTS = {
     links: "a[data-tp]",                 // CSS selector or an array of <a> elements
@@ -1885,6 +1885,8 @@ html[data-tp-mini] body { padding-bottom: var(--tp-mini-h, 0px); }
               try { global.localStorage.setItem(STORE, JSON.stringify(direct)); } catch { /* kept for this page only */ }
               tell();
               directAsk({ t: "devices" }).then(lanTake);
+              // for the page: whatever asks for quasar-sink may stop asking
+              try { global.dispatchEvent(new global.Event("quasar-sink-paired")); } catch { /* old browser */ }
               end({ ok: true, name: direct.name });
             } else if (v && v.t === "denied") end({ why: typeof v.why === "string" ? v.why : "paired" });
           };

@@ -5,6 +5,11 @@ MAJOR for incompatible changes to options, the API or the CSS variables, MINOR f
 features, PATCH for fixes. The version lives in one place, `VERSION` in `textplayer.js`;
 CI checks that every change to the file bumps it and that this file has an entry for it.
 
+## 0.50.1
+
+- Connecting to quasar-sink here without the extension tells the page
+  (`quasar-sink-paired` on `window`): the site hides its hint about quasar-sink.
+
 ## 0.50.0
 
 - Without the extension, devices in the network too (quasar-sink 0.14.0 on this computer

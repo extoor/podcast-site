@@ -533,9 +533,9 @@ pub const LANGS: [Lang; 3] = [
         ],
         docs: ["◄ to the site", "contents", "Quasar Radio docs"],
         sink: [
-            "Bit-perfect sound straight to your DAC, DSD too: quasar-sink and its browser extension",
+            "Bit-perfect sound straight to your DAC, DSD too: quasar-sink (the browser extension is optional)",
             "how to install",
-            "https://github.com/extoor/audiocore/blob/main/sink/README.md",
+            "/docs/quasar-sink/",
             "close",
         ],
         errors: (
@@ -642,9 +642,9 @@ pub const LANGS: [Lang; 3] = [
         ],
         docs: ["◄ на сайт", "зміст", "довідка Quasar Radio"],
         sink: [
-            "Звук просто на ЦАП, біт у біт, і DSD: quasar-sink і розширення для браузера",
+            "Звук просто на ЦАП, біт у біт, і DSD: quasar-sink (розширення для браузера — за бажанням)",
             "як поставити",
-            "https://github.com/extoor/audiocore/blob/main/sink/README.uk.md",
+            "/docs/quasar-sink/",
             "закрити",
         ],
         errors: (
@@ -736,9 +736,9 @@ pub const LANGS: [Lang; 3] = [
         ],
         docs: ["◄ на сайт", "содержание", "справка Quasar Radio"],
         sink: [
-            "Звук прямо на ЦАП, бит в бит, и DSD: quasar-sink и расширение для браузера",
+            "Звук прямо на ЦАП, бит в бит, и DSD: quasar-sink (расширение для браузера — по желанию)",
             "как поставить",
-            "https://github.com/extoor/audiocore/blob/main/sink/README.ru.md",
+            "/docs/quasar-sink/",
             "закрыть",
         ],
         errors: (
@@ -2101,9 +2101,7 @@ mod tests {
             r#""account":{"admin":"админка","failed":"passkey: не получилось","google":"Google","in":"войти","out":"выйти","passkey":"Passkey","player":"/player/textplayer."#
         ));
         assert!(page.contains(r#".js","profile":"профиль","sink":["Звук прямо на ЦАП"#));
-        assert!(page.contains(
-            r#""https://github.com/extoor/audiocore/blob/main/sink/README.ru.md","закрыть"]}"#
-        ));
+        assert!(page.contains(r#""/docs/quasar-sink/","закрыть"]}"#));
         only_script_files(&page);
     }
 

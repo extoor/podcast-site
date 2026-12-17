@@ -333,9 +333,12 @@ else{a=d.createElement("a");a.href="/"+s.path}a.textContent=s.label;nav.append(a
 nav.hidden=list.length<2;nav.classList.remove("pending")}
 // quasar-sink's hint: a signed-in visitor, a desktop Chromium (the extension is for Chrome
 // and Edge), no extension on this page (its content script marks the page at its start),
-// not closed before. Over <main>: it stays as pages change without loading.
+// the player not connected to quasar-sink without it (its key "quasar-sink"; it tells
+// "quasar-sink-paired" when it connects), not closed before. Over <main>: it stays as
+// pages change without loading.
+window.addEventListener("quasar-sink-paired",function(){var b=d.querySelector(".sink-hint");if(b)b.remove()});
 function hint(){var H=T.sink,k="sink-hint";if(!H||d.querySelector("."+k))return;
-try{if(localStorage.getItem(k))return}catch(e){return}
+try{if(localStorage.getItem(k)||localStorage.getItem("quasar-sink"))return}catch(e){return}
 var ud=navigator.userAgentData;
 if(!ud||!ud.brands.some(function(b){return b.brand=="Chromium"})||ud.mobile||!matchMedia("(pointer: fine)").matches)return;
 setTimeout(function(){if(d.documentElement.hasAttribute("data-quasar-sink"))return;
