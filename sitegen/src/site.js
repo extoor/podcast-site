@@ -125,7 +125,11 @@ function leave() {
     sessionStorage.setItem(BACK, JSON.stringify(s));
   } catch (e) { /* no storage: nothing kept */ }
 }
+// back from quasar-sink's page the site's key is taken first (`hint`), so that a track
+// playing on quasar-sink goes on there: until then `hold` keeps what waits for it
+var hold = null;
 function resume() {
+  if (hold) { hold.push(resume); return; }
   var s;
   try { s = JSON.parse(sessionStorage.getItem(BACK) || "null"); } catch (e) { return; }
   if (!s || !s.play) return;
@@ -359,11 +363,46 @@ function sinkAsk(wait, done) {
     var v; try { v = JSON.parse(x.data); } catch (e) { return; }
     if (v && v.t == "token" && typeof v.token == "string" && v.token) {
       try { localStorage.setItem(SINK, JSON.stringify({ token: v.token, name: typeof v.name == "string" && v.name ? v.name.slice(0, 40) : "quasar-sink" })); } catch (e) { /* for this page only */ }
-      end("ok");
+      // the player first: what waits for the key (a track to resume) finds it
       try { dispatchEvent(new Event("quasar-sink-paired")); } catch (e) { /* old browser */ }
+      end("ok");
     } else if (v && v.t == "denied") end(v.why == "site" ? "site" : "down");
   };
   ws.onerror = ws.onclose = function () { end("down"); };
+}
+// Chrome's word on this site reaching this computer, after a socket failed: still asking
+// the visitor (a socket fails meanwhile) — waited for, cb("granted" | "denied"); blocked
+// (Chrome may block it without asking) — cb("denied"); else (no such permission, granted,
+// no answer within a minute) — cb("")
+function asked(cb) {
+  var P = navigator.permissions, n = ["loopback-network", "local-network-access"], left = n.length, over = false, tm;
+  var end = function (v) { if (over) return; over = true; clearTimeout(tm); cb(v); };
+  if (!P) { end(""); return; }
+  tm = setTimeout(function () { end(""); }, 60000);
+  n.forEach(function (name) {
+    P.query({ name: name }).then(function (s) {
+      if (s.state == "prompt") s.onchange = function () { end(s.state == "granted" || s.state == "denied" ? s.state : ""); };
+      else if (s.state == "denied") end("denied");
+      else if (--left == 0) end("");
+    }, function () { if (--left == 0) end(""); });
+  });
+}
+// whether quasar-sink here still takes the key kept (the site may have been removed on its
+// page, or the key be an older one): done(true | false), no answer — true
+function sinkCheck(token, done) {
+  var ws, over = false, tm, end = function (v) { if (over) return; over = true; clearTimeout(tm); try { ws.close(); } catch (e) { /* closed */ } done(v); };
+  tm = setTimeout(function () { end(true); }, 5000);
+  try { ws = new WebSocket("ws://127.0.0.1:7700"); } catch (e) { end(true); return; }
+  ws.onopen = function () { ws.send(JSON.stringify({ t: "outputs", token: token })); };
+  ws.onmessage = function (x) { var v; try { v = JSON.parse(x.data); } catch (e) { return; } end(!(v && v.t == "denied")); };
+  ws.onerror = ws.onclose = function () { end(true); };
+}
+// the site's key, Chrome's question waited out: done("ok" | "site" | "down" | "blocked")
+function sinkAskOnce(wait, done) {
+  sinkAsk(wait, function (v) {
+    if (v != "down") { done(v); return; }
+    asked(function (s) { if (s == "granted") sinkAsk(wait, done); else done(s == "denied" ? "blocked" : v); });
+  });
 }
 // whether the browser already lets this site reach apps on this computer
 function reach(cb) {
@@ -372,7 +411,8 @@ function reach(cb) {
   (function next() { if (i >= n.length) { cb(false); return; } P.query({ name: n[i++] }).then(function (s) { if (s.state == "granted") cb(true); else next(); }, next); })();
 }
 // the strip: "install" | "ask" (closed for good, each by itself, unless `force`), "ok" (goes
-// by itself), "site" (not allowed), "down" (no answer); `fixed` — no [×] (the guide's page)
+// by itself), "site" (not allowed), "down" (no answer), "blocked" (the browser doesn't let
+// the site reach this computer); `fixed` — no [×] (the guide's page)
 function strip(st, force, fixed) {
   var H = T.sink, key = { install: "sink-hint", ask: "sink-connect" }[st];
   if (!H) return;
@@ -380,7 +420,7 @@ function strip(st, force, fixed) {
   var old = d.querySelector(".sink-hint"); if (old) old.remove();
   var box = d.createElement("div"), p = d.createElement("p"), t = d.createElement("span");
   box.className = "sink-hint"; box.setAttribute("role", "note"); box.setAttribute("data-state", st);
-  t.className = "txt"; t.textContent = "♪ " + H[{ install: 0, ask: 5, ok: 6, site: 7, down: 8 }[st]]; p.append(t);
+  t.className = "txt"; t.textContent = "♪ " + H[{ install: 0, ask: 5, ok: 6, site: 7, down: 8, blocked: 9 }[st]]; p.append(t);
   if ((st == "install" || st == "down") && location.pathname != "/docs/quasar-sink/") { var a = d.createElement("a"); a.href = H[2]; a.target = "_blank"; a.rel = "noopener"; a.textContent = "[" + H[1] + "]"; p.append(a); }
   if (st != "ok") { var c = d.createElement("a"); c.href = sinkUrl(); c.textContent = "[" + H[4] + "]"; c.onclick = function (e) { e.preventDefault(); sinkGo(); }; p.append(c); }
   if (!fixed) {
@@ -396,14 +436,33 @@ function hint() {
   var ud = navigator.userAgentData, back = false, guide = location.pathname == "/docs/quasar-sink/";
   if (!T.sink || !ud || !ud.brands.some(function (b) { return b.brand == "Chromium"; }) || ud.mobile || !matchMedia("(pointer: fine)").matches) return;
   try { back = !!sessionStorage.getItem(SINK_BACK); sessionStorage.removeItem(SINK_BACK); } catch (e) { return; }
+  // back from quasar-sink's page: the key at once (a track waits for it to resume);
+  // Chrome may ask the visitor now, so a long wait
+  if (back) {
+    hold = [];
+    sinkAskOnce(30000, function (v) { var h = hold; hold = null; strip(v, true); h.forEach(function (f) { f(); }); });
+    return;
+  }
   setTimeout(function () {
     if (d.documentElement.hasAttribute("data-quasar-sink")) return;
-    // back from quasar-sink's page: Chrome may ask the visitor now, so a long wait
-    if (back) { sinkAsk(60000, function (v) { strip(v, true); }); return; }
-    try { if (localStorage.getItem(SINK)) return; } catch (e) { return; }
+    var kept;
+    try { kept = JSON.parse(localStorage.getItem(SINK) || "null"); } catch (e) { return; }
     reach(function (yes) {
+      // a key kept: checked quietly where the browser lets it; refused — dropped (the player
+      // too, on "quasar-sink-ask") and the strip asks to connect again
+      if (kept) {
+        var seen; try { seen = sessionStorage.getItem("sink-checked"); sessionStorage.setItem("sink-checked", "1"); } catch (e) { seen = 1; }
+        // once a tab
+        if (yes && kept.token && !seen) sinkCheck(kept.token, function (ok) {
+          if (ok) return;
+          try { localStorage.removeItem(SINK); } catch (e) { /* as it was */ }
+          try { dispatchEvent(new Event("quasar-sink-ask")); } catch (e) { strip("ask", true); }
+        });
+        return;
+      }
       if (!yes) { strip("install", guide, guide); return; }
-      sinkAsk(5000, function (v) { if (v != "ok") strip(v == "site" ? "ask" : "install", guide, guide); });
+      // connected by itself (the site allowed, its key here no more): said so for a while
+      sinkAsk(5000, function (v) { if (v == "ok") strip("ok", true); else strip(v == "site" ? "ask" : "install", guide, guide); });
     });
   }, 500);
 }

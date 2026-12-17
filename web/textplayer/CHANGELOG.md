@@ -5,6 +5,22 @@ MAJOR for incompatible changes to options, the API or the CSS variables, MINOR f
 features, PATCH for fixes. The version lives in one place, `VERSION` in `textplayer.js`;
 CI checks that every change to the file bumps it and that this file has an entry for it.
 
+## 0.51.1
+
+- Back from quasar-sink's page with a track playing there, the track waited for nothing:
+  the player took it up before the site had its new key, connected without one and fell
+  back to the browser ("not answering"). The site now takes the key first and the player
+  picks it up (`quasar-sink-paired`) before the track goes on; a device here without a key
+  is a refusal (as a key not taken), not "not answering".
+- "connect" while Chrome asks the visitor whether the site may reach this computer: the
+  socket fails meanwhile, so once the visitor allows it the key is asked again (within a
+  minute) instead of "did not answer".
+- A key the page around dropped (quasar-sink no longer takes it: `quasar-sink-ask`) is
+  dropped here too.
+- Chrome blocking the site from this computer (it may do so without asking, in Incognito
+  too): "connect" says so and where to allow it (the icon left of the address), not "did
+  not answer".
+
 ## 0.51.0
 
 - quasar-sink on this computer without the extension is connected by the site, not by the

@@ -15,7 +15,7 @@
 
   // Semantic version of this module, its only copy: the title and TextPlayer.version
   // show it. Bump it with every change and add a CHANGELOG.md entry (CI checks).
-  const VERSION = "0.51.0";
+  const VERSION = "0.51.1";
 
   const DEFAULTS = {
     links: "a[data-tp]",                 // CSS selector or an array of <a> elements
@@ -321,6 +321,7 @@
       sinkHere: "quasar-sink here", sinkConnect: "connect", sinkConnected: "connected", sinkConnecting: "connecting…",
       sinkPairOk: "{name} is connected: the music plays there now (Options › Output).",
       sinkPairDown: "quasar-sink on this computer did not answer: it isn't running, it is older than 0.16.0, or the browser hasn't let this site reach apps on this computer (the icon left of the address).",
+      sinkPairBlocked: "The browser blocks this site from apps on this computer: the icon left of the address › allow apps on this device, then connect again.",
       sinkDirectDenied: "{name} no longer takes this site's key (removed on quasar-sink's page?): connect again (Options › Output › quasar-sink here).",
       sinkSkip: "{name} doesn't play this kind of file: it plays here, in the browser.",
       sinkFetch: "Files to the device", sinkItself: "it downloads", sinkBrowser: "via the browser", sinkVis: "Analyzer sound", sinkVisAuto: "as the files", sinkVisDevice: "from the device", sinkVisLocal: "in the browser", sinkVisNone: "(empty: files go direct)",
@@ -350,6 +351,7 @@
       sinkHere: "quasar-sink здесь", sinkConnect: "подключить", sinkConnected: "подключён", sinkConnecting: "подключаю…",
       sinkPairOk: "{name} подключён: музыка теперь играет там (Настройки › Выход).",
       sinkPairDown: "quasar-sink на этом компьютере не ответил: он не запущен, старше 0.16.0, или браузер не разрешил сайту доступ к приложениям этого компьютера (значок слева от адреса).",
+      sinkPairBlocked: "Браузер не пускает этот сайт к приложениям этого компьютера: значок слева от адреса › разрешить приложения на устройстве, потом подключите снова.",
       sinkDirectDenied: "{name} больше не принимает ключ этого сайта (убран на странице quasar-sink?): подключите снова (Настройки › Выход › quasar-sink здесь).",
       sinkSkip: "{name} не играет такие файлы: этот звучит здесь, в браузере.",
       sinkFetch: "Файлы на устройство", sinkItself: "качает само", sinkBrowser: "через браузер", sinkVis: "Звук анализатора", sinkVisAuto: "как файлы", sinkVisDevice: "с устройства", sinkVisLocal: "в браузере", sinkVisNone: "(пусто: файлы мимо)",
@@ -379,6 +381,7 @@
       sinkHere: "quasar-sink тут", sinkConnect: "підключити", sinkConnected: "підключено", sinkConnecting: "підключаю…",
       sinkPairOk: "{name} підключено: музика тепер грає там (Налаштування › Вихід).",
       sinkPairDown: "quasar-sink на цьому комп'ютері не відповів: його не запущено, він старший за 0.16.0, або браузер не дозволив сайту доступ до застосунків цього комп'ютера (значок ліворуч від адреси).",
+      sinkPairBlocked: "Браузер не пускає цей сайт до застосунків цього комп'ютера: значок ліворуч від адреси › дозволити застосунки на пристрої, потім підключіть знову.",
       sinkDirectDenied: "{name} більше не приймає ключ цього сайту (прибрано на сторінці quasar-sink?): підключіть знову (Налаштування › Вихід › quasar-sink тут).",
       sinkSkip: "{name} не грає такі файли: цей звучить тут, у браузері.",
       sinkFetch: "Файли на пристрій", sinkItself: "качає сам", sinkBrowser: "через браузер", sinkVis: "Звук аналізатора", sinkVisAuto: "як файли", sinkVisDevice: "з пристрою", sinkVisLocal: "у браузері", sinkVisNone: "(порожньо: файли повз)",
@@ -1732,6 +1735,10 @@ html[data-tp-mini] body { padding-bottom: var(--tp-mini-h, 0px); }
     const there = () => ext() || !!direct;
     // the page around took the key (back from quasar-sink's page, 0.51.0): read again —
     // our own word after `pair` finds the same key and does nothing
+    // the page around dropped a key quasar-sink no longer takes: dropped here too
+    global.addEventListener("quasar-sink-ask", () => {
+      if (direct && !stored()) { direct = null; lan = []; tell(); }
+    });
     global.addEventListener("quasar-sink-paired", () => {
       const v = stored();
       if (!v || (direct && v.token === direct.token)) return;
@@ -1789,7 +1796,14 @@ html[data-tp-mini] body { padding-bottom: var(--tp-mini-h, 0px); }
       ws.binaryType = "arraybuffer";
       const send = (x) => (open ? ws.send(x) : queue.push(x));
       ws.onopen = () => {
-        if (!direct) { end(); return; }
+        // no key (forgotten, or the site's data cleared): refused, as a key not taken
+        if (!direct) {
+          done = true;
+          try { ws.close(); } catch { /* closed */ }
+          port.postMessage({ t: "denied" });
+          port.close();
+          return;
+        }
         const via = to ? { to } : {};
         if (peek) { ws.send(JSON.stringify(Object.assign({ t: "outputs", token: direct.token }, via))); return; }
         ws.send(JSON.stringify(Object.assign({ t: "hello", token: direct.token, site: global.location.origin }, via)));
@@ -1840,6 +1854,53 @@ html[data-tp-mini] body { padding-bottom: var(--tp-mini-h, 0px); }
       }
     });
     const ask = (what, extra) => global.postMessage(Object.assign({ [KEY]: what }, extra), global.location.origin);
+    // Chrome's word on this site reaching this computer, after a socket failed: still asking
+    // the visitor (a socket fails meanwhile) — waited for: "granted" | "denied"; blocked
+    // (Chrome may block it without asking) — "denied"; else "" (no such permission, granted,
+    // no answer within a minute)
+    const chromeAsks = () => new Promise((done) => {
+      const P = global.navigator && global.navigator.permissions;
+      if (!P) { done(""); return; }
+      const names = ["loopback-network", "local-network-access"];
+      let left = names.length, over = false;
+      const end = (v) => { if (!over) { over = true; global.clearTimeout(timer); done(v); } };
+      const timer = global.setTimeout(() => end(""), 60000);
+      for (const name of names) {
+        P.query({ name }).then((st) => {
+          if (st.state === "prompt") st.onchange = () => end(st.state === "granted" || st.state === "denied" ? st.state : "");
+          else if (st.state === "denied") end("denied");
+          else if (--left === 0) end("");
+        }, () => { if (--left === 0) end(""); });
+      }
+    });
+    // the device here asked for this site's key: { ok: true, name } or { why }
+    const pairOnce = () => new Promise((done) => {
+      let ws, over = false;
+      const end = (v) => {
+        if (over) return;
+        over = true;
+        global.clearTimeout(timer);
+        try { ws.close(); } catch { /* closed */ }
+        done(v);
+      };
+      const timer = global.setTimeout(() => end({ why: "down" }), 20000);  // Chrome's question waits for the visitor
+      try { ws = new global.WebSocket(URL_HERE); } catch { end({ why: "down" }); return; }
+      ws.onopen = () => ws.send(JSON.stringify({ t: "token" }));
+      ws.onmessage = (x) => {
+        let v;
+        try { v = JSON.parse(x.data); } catch { return; }
+        if (v && v.t === "token" && typeof v.token === "string" && v.token) {
+          direct = { token: v.token, name: typeof v.name === "string" && v.name ? v.name.slice(0, 40) : "quasar-sink" };
+          try { global.localStorage.setItem(STORE, JSON.stringify(direct)); } catch { /* kept for this page only */ }
+          tell();
+          directAsk({ t: "devices" }).then(lanTake);
+          // for the page: whatever asks for quasar-sink may stop asking
+          try { global.dispatchEvent(new global.Event("quasar-sink-paired")); } catch { /* old browser */ }
+          end({ ok: true, name: direct.name });
+        } else if (v && v.t === "denied") end({ why: typeof v.why === "string" ? v.why : "paired" });
+      };
+      ws.onerror = ws.onclose = () => end({ why: "down" });
+    });
     const tell = () => { if (!ext()) watchers.forEach((f) => f(directList())); };
     return {
       there,
@@ -1860,33 +1921,9 @@ html[data-tp-mini] body { padding-bottom: var(--tp-mini-h, 0px); }
       // or { why: "down" | … }), forget it (`ask`: and say so to the page — "quasar-sink-ask")
       paired: () => !!direct,
       pair() {
-        return new Promise((done) => {
-          let ws, over = false;
-          const end = (v) => {
-            if (over) return;
-            over = true;
-            global.clearTimeout(timer);
-            try { ws.close(); } catch { /* closed */ }
-            done(v);
-          };
-          const timer = global.setTimeout(() => end({ why: "down" }), 20000);  // Chrome's question waits for the visitor
-          try { ws = new global.WebSocket(URL_HERE); } catch { end({ why: "down" }); return; }
-          ws.onopen = () => ws.send(JSON.stringify({ t: "token" }));
-          ws.onmessage = (x) => {
-            let v;
-            try { v = JSON.parse(x.data); } catch { return; }
-            if (v && v.t === "token" && typeof v.token === "string" && v.token) {
-              direct = { token: v.token, name: typeof v.name === "string" && v.name ? v.name.slice(0, 40) : "quasar-sink" };
-              try { global.localStorage.setItem(STORE, JSON.stringify(direct)); } catch { /* kept for this page only */ }
-              tell();
-              directAsk({ t: "devices" }).then(lanTake);
-              // for the page: whatever asks for quasar-sink may stop asking
-              try { global.dispatchEvent(new global.Event("quasar-sink-paired")); } catch { /* old browser */ }
-              end({ ok: true, name: direct.name });
-            } else if (v && v.t === "denied") end({ why: typeof v.why === "string" ? v.why : "paired" });
-          };
-          ws.onerror = ws.onclose = () => end({ why: "down" });
-        });
+        // Chrome asking the visitor meanwhile fails the socket: asked again once allowed
+        return pairOnce().then((r) => (r.why !== "down" ? r
+          : chromeAsks().then((st) => (st === "granted" ? pairOnce() : st === "denied" ? { why: "blocked" } : r))));
       },
       forget(ask) {
         direct = null;
@@ -3485,7 +3522,7 @@ html[data-tp-mini] body { padding-bottom: var(--tp-mini-h, 0px); }
           // page around may take the way (keeping what plays) — "quasar-sink-connect"
           const url = sinkBridge.allowUrl(), go = new global.CustomEvent("quasar-sink-connect", { cancelable: true, detail: url });
           if (global.dispatchEvent(go)) global.location.href = url;
-        } else message({ title: "quasar-sink", text: optsText.sinkPairDown, lookCookie: o.lookCookie });
+        } else message({ title: "quasar-sink", text: r.why === "blocked" ? optsText.sinkPairBlocked : optsText.sinkPairDown, lookCookie: o.lookCookie });
         if (optsShown && !overlay.hidden) render();
       });
     }

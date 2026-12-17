@@ -464,8 +464,8 @@ pub struct Lang {
     /// The strip over the page about quasar-sink (a desktop visitor without the extension,
     /// the player not connected to it): its text, "how to install", the guide's address,
     /// "close", "connect", its text when quasar-sink is here but this site not allowed yet,
-    /// connected, not allowed, no answer.
-    sink: [&'static str; 9],
+    /// connected, not allowed, no answer, the browser blocking the site from this computer.
+    sink: [&'static str; 10],
     /// The documentation's pages (`/docs/`, `docs`): the link back to the site, the link
     /// to the contents, the end of each page's title, the footer's link to them.
     docs: [&'static str; 4],
@@ -544,6 +544,7 @@ pub const LANGS: [Lang; 3] = [
             "quasar-sink is connected: the music plays on its DAC (Options › Output)",
             "quasar-sink: this site was not allowed",
             "quasar-sink did not answer: is it running, 0.16.0 or newer? Or the browser hasn't let this site reach apps on this computer (the icon left of the address)",
+            "The browser blocks this site from apps on this computer: the icon left of the address › allow apps on this device, then connect again",
         ],
         errors: (
             "◄ home",
@@ -658,6 +659,7 @@ pub const LANGS: [Lang; 3] = [
             "quasar-sink підключено: музика грає на його ЦАП (Налаштування › Вихід)",
             "quasar-sink: цей сайт не дозволено",
             "quasar-sink не відповів: чи він запущений, 0.16.0 або новіший? Або браузер не дозволив сайту доступ до застосунків цього комп'ютера (значок ліворуч від адреси)",
+            "Браузер не пускає цей сайт до застосунків цього комп'ютера: значок ліворуч від адреси › дозволити застосунки на пристрої, потім підключіть знову",
         ],
         errors: (
             "◄ на головну",
@@ -757,6 +759,7 @@ pub const LANGS: [Lang; 3] = [
             "quasar-sink подключён: музыка играет на его ЦАП (Настройки › Выход)",
             "quasar-sink: этот сайт не разрешён",
             "quasar-sink не ответил: он запущен, версии 0.16.0 или новее? Или браузер не разрешил сайту доступ к приложениям этого компьютера (значок слева от адреса)",
+            "Браузер не пускает этот сайт к приложениям этого компьютера: значок слева от адреса › разрешить приложения на устройстве, потом подключите снова",
         ],
         errors: (
             "◄ на главную",
