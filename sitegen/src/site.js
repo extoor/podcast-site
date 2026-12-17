@@ -65,7 +65,41 @@ var MODULES = ["TextPlayer", "LocalFiles", "KeyNav"];
 // the player of the first page with one: kept from page to page (shown without loading)
 var player = null;
 
+// The banner on the screen's pixels: its bricks (█ of our banner font, 1233/2048 em wide,
+// the seam drawn in) a whole number of device pixels wide and its lines high, each banner
+// line started on a pixel, the outlines moved by whole pixels. Done again when the window,
+// the zoom (devicePixelRatio) or the page changes; the font is ours, so no measuring.
+var BRICK = 1233 / 2048, dprWatch = null;
+function snap() {
+  var box = d.querySelector(".banners");
+  if (!box) return;
+  var r = devicePixelRatio || 1;
+  var wide = matchMedia("(min-width: 40.01rem)").matches;
+  var css = Math.min(10, (innerWidth - 32) / 80);            // as the stylesheet's font-size
+  var n = Math.max(1, Math.floor(css * BRICK * r));         // a brick, in device pixels
+  var fs = n / (r * BRICK);
+  var lh = Math.max(1, Math.round(fs * (wide ? 1.2 : 2384 / 2048) * r)) / r;
+  var px = function (em) { return Math.round(em * n) / r + "px"; };
+  box.style.fontSize = fs + "px";
+  box.style.setProperty("--blh", lh + "px");
+  box.style.setProperty("--o1x", px(-0.15)); box.style.setProperty("--o1y", Math.round(-0.2 * lh * r) / r + "px");
+  box.style.setProperty("--o2x", px(0.25)); box.style.setProperty("--o2y", Math.round(0.15 * lh * r) / r + "px");
+  box.classList.add("snap");
+  [].forEach.call(box.querySelectorAll(".banner"), function (b) {
+    b.style.transform = "";
+    var at = b.getBoundingClientRect(), x = at.left * r, y = (at.top + scrollY) * r;
+    b.style.transform = "translate(" + (Math.round(x) - x) / r + "px," + (Math.round(y) - y) / r + "px)";
+  });
+  // another zoom (a window moved to another screen, Ctrl + / −): again
+  if (dprWatch) dprWatch.removeEventListener("change", snap);
+  dprWatch = matchMedia("(resolution: " + r + "dppx)");
+  dprWatch.addEventListener("change", snap);
+}
+addEventListener("resize", snap);
+if (d.fonts && d.fonts.ready) d.fonts.ready.then(snap);
+
 function ready() {
+  snap();
   ours = files(d);
   [].forEach.call(d.querySelectorAll("script[src]"), function (s) { loaded[s.getAttribute("src")] = true; });
   run(d.getElementById("page-data"), null);
@@ -222,6 +256,7 @@ function swap(url, text, push, y, relang) {
     }
     run(data, from);
     scrollTo(0, y);
+    snap();
   };
   next();
   return true;

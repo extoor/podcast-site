@@ -74,8 +74,12 @@ main { max-width: 52rem; margin: 0 auto; padding: 2rem 1rem 4rem; }
   background: var(--rainbow); background-size: calc(126ch) 100%;
   -webkit-background-clip: text; background-clip: text; color: transparent; }
 .banner .ol { position: absolute; left: 0; top: 0; }
-.banner .ol1 { transform: translate(-.15ch, -.2lh); opacity: .9; }
-.banner .ol2 { transform: translate(.25ch, .15lh); opacity: .55; }
+.banner .ol1 { transform: translate(var(--o1x, -.15ch), var(--o1y, -.2lh)); opacity: .9; }
+.banner .ol2 { transform: translate(var(--o2x, .25ch), var(--o2y, .15lh)); opacity: .55; }
+/* fitted by the site's script to the screen's pixels (snap() in site.js): each brick a whole
+   number of them, each line too, the banner on a pixel; so the seams between the bricks are
+   all alike at any zoom (at 125% the bricks were 7.5 pixels: seams light and dark by turns) */
+.banners.snap .banner pre { line-height: var(--blh); }
 .banner .fill { position: relative; }
 /* a computer: lines a little taller than the blocks, a seam between the rows of bricks
    too (a phone's lines, rounded up at its small size, leave one already) */
