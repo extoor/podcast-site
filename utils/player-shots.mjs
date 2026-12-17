@@ -97,6 +97,12 @@ try {
   if (!opened) { console.error("на странице нет ссылок на файлы"); quit(1); }
   await sleep(3000);
   await shot("1-window");
+  // the analyzer's other modes (V), then back to the first
+  for (const name of ["1b-bars", "1c-scope", "1d-vu", "1e-stars"]) {
+    await key("KeyV", "v");
+    await shot(name);
+  }
+  await key("KeyV", "v");
   await key("KeyO", "o");
   await shot("2-options");
   await key("KeyO", "o");

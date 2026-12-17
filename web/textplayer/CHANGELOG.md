@@ -5,6 +5,15 @@ MAJOR for incompatible changes to options, the API or the CSS variables, MINOR f
 features, PATCH for fixes. The version lives in one place, `VERSION` in `textplayer.js`;
 CI checks that every change to the file bumps it and that this file has an entry for it.
 
+## 0.48.2
+
+- The analyzer's side frame drew a ║ on each of its tight lines, each overlapping the next:
+  at 125% their antialiased edges added up to a brighter frame with a coloured fringe, and
+  a dashed one in the modes with fewer lines. Now one ║ each side, stretched over the
+  analyzer's block, its strokes where every other line's are.
+- A bar's filled part is exactly its line high: in fonts taller than their line (Windows)
+  the bar at the bottom reached a pixel into the title's line above.
+
 ## 0.48.1
 
 - At a zoom that isn't whole (Windows at 125%) a bar's filled part (time, Buf, Vol, and in

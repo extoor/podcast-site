@@ -15,7 +15,7 @@
 
   // Semantic version of this module, its only copy: the title and TextPlayer.version
   // show it. Bump it with every change and add a CHANGELOG.md entry (CI checks).
-  const VERSION = "0.48.1";
+  const VERSION = "0.48.2";
 
   const DEFAULTS = {
     links: "a[data-tp]",                 // CSS selector or an array of <a> elements
@@ -551,6 +551,13 @@ ${lookCss}
    paint containment: the spectrum's segments overflow their tight lines, on purpose) */
 .tp-win .tp-specin { display: inline-block; vertical-align: top;
   width: var(--tp-spec-w); height: var(--tp-spec-h); contain: size layout style; }
+/* the frame beside it: one ║ each side, as tall as a window line, stretched over the whole
+   block (sideFit) — a ║ on each of its tight lines overlapped the next, their antialiased
+   edges added up: a brighter frame with a coloured fringe at 125%, dashed in the modes with
+   fewer lines. Stretched up and down only: its strokes stay where every other line's are */
+.tp-win .tp-specbox { position: relative; }
+.tp-win .tp-side { position: absolute; top: 0; line-height: normal; transform-origin: top;
+  transform: scaleY(var(--tp-side-k, 1)); }
 /* a file's cover at the analyzer's left, square, the same space on its four sides; its
    place and size set by coverFit, its pixels the screen's own (coverDraw); the
    analyzer's lines squeezed into the columns beside it */
@@ -601,7 +608,11 @@ html.tp-plugback-page body > :not(.tp-overlay):not(.tp-plughost):not(.tp-mini) {
 .tp-win .tp-cbt { background-image: radial-gradient(rgb(255 255 255 / .6) 40%, transparent 45%);
   background-size: .25em .25em; }
 /* the labels beside them, each centred on its bar (smaller with thin bars) */
-.tp-full { background: currentColor; }
+/* exactly its line, no taller: the font's box is taller than the line in some fonts
+   (Windows' metrics), and it reached a pixel into the line above (the bar at the bottom:
+   onto the title's plate); the glyphs themselves not drawn, the background is the bar */
+.tp-full { display: inline-block; vertical-align: top; height: 1lh; background: currentColor;
+  -webkit-text-fill-color: transparent; }
 .tp-win .tp-cl { display: inline-block; vertical-align: top; position: relative; height: 1lh; }
 .tp-win .tp-cl > span { position: absolute; left: 0; transform: translateY(-50%); white-space: pre;
   line-height: 1; }
@@ -3365,6 +3376,9 @@ html[data-tp-mini] body { padding-bottom: var(--tp-mini-h, 0px); }
     // middle of its own line, which already leaves space below)
     const gaps = () => (spec.viz.rows ? [0.4, 0] : [0.05, 0.35]);   // the same sum: the same height
     const gapLine = (em) => `<span class="tp-gap tp-fr" style="--tp-gap:${em}em">║${" ".repeat(W)}║</span>`;
+    // the analyzer's: its frame drawn once beside the whole block (tp-side), not on each line
+    const gapBlank = (em) => `<span class="tp-gap" style="--tp-gap:${em}em">${" ".repeat(W + 2)}</span>`;
+    const SIDES = '<span class="tp-side tp-fr" style="left:0">║</span><span class="tp-side tp-fr" style="right:0">║</span>';
     // A separator with labels: `center` in the middle (the open panel's title), `right`
     // near the right end (a theme's name): ╟──── Options ──────── Fire ─╢. Without
     // room for both, the right one is left out.
@@ -3512,7 +3526,7 @@ html[data-tp-mini] body { padding-bottom: var(--tp-mini-h, 0px); }
         // the cover at its left, the analyzer narrowed beside it (coverFit); the analyzer
         // hidden (A): the cover alone
         // (its lines' drawing put in below, SPEC_AT: see there)
-        ...(spec.on && (spec.shown || coverNow()) && !plugPanel() ? [`<span class="tp-specbox${coverNow() ? " tp-hascover" : ""}">${coverNow() ? '<canvas class="tp-cover"></canvas>' : ""}${gapLine(gaps()[0])}\n<span class="tp-specin" style="line-height:${spec.lineHeight()}em;--tp-spec-w:${W + 2}ch;--tp-spec-h:${spec.lines()}lh">${SPEC_AT}</span>\n${gapLine(gaps()[1])}</span>`] : []),
+        ...(spec.on && (spec.shown || coverNow()) && !plugPanel() ? [`<span class="tp-specbox${coverNow() ? " tp-hascover" : ""}">${coverNow() ? '<canvas class="tp-cover"></canvas>' : ""}${SIDES}${gapBlank(gaps()[0])}\n<span class="tp-specin" style="line-height:${spec.lineHeight()}em;--tp-spec-w:${W + 2}ch;--tp-spec-h:${spec.lines()}lh">${SPEC_AT}</span>\n${gapBlank(gaps()[1])}</span>`] : []),
         // a plugin (M): its panel, in the playback section as the analyzer is (no title line:
         // its name shows for a while in the line below it, at the right)
         ...(plugVisible() ? [plugBox()] : []),
@@ -3538,9 +3552,10 @@ html[data-tp-mini] body { padding-bottom: var(--tp-mini-h, 0px); }
         const rows = !spec.shown ? Array.from({ length: spec.lines() }, () => " ".repeat(W - 2))
           : spec.els && spec.els[0] && spec.els[0].isConnected && spec.wrote.length === spec.lines() ? spec.wrote : spec.draw();
         html = html.replace(SPEC_AT, rows.map((l) =>
-          `<span class="tp-fr">║</span> <span class="tp-spec">${l}</span> <span class="tp-fr">║</span>`).join("\n"));
+          `  <span class="tp-spec">${l}</span>  `).join("\n"));
       }
       win.innerHTML = html;
+      sideFit();
       coverFit();
       plugFit(plugFocus);
       lines = html.split("\n").length;
@@ -4120,6 +4135,12 @@ html[data-tp-mini] body { padding-bottom: var(--tp-mini-h, 0px); }
     // from the separator's line below (half a line under the box), from the frame's inner
     // line on the left and from the analyzer on the right (its lines squeezed, scaleX from
     // the right, into the columns left) — drawn in the screen's own pixels (coverDraw).
+    // the analyzer's frame (tp-side): one window line's ║ stretched to the block's height
+    function sideFit() {
+      const box = win.querySelector(".tp-specbox"), side = box && box.querySelector(".tp-side");
+      if (!side || !side.offsetHeight) return;
+      box.style.setProperty("--tp-side-k", (box.offsetHeight / side.offsetHeight).toFixed(5));
+    }
     function coverFit() {
       const box = win.querySelector(".tp-hascover");
       if (!box) return;

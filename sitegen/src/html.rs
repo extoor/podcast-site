@@ -61,6 +61,10 @@ pub(crate) const CSS: &str = r#"
 body { margin: 0; background: var(--bg); color: var(--fg);
   font: 15px/1.6 "JetBrains Mono", "DejaVu Sans Mono", Menlo, Consolas, "JetBrains Mono Box", monospace; }
 main { max-width: 52rem; margin: 0 auto; padding: 2rem 1rem 4rem; }
+/* its text a whole number of columns wide (50rem was 88.9 of them): the lists' dots end on a
+   whole dot, right-aligned with the rule and the language switch (a phone: the dots are
+   right-aligned instead, below) */
+main { max-width: calc(round(down, 50rem, 1ch) + 2rem); }
 .sr { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
 
 /* banner: three text layers, fill on top of two outline copies */
@@ -115,7 +119,9 @@ ul li::before { content: "▶"; color: var(--dim); margin-right: 1ch; }
 li:hover::before, li:hover .num, li:focus-within::before, li:focus-within .num { color: var(--hi); }
 .keys { color: var(--dim); }
 .num { color: var(--dim); white-space: pre; }
-.dots { color: var(--dim); overflow: hidden; flex: 1; min-width: 1ch; padding: 0 .5ch; }
+/* the half column after the dots a margin, not padding: the clip is the content's edge, so
+   the last dot shown is a whole one (padding showed half of the next) */
+.dots { color: var(--dim); overflow: hidden; flex: 1; min-width: 1ch; padding: 0 0 0 .5ch; margin-right: .5ch; }
 .dots::before { content: "................................................................................................................................................"; }
 /* a folder's count of files: unpadded, three columns wide to the right (a phone: one
    space after the dots, as before an episode's columns) */
@@ -131,6 +137,7 @@ li:hover::before, li:hover .num, li:focus-within::before, li:focus-within .num {
 .meta > .m-col { min-width: max(var(--w-col, 0ch), 4ch); }
 .meta > .m-size { min-width: max(var(--w-size, 0ch), 6ch); }
 .artist { color: var(--fg); }
+a:hover .artist, a:focus-visible .artist { color: inherit; }
 a { color: var(--link); text-decoration: none; overflow: hidden; text-overflow: ellipsis; }
 a:hover, a:focus-visible { background: var(--link); color: var(--bg); outline: none; }
 a.m3u { color: var(--dim); margin-left: 1ch; flex: none; }
@@ -233,7 +240,7 @@ li.tp-playing a { background: var(--link); color: var(--bg); }
   .meta > span + span { margin-left: 1ch; }
   /* one space between the dots and the columns */
   /* the dots end on a whole dot at the column (cut at the name's end instead) */
-  ol.episodes .dots, ul .dots { padding: 0; margin-left: 1ch; direction: rtl; }
+  ol.episodes .dots, ul .dots { padding: 0; margin: 0 0 0 1ch; direction: rtl; }
   .n { min-width: 0; padding-left: 1ch; }
 }
 "#;

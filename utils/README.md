@@ -47,7 +47,7 @@ English without it.
 
 ## player-shots.mjs: screenshots of every panel of the player
 
-After any change to the player: screenshots of the window playing, the options (`O`), the
+After any change to the player: screenshots of the window playing (in each analyzer mode, `V`), the options (`O`), the
 help (`H`), the analyzer's help (`Shift+H`) and About (`Ctrl+A`) — with a plugin on the page
 also its panel (`M`), its own menu and the plugin behind the page (`Shift+M`) —, and the bar
 at the bottom (`Esc`), to look at each one (frames closed, columns aligned, nothing cut).
