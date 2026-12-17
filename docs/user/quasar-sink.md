@@ -100,7 +100,10 @@ removes it.
 In the extension's window click **Find in the network**: the device is added with its
 address (`ws://quasar-<its host name>.local:7700`) and its token by itself — it gives its
 token to this extension, and only to it, at an address of your home network. Nothing to
-copy. In a shared or guest network turn that off: put `QS_OPTIONS="--no-auto-token"` in
+copy. It gives it once, within an hour of the service's start (an update or a reboot
+starts it): your other computers get the device from the extension itself, by Chrome's
+sync, if they are signed in to the same account; else restart the service on the device
+and click **Find in the network** within the hour. In a shared or guest network turn that off: put `QS_OPTIONS="--no-auto-token"` in
 `/etc/conf.d/quasar-sink` (`/etc/default/quasar-sink` with systemd) and restart the service;
 then the token is pasted by hand (`cat /etc/quasar-sink/token` on it). A device not found
 (another network): type its IP, a name (it is shown in the player: `Pi`) and the token.
