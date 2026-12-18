@@ -31,8 +31,9 @@ with its own engine: each track at its own quality, the next one starting withou
 | Esc, Backspace | fold the player into the bar at the bottom |
 
 The keys work in any keyboard layout. With the mouse: click or drag on the progress and
-volume bars; the line of key hints at the bottom is clickable too; `[▼]` at the right of
-the top border folds the player, `[×]` closes it and stops the music.
+volume bars; the line of key hints at the bottom is clickable too; at the right of the top
+border `[⚙]` opens the options (as O), `[▼]` folds the player, `[×]` closes it and stops the
+music.
 
 ## The bar at the bottom
 

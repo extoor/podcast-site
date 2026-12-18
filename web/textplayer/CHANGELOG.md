@@ -5,6 +5,14 @@ MAJOR for incompatible changes to options, the API or the CSS variables, MINOR f
 features, PATCH for fixes. The version lives in one place, `VERSION` in `textplayer.js`;
 CI checks that every change to the file bumps it and that this file has an entry for it.
 
+## 0.53.0
+
+- `[⚙]` in the top border, left of `[↗]`, `[▼]` and `[×]`: opens and closes the options
+  (as `O`), lit while they are open. The gear comes from the symbols' font as a line
+  drawing (text presentation: a Mac's own font has it as a colour emoji), let out over
+  its cell's sides; the cells keep the window's column width. The help names it (`O`
+  line); a `⚙` in the window's text is drawn the same way, centred in one cell.
+
 ## 0.52.1
 
 - The analyzer's side frame (`║`) crawled down on the first open of a page: its column,

@@ -15,7 +15,7 @@
 
   // Semantic version of this module, its only copy: the title and TextPlayer.version
   // show it. Bump it with every change and add a CHANGELOG.md entry (CI checks).
-  const VERSION = "0.52.1";
+  const VERSION = "0.53.0";
 
   const DEFAULTS = {
     links: "a[data-tp]",                 // CSS selector or an array of <a> elements
@@ -82,11 +82,11 @@
   // The bar's buttons and sliders, for a screen reader (the bar shows only glyphs).
   const MINI = {
     en: { bar: "Player", prev: "Previous track", play: "Play", pause: "Pause", next: "Next track",
-      open: "Open the player", fold: "Fold the player into a bar", close: "Close the player", seek: "Position", vol: "Volume" },
+      open: "Open the player", fold: "Fold the player into a bar", close: "Close the player", opts: "Options", seek: "Position", vol: "Volume" },
     ru: { bar: "Плеер", prev: "Предыдущий трек", play: "Играть", pause: "Пауза", next: "Следующий трек",
-      open: "Развернуть плеер", fold: "Свернуть плеер в полосу", close: "Закрыть плеер", seek: "Позиция", vol: "Громкость" },
+      open: "Развернуть плеер", fold: "Свернуть плеер в полосу", close: "Закрыть плеер", opts: "Настройки", seek: "Позиция", vol: "Громкость" },
     uk: { bar: "Плеєр", prev: "Попередній трек", play: "Грати", pause: "Пауза", next: "Наступний трек",
-      open: "Розгорнути плеєр", fold: "Згорнути плеєр у смугу", close: "Закрити плеєр", seek: "Позиція", vol: "Гучність" },
+      open: "Розгорнути плеєр", fold: "Згорнути плеєр у смугу", close: "Закрити плеєр", opts: "Налаштування", seek: "Позиція", vol: "Гучність" },
   };
 
   // Visualizer plugins the player knows: a script that defines `global` with
@@ -114,7 +114,7 @@
         ["A", "show / hide the analyzer"],
         ["V  Shift+V", "next / previous analyzer mode"],
         ["T  Shift+T", "next / previous analyzer theme"],
-        ["O", "options: window, output (its own page: the device, cast), gapless, cover, analyzer, its mode and theme, plugin, MIDI SoundFont, ZX Spectrum (its own page: AY machine, chip and stereo)"],
+        ["O", "options: window, output (its own page: the device, cast), gapless, cover, analyzer, its mode and theme, plugin, MIDI SoundFont, ZX Spectrum (its own page: AY machine, chip and stereo); or [⚙] up right"],
         ["M  Shift+M", "show / hide the plugin (MilkDrop) / where: in the analyzer's place, the page's background, full screen; a click on it gives it the keys: M its menu, N B next / previous preset, L lock the preset"],
         ["H  Shift+H", "this help / what the analyzer mode shows"],
         ["Ctrl+A", "about the player (or a click on the title)"],
@@ -136,7 +136,7 @@
         ["A", "показать / спрятать анализатор"],
         ["V  Shift+V", "следующий / предыдущий режим анализатора"],
         ["T  Shift+T", "следующая / предыдущая тема анализатора"],
-        ["O", "настройки: окно, выход (своя страница: устройство, трансляция), бесшовность, обложка, анализатор, его режим и тема, плагин, SoundFont для MIDI, ZX Spectrum (своя страница: машина, чип и стерео AY)"],
+        ["O", "настройки: окно, выход (своя страница: устройство, трансляция), бесшовность, обложка, анализатор, его режим и тема, плагин, SoundFont для MIDI, ZX Spectrum (своя страница: машина, чип и стерео AY); или [⚙] справа вверху"],
         ["M  Shift+M", "показать / спрятать плагин (MilkDrop) / где: вместо анализатора, фоном страницы, на весь экран; клик по нему отдаёт ему клавиши: M его меню, N B следующий / предыдущий пресет, L закрепить пресет"],
         ["H  Shift+H", "эта справка / что показывает режим анализатора"],
         ["Ctrl+A", "о плеере (или клик по заголовку окна)"],
@@ -158,7 +158,7 @@
         ["A", "показати / сховати аналізатор"],
         ["V  Shift+V", "наступний / попередній режим аналізатора"],
         ["T  Shift+T", "наступна / попередня тема аналізатора"],
-        ["O", "налаштування: вікно, вихід (своя сторінка: пристрій, трансляція), безшовність, обкладинка, аналізатор, його режим і тема, плагін, SoundFont для MIDI, ZX Spectrum (своя сторінка: машина, чип і стерео AY)"],
+        ["O", "налаштування: вікно, вихід (своя сторінка: пристрій, трансляція), безшовність, обкладинка, аналізатор, його режим і тема, плагін, SoundFont для MIDI, ZX Spectrum (своя сторінка: машина, чип і стерео AY); або [⚙] праворуч угорі"],
         ["M  Shift+M", "показати / сховати плагін (MilkDrop) / де: замість аналізатора, тлом сторінки, на весь екран; клік по ньому віддає йому клавіші: M його меню, N B наступний / попередній пресет, L закріпити пресет"],
         ["H  Shift+H", "ця довідка / що показує режим аналізатора"],
         ["Ctrl+A", "про плеєр (або клік по заголовку вікна)"],
@@ -510,7 +510,17 @@ ${lookCss}
 .tp-win .tp-pipbtn > .tp-glyph-arrow { font-weight: bold; transform: translateY(.03em) scale(1.1); }
 .tp-win .tp-pipbtn > .tp-glyph-close { font-weight: bold; transform: translateY(.13em) scale(1.1); }
 .tp-win .tp-pipbtn > .tp-glyph-fold { font-family: var(--tp-mark-font, "JetBrains Mono Box", "JetBrains Mono", "DejaVu Sans Mono", monospace); transform: translateY(.165em) scale(.8, .72); }
-.tp-win .tp-pipbtn:hover { background: var(--tp-title-bg, #fff); color: var(--tp-title, #555); }
+/* the gear: the symbols' font has it as a line drawing (no other font of the page does;
+   a system's may draw it as a colour emoji), wider than a cell — let out over its sides; the
+   font on the glyph alone (the cell's 1ch stays the window's) */
+.tp-win .tp-pipbtn > .tp-glyph-gear { transform: translateY(.27em) scale(.95); }
+/* a symbol in the text: a cell of the window's width, its glyph centred in it (wider: over
+   the cell's sides) */
+.tp-win .tp-sym { display: inline-block; position: relative; width: 1ch; height: 1lh; vertical-align: top; }
+.tp-win .tp-sym > .tp-gear { position: absolute; left: 50%; top: calc(50% + .12em); line-height: 1; transform: translate(-50%, -50%) scale(.9); }
+.tp-win .tp-gear { font-family: var(--tp-braille-font, "Noto Sans Symbols 2", "DejaVu Sans Mono", "DejaVu Sans", sans-serif);
+  font-weight: normal; }
+.tp-win .tp-pipbtn:hover, .tp-win .tp-pipbtn.tp-on { background: var(--tp-title-bg, #fff); color: var(--tp-title, #555); }
 .tp-win { margin: 0; padding: .5lh 1ch; background: var(--tp-bg, #aaa); color: var(--tp-label, #00a);
   user-select: none; font: bold var(--tp-font-size, min(16px, calc((100vw - 2rem) / 46))) / normal
   var(--tp-font, "DejaVu Sans Mono", Menlo, Consolas, "Liberation Mono", monospace); }
@@ -731,7 +741,10 @@ html[data-tp-mini] body { padding-bottom: var(--tp-mini-h, 0px); }
   // even (equilateral) triangle; a cell wide, out of the line height.
   const TRI = /[◄►◀▶▲▼]/g;
   const triHtml = (c) => `<span class="tp-tri tp-tri-${"◄►◀▶".includes(c) ? "h" : "v"}">${c === "◄" ? "◀" : c === "►" ? "▶" : c}</span>`;
-  const tri = (h) => h.replace(TRI, triHtml);
+  // and the gear (the options' button, named in the help): the symbols' font as text (a
+  // Mac's own font has it as a colour emoji), smaller, in one cell of the window's width
+  const GEAR = '<span class="tp-sym"><span class="tp-gear">⚙\ufe0e</span></span>';
+  const tri = (h) => h.replace(TRI, triHtml).replace(/⚙/g, GEAR);
   // a bar's run of █ over a background of its colour: glyph after glyph, their antialiased
   // edges left light seams between the cells (at 125%, and a step where a cell's top fell
   // on another pixel row); the background is one rectangle under them
@@ -3724,15 +3737,19 @@ html[data-tp-mini] body { padding-bottom: var(--tp-mini-h, 0px); }
       // there: with nothing left to download, what is ahead is the rest of the track.
       if (idle && isFinite(dur)) ahead = Math.max(ahead, Math.min(dur - now, target));
 
-      // on the right of the top border, before "═╗": [↗] where the browser can detach the
-      // player (D), [▼] fold into the bar (as Esc; with the bar), [×] close (the music too);
+      // on the right of the top border, before "═╗": [⚙] the options (as O; lit while they
+      // are open), [↗] where the browser can detach the player (D), [▼] fold into the bar
+      // (as Esc; with the bar), [×] close (the music too);
       // all alike: three cells each of one column (a glyph may come from a fallback font of
       // another width), the glyph centred in its brackets, the brackets level with the
       // border's double line
-      const tbtn = (key, hint, label, glyph, kind) => `<span class="tp-fr tp-pipbtn" data-key="${key}" role="button"`
+      const tbtn = (key, hint, label, glyph, kind, on = false) => `<span class="tp-fr tp-pipbtn${on ? " tp-on" : ""}" data-key="${key}" role="button"`
         + `${hint ? ` title="${hint}"` : ""}${label ? ` aria-label="${esc(label)}"` : ""}>`
         + `<span>[</span><span class="tp-glyph tp-glyph-${kind}">${glyph}</span><span>]</span></span>`;
       const tbtns = [
+        // the gear of the symbols' font as text, not an emoji (\ufe0e: a Mac's own font
+        // has it in colour)
+        tbtn("KeyO", "O", miniT.opts, '<span class="tp-gear">⚙\ufe0e</span>', "gear", optsShown),
         ...(canDetach || canFull ? [tbtn(canDetach ? "KeyD" : "KeyF", canDetach ? "D" : "F", "", pip || isFull() ? "↙" : "↗", "arrow")] : []),
         ...(o.mini ? [tbtn("Fold", "Esc", miniT.fold, "▼", "fold")] : []),
         tbtn("Close", "", miniT.close, "×", "close"),
@@ -6131,7 +6148,7 @@ html[data-tp-mini] body { padding-bottom: var(--tp-mini-h, 0px); }
         Space: () => open(cur + 1), KeyP: () => open(cur - 1), KeyS: toggle, KeyA: specToggle, KeyT: () => specTheme(shift), KeyV: () => specMode(shift), KeyH: () => (shift ? spec.on && helpToggle(helpShown === "viz" ? false : "viz") : helpToggle(helpShown !== true)),
         KeyO: () => optsToggle(), KeyM: () => (shift ? plugViewNext() : plugToggle()), KeyD: () => detachToggle(), KeyF: () => fullscreen(!isFull()), Escape: back, Backspace: back,
         About: () => helpToggle(helpShown === "about" ? false : "about"),
-        // [▼] and [×] in the top border
+        // [▼] and [×] in the top border ([⚙] is KeyO)
         Fold: fold, Close: close,
         KeyI: () => helpToggle(helpShown === "debug" ? false : "debug"),
         ...(helpShown === "debug" ? { KeyR: () => { dbgReset(); render(); } } : {}),
