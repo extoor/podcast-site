@@ -330,7 +330,7 @@ change of mode), `O` — the options in its
   Backspace — fold the player into the bar (with the help open: close the help). Keys are matched by `e.code`, so they
   work in any keyboard layout. Back to the browser (from another app or tab), the focus is
   on the player again, not on the page under it.
-- Mouse: click or drag on the progress and volume bars; a click outside the window folds it, as does `[▼]` on the right of the top border (with `mini`); `[×]` next to it closes the player and stops the music (0.47.0).
+- Mouse: click or drag on the progress and volume bars; a click outside the window folds it, as does `[▼]` on the right of the top border (with `mini`); `[⚙]` there opens the options (as `O`, lit while they are open); `[×]` next to it closes the player and stops the music (0.47.0).
 - **The bar** (option `mini`): the folded player at the bottom of the browser's window, the
   music going on and the page in use; it stays in place while the page scrolls under it.
   As wide as `--tp-mini-width` (a site sets its column of text) in `--tp-mini-font-size`,

@@ -15,7 +15,7 @@
 
   // Semantic version of this module, its only copy: the title and TextPlayer.version
   // show it. Bump it with every change and add a CHANGELOG.md entry (CI checks).
-  const VERSION = "0.52.1";
+  const VERSION = "0.53.1";
 
   const DEFAULTS = {
     links: "a[data-tp]",                 // CSS selector or an array of <a> elements
@@ -82,11 +82,11 @@
   // The bar's buttons and sliders, for a screen reader (the bar shows only glyphs).
   const MINI = {
     en: { bar: "Player", prev: "Previous track", play: "Play", pause: "Pause", next: "Next track",
-      open: "Open the player", fold: "Fold the player into a bar", close: "Close the player", seek: "Position", vol: "Volume" },
+      open: "Open the player", fold: "Fold the player into a bar", close: "Close the player", opts: "Options", seek: "Position", vol: "Volume" },
     ru: { bar: "Плеер", prev: "Предыдущий трек", play: "Играть", pause: "Пауза", next: "Следующий трек",
-      open: "Развернуть плеер", fold: "Свернуть плеер в полосу", close: "Закрыть плеер", seek: "Позиция", vol: "Громкость" },
+      open: "Развернуть плеер", fold: "Свернуть плеер в полосу", close: "Закрыть плеер", opts: "Настройки", seek: "Позиция", vol: "Громкость" },
     uk: { bar: "Плеєр", prev: "Попередній трек", play: "Грати", pause: "Пауза", next: "Наступний трек",
-      open: "Розгорнути плеєр", fold: "Згорнути плеєр у смугу", close: "Закрити плеєр", seek: "Позиція", vol: "Гучність" },
+      open: "Розгорнути плеєр", fold: "Згорнути плеєр у смугу", close: "Закрити плеєр", opts: "Налаштування", seek: "Позиція", vol: "Гучність" },
   };
 
   // Visualizer plugins the player knows: a script that defines `global` with
@@ -114,7 +114,7 @@
         ["A", "show / hide the analyzer"],
         ["V  Shift+V", "next / previous analyzer mode"],
         ["T  Shift+T", "next / previous analyzer theme"],
-        ["O", "options: window, output (its own page: the device, cast), gapless, cover, analyzer, its mode and theme, plugin, MIDI SoundFont, ZX Spectrum (its own page: AY machine, chip and stereo)"],
+        ["O", "options: window, output (its own page: the device, cast), gapless, cover, analyzer, its mode and theme, plugin, MIDI SoundFont, ZX Spectrum (its own page: AY machine, chip and stereo); or [⚙] up right"],
         ["M  Shift+M", "show / hide the plugin (MilkDrop) / where: in the analyzer's place, the page's background, full screen; a click on it gives it the keys: M its menu, N B next / previous preset, L lock the preset"],
         ["H  Shift+H", "this help / what the analyzer mode shows"],
         ["Ctrl+A", "about the player (or a click on the title)"],
@@ -136,7 +136,7 @@
         ["A", "показать / спрятать анализатор"],
         ["V  Shift+V", "следующий / предыдущий режим анализатора"],
         ["T  Shift+T", "следующая / предыдущая тема анализатора"],
-        ["O", "настройки: окно, выход (своя страница: устройство, трансляция), бесшовность, обложка, анализатор, его режим и тема, плагин, SoundFont для MIDI, ZX Spectrum (своя страница: машина, чип и стерео AY)"],
+        ["O", "настройки: окно, выход (своя страница: устройство, трансляция), бесшовность, обложка, анализатор, его режим и тема, плагин, SoundFont для MIDI, ZX Spectrum (своя страница: машина, чип и стерео AY); или [⚙] справа вверху"],
         ["M  Shift+M", "показать / спрятать плагин (MilkDrop) / где: вместо анализатора, фоном страницы, на весь экран; клик по нему отдаёт ему клавиши: M его меню, N B следующий / предыдущий пресет, L закрепить пресет"],
         ["H  Shift+H", "эта справка / что показывает режим анализатора"],
         ["Ctrl+A", "о плеере (или клик по заголовку окна)"],
@@ -158,7 +158,7 @@
         ["A", "показати / сховати аналізатор"],
         ["V  Shift+V", "наступний / попередній режим аналізатора"],
         ["T  Shift+T", "наступна / попередня тема аналізатора"],
-        ["O", "налаштування: вікно, вихід (своя сторінка: пристрій, трансляція), безшовність, обкладинка, аналізатор, його режим і тема, плагін, SoundFont для MIDI, ZX Spectrum (своя сторінка: машина, чип і стерео AY)"],
+        ["O", "налаштування: вікно, вихід (своя сторінка: пристрій, трансляція), безшовність, обкладинка, аналізатор, його режим і тема, плагін, SoundFont для MIDI, ZX Spectrum (своя сторінка: машина, чип і стерео AY); або [⚙] праворуч угорі"],
         ["M  Shift+M", "показати / сховати плагін (MilkDrop) / де: замість аналізатора, тлом сторінки, на весь екран; клік по ньому віддає йому клавіші: M його меню, N B наступний / попередній пресет, L закріпити пресет"],
         ["H  Shift+H", "ця довідка / що показує режим аналізатора"],
         ["Ctrl+A", "про плеєр (або клік по заголовку вікна)"],
@@ -500,17 +500,18 @@
 ${lookCss}
 .tp-win .tp-pipbtn { cursor: pointer; }
 .tp-win .tp-cell { display: inline-block; width: 1ch; text-align: center; overflow: hidden; vertical-align: top; height: 1lh; }
-/* the detach button: three one-column cells, each glyph centred on the line (as the
-   border's double line is); the arrow bold and larger (the scale doesn't move the line) */
-.tp-win .tp-pipbtn { display: inline-flex; vertical-align: top; height: 1lh; }
-.tp-win .tp-pipbtn > span { display: inline-flex; align-items: center; justify-content: center; width: 1ch; height: 1lh; line-height: 1; }
-/* a bracket's middle sits a little above the line's: down to the double line, and the
-   glyphs between to the brackets' middle, of one weight and size */
-.tp-win .tp-pipbtn > span { transform: translateY(.13em); }
-.tp-win .tp-pipbtn > .tp-glyph-arrow { font-weight: bold; transform: translateY(.03em) scale(1.1); }
-.tp-win .tp-pipbtn > .tp-glyph-close { font-weight: bold; transform: translateY(.13em) scale(1.1); }
-.tp-win .tp-pipbtn > .tp-glyph-fold { font-family: var(--tp-mark-font, "JetBrains Mono Box", "JetBrains Mono", "DejaVu Sans Mono", monospace); transform: translateY(.165em) scale(.8, .72); }
-.tp-win .tp-pipbtn:hover { background: var(--tp-title-bg, #fff); color: var(--tp-title, #555); }
+/* the title buttons: three cells of one column each ([, the glyph, ]; the cell's ch is the
+   window's, whatever font the glyph has); in each a point on the baseline at its middle,
+   the glyph drawn from it and placed by inkFit (a transform in em) */
+.tp-win .tp-bcell { display: inline-block; width: 1ch; text-align: center; }
+.tp-win .tp-ink { display: inline-block; width: 0; line-height: 0; white-space: pre; text-align: left; transform-origin: 0 0; }
+/* the triangle of the marks' font (solid, as the window's other marks); the gear of the
+   symbols' font, a line drawing (no other font of the page has it; a system's may draw it
+   as a colour emoji) */
+.tp-win .tp-ink[data-ink="fold"] { font-family: var(--tp-mark-font, "JetBrains Mono Box", "JetBrains Mono", "DejaVu Sans Mono", monospace); }
+.tp-win .tp-ink[data-ink="gear"] { font-family: var(--tp-braille-font, "Noto Sans Symbols 2", "DejaVu Sans Mono", "DejaVu Sans", sans-serif);
+  font-weight: normal; }
+.tp-win .tp-pipbtn:hover, .tp-win .tp-pipbtn.tp-on { background: var(--tp-title-bg, #fff); color: var(--tp-title, #555); }
 .tp-win { margin: 0; padding: .5lh 1ch; background: var(--tp-bg, #aaa); color: var(--tp-label, #00a);
   user-select: none; font: bold var(--tp-font-size, min(16px, calc((100vw - 2rem) / 46))) / normal
   var(--tp-font, "DejaVu Sans Mono", Menlo, Consolas, "Liberation Mono", monospace); }
@@ -731,7 +732,71 @@ html[data-tp-mini] body { padding-bottom: var(--tp-mini-h, 0px); }
   // even (equilateral) triangle; a cell wide, out of the line height.
   const TRI = /[◄►◀▶▲▼]/g;
   const triHtml = (c) => `<span class="tp-tri tp-tri-${"◄►◀▶".includes(c) ? "h" : "v"}">${c === "◄" ? "◀" : c === "►" ? "▶" : c}</span>`;
-  const tri = (h) => h.replace(TRI, triHtml);
+  // and the gear (the options' button, named in the help): as on the button, in one cell
+  const GEAR = '<span class="tp-bcell"><span class="tp-ink" data-ink="gear">⚙\ufe0e</span></span>';
+  const tri = (h) => h.replace(TRI, triHtml).replace(/⚙/g, GEAR);
+
+  // The title buttons' glyphs (⚙ ↗ ↙ ▼ ▲ × and the brackets) come from different fonts, and
+  // on another system from other fallbacks of other metrics (a Mac's are not Linux's): a
+  // fixed nudge for each fits one system only. So each is measured as this system draws it
+  // (a canvas, the element's own font) and placed by a transform in em (the same at any size
+  // and zoom): its ink centred on the middle of the border's double line and in its cell;
+  // the glyphs between the brackets of one size (an ink box's larger side; a triangle's
+  // width, its height 0.866 of it: equilateral), the brackets as they are.
+  const INK = { gear: [0.62], arrow: [0.54], fold: [0.58, 0.866], close: [0.5] };
+  const inkDocs = new WeakMap();      // document → { ctx, at: Map(key → transform), roots: Set }
+  function inkFit(root) {
+    const cells = root.querySelectorAll(".tp-ink");
+    if (!cells.length) return;
+    const doc = root.ownerDocument, view = doc.defaultView || global;
+    let k = inkDocs.get(doc);
+    if (!k) {
+      const ctx = doc.createElement("canvas").getContext("2d");
+      if (!ctx || !("actualBoundingBoxAscent" in ctx.measureText("x"))) return;
+      inkDocs.set(doc, k = { ctx, at: new Map(), roots: new Set() });
+      // a font arrived (the symbols' subset loads once the gear is shown): measured again
+      if (doc.fonts && doc.fonts.addEventListener) doc.fonts.addEventListener("loadingdone", () => {
+        k.at.clear();
+        for (const r of k.roots) r.isConnected ? inkFit(r) : k.roots.delete(r);
+      });
+    }
+    k.roots.add(root);
+    const font = (el) => { const cs = view.getComputedStyle(el); return `${cs.fontStyle} ${cs.fontWeight} 100px ${cs.fontFamily}`; };
+    for (const el of cells) {
+      const kind = el.dataset.ink, glyph = el.textContent, cell = el.parentNode;
+      const key = `${kind}|${glyph}|${font(el)}|${font(cell)}`;
+      let t = k.at.get(key);
+      if (t === undefined) {
+        const { ctx } = k;
+        ctx.font = font(cell);
+        const ln = ctx.measureText("═");
+        // the double line's middle, below the baseline
+        const yl = (ln.actualBoundingBoxDescent - ln.actualBoundingBoxAscent) / 200;
+        ctx.font = font(el);
+        const m = ctx.measureText(glyph);
+        const l = m.actualBoundingBoxLeft / 100, r = m.actualBoundingBoxRight / 100;
+        const a = m.actualBoundingBoxAscent / 100, d = m.actualBoundingBoxDescent / 100;
+        // the baseline below the top of the point (a line of no height: the middle of the
+        // font's ascent and descent)
+        const b = Number.isFinite(m.fontBoundingBoxAscent) ? (m.fontBoundingBoxAscent - m.fontBoundingBoxDescent) / 200 : 0.35;
+        const cx = (r - l) / 2, cy = (d - a) / 2, w = r + l, h = a + d, want = INK[kind];
+        let sx = 1, sy = 1, tx;
+        if (want && w > 0 && h > 0) {
+          if (want[1]) { sx = want[0] / w; sy = want[0] * want[1] / h; } else sx = sy = want[0] / Math.max(w, h);
+          tx = -sx * cx;
+        } else tx = -m.width / 200;     // a bracket: where its cell puts it
+        const ty = b + yl - sy * (b + cy);
+        t = [tx, ty, sx, sy].every(Number.isFinite)
+          ? `translate(${tx.toFixed(3)}em, ${ty.toFixed(3)}em)${sx === 1 && sy === 1 ? "" : ` scale(${sx.toFixed(3)}, ${sy.toFixed(3)})`}` : "";
+        k.at.set(key, t);
+      }
+      if (el.style.transform !== t) el.style.transform = t;
+    }
+  }
+  // a title button's three cells
+  const inkCells = (kind, glyph) => `<span class="tp-bcell"><span class="tp-ink" data-ink="open">[</span></span>`
+    + `<span class="tp-bcell"><span class="tp-ink" data-ink="${kind}">${glyph}</span></span>`
+    + `<span class="tp-bcell"><span class="tp-ink" data-ink="shut">]</span></span>`;
   // a bar's run of █ over a background of its colour: glyph after glyph, their antialiased
   // edges left light seams between the cells (at 125%, and a step where a cell's top fell
   // on another pixel row); the background is one rectangle under them
@@ -3724,15 +3789,19 @@ html[data-tp-mini] body { padding-bottom: var(--tp-mini-h, 0px); }
       // there: with nothing left to download, what is ahead is the rest of the track.
       if (idle && isFinite(dur)) ahead = Math.max(ahead, Math.min(dur - now, target));
 
-      // on the right of the top border, before "═╗": [↗] where the browser can detach the
-      // player (D), [▼] fold into the bar (as Esc; with the bar), [×] close (the music too);
+      // on the right of the top border, before "═╗": [⚙] the options (as O; lit while they
+      // are open), [↗] where the browser can detach the player (D), [▼] fold into the bar
+      // (as Esc; with the bar), [×] close (the music too);
       // all alike: three cells each of one column (a glyph may come from a fallback font of
       // another width), the glyph centred in its brackets, the brackets level with the
       // border's double line
-      const tbtn = (key, hint, label, glyph, kind) => `<span class="tp-fr tp-pipbtn" data-key="${key}" role="button"`
+      const tbtn = (key, hint, label, glyph, kind, on = false) => `<span class="tp-fr tp-pipbtn${on ? " tp-on" : ""}" data-key="${key}" role="button"`
         + `${hint ? ` title="${hint}"` : ""}${label ? ` aria-label="${esc(label)}"` : ""}>`
-        + `<span>[</span><span class="tp-glyph tp-glyph-${kind}">${glyph}</span><span>]</span></span>`;
+        + `${inkCells(kind, glyph)}</span>`;
       const tbtns = [
+        // the gear of the symbols' font as text, not an emoji (\ufe0e: a Mac's own font
+        // has it in colour)
+        tbtn("KeyO", "O", miniT.opts, "⚙\ufe0e", "gear", optsShown),
         ...(canDetach || canFull ? [tbtn(canDetach ? "KeyD" : "KeyF", canDetach ? "D" : "F", "", pip || isFull() ? "↙" : "↗", "arrow")] : []),
         ...(o.mini ? [tbtn("Fold", "Esc", miniT.fold, "▼", "fold")] : []),
         tbtn("Close", "", miniT.close, "×", "close"),
@@ -3827,6 +3896,7 @@ html[data-tp-mini] body { padding-bottom: var(--tp-mini-h, 0px); }
           `  <span class="tp-spec">${l}</span>  `).join("\n"));
       }
       win.innerHTML = html;
+      inkFit(win);
       sideFit();
       coverFit();
       plugFit(plugFocus);
@@ -5557,7 +5627,7 @@ html[data-tp-mini] body { padding-bottom: var(--tp-mini-h, 0px); }
       const N = miniCols(), narrow = N < 60;
       // [▲] [×]: as the window's [▼] [×] (cells, the glyph centred in its brackets)
       const tbtn = (act, label, glyph, kind) => `<button type="button" class="tp-fr tp-pipbtn" data-mini="${act}" aria-label="${esc(label)}">`
-        + `<span>[</span><span class="tp-glyph tp-glyph-${kind}">${glyph}</span><span>]</span></button>`;
+        + `${inkCells(kind, glyph)}</button>`;
       const part = (name, cls = "", attrs = "") => `<span data-m="${name}"${cls ? ` class="${cls}"` : ""}${attrs ? ` ${attrs}` : ""}></span>`;
       const fr = (t) => `<span class="tp-fr">${t}</span>`;
       const top = fr("╔═") + part("ttl", "tp-ttl") + part("fill", "tp-fr")
@@ -5576,6 +5646,7 @@ html[data-tp-mini] body { padding-bottom: var(--tp-mini-h, 0px); }
       rows.push(fr(`╚${"═".repeat(N - 2)}╝`));
       const pre = bar0.querySelector(".tp-win");
       pre.innerHTML = rows.join("\n");
+      inkFit(pre);
       const parts = {};
       for (const el of pre.querySelectorAll("[data-m], [data-mini]")) parts[el.dataset.m || el.dataset.mini] = el;
       mini = { cols: N, narrow, parts, last: {} };
@@ -6131,7 +6202,7 @@ html[data-tp-mini] body { padding-bottom: var(--tp-mini-h, 0px); }
         Space: () => open(cur + 1), KeyP: () => open(cur - 1), KeyS: toggle, KeyA: specToggle, KeyT: () => specTheme(shift), KeyV: () => specMode(shift), KeyH: () => (shift ? spec.on && helpToggle(helpShown === "viz" ? false : "viz") : helpToggle(helpShown !== true)),
         KeyO: () => optsToggle(), KeyM: () => (shift ? plugViewNext() : plugToggle()), KeyD: () => detachToggle(), KeyF: () => fullscreen(!isFull()), Escape: back, Backspace: back,
         About: () => helpToggle(helpShown === "about" ? false : "about"),
-        // [▼] and [×] in the top border
+        // [▼] and [×] in the top border ([⚙] is KeyO)
         Fold: fold, Close: close,
         KeyI: () => helpToggle(helpShown === "debug" ? false : "debug"),
         ...(helpShown === "debug" ? { KeyR: () => { dbgReset(); render(); } } : {}),

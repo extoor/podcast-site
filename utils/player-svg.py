@@ -9,7 +9,7 @@ character sits in its own grid cell, so the picture is the same everywhere:
 - the frame (╔═╗║╟─╢╚╝) and the bars (█ ░) are drawn as lines and rectangles;
 - every other character is a separate glyph centred in its cell, in bold, as in the player;
 - the top border is made here, as the player makes it: the title "Browser Player v<VERSION>"
-  (VERSION read from web/textplayer/textplayer.js) centred, "[↗][▼][×]" on the right;
+  (VERSION read from web/textplayer/textplayer.js) centred, "[⚙][↗][▼][×]" on the right;
 - under the progress line comes the LED spectrum analyzer of the player: 23 bars of thin
   segments with held peaks, in the Rainbow theme (sample levels, the same every run);
 - the picture is the window alone, as in the player (the frame with padding around it), with
@@ -103,11 +103,11 @@ def box_lines(ch, x, y, rh=RH):
 
 
 def top_border(width, version):
-    """The top border as the player draws it: the title centred, "[↗][▼][×]═╗" on the right."""
+    """The top border as the player draws it: the title centred, "[⚙][↗][▼][×]═╗" on the right."""
     w = width - 2
     title = f" Browser Player v{version} "
     left = (w - len(title)) // 2
-    return "╔" + "═" * left + title + "═" * (w - left - len(title) - 10) + "[↗][▼][×]═╗", left + 1, len(title)
+    return "╔" + "═" * left + title + "═" * (w - left - len(title) - 13) + "[⚙][↗][▼][×]═╗", left + 1, len(title)
 
 
 def colours(row, kind):
@@ -204,6 +204,10 @@ def render(rows, version, with_spectrum=True):
     out.append(f'<g font-family="{FONT}" font-size="{FONT_SIZE}" font-weight="bold" text-anchor="middle">')
     by_colour = {}
     for x, y, c, col in glyphs:
+        if c == "⚙":  # as text, not a colour emoji (U+FE0E): a text of its own, the x's of a
+            # line's text go one per character
+            out.append(f'<text fill="{col}" y="{num(y)}" x="{num(x)}">⚙\ufe0e</text>')
+            continue
         by_colour.setdefault((col, y), []).append((x, c))
     for (col, y), items in by_colour.items():
         xs = " ".join(num(x) for x, _ in items)
