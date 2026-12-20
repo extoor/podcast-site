@@ -15,7 +15,7 @@
 
   // Semantic version of this module, its only copy: the title and TextPlayer.version
   // show it. Bump it with every change and add a CHANGELOG.md entry (CI checks).
-  const VERSION = "0.57.0";
+  const VERSION = "0.57.1";
 
   const DEFAULTS = {
     links: "a[data-tp]",                 // CSS selector or an array of <a> elements
@@ -3615,12 +3615,12 @@ html[data-tp-mini] body { padding-bottom: var(--tp-mini-h, 0px); }
         const n = Math.round(out.rate * (out.dop ? 16 : Number(bits[1])) / 44100);
         return [`${name} DSD${n} ${out.dop ? "DoP" : "native"}`, `${name} DSD${n}`, name];
       }
-      // a rate the output does not take: resampled there, not bit for bit
-      // (the words kept to the last: the rate goes first)
+      // a rate the output does not take: resampled there, not bit for bit; the shortest
+      // form keeps the rate and the words (a long codec, a station's, is cut for them)
       if (out.from) {
         const f = +(out.from / 1000).toFixed(1);
         return [`${name} ${f}→${k} kHz, not bit-perfect`, `${f}→${k} kHz, not bit-perfect`,
-          `→${k} kHz, not bit-perfect`, "not bit-perfect"];
+          `→${k} kHz, not bit-perfect`];
       }
       const exact = cur >= 0 && (FLAC.test(pathOf(links[cur].href)) || WAV.test(pathOf(links[cur].href)));
       return [`${name} ${k} kHz ${exact ? "bit-perfect" : "direct"}`, `${name} ${k} kHz`, name];

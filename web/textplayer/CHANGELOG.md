@@ -5,6 +5,12 @@ MAJOR for incompatible changes to options, the API or the CSS variables, MINOR f
 features, PATCH for fixes. The version lives in one place, `VERSION` in `textplayer.js`;
 CI checks that every change to the file bumps it and that this file has an entry for it.
 
+## 0.57.1
+
+- The codec line of a track resampled on a quasar-sink device keeps `→44.1 kHz, not
+  bit-perfect` at the shortest: with a long codec (a DAB+ station's) it showed only `not
+  bit-perfect`; the codec is cut instead (its own rate is in it).
+
 ## 0.57.0
 
 - A live stream has buffering of its own, `live` (`Buffering.LIVE`, the site's settings
