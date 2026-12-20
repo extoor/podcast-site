@@ -158,6 +158,12 @@ one. What it can't play (tracker modules, ZX Spectrum music, MIDI) plays in the 
 and the next track goes back to the device. The line under the track's format says what the
 DAC got: `Out: Pi 96 kHz bit-perfect`, `Out: Mac DSD128 DoP`, `Out: Pi DSD256 native`.
 
+A device shows by its mDNS name (`gentooplayer`, `macbookair`) unless it has a short one:
+on quasar-sink's page (`http://127.0.0.1:7700/` on that computer) type it under **Name in
+the player** — `Pi`, `Mac`, `Win` — and **save**; on a Pi, `install.sh --alias Pi` (or
+`QS_ALIAS="Pi"` in its settings, then restart the service). The player takes it at the
+next connection.
+
 The rows of the Output page while a device is the output:
 
 - **Files to the device** — *it downloads* (the device fetches the track from the site

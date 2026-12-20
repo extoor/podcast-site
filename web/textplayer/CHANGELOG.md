@@ -5,6 +5,14 @@ MAJOR for incompatible changes to options, the API or the CSS variables, MINOR f
 features, PATCH for fixes. The version lives in one place, `VERSION` in `textplayer.js`;
 CI checks that every change to the file bumps it and that this file has an entry for it.
 
+## 0.58.0
+
+- A quasar-sink device goes by its short name (`--alias`, or set on its own page:
+  quasar-sink 0.18.3): "Pi" instead of `gentooplayer` in the Output page and the codec
+  line. It comes with the device's key, in the list of the devices in the network and on
+  every connection (`hello`), and is kept in `localStorage` (`quasar-sink-names`) for the
+  next page; a device without one keeps its name.
+
 ## 0.57.1
 
 - The codec line of a track resampled on a quasar-sink device keeps `→44.1 kHz, not

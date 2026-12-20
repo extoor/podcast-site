@@ -15,7 +15,7 @@
 
   // Semantic version of this module, its only copy: the title and TextPlayer.version
   // show it. Bump it with every change and add a CHANGELOG.md entry (CI checks).
-  const VERSION = "0.57.1";
+  const VERSION = "0.58.0";
 
   const DEFAULTS = {
     links: "a[data-tp]",                 // CSS selector or an array of <a> elements
@@ -1849,6 +1849,23 @@ html[data-tp-mini] body { padding-bottom: var(--tp-mini-h, 0px); }
     };
     let direct = stored();
     const there = () => ext() || !!direct;
+    // the devices' short names (quasar-sink 0.18.3, `--alias` or its own page: "Pi" for
+    // quasar-gentooplayer), by device id, as they said last: kept for the next page
+    const ALIASES = "quasar-sink-names", ALIAS = /^[^<>"&\\\u0000-\u001f\u007f]{1,24}$/;
+    let aliases = {};
+    try {
+      const v = JSON.parse(global.localStorage.getItem(ALIASES) || "{}");
+      for (const [id, a] of Object.entries(v && typeof v === "object" ? v : {})) if (typeof a === "string" && ALIAS.test(a)) aliases[id] = a;
+    } catch { /* none kept */ }
+    // a device's alias as it says now (null: none); true when it changed
+    const aliasSet = (id, a) => {
+      const now = typeof a === "string" && ALIAS.test(a.trim()) ? a.trim() : null;
+      if ((aliases[id] || null) === now) return false;
+      if (now) aliases[id] = now; else delete aliases[id];
+      try { global.localStorage.setItem(ALIASES, JSON.stringify(aliases)); } catch { /* this page only */ }
+      return true;
+    };
+    const named = (d) => (aliases[d.id] ? { ...d, name: aliases[d.id] } : d);
     // the page around took the key (back from quasar-sink's page, 0.51.0): read again —
     // our own word after `pair` finds the same key and does nothing
     // the page around dropped a key quasar-sink no longer takes: dropped here too
@@ -1867,7 +1884,7 @@ html[data-tp-mini] body { padding-bottom: var(--tp-mini-h, 0px); }
     let lan = [];
     const lanName = (id) => id.replace(/^quasar-/, "").slice(0, 40);
     const directList = () => (direct ? [{ id: HERE, name: direct.name, local: true },
-      ...lan.map((id) => ({ id: `lan:${id}`, name: lanName(id), local: false }))] : []);
+      ...lan.map((id) => ({ id: `lan:${id}`, name: lanName(id), local: false }))].map(named) : []);
     // one question to the device here, its answer (null: none)
     function directAsk(q) {
       return new Promise((done) => {
@@ -1893,6 +1910,7 @@ html[data-tp-mini] body { padding-bottom: var(--tp-mini-h, 0px); }
     const lanTake = (v) => {
       if (!v || v.t !== "devices" || !Array.isArray(v.list)) return;
       lan = v.list.map((d) => d && d.id).filter((id) => typeof id === "string" && /^[a-z0-9-]{1,63}$/.test(id));
+      for (const d of v.list) if (d && lan.includes(d.id)) aliasSet(`lan:${d.id}`, d.alias);
       tell();
     };
     // the WebSocket to the device here, carried over a MessagePort as the extension's link;
@@ -1962,7 +1980,7 @@ html[data-tp-mini] body { padding-bottom: var(--tp-mini-h, 0px); }
       if (m[KEY] === "devices" && Array.isArray(m.list)) {
         list = m.list.filter((d) => d && typeof d.id === "string" && typeof d.name === "string")
           .map((d) => ({ id: d.id, name: d.name.slice(0, 40), local: d.local === true }));
-        watchers.forEach((f) => f(list));
+        watchers.forEach((f) => f(list.map(named)));
       } else if (m[KEY] === "port" && waiting.has(m.n)) {
         const w = waiting.get(m.n);
         waiting.delete(m.n);
@@ -2007,6 +2025,7 @@ html[data-tp-mini] body { padding-bottom: var(--tp-mini-h, 0px); }
         try { v = JSON.parse(x.data); } catch { return; }
         if (v && v.t === "token" && typeof v.token === "string" && v.token) {
           direct = { token: v.token, name: typeof v.name === "string" && v.name ? v.name.slice(0, 40) : "quasar-sink" };
+          aliasSet(HERE, v.alias);
           try { global.localStorage.setItem(STORE, JSON.stringify(direct)); } catch { /* kept for this page only */ }
           tell();
           directAsk({ t: "devices" }).then(lanTake);
@@ -2018,10 +2037,13 @@ html[data-tp-mini] body { padding-bottom: var(--tp-mini-h, 0px); }
       ws.onerror = ws.onclose = () => end({ why: "down" });
     });
     const tell = () => { if (!ext()) watchers.forEach((f) => f(directList())); };
+    const tellAll = () => (ext() ? watchers.forEach((f) => f(list.map(named))) : tell());
     return {
       there,
       // the extension is on the page (it answers for the devices), or none: "here" only
       extension: ext,
+      // a device's short name as it said on connecting (`hello`): the list again if new
+      alias(id, a) { if (aliasSet(id, a)) tellAll(); },
       // the devices now, and each new list (the extension's options changed, the device
       // here connected or forgotten)
       watch(f) {
@@ -2030,7 +2052,7 @@ html[data-tp-mini] body { padding-bottom: var(--tp-mini-h, 0px); }
           global.queueMicrotask(() => f(directList()));
           if (direct && watchers.size === 1) directAsk({ t: "devices" }).then(lanTake);
         }
-        else if (!asked) { asked = true; ask("devices"); } else global.queueMicrotask(() => f(list));
+        else if (!asked) { asked = true; ask("devices"); } else global.queueMicrotask(() => f(list.map(named)));
       },
       // the device here: whether connected, connect it (its site's key, quasar-sink 0.16.0:
       // { ok: true, name }, or { why: "site" } — this site not allowed on its page yet —
@@ -3031,6 +3053,7 @@ html[data-tp-mini] body { padding-bottom: var(--tp-mini-h, 0px); }
           sinkVersion = typeof m.version === "string" ? m.version : "";
           fetches = !!m.fetch;
           devVis = !!m.vis;
+          if (remote && remote.alias) remote.alias(m.alias);
           visApply();                                      // "as the files": now it is known how they go
           // a device older than LOAS would take the radio's bytes as AAC and stay silent:
           // a live stream plays in the browser at once (one ahead is just not preloaded)
@@ -3631,6 +3654,7 @@ html[data-tp-mini] body { padding-bottom: var(--tp-mini-h, 0px); }
       output,
       dsd,
       connect: () => sinkBridge.connect(id),
+      alias: (a) => sinkBridge.alias(id, a),
       lost: (why) => {
         const at = audio.currentTime, playing = !audio.paused, name = sinkLabel(`qs:${id}`);
         if (why === "unsupported" && cur >= 0) sinkRefused.add(links[cur].href);
