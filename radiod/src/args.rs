@@ -16,6 +16,7 @@ pub const USAGE: &str = "\
   --rescan <ч>            обновлять список станций без слушателей, по умолчанию 6 (RADIOD_RESCAN)
   --max-listeners <n>     слушателей всего, по умолчанию 64 (RADIOD_MAX_LISTENERS)
   --log-level <уровень>   debug, info, warn, error; по умолчанию info (RADIOD_LOG_LEVEL)
+radiod health [адрес:порт]  — проверка /health (по умолчанию 127.0.0.1:8091), код выхода
 radiod scan <файл.iq> | radiod dump <файл.iq> <папка>  — разбор записи (u8 I/Q, 2,048 MS/s)
 radiod --version";
 

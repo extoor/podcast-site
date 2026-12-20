@@ -162,6 +162,8 @@ GitHub Actions (`.github/workflows/`):
   `cargo audit`, `cargo deny`, the inlined JavaScript modules, the nginx configuration with the newest nginx (static pages and the site
   application), gitleaks over the whole history (no secrets in this public repository), and
   the Helm chart (`helm lint`, kubeconform with the cert-manager and Traefik schemas).
+- `radiod.yml`: the image of [radiod](radiod/README.md) (DAB+ radio), `ghcr.io/<owner>/<repo>/radiod`,
+  only when it or the workspace changes: a change to the site does not restart the receiver.
 - `images.yml`: the three images for amd64 + arm64, pushed to
   `ghcr.io/<owner>/<repo>/{generator,gopherd,web-nginx}` from `main` and `v*` tags (pull requests
   only build them); a weekly run rebuilds them with the newest nginx and base images.

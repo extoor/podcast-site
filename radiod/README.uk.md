@@ -50,6 +50,12 @@ radiod serve --rtl <rtl-host>:1234 --channel <канал> [--gain <дБ>|auto] [
 | `--log-level` | `RADIOD_LOG_LEVEL` | `info` | `debug`, `info`, `warn`, `error` |
 
 Ключ важливіший за змінну. `radiod --version` друкує версію; перший рядок журналу теж її має.
+`radiod health [адреса:порт]` перевіряє `/health` (перевірка здоров'я образу: оболонки в ньому
+немає).
+
+Образ — `ghcr.io/<owner>/<repo>/radiod` (distroless, UID 65532, `docker/Dockerfile`, ціль
+`radiod`; свій workflow, `radiod.yml`); у кластері — `radiod.*` чарту, див.
+[docs/deploy.uk.md](../docs/deploy.uk.md#радіо-dab-radiod).
 
 HTTP:
 

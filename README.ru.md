@@ -159,6 +159,8 @@ GitHub Actions (`.github/workflows/`):
   (статические страницы и приложение сайта) и
   gitleaks по всей истории (в публичном репозитории не должно быть секретов) и Helm-чарт
   (`helm lint`, kubeconform со схемами cert-manager и Traefik).
+- `radiod.yml`: образ [radiod](radiod/README.ru.md) (радио DAB+), `ghcr.io/<owner>/<repo>/radiod`,
+  только когда менялся он или workspace: правка сайта не перезапускает приёмник.
 - `images.yml`: три образа под amd64 + arm64 в
   `ghcr.io/<owner>/<repo>/{generator,gopherd,web-nginx}`
   из `main` и тегов `v*` (для pull request — только сборка); раз в неделю образы

@@ -4,6 +4,11 @@
 
 #![forbid(unsafe_code)]
 
+// musl's malloc (the static build in the image) keeps far more than it uses; the site's
+// programs use dlmalloc for the same reason (gopherd/src/main.rs)
+#[global_allocator]
+static ALLOC: dlmalloc::GlobalDlmalloc = dlmalloc::GlobalDlmalloc;
+
 mod args;
 mod serve;
 
@@ -29,10 +34,33 @@ fn main() -> Result<()> {
             qlog::set_level(a.level);
             serve::run(a)
         }
+        [cmd] if cmd == "health" => health("127.0.0.1:8091"),
+        [cmd, addr] if cmd == "health" => health(addr),
         [cmd, file] if cmd == "scan" => scan(file),
         [cmd, file, dir] if cmd == "dump" => dump(file, dir),
         _ => bail!("{}", args::USAGE),
     }
+}
+
+/// The container's health check (no shell or curl in the image): `GET /health` at `addr`
+/// must answer 200 within 3 s.
+fn health(addr: &str) -> Result<()> {
+    use std::net::{TcpStream, ToSocketAddrs};
+    let timeout = std::time::Duration::from_secs(3);
+    let to = addr
+        .to_socket_addrs()?
+        .next()
+        .with_context(|| format!("адрес {addr} не найден"))?;
+    let mut s = TcpStream::connect_timeout(&to, timeout)?;
+    s.set_read_timeout(Some(timeout))?;
+    s.set_write_timeout(Some(timeout))?;
+    s.write_all(b"GET /health HTTP/1.0\r\nHost: localhost\r\n\r\n")?;
+    let mut head = [0u8; 12];
+    s.read_exact(&mut head)?;
+    if &head[9..12] != b"200" {
+        bail!("{addr}: ответ {}", String::from_utf8_lossy(&head));
+    }
+    Ok(())
 }
 
 fn scan(path: &str) -> Result<()> {

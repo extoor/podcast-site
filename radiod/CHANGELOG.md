@@ -19,3 +19,7 @@
   station live, LOAS), `/health` on its own address; `--max-listeners`, a stream without audio
   for 30 s ends. Settings by flag or `RADIOD_*` variable, `--log-level`, `--version`.
 - I/Q in pieces of any length (a network read): the odd byte waits for the next piece.
+- `radiod health [address:port]`: the image's health check; dlmalloc as the allocator, as the
+  site's other programs (musl's malloc of the static build keeps far more than it uses).
+- The image (`docker/Dockerfile`, target `radiod`; workflow `radiod.yml`) and the chart's
+  `radiod.*`: one replica, kept off `avoidNodes`, network policies app → radiod → rtl_tcp.

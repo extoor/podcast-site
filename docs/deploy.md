@@ -351,6 +351,34 @@ kubectl -n podcasts logs deploy/podcast-site-web | tail -3
   (`externalTrafficPolicy: Local` on its Service, no SNAT before it) and its pods are in
   `web.trustedProxies`.
 
+## DAB+ radio (radiod)
+
+`radiod.enabled: true` runs [radiod](../radiod/README.md): it takes one DAB+ ensemble from an
+RTL-SDR dongle behind `rtl_tcp` and gives its stations to the site application. In your values:
+
+```yaml
+radiod:
+  enabled: true
+  rtl: 192.0.2.10:1234      # rtl_tcp; a host name needs rtlCidr as well
+  channel: 11D              # the ensemble's Band III channel
+  gain: "29.7"              # dB, or auto
+  avoidNodes: |             # nodes that cannot reach the dongle's network
+    <node-1>
+    <node-2>
+```
+
+- `rtl_tcp` has no authentication and takes one client at a time: the chart runs one replica,
+  and the network policy lets only radiod to it (`rtl`'s address and port, or `rtlCidr`) and
+  only the application to radiod (port 8090). Close the dongle's port on its host to everyone
+  but the nodes radiod may run on.
+- `avoidNodes` (host names, one per line) keeps radiod off the nodes that cannot reach the
+  dongle; `nodeSelector`, `tolerations` and `affinity` of `radiod` are its own: it has no
+  volume, so it is not kept on the site's node, and the site's pods do not follow it.
+- Image: `ghcr.io/<owner>/<repo>/radiod`, built by its own workflow (`radiod.yml`); with Image
+  Updater add it as in `deploy/argocd/image-updater.yaml` (`image.tags.radiod`).
+- Check: `kubectl -n podcasts port-forward deploy/podcast-site-radiod 8090` and
+  `curl localhost:8090/stations` — the ensemble, its stations and the receiver's state.
+
 ## Updates
 
 The images are `latest` with `pullPolicy: Always`, rebuilt from `main` and weekly. To take

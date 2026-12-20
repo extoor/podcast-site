@@ -53,7 +53,12 @@ radiod serve --rtl <rtl-host>:1234 --channel <channel> [--gain <dB>|auto] [optio
 | `--log-level` | `RADIOD_LOG_LEVEL` | `info` | `debug`, `info`, `warn`, `error` |
 
 A flag wins over its variable. `radiod --version` prints the version; the first log line has
-it too.
+it too. `radiod health [address:port]` checks `/health` (the image's health check: there is no
+shell in it).
+
+The image is `ghcr.io/<owner>/<repo>/radiod` (distroless, UID 65532, `docker/Dockerfile`, target
+`radiod`; its own workflow, `radiod.yml`); in the cluster — `radiod.*` of the chart, see
+[docs/deploy.md](../docs/deploy.md#dab-radio-radiod).
 
 HTTP:
 

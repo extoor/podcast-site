@@ -348,6 +348,34 @@ kubectl -n podcasts logs deploy/podcast-site-web | tail -3
   (`externalTrafficPolicy: Local` у его Service, без SNAT перед ним), а поды Traefik входят в
   `web.trustedProxies`.
 
+## Радио DAB+ (radiod)
+
+`radiod.enabled: true` запускает [radiod](../radiod/README.ru.md): он берёт один мультиплекс DAB+
+с брелока RTL-SDR за `rtl_tcp` и отдаёт его станции приложению сайта. В ваших values:
+
+```yaml
+radiod:
+  enabled: true
+  rtl: 192.0.2.10:1234      # rtl_tcp; для имени хоста нужен ещё rtlCidr
+  channel: 11D              # канал мультиплекса в Band III
+  gain: "29.7"              # дБ или auto
+  avoidNodes: |             # узлы, которые не видят сеть брелока
+    <node-1>
+    <node-2>
+```
+
+- У `rtl_tcp` нет аутентификации, и он принимает одного клиента за раз: чарт запускает одну
+  реплику, а сетевая политика пускает к нему только radiod (адрес и порт из `rtl` или
+  `rtlCidr`) и к radiod — только приложение (порт 8090). Закройте порт брелока на его хосте
+  для всех, кроме узлов, где может работать radiod.
+- `avoidNodes` (имена хостов, по одному в строке) не пускает radiod на узлы, которые не видят
+  брелок; `nodeSelector`, `tolerations` и `affinity` у `radiod` — свои: тома у него нет, поэтому
+  он не привязан к узлу сайта, а поды сайта не идут за ним.
+- Образ: `ghcr.io/<owner>/<repo>/radiod`, собирается своим workflow (`radiod.yml`); с Image
+  Updater добавьте его, как в `deploy/argocd/image-updater.yaml` (`image.tags.radiod`).
+- Проверка: `kubectl -n podcasts port-forward deploy/podcast-site-radiod 8090` и
+  `curl localhost:8090/stations` — мультиплекс, его станции и состояние приёмника.
+
 ## Обновление
 
 Образы — `latest` с `pullPolicy: Always`, пересобираются из `main` и раз в неделю. Подтянуть их

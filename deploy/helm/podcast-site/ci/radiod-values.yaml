@@ -1,0 +1,9 @@
+# radiod on (CI: helm lint, kubeconform): rtl_tcp by address, two nodes kept away.
+radiod:
+  enabled: true
+  rtl: 192.0.2.10:1234
+  channel: 11D
+  gain: "29.7"
+  avoidNodes: |
+    node-a
+    node-b
