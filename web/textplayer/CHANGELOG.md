@@ -5,6 +5,20 @@ MAJOR for incompatible changes to options, the API or the CSS variables, MINOR f
 features, PATCH for fixes. The version lives in one place, `VERSION` in `textplayer.js`;
 CI checks that every change to the file bumps it and that this file has an entry for it.
 
+## 0.56.0
+
+- `Resampler` on the Output page, for every output: the quality a track at another rate
+  than the output's is converted at — best (the default), high, fast — and, on a
+  quasar-sink device, off (only the rates it takes, bit for bit; another stops with the
+  device's message). Kept in the cookie `tp_resample`; the browser's engine is told with
+  `{ t: "resample", mode }` (audiocore 0.21.0's `rs_quality`: an older engine keeps its
+  own), the device with the same message (quasar-sink 0.18.0; an older one ignores it).
+- A track the device resamples (its output does not take the rate: a Bluetooth speaker at
+  44.1 kHz, a DAB+ station at 48) says so: `out`'s `from` and `resample` give the codec
+  line `Out: <device> 48→44.1 kHz, not bit-perfect` (shorter forms keep "not
+  bit-perfect" to the last), and the Resampler row `(48→44.1 kHz, not bit-perfect)`, or
+  `(bit-perfect)` when it is not resampled; in the browser `(44.1→48 kHz)`.
+
 ## 0.55.0
 
 - A live stream plays on a quasar-sink device again, when the device says it can (`live`

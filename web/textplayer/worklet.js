@@ -36,7 +36,9 @@
  * in "open" the page's number of it, then the parts asked for are all in; { t: "fail", id }
  * when it has none),
  * { t: "ay", chip, stereo } (AY music: 0 AY / 1 YM; 0 ABC, 1 ACB, 2 mono;
- * at once, also for what is playing).
+ * at once, also for what is playing), { t: "resample", mode } (the quality a stream at
+ * another rate than the context's is converted at: "best" — the default —, "high",
+ * "fast"; for the streams opened from then on).
  * To the page: { t: "format", id, rate, total, bitrate, start, padding } (FLAC, WAV and
  * DSD also `seek`, `block`; DSD `granule` and `warm`),
  * { t: "time", id, frames, pending, nextId, nextPending, load, worst, mem } (`load`: the share of
@@ -204,6 +206,11 @@ class TextPlayerProcessor extends AudioWorkletProcessor {
         break;
       case "ay":
         if (this.w.ay_chip) { this.w.ay_chip(m.chip | 0); this.w.ay_stereo(m.stereo | 0); }
+        break;
+      // the resampler's quality for the streams opened from now on (an engine before
+      // audiocore 0.21.0 has one: its own)
+      case "resample":
+        if (this.w.rs_quality) this.w.rs_quality({ high: 1, fast: 2 }[m.mode] || 0);
         break;
     }
   }

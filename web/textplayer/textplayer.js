@@ -15,7 +15,7 @@
 
   // Semantic version of this module, its only copy: the title and TextPlayer.version
   // show it. Bump it with every change and add a CHANGELOG.md entry (CI checks).
-  const VERSION = "0.55.0";
+  const VERSION = "0.56.0";
 
   const DEFAULTS = {
     links: "a[data-tp]",                 // CSS selector or an array of <a> elements
@@ -65,6 +65,7 @@
     outputCookie: "tp_output",           // the audio output picked in the options (a device id; none: the system's)
     sinkFetchCookie: "tp_sink_fetch",    // quasar-sink: "0" — the page sends it the files' bytes, though it can download them itself
     sinkDsdCookie: "tp_sink_dsd",        // quasar-sink: how DSD goes out, by output (JSON { output: "<mode>[@<×88.2 kHz, 0: max>[@<filter>]]" })
+    resampleCookie: "tp_resample",       // a stream at another rate than the output: the resampler's quality ("high", "fast"; none: "best"), or "never" — a quasar-sink output plays only what it takes bit for bit
     sinkVisCookie: "tp_sink_vis_from",   // quasar-sink: the analyzer's sound — "device" (its sound back), "local" (the bytes decoded here); none: as the files go
     plugins: null,                       // visualizer plugins by id: { milkdrop: { script, wasm, presets, list, textures, first } }
                                          // (URLs: milkviz.js, its engine, the presets' folder, their list, pictures);
@@ -305,6 +306,9 @@
       castSkip: "This file is for the player only (the device can't play it): it plays here.",
       sinkDsd: "DSD", dsdModes: { "": "auto", native: "native", dop: "DoP", pcm: "off (→ PCM)" },
       sinkPcm: "DSD → PCM", pcmMax: "max", sinkUnused: "not in use",
+      resample: "Resampler", resamples: { best: "best", high: "high", fast: "fast", never: "off" },
+      resampleList: { best: "best: 170 dB, flat to 95%", high: "high: 120 dB, 90% (a third of the CPU)", fast: "fast: 90 dB, 80% (a seventh)", never: "off: bit-perfect only" },
+      resampleNow: "{from}→{to} kHz, not bit-perfect", resampleNone: "bit-perfect", resampleBrowser: "{from}→{to} kHz",
       sinkFilter: "DSD filter", dsdFilters: { "": "auto", sharp: "sharp", soft: "soft roll-off" },
       sinkPhase: "DSD phase", dsdPhases: { "": "auto", linear: "linear", minimum: "minimum" },
       sinkBand: "DSD band", dsdBands: { "": "auto", normal: "normal", wide: "wide (176.4 kHz+, DSD128+)" },
@@ -335,6 +339,9 @@
       castSkip: "Этот файл играет только сам плеер (устройство его не сыграет): он звучит здесь.",
       sinkDsd: "DSD", dsdModes: { "": "авто", native: "native", dop: "DoP", pcm: "выкл. (→ PCM)" },
       sinkPcm: "DSD → PCM", pcmMax: "макс.", sinkUnused: "не используется",
+      resample: "Пересчёт частоты", resamples: { best: "лучший", high: "высокий", fast: "быстрый", never: "выкл." },
+      resampleList: { best: "лучший: 170 дБ, ровно до 95%", high: "высокий: 120 дБ, 90% (треть ЦП)", fast: "быстрый: 90 дБ, 80% (седьмая часть)", never: "выкл.: только бит в бит" },
+      resampleNow: "{from}→{to} кГц, не бит в бит", resampleNone: "бит в бит", resampleBrowser: "{from}→{to} кГц",
       sinkFilter: "DSD фильтр", dsdFilters: { "": "авто", sharp: "резкий", soft: "мягкий спад" },
       sinkPhase: "DSD фаза", dsdPhases: { "": "авто", linear: "линейная", minimum: "минимальная" },
       sinkBand: "DSD полоса", dsdBands: { "": "авто", normal: "обычная", wide: "широкая (от 176,4 кГц, DSD128+)" },
@@ -365,6 +372,9 @@
       castSkip: "Цей файл грає лише сам плеєр (пристрій його не зіграє): він звучить тут.",
       sinkDsd: "DSD", dsdModes: { "": "авто", native: "native", dop: "DoP", pcm: "вимк. (→ PCM)" },
       sinkPcm: "DSD → PCM", pcmMax: "макс.", sinkUnused: "не використовується",
+      resample: "Перерахунок частоти", resamples: { best: "найкращий", high: "високий", fast: "швидкий", never: "вимк." },
+      resampleList: { best: "найкращий: 170 дБ, рівно до 95%", high: "високий: 120 дБ, 90% (третина ЦП)", fast: "швидкий: 90 дБ, 80% (сьома частина)", never: "вимк.: лише біт у біт" },
+      resampleNow: "{from}→{to} кГц, не біт у біт", resampleNone: "біт у біт", resampleBrowser: "{from}→{to} кГц",
       sinkFilter: "DSD фільтр", dsdFilters: { "": "авто", sharp: "різкий", soft: "м'який спад" },
       sinkPhase: "DSD фаза", dsdPhases: { "": "авто", linear: "лінійна", minimum: "мінімальна" },
       sinkBand: "DSD смуга", dsdBands: { "": "авто", normal: "звичайна", wide: "широка (від 176,4 кГц, DSD128+)" },
@@ -2073,6 +2083,9 @@ html[data-tp-mini] body { padding-bottom: var(--tp-mini-h, 0px); }
   })();
   // "fLaC" and the STREAMINFO block (its 4-byte header and 34 bytes): a FLAC's seek head
   const FLAC_INFO = 42;
+  // the resampler's qualities (audiocore's `resample::Quality`; the first is the default),
+  // and "never": a quasar-sink output plays only the rates it takes, bit for bit
+  const RESAMPLES = ["best", "high", "fast", "never"];
   // quasar-sink's `dsd`: "<mode>@<rate>@<filter>" (see sinkDsdOf) as the device takes it
   const dsdSay = (v) => {
     const [mode = "", rate = "", filter = ""] = String(v || "").split("@");
@@ -3149,7 +3162,9 @@ html[data-tp-mini] body { padding-bottom: var(--tp-mini-h, 0px); }
         // refused (the token) or ended
         case "out":
           out = { format: String(m.format || ""), rate: Number(m.rate) || 0, dop: !!m.dop, dsd: Number(m.dsd) || 0,
-            filter: /^[a-z]+(-[a-z]+)*$/.test(m.filter || "") ? m.filter : "" };
+            filter: /^[a-z]+(-[a-z]+)*$/.test(m.filter || "") ? m.filter : "",
+            // PCM resampled there (quasar-sink 0.18.0+): the stream's rate, and how well
+            from: Number(m.from) || 0, resample: RESAMPLES.includes(m.resample) ? m.resample : "" };
           fire("timeupdate");
           break;
         case "denied":
@@ -3247,6 +3262,10 @@ html[data-tp-mini] body { padding-bottom: var(--tp-mini-h, 0px); }
       set ayChip(c) { cfg.chip = c; post({ t: "ay", chip: cfg.chip, stereo: cfg.stereo }); },
       get ayStereo() { return cfg.stereo; },
       set ayStereo(s) { cfg.stereo = s; post({ t: "ay", chip: cfg.chip, stereo: cfg.stereo }); },
+      // the resampler's quality (RESAMPLES), from the next stream on; "never": a device
+      // plays only what it takes bit for bit (the browser's engine: the best)
+      get resample() { return cfg.resample; },
+      set resample(m) { cfg.resample = m; post({ t: "resample", mode: m }); },
       // the SoundFont MIDI plays on (an index of cfg.fonts): a piece playing starts again
       // on it at the same place, a preloaded one is loaded again
       get fonts() { return cfg.fonts; },
@@ -3345,6 +3364,7 @@ html[data-tp-mini] body { padding-bottom: var(--tp-mini-h, 0px); }
     };
     post({ t: "pause" });
     post({ t: "ay", chip: cfg.chip, stereo: cfg.stereo });
+    post({ t: "resample", mode: cfg.resample });
     return api;
   }
 
@@ -3414,6 +3434,7 @@ html[data-tp-mini] body { padding-bottom: var(--tp-mini-h, 0px); }
       gapless: readCookie(o.gaplessCookie) ? readCookie(o.gaplessCookie) === "1" : o.gapless,
       sinkFetch: readCookie(o.sinkFetchCookie) !== "0",
       sinkVis: ["device", "local"].find((m) => m === readCookie(o.sinkVisCookie)) || "",
+      resample: RESAMPLES.find((m) => m === readCookie(o.resampleCookie)) || RESAMPLES[0],
       buffering: new Buffering(),
       // a file's bytes a second by its link (size and length), before decoding says it
       rate: (url) => {
@@ -3454,7 +3475,8 @@ html[data-tp-mini] body { padding-bottom: var(--tp-mini-h, 0px); }
     const makeEngine = (prev, url) => wasmAudio(Object.assign({}, engineCfg,
       url && sinkWanted(url) ? { sink: "", remote: sinkRemote(sinkOf(sink).dev, sinkOf(sink).out, sinkDsdOf(sink)) } : { sink: browserSink() },
       prev && "gapless" in prev ? { gapless: prev.gapless, machine: prev.ayMachine, chip: prev.ayChip,
-        stereo: prev.ayStereo, font: "midiFont" in prev ? prev.midiFont : engineCfg.font } : {}));
+        stereo: prev.ayStereo, font: "midiFont" in prev ? prev.midiFont : engineCfg.font,
+        resample: "resample" in prev ? prev.resample : engineCfg.resample } : {}));
     // quasar-sink (see sinkBridge): an output "qs:<id>" of the devices the extension knows
     // (as the device plays by itself), or "qs:<id>/<its output>" (one the device lists,
     // URI-encoded); the files it plays go there, the others play here — on the browser's
@@ -3571,7 +3593,8 @@ html[data-tp-mini] body { padding-bottom: var(--tp-mini-h, 0px); }
     }
     // the DAC's format for the codec line, longest first: "Pi 96 kHz bit-perfect" (FLAC,
     // WAV: the samples as in the file; other kinds "direct": decoded, at their own rate),
-    // "Pi DSD64 DoP", "Pi DSD256 native"; before the DAC opened, the name alone
+    // "Pi DSD64 DoP", "Pi DSD256 native", "Mac 48→44.1 kHz, not bit-perfect" (resampled
+    // there: the output does not take the rate); before the DAC opened, the name alone
     const sinkOut = (out, name) => {
       if (!out || !out.rate) return [name];
       const k = +(out.rate / 1000).toFixed(1), bits = /^DSD_U(8|16|32)/.exec(out.format);
@@ -3585,6 +3608,13 @@ html[data-tp-mini] body { padding-bottom: var(--tp-mini-h, 0px); }
       if (out.dop || bits) {
         const n = Math.round(out.rate * (out.dop ? 16 : Number(bits[1])) / 44100);
         return [`${name} DSD${n} ${out.dop ? "DoP" : "native"}`, `${name} DSD${n}`, name];
+      }
+      // a rate the output does not take: resampled there, not bit for bit
+      // (the words kept to the last: the rate goes first)
+      if (out.from) {
+        const f = +(out.from / 1000).toFixed(1);
+        return [`${name} ${f}→${k} kHz, not bit-perfect`, `${f}→${k} kHz, not bit-perfect`,
+          `→${k} kHz, not bit-perfect`, "not bit-perfect"];
       }
       const exact = cur >= 0 && (FLAC.test(pathOf(links[cur].href)) || WAV.test(pathOf(links[cur].href)));
       return [`${name} ${k} kHz ${exact ? "bit-perfect" : "direct"}`, `${name} ${k} kHz`, name];
@@ -5349,6 +5379,26 @@ html[data-tp-mini] body { padding-bottom: var(--tp-mini-h, 0px); }
       if ("sinkVis" in audio) audio.sinkVis = engineCfg.sinkVis;
       writeCookie(o.sinkVisCookie, engineCfg.sinkVis);
     };
+    // the resampler's choices for the output (off only on a quasar-sink device), and set
+    const resampleIds = () => (sinkDevice(sink) ? RESAMPLES : RESAMPLES.slice(0, -1));
+    const resampleSet = (m) => {
+      engineCfg.resample = m;
+      writeCookie(o.resampleCookie, m);
+      if ("resample" in audio) audio.resample = m;
+    };
+    // what the track playing goes out as: on a device, resampled (not bit for bit) or
+    // not, by its `out`; in the browser, converted to the context's rate or not
+    const resampleNow = () => {
+      if (!audio.tap) return "";
+      const k = (x) => String(+(x / 1000).toFixed(1)), out = audio.remote && audio.remote.out;
+      const say = (t, from, to) => ` (${t.replace("{from}", k(from)).replace("{to}", k(to))})`;
+      if (audio.remote) {
+        if (!out || !out.rate || out.dsd || out.dop || /^DSD_U/.test(out.format)) return "";
+        return out.from ? say(optsText.resampleNow, out.from, out.rate) : ` (${optsText.resampleNone})`;
+      }
+      const from = audio.sourceRate, to = audio.outputRate;
+      return from && to && from !== to ? say(optsText.resampleBrowser, from, to) : "";
+    };
     const optsBackRow = () => ({ label: `◄ ${optsText.title}`, can: () => true, value: () => "", change: () => optsBack() });
     const optsOutput = () => [
       optsBackRow(),
@@ -5366,6 +5416,12 @@ html[data-tp-mini] body { padding-bottom: var(--tp-mini-h, 0px); }
           return { names: ids.map((id) => (id === "?" ? optsText.listAsk : sinkName(id))), at: Math.max(0, ids.indexOf(sink)),
             pick: (i) => outPick(ids[i]) };
         } },
+      // the resampler: its quality (a slow computer takes a cheaper one), and on a
+      // quasar-sink output "off" — only the rates it takes, bit for bit; beside it what
+      // goes on now ("48→44.1 kHz, not bit-perfect" or "bit-perfect")
+      ...(canEngine ? [{ ...choice(optsText.resample, () => !cast, () => resampleIds().map((m) => optsText.resampleList[m]),
+        () => resampleIds().indexOf(engineCfg.resample), (i) => resampleSet(resampleIds()[i])),
+        value: () => `‹ ${optsText.resamples[engineCfg.resample]} ›${resampleNow()}` }] : []),
       // quasar-sink on this computer without the extension: connect it (Chrome asks once
       // whether the site may reach apps here), or forget it; with the extension it is there
       ...(canEngine && !touch && !sinkBridge.extension() ? [{ label: optsText.sinkHere, can: () => !cast,
