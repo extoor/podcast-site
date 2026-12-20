@@ -684,8 +684,9 @@
          (проверено в кластере); gopherd слушает 70 без root через sysctl
          `net.ipv4.ip_unprivileged_port_start=0`; в меню — то же имя, что у веба, порт 70:
          маршрутизатор переадресует 70 публичного адреса на IP пода;
-       - домен — `fm.tuhu.io` (веб и Gopher). Реальные значения (IP пода и т. п.) — не в git:
-         `deploy/local/` в `.gitignore`;
+       - домен — один для веба и Gopher; настоящий — только в `deploy/local/`
+         (`valuesObject.domain` в `argocd-application.yaml`, у беты — `argocd-application-beta.yaml`),
+         как и прочие реальные значения (IP пода и т. п.): `deploy/local/` в `.gitignore`;
        - Pod Security «restricted»: runAsNonRoot, readOnlyRootFilesystem, drop ALL, seccomp.
        - NetworkPolicy — запрет по умолчанию (`networkPolicy.enabled: true`,
          `templates/networkpolicy.yaml`): все поды релиза без входящих и исходящих, кроме
@@ -1760,7 +1761,7 @@
 
 ## Открытые вопросы
 
-- ~~Домен сайта~~ — `fm.tuhu.io`, один для веба и Gopher.
+- ~~Домен сайта~~ — выбран, один для веба и Gopher (настоящий — в `deploy/local/`, см. п. 7).
 - ~~Есть ли в каталоге не-MP3 файлы~~ — нет (только MP3 и один `index.html`), остаёмся на `id3`.
 - ~~Длительность~~ — у файлов KissFM TLEN мусорный (≈ 27 ч у всех), теперь она берётся из
   MPEG-заголовка: известна у всех 291 файла (все MPEG-1 Layer III CBR, 192–320 кбит/с).
