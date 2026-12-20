@@ -45,6 +45,8 @@ pub struct Demod {
     rot: C32,
     rot_step: C32,
     since_norm: u32,
+    /// The I of a pair whose Q has not come yet (a network read ends anywhere).
+    half: Option<u8>,
     status: Status,
     /// Scratch: an FFT window, and the carriers of every symbol of a frame.
     work: Vec<C32>,
@@ -71,6 +73,7 @@ impl Demod {
             rot: C32::new(1.0, 0.0),
             rot_step: C32::new(1.0, 0.0),
             since_norm: 0,
+            half: None,
             status: Status::default(),
             work: vec![C32::ZERO; TU],
             carriers: vec![C32::ZERO; SYMBOLS * K],
@@ -89,18 +92,33 @@ impl Demod {
         self.rot_step = C32::cis(-2.0 * std::f64::consts::PI * hz / tables::RATE as f64);
     }
 
-    /// Takes unsigned 8-bit I/Q pairs (as rtl_tcp and rtl_sdr give them) and calls `frame`
-    /// for every frame demodulated.
-    pub fn push(&mut self, iq: &[u8], mut frame: impl FnMut(&Frame)) {
-        for p in iq.as_chunks::<2>().0 {
-            let x = C32::new((p[0] as f32 - 127.5) / 128.0, (p[1] as f32 - 127.5) / 128.0);
-            self.buf.push(x * self.rot);
-            self.rot = self.rot * self.rot_step;
-            self.since_norm += 1;
-            if self.since_norm == 4096 {
-                self.since_norm = 0;
-                self.rot = self.rot.scale(1.0 / self.rot.abs());
-            }
+    /// One I/Q pair, mixed by the frequency correction into `buf`.
+    #[inline]
+    fn sample(&mut self, i: u8, q: u8) {
+        let x = C32::new((i as f32 - 127.5) / 128.0, (q as f32 - 127.5) / 128.0);
+        self.buf.push(x * self.rot);
+        self.rot = self.rot * self.rot_step;
+        self.since_norm += 1;
+        if self.since_norm == 4096 {
+            self.since_norm = 0;
+            self.rot = self.rot.scale(1.0 / self.rot.abs());
+        }
+    }
+
+    /// Takes unsigned 8-bit I/Q pairs (as rtl_tcp and rtl_sdr give them), in pieces of any
+    /// length, and calls `frame` for every frame demodulated.
+    pub fn push(&mut self, mut iq: &[u8], mut frame: impl FnMut(&Frame)) {
+        if let (Some(i), Some((&q, rest))) = (self.half, iq.split_first()) {
+            self.half = None;
+            self.sample(i, q);
+            iq = rest;
+        }
+        let (pairs, odd) = iq.as_chunks::<2>();
+        for p in pairs {
+            self.sample(p[0], p[1]);
+        }
+        if let [i] = odd {
+            self.half = Some(*i);
         }
         loop {
             match self.pos {

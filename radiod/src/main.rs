@@ -1,4 +1,11 @@
-//! radiod: a DAB+ receiver for the site. For now the offline tool: `radiod scan <file.iq>`.
+//! radiod: a DAB+ receiver for the site. `radiod serve` — the service (`serve.rs`): one
+//! ensemble from rtl_tcp, every station a live stream; `radiod scan|dump <file.iq>` — a
+//! recording read offline.
+
+#![forbid(unsafe_code)]
+
+mod args;
+mod serve;
 
 use anyhow::{Context, Result, bail};
 use radiod::dabplus::Assembler;
@@ -13,11 +20,18 @@ use std::io::Write;
 fn main() -> Result<()> {
     let args: Vec<String> = std::env::args().skip(1).collect();
     match args.as_slice() {
+        [v] if v == "--version" => {
+            println!("radiod {}", env!("CARGO_PKG_VERSION"));
+            Ok(())
+        }
+        [cmd, rest @ ..] if cmd == "serve" => {
+            let a = args::parse(rest, |k| std::env::var(k).ok()).map_err(anyhow::Error::msg)?;
+            qlog::set_level(a.level);
+            serve::run(a)
+        }
         [cmd, file] if cmd == "scan" => scan(file),
         [cmd, file, dir] if cmd == "dump" => dump(file, dir),
-        _ => bail!(
-            "использование: radiod scan <файл.iq> | radiod dump <файл.iq> <папка>  (u8 I/Q, 2,048 MS/s)"
-        ),
+        _ => bail!("{}", args::USAGE),
     }
 }
 

@@ -106,7 +106,7 @@ mod tests {
     #[test]
     fn decodes_with_errors_and_erasures() {
         let bits: Vec<u8> = (0..768u32)
-            .map(|i| ((i * 2654435761u32) >> 13) as u8 & 1)
+            .map(|i| (i.wrapping_mul(2_654_435_761) >> 13) as u8 & 1)
             .collect();
         let coded = encode(&bits);
         let mut soft: Vec<i8> = coded

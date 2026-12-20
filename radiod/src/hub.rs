@@ -1,0 +1,457 @@
+//! The receiver and what it shares with the listeners.
+//!
+//! One thread (`run`) owns the connection to `rtl_tcp`. It is connected only while it is
+//! needed: a station has a listener, or the list of stations is due (at the start, then
+//! every `rescan`); `linger` after the last listener left it lets the dongle go, so an idle
+//! service takes no CPU and the dongle is free for others. While connected it demodulates
+//! the whole ensemble and reads the FIC, but decodes only the subchannels of stations that
+//! have listeners. Each superframe (120 ms) of a station goes to its listeners as LOAS
+//! frames through a broadcast channel: a listener that falls behind loses superframes, not
+//! the stream (every LOAS frame carries its config).
+
+use crate::channels;
+use crate::dabplus::{Assembler, Format};
+use crate::fic::{Ensemble, Fic, Subchannel};
+use crate::latm;
+use crate::msc::SubchannelDecoder;
+use crate::ofdm::Demod;
+use crate::rtl::{Gain, Rtl};
+use crate::tables::{CIF_BITS, RATE};
+use bytes::Bytes;
+use std::collections::{BTreeMap, HashMap};
+use std::sync::{Arc, Condvar, Mutex, MutexGuard, PoisonError};
+use std::time::{Duration, Instant};
+use tokio::sync::broadcast;
+
+/// Superframes a listener may fall behind (~3.8 s).
+const BACKLOG: usize = 32;
+
+/// How long a connection waits for the dongle's bytes, and to connect.
+const TIMEOUT: Duration = Duration::from_secs(5);
+
+/// The most a scan without listeners takes, if the FIC never tells the whole ensemble.
+const SCAN_FOR: Duration = Duration::from_secs(20);
+
+/// How often the shared state is brought up to date while connected.
+const TICK: Duration = Duration::from_secs(1);
+
+#[derive(Clone, Debug)]
+pub struct Settings {
+    /// `host:port` of rtl_tcp.
+    pub rtl: String,
+    pub channel: String,
+    pub gain: Gain,
+    pub ppm: i32,
+    pub linger: Duration,
+    pub rescan: Duration,
+    pub max_listeners: usize,
+}
+
+/// A station as the FIC and its audio tell it.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct Station {
+    pub label: Option<String>,
+    pub kbps: Option<u32>,
+    pub dab_plus: bool,
+    pub format: Option<Format>,
+}
+
+/// The receiver's state.
+#[derive(Clone, Debug, Default)]
+pub struct Receiver {
+    pub connected: bool,
+    pub synced: bool,
+    pub snr_db: f32,
+    pub offset_hz: f64,
+    pub tuner: Option<&'static str>,
+    pub error: Option<String>,
+}
+
+#[derive(Default)]
+struct Inner {
+    ensemble_id: Option<u16>,
+    ensemble_label: Option<String>,
+    stations: BTreeMap<u32, Station>,
+    receiver: Receiver,
+    /// When the list of stations was last complete.
+    scanned: Option<Instant>,
+    senders: HashMap<u32, broadcast::Sender<Bytes>>,
+}
+
+impl Inner {
+    fn listeners(&self) -> usize {
+        self.senders.values().map(|s| s.receiver_count()).sum()
+    }
+}
+
+pub struct Hub {
+    pub settings: Settings,
+    frequency: u32,
+    inner: Mutex<Inner>,
+    wake: Condvar,
+}
+
+/// Why a listener is not let in.
+#[derive(Debug, PartialEq, Eq)]
+pub enum Refused {
+    /// No such DAB+ station (or the list is not known yet).
+    Unknown,
+    /// `max_listeners` reached.
+    Full,
+}
+
+/// What `/stations` shows.
+pub struct Snapshot {
+    pub channel: String,
+    pub ensemble_id: Option<u16>,
+    pub ensemble_label: Option<String>,
+    pub stations: Vec<(u32, Station, usize)>,
+    pub receiver: Receiver,
+}
+
+impl Hub {
+    pub fn new(settings: Settings) -> Result<Hub, String> {
+        let frequency = channels::frequency(&settings.channel)
+            .ok_or_else(|| format!("канал {:?}: нет в Band III (5A … 13F)", settings.channel))?;
+        Ok(Hub {
+            settings,
+            frequency,
+            inner: Mutex::new(Inner::default()),
+            wake: Condvar::new(),
+        })
+    }
+
+    fn lock(&self) -> MutexGuard<'_, Inner> {
+        // the state stays consistent field by field: a panicked holder leaves it usable
+        self.inner.lock().unwrap_or_else(PoisonError::into_inner)
+    }
+
+    /// A listener of station `id`: its superframes from now on.
+    pub fn listen(&self, id: u32) -> Result<broadcast::Receiver<Bytes>, Refused> {
+        let mut g = self.lock();
+        if !g.stations.get(&id).is_some_and(|s| s.dab_plus) {
+            return Err(Refused::Unknown);
+        }
+        if g.listeners() >= self.settings.max_listeners {
+            return Err(Refused::Full);
+        }
+        let rx = g
+            .senders
+            .entry(id)
+            .or_insert_with(|| broadcast::channel(BACKLOG).0)
+            .subscribe();
+        drop(g);
+        self.wake.notify_all();
+        Ok(rx)
+    }
+
+    pub fn snapshot(&self) -> Snapshot {
+        let g = self.lock();
+        Snapshot {
+            channel: self.settings.channel.to_ascii_uppercase(),
+            ensemble_id: g.ensemble_id,
+            ensemble_label: g.ensemble_label.clone(),
+            stations: g
+                .stations
+                .iter()
+                .map(|(&id, s)| {
+                    let n = g.senders.get(&id).map_or(0, |t| t.receiver_count());
+                    (id, s.clone(), n)
+                })
+                .collect(),
+            receiver: g.receiver.clone(),
+        }
+    }
+
+    /// Whether the receiver should be connected now; if not, how long until it should be.
+    fn due(&self, g: &Inner) -> Option<Duration> {
+        if g.listeners() > 0 {
+            return None;
+        }
+        match g.scanned {
+            Some(t) if t.elapsed() < self.settings.rescan => {
+                Some(self.settings.rescan - t.elapsed())
+            }
+            _ => None,
+        }
+    }
+}
+
+/// The receiver thread: never returns.
+pub fn run(hub: Arc<Hub>) {
+    let mut backoff = Duration::from_secs(1);
+    loop {
+        {
+            let mut g = hub.lock();
+            while let Some(wait) = hub.due(&g) {
+                g = hub
+                    .wake
+                    .wait_timeout(g, wait)
+                    .unwrap_or_else(PoisonError::into_inner)
+                    .0;
+            }
+        }
+        let started = Instant::now();
+        match session(&hub) {
+            Ok(()) => backoff = Duration::from_secs(1),
+            Err(e) => {
+                let e = e.to_string();
+                qlog::warn!("приёмник: {e}; снова через {} с", backoff.as_secs());
+                let mut g = hub.lock();
+                g.receiver = Receiver {
+                    error: Some(e),
+                    ..Receiver::default()
+                };
+                drop(g);
+                // a session that ran a while starts the backoff over
+                if started.elapsed() > Duration::from_secs(60) {
+                    backoff = Duration::from_secs(1);
+                }
+                std::thread::sleep(backoff);
+                backoff = (backoff * 2).min(Duration::from_secs(30));
+            }
+        }
+    }
+}
+
+/// A station being decoded.
+struct Decoding {
+    sub: Subchannel,
+    dec: SubchannelDecoder,
+    asm: Assembler,
+    tx: broadcast::Sender<Bytes>,
+    format: Option<Format>,
+    /// Superframes sent, access units with a bad CRC, RS codewords not corrected.
+    superframes: u64,
+    bad: u64,
+    uncorrectable: u64,
+}
+
+/// One connection to rtl_tcp: until no one needs it (`Ok`) or it fails.
+fn session(hub: &Hub) -> std::io::Result<()> {
+    let s = &hub.settings;
+    let (mut rtl, dongle) = Rtl::connect(&s.rtl, TIMEOUT)?;
+    rtl.tune(RATE, hub.frequency, s.gain, s.ppm)?;
+    qlog::info!(
+        "приёмник: подключён к rtl_tcp, тюнер {} ({} ступеней усиления), канал {} {:.3} МГц, усиление {}, поправка {} ppm",
+        dongle.tuner_name(),
+        dongle.gains,
+        s.channel.to_ascii_uppercase(),
+        f64::from(hub.frequency) / 1e6,
+        s.gain,
+        s.ppm
+    );
+    {
+        let mut g = hub.lock();
+        g.receiver = Receiver {
+            connected: true,
+            tuner: Some(dongle.tuner_name()),
+            ..Receiver::default()
+        };
+    }
+    let (mut demod, mut fic, mut ensemble) = (Demod::new(), Fic::new(), Ensemble::default());
+    let mut decoding: HashMap<u32, Decoding> = HashMap::new();
+    let mut buf = vec![0u8; 256 * 1024];
+    let started = Instant::now();
+    let mut tick = Instant::now();
+    let mut synced = false;
+    let mut announced = false;
+    let mut had_listeners = false;
+    let mut idle_since: Option<Instant> = None;
+    let mut bytes = 0u64;
+    loop {
+        let n = rtl.read(&mut buf)?;
+        bytes += n as u64;
+        demod.push(&buf[..n], |frame| {
+            fic.frame(&frame.fic, &mut ensemble);
+            if decoding.is_empty() {
+                return;
+            }
+            for cif in frame.msc.as_chunks::<CIF_BITS>().0 {
+                for (id, d) in decoding.iter_mut() {
+                    let Some(bits) = d.dec.cif(cif) else { continue };
+                    let Some(sf) = d.asm.frame(bits) else {
+                        continue;
+                    };
+                    d.superframes += 1;
+                    d.bad += sf.bad_units as u64;
+                    d.uncorrectable += sf.uncorrectable as u64;
+                    if d.format != Some(sf.format) {
+                        qlog::info!("станция {id:04X}: {}", describe(&sf.format));
+                        d.format = Some(sf.format);
+                    }
+                    let mut out = Vec::with_capacity(sf.units.iter().map(|u| u.len() + 16).sum());
+                    for u in &sf.units {
+                        out.extend_from_slice(&latm::frame(&sf.format, u));
+                    }
+                    // no listener left: nothing to send to, the next tick stops it
+                    let _ = d.tx.send(Bytes::from(out));
+                }
+            }
+        });
+        if tick.elapsed() < TICK {
+            continue;
+        }
+        tick = Instant::now();
+        let st = demod.status();
+        if st.synced != synced {
+            synced = st.synced;
+            if synced {
+                qlog::info!(
+                    "приёмник: синхронизация, поправка частоты {:+.0} Гц, SNR ~{:.1} дБ",
+                    st.offset_hz,
+                    st.snr_db
+                );
+            } else {
+                qlog::warn!("приёмник: синхронизация потеряна");
+            }
+        }
+        qlog::debug!(
+            "приёмник: кадров {}, синхр. {}, SNR {:.1} дБ, частота {:+.0} Гц, FIB {} (ошибок {}), принято {} МБ, станций в работе {}",
+            st.frames,
+            st.synced,
+            st.snr_db,
+            st.offset_hz,
+            ensemble.fibs,
+            ensemble.fib_errors,
+            bytes >> 20,
+            decoding.len()
+        );
+        if ensemble.complete() && !announced {
+            announced = true;
+            qlog::info!(
+                "ансамбль {:04X} «{}»: станций {}, DAB+ {}",
+                ensemble.id.unwrap_or(0),
+                ensemble.label.as_deref().unwrap_or("?"),
+                ensemble.services.len(),
+                ensemble.services.values().filter(|s| s.dab_plus).count()
+            );
+        }
+        let mut g = hub.lock();
+        publish(&mut g, &ensemble, &decoding, &st);
+        // the stations decoded: those with listeners, whose subchannel the FIC told
+        decoding.retain(|id, d| {
+            let keep = d.tx.receiver_count() > 0
+                && subchannel_of(&ensemble, *id) == Some(d.sub);
+            if !keep {
+                qlog::info!(
+                    "станция {id:04X}: не декодируется, суперкадров {}, плохих AU {}, RS не исправил {}",
+                    d.superframes,
+                    d.bad,
+                    d.uncorrectable
+                );
+            }
+            keep
+        });
+        for (&id, tx) in &g.senders {
+            if tx.receiver_count() == 0 || decoding.contains_key(&id) {
+                continue;
+            }
+            let Some(sub) = subchannel_of(&ensemble, id) else {
+                continue;
+            };
+            let Some(dec) = SubchannelDecoder::new(sub) else {
+                continue;
+            };
+            qlog::info!(
+                "станция {id:04X}: декодируется, подканал {} ({} кбит/с)",
+                sub.id,
+                sub.bitrate().map_or("?".into(), |b| b.to_string())
+            );
+            decoding.insert(
+                id,
+                Decoding {
+                    sub,
+                    dec,
+                    asm: Assembler::new(),
+                    tx: tx.clone(),
+                    format: None,
+                    superframes: 0,
+                    bad: 0,
+                    uncorrectable: 0,
+                },
+            );
+        }
+        g.senders.retain(|_, tx| tx.receiver_count() > 0);
+        let listeners = g.listeners();
+        drop(g);
+        if listeners > 0 {
+            had_listeners = true;
+            idle_since = None;
+            continue;
+        }
+        let idle = *idle_since.get_or_insert_with(Instant::now);
+        let known = ensemble.complete() || started.elapsed() >= SCAN_FOR;
+        let linger = if had_listeners {
+            hub.settings.linger
+        } else {
+            Duration::ZERO
+        };
+        if known && idle.elapsed() >= linger {
+            qlog::info!(
+                "приёмник: слушателей нет, отключён (сеанс {} с, принято {} МБ)",
+                started.elapsed().as_secs(),
+                bytes >> 20
+            );
+            let mut g = hub.lock();
+            g.receiver = Receiver::default();
+            return Ok(());
+        }
+    }
+}
+
+/// The ensemble and the receiver's state into the shared state.
+fn publish(
+    g: &mut Inner,
+    e: &Ensemble,
+    decoding: &HashMap<u32, Decoding>,
+    st: &crate::ofdm::Status,
+) {
+    if e.complete() {
+        g.scanned = Some(Instant::now());
+    }
+    if e.id.is_some() {
+        g.ensemble_id = e.id;
+    }
+    if e.label.is_some() {
+        g.ensemble_label.clone_from(&e.label);
+    }
+    for (id, s) in &e.services {
+        let station = g.stations.entry(*id).or_default();
+        if s.label.is_some() {
+            station.label.clone_from(&s.label);
+        }
+        station.dab_plus = s.dab_plus;
+        station.kbps = subchannel_of(e, *id).and_then(|sub| sub.bitrate());
+        if let Some(f) = decoding.get(id).and_then(|d| d.format) {
+            station.format = Some(f);
+        }
+    }
+    // a station gone from a complete ensemble is gone
+    if e.complete() {
+        g.stations.retain(|id, _| e.services.contains_key(id));
+    }
+    g.receiver.synced = st.synced;
+    g.receiver.snr_db = st.snr_db;
+    g.receiver.offset_hz = st.offset_hz;
+}
+
+fn subchannel_of(e: &Ensemble, id: u32) -> Option<Subchannel> {
+    let s = e.services.get(&id).filter(|s| s.dab_plus)?;
+    e.subchannels.get(&s.subchannel?).copied()
+}
+
+/// `HE-AAC v2, 48 kHz, стерео` and the like.
+pub fn describe(f: &Format) -> String {
+    let codec = match (f.sbr, f.ps) {
+        (true, true) => "HE-AAC v2",
+        (true, false) => "HE-AAC",
+        _ => "AAC-LC",
+    };
+    let channels = if f.stereo || f.ps {
+        "стерео"
+    } else {
+        "моно"
+    };
+    format!("{codec}, {} кГц, {channels}", f.rate() / 1000)
+}

@@ -11,3 +11,11 @@
   the 960-sample frames, SBR and PS.
 - `radiod scan <file.iq>` lists the ensemble's services; `radiod dump <file.iq> <dir>` writes
   every DAB+ service as `<SId>.loas`.
+- `radiod serve`: the service. A client of `rtl_tcp` (greeting, tuning, gain, crystal
+  correction), connected only while needed — a station has a listener, or the station list is
+  due (at the start, then every `--rescan` hours) — and let go `--linger` seconds after the
+  last listener; only the subchannels of stations listened to are decoded. HTTP: `/stations`
+  (JSON: ensemble, stations, formats, listeners, the receiver), `/stations/<SId>.loas` (the
+  station live, LOAS), `/health` on its own address; `--max-listeners`, a stream without audio
+  for 30 s ends. Settings by flag or `RADIOD_*` variable, `--log-level`, `--version`.
+- I/Q in pieces of any length (a network read): the odd byte waits for the next piece.
