@@ -113,6 +113,14 @@ pub async fn handout(
                 .map(str::to_owned);
             return au.send(id.to_owned(), range, method == Method::HEAD).await;
         }
+        // the radio's stations: radiod's stream passed on (see `live`)
+        if let Some(live) = app.live.clone()
+            && let Some(id) = rel
+                .strip_prefix("lib/live/")
+                .and_then(|f| f.strip_suffix(".loas"))
+        {
+            return live.stream(id.to_owned(), method == Method::HEAD).await;
+        }
         return library_file(&rel);
     }
     if let Some(r) = search(&app, uri.path(), &headers).await {

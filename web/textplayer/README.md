@@ -255,6 +255,14 @@ A stream that does not say it is HE-AAC (ADTS, an MP4 file without the extension
 format line put right once the engine finds SBR or parametric stereo (the worklet posts
 `tools`).
 
+**Live** streams (`.loas`: AAC in LOAS, as the site relays a DAB+ station): one request
+without a range, its bytes to the engine as they come, for as long as it plays. No length
+(the window says `LIVE` instead) and no seek; a pause closes the stream, and playing again
+opens it anew, where the air is then (nothing piles up meanwhile, and the sound is not
+late). Until decoding says its bitrate, the seconds the worklet waits for are counted at
+64 kbit/s (DAB+'s common rate); a full `Buf` bar is those seconds. A live stream is never
+fetched ahead for a gapless change; one that breaks off is asked for again.
+
 And **VGM** of the OPL chips (`.vgm`, `.vgz`): YMF262 (OPL3), YM3812 (OPL2), YM3526
 (OPL), on audiocore's port of ymfm, played as it downloads, in chunks like FLAC (a `.vgz`
 unpacked on the way by the browser's `DecompressionStream`). A seek downloads the file

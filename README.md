@@ -73,7 +73,7 @@ The web and Gopher use the same paths:
 | `/media/<path>` | MP3 and modules (only `*.mp3`, `*.mod`, `*.xm`, `*.s3m`, `*.it`, `*.pt3`) | the same (type 9) |
 | `/modules/<path>` | the same from the second library, the tracker modules (`--modules`, default `/media/trackers`) | the same (type 9) |
 | `/ay/<path>` | the same from the third, ZX Spectrum (AY) music (`--ay`, default `/media/ay`) | the same (type 9) |
-| `/lib/<id>/<path>` | the files of the added libraries (albums: FLAC, DSD, MP3; `lib/audius/<id>.mp3` — tracks of Audius: a redirect to Audius's storage, the browser fetches the media itself; `lib/audius/<id>.jpg` — its picture, through the application) through the application, only to those who see their section (else 404, signed out 401) | — |
+| `/lib/<id>/<path>` | the files of the added libraries (albums: FLAC, DSD, MP3; `lib/audius/<id>.mp3` — tracks of Audius: a redirect to Audius's storage, the browser fetches the media itself; `lib/audius/<id>.jpg` — its picture, through the application; `lib/live/<SId>.loas` — a DAB+ station live from radiod, streamed through the application) through the application, only to those who see their section (else 404, signed out 401) | — |
 | `/<section>/search/<words>/` | a search of Audius's tracks, in the section that has them (its page has the box; the words are part of the path, the page is made when asked for) | — |
 
 The pages, the player's files and the playlists are built with gzip copies next to them

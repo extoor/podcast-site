@@ -16,7 +16,13 @@
 node utils/player-test.mjs                      # build/test-media, порт 8088
 node utils/player-test.mjs path/to/folder --port 8090
 node utils/player-test.mjs path/to/folder --milkdrop build/milkviz-test/served
+node utils/player-test.mjs path/to/folder --live http://127.0.0.1:8090
 ```
+
+`--live <radiod>`: станції запущеного `radiod serve` (запитуються раз, на старті) —
+посиланнями прямого ефіру після файлів, їхні потоки передаються від radiod (режим прямого
+ефіру плеєра: `LIVE` замість тривалості, без перемотування, пауза закриває потік). Без брелока
+radiod читає запис через `rtl-replay.py` (нижче).
 
 `--milkdrop <папка>`: ще й плагін MilkDrop (milkviz збирається під wasm32), `M` у плеєрі
 показує його; стартовий список (`milkviz/presets/starter.txt`) називає пресети
@@ -43,6 +49,18 @@ dev-сайту (nginx віддає `build/soundfonts/` під `/soundfonts/`) п
 
 Мова довідки: `#ru` або `#uk` у кінці адреси (`http://localhost:8088/#ru`), без нього —
 англійська.
+
+## rtl-replay.py: заглушка rtl_tcp
+
+Для розробки без брелока: запис IQ-відліків (вивід rtl_sdr на частоті мультиплексу,
+2,048 MS/s; такий, що його читає `radiod scan`) грає по колу в реальному темпі одному клієнту
+за раз, як `rtl_tcp`, лише на 127.0.0.1; команди клієнта друкуються (налаштування нічого не
+робить: у записі один канал).
+
+```sh
+python3 -I utils/rtl-replay.py build/test-media/dab/<запис>.iq 1234 &
+cargo run --release -p radiod -- serve --rtl 127.0.0.1:1234 --channel 11D
+```
 
 ## player-shots.mjs: знімки всіх панелей плеєра
 

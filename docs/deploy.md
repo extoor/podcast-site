@@ -378,6 +378,16 @@ radiod:
   Updater add it as in `deploy/argocd/image-updater.yaml` (`image.tags.radiod`).
 - Check: `kubectl -n podcasts port-forward deploy/podcast-site-radiod 8090` and
   `curl localhost:8090/stations` — the ensemble, its stations and the receiver's state.
+- With `app.enabled` the application gets radiod's address (`LIVE_URL`) and adds the radio as
+  the library `live`: the ensemble's stations as one folder, each played live through the
+  application (`/lib/live/<SId>.loas`, nginx passes the stream on unbuffered). Its section
+  «QUASAR / LIVE» (`live/`) is made after the first scan, closed: tick its listeners in the
+  admin pages (rebroadcast rights: keep it closed).
+- With `app.enabled` the application gets radiod's address (`LIVE_URL`) and adds the radio as
+  the library `live`: the ensemble's stations as one folder, each played live through the
+  application (`/lib/live/<SId>.loas`, nginx passes the stream on unbuffered). Its section
+  «QUASAR / LIVE» (`live/`) is made after the first scan, closed: tick its listeners in the
+  admin pages (radio rights: keep it closed).
 
 ## Updates
 

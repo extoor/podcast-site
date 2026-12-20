@@ -5,6 +5,18 @@ MAJOR for incompatible changes to options, the API or the CSS variables, MINOR f
 features, PATCH for fixes. The version lives in one place, `VERSION` in `textplayer.js`;
 CI checks that every change to the file bumps it and that this file has an entry for it.
 
+## 0.54.0
+
+- Live streams: a `.loas` link (AAC in LOAS, a DAB+ station the site relays) plays from one
+  request without a range, its bytes to the engine as they come. No length (`LIVE` where the
+  length is shown, in the window and the bar) and no seek; a pause closes the stream and
+  playing again opens it where the air is then; one that breaks off is asked for again. Its
+  bitrate is guessed at 64 kbit/s until decoding says it (else the worklet waited for 100 KB,
+  12 s of the air), a full `Buf` bar is the seconds it waits for, and it is never fetched
+  ahead for a gapless change.
+- The codec line of a LOAS stream: the format, rate and channels from the mux config of its
+  first frame (the AudioSpecificConfig parsing shared with MP4's).
+
 ## 0.53.1
 
 - The title buttons' glyphs (`[⚙] [↗] [▼] [×]` of the window, `[▲] [×]` of the bar) line

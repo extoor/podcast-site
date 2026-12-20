@@ -375,6 +375,11 @@ radiod:
   Updater добавьте его, как в `deploy/argocd/image-updater.yaml` (`image.tags.radiod`).
 - Проверка: `kubectl -n podcasts port-forward deploy/podcast-site-radiod 8090` и
   `curl localhost:8090/stations` — мультиплекс, его станции и состояние приёмника.
+- С `app.enabled` приложение получает адрес radiod (`LIVE_URL`) и добавляет радио медиатекой
+  `live`: станции мультиплекса — одной папкой, каждая играет вживую через приложение
+  (`/lib/live/<SId>.loas`, nginx передаёт поток без буферизации). Её раздел «QUASAR / LIVE»
+  (`live/`) заводится после первого скана закрытым: отметьте слушателей в админке (права на
+  ретрансляцию: держите его закрытым).
 
 ## Обновление
 

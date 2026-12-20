@@ -69,6 +69,11 @@ spec:
             - name: AUDIUS_APP_NAME
               value: {{ . | quote }}
             {{- end }}
+            {{- if .Values.radiod.enabled }}
+            # the DAB+ radio as the library "live": radiod's stations (radiod.yaml)
+            - name: LIVE_URL
+              value: {{ printf "http://%s-radiod:8090" (include "ps.fullname" .) | quote }}
+            {{- end }}
             {{- if .Values.app.auth.enabled }}
             - name: SITE_PUBLIC_URL
               value: {{ printf "https://%s" (include "ps.domain" .) | quote }}

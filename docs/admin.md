@@ -100,7 +100,8 @@ again in 10 minutes. A library emptied on purpose: **Rescan** takes it as it is.
 A library added to the deployment gets a section of its own after its first scan: closed,
 with nobody ticked, so nobody sees it until users are ticked here (or it is opened to the
 administrators, as a section for testing the site and the player would be). It is made once: a deleted
-one does not come back.
+one does not come back. The radio (the library `live`, from radiod) gets the section
+«QUASAR / LIVE» at `live/` so: its stations are one folder, the ensemble.
 
 ## 4 Player
 

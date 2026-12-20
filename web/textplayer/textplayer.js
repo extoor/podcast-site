@@ -15,7 +15,7 @@
 
   // Semantic version of this module, its only copy: the title and TextPlayer.version
   // show it. Bump it with every change and add a CHANGELOG.md entry (CI checks).
-  const VERSION = "0.53.1";
+  const VERSION = "0.54.0";
 
   const DEFAULTS = {
     links: "a[data-tp]",                 // CSS selector or an array of <a> elements
@@ -1249,6 +1249,46 @@ html[data-tp-mini] body { padding-bottom: var(--tp-mini-h, 0px); }
     }
     return info;
   }
+  // AAC's AudioSpecificConfig at bit `pos` of `d` (up to bit `end`): its format, rate (with
+  // SBR the extension's) and channel configuration; `pos` after it in `.pos`
+  function audioConfig(d, pos, end) {
+    const bits = (n) => { let v = 0; for (let i = 0; i < n; i++, pos++) v = v * 2 + (pos < end ? (d[pos >> 3] >> (7 - (pos & 7))) & 1 : 0); return v; };
+    const objectOf = () => { const o = bits(5); return o === 31 ? 32 + bits(6) : o; };
+    const rateOf = () => { const i = bits(4); return i === 15 ? bits(24) : AAC_RATES[i] || 0; };
+    // SBR and PS signalled before the core's config, or after it (a sync extension)
+    let object = objectOf(), rate = rateOf();
+    const config = bits(4);
+    let sbr = object === 5 || object === 29, ps = object === 29;
+    if (sbr) { rate = rateOf(); object = objectOf(); }
+    else if (object === 2 && config) {
+      bits(1); if (bits(1)) bits(14); bits(1);
+      if (end - pos >= 16 && bits(11) === 0x2b7 && objectOf() === 5 && bits(1)) {
+        sbr = true;
+        rate = rateOf() || 2 * rate;
+        if (end - pos >= 12 && bits(11) === 0x548) ps = bits(1) === 1;
+      }
+    }
+    const format = sbr ? (ps ? "HE-AAC v2" : "HE-AAC") : object === 2 ? "AAC LC" : `AAC (${object})`;
+    return { format, rate, config, pos };
+  }
+  // AAC in LOAS (a radio's stream): the format from the mux config of its first frame that
+  // has one (StreamMuxConfig, version 0: one program, one layer)
+  function loasFormat(b) {
+    for (let at = 0; at + 3 <= b.length && ((b[at] << 3) | (b[at + 1] >> 5)) === 0x2b7;) {
+      const len = ((b[at + 1] & 31) << 8) | b[at + 2];
+      const end = Math.min(b.length, at + 3 + len) * 8;
+      // useSameStreamMux 0, audioMuxVersion 0; allStreamsSameTimeFraming, numSubFrames,
+      // numProgram 0, numLayer 0 (1 + 6 + 4 + 3 bits), then the config
+      if (!(b[at + 3] & 0xc0) && end > (at + 3) * 8 + 16 && !(b[at + 3] & 0x0f) && !(b[at + 4] & 0xe0)) {
+        const c = audioConfig(b, (at + 3) * 8 + 16, end);
+        // (parametric stereo: a mono core, heard in stereo)
+        const ch = c.format === "HE-AAC v2" ? 2 : c.config;
+        if (c.rate) return `${c.format}  ${c.rate / 1000} kHz${ch === 1 || ch === 2 ? `  ${channelsName(ch)}` : ""}`;
+      }
+      at += 3 + len;
+    }
+    return "";
+  }
   // AAC in ADTS: the format from the first frames' headers (the bitrate: their average)
   const AAC_RATES = [96000, 88200, 64000, 48000, 44100, 32000, 24000, 22050, 16000, 12000, 11025, 8000];
   function adtsFormat(b, from) {
@@ -1318,27 +1358,7 @@ html[data-tp-mini] body { padding-bottom: var(--tp-mini-h, 0px); }
           kbps = Math.round(be32(d, body + 9) / 1000);
           const [t5, asc, ascLen] = desc(body + 13);
           if (t5 === 5) {
-            // AudioSpecificConfig: SBR and PS signalled before the core's config, or
-            // after it (a sync extension); with SBR the rate is the extension's
-            let pos = asc * 8;
-            const end = Math.min(d.length, asc + ascLen) * 8;
-            const bits = (n) => { let v = 0; for (let i = 0; i < n; i++, pos++) v = v * 2 + (pos < end ? (d[pos >> 3] >> (7 - (pos & 7))) & 1 : 0); return v; };
-            const objectOf = () => { const o = bits(5); return o === 31 ? 32 + bits(6) : o; };
-            const rateOf = () => { const i = bits(4); return i === 15 ? bits(24) : AAC_RATES[i] || 0; };
-            let object = objectOf();
-            rate = rateOf();
-            const config = bits(4);
-            let sbr = object === 5 || object === 29, ps = object === 29;
-            if (sbr) { rate = rateOf(); object = objectOf(); }
-            else if (object === 2 && config) {
-              bits(1); if (bits(1)) bits(14); bits(1);
-              if (end - pos >= 16 && bits(11) === 0x2b7 && objectOf() === 5 && bits(1)) {
-                sbr = true;
-                rate = rateOf() || 2 * rate;
-                if (end - pos >= 12 && bits(11) === 0x548) ps = bits(1) === 1;
-              }
-            }
-            format = sbr ? (ps ? "HE-AAC v2" : "HE-AAC") : object === 2 ? "AAC LC" : `AAC (${object})`;
+            ({ format, rate } = audioConfig(d, asc * 8, Math.min(d.length, asc + ascLen) * 8));
           }
         }
       }
@@ -1507,7 +1527,7 @@ html[data-tp-mini] body { padding-bottom: var(--tp-mini-h, 0px); }
       else {
         const t = id3v2(b);
         info = Object.assign({}, t ? t.tags : {});
-        const f = adtsFormat(b, t ? t.end : 0) || mpegFormat(b, t ? t.end : 0);
+        const f = adtsFormat(b, t ? t.end : 0) || loasFormat(b) || mpegFormat(b, t ? t.end : 0);
         if (f) info.format = f;
       }
     } catch { /* a damaged head: what was read so far */ }
@@ -1633,7 +1653,16 @@ html[data-tp-mini] body { padding-bottom: var(--tp-mini-h, 0px); }
   const VGM = /\.vg[mz]$/i;
   // AAC: ADTS (`.aac`) or MP4 (`.m4a`, `.m4b`, `.mp4`); an MP4 stream asks for the bytes
   // it needs (its `moov` box after the samples, the sample a seek starts before)
-  const AAC = /\.(aac|m4a|m4b|mp4)$/i;
+  const AAC = /\.(aac|m4a|m4b|mp4|loas)$/i;
+  // a live stream (LOAS: a DAB+ station the site relays): one request without a range, as
+  // long as it plays; no length, no seek; a pause closes it, playing again takes it live
+  const LIVE = /\.loas$/i;
+  // its bytes a second before decoding says (no size, no length on its link): DAB+ at
+  // 64 kbit/s, the common rate (its stations have 32 to 128): the seconds the worklet waits
+  // for are near what they say (else it waited for 100 KB — 12 s of the air)
+  const LIVE_RATE = 8000;
+  // the seconds of it ahead that are a full "Buf" bar when the site waits for none
+  const PRIME_LIVE = 3;
   const ADTS = /\.aac$/i;
   // MIDI: the whole file (small; a format 1 file's tracks follow each other), played on a
   // SoundFont of which the engine asks only the parts its notes need (see wasmAudio)
@@ -2286,7 +2315,8 @@ html[data-tp-mini] body { padding-bottom: var(--tp-mini-h, 0px); }
       return Math.min(most, Math.max(p.chunkMinKb * 1024, Math.round(rateOf(t) * secs)));
     };
     // the reserve full: `reserve` seconds, or as many as `maxMb` are
-    const full = (t) => Math.min(params(t).reserve, rateOf(t) ? maxBytes(t) / rateOf(t) : params(t).reserve);
+    // (live: what it keeps ahead is the seconds it waits for, the air comes no faster)
+    const full = (t) => t.live ? params(t).prime || PRIME_LIVE : Math.min(params(t).reserve, rateOf(t) ? maxBytes(t) / rateOf(t) : params(t).reserve);
 
     function track(url, base, from) {
       const t = { id: ++seq, url, base, frames: 0, pending: 0, received: 0, done: false,
@@ -2296,7 +2326,8 @@ html[data-tp-mini] body { padding-bottom: var(--tp-mini-h, 0px); }
           : VGM.test(pathOf(url)) ? "vgm" : "mp3",
         file: null, seeking: false, view: null, seek: null, block: 0, granule: 0, warm: 0, head: 0,
         jump: -1, epoch: 0, asked: 0,        // range requests made (the first is `first` seconds)
-        guess: cfg.rate ? cfg.rate(url) : 0,   // bytes a second by the link (rateOf)
+        live: LIVE.test(pathOf(url)),
+        guess: (cfg.rate && cfg.rate(url)) || (LIVE.test(pathOf(url)) ? LIVE_RATE : 0),   // bytes a second by the link (rateOf)
         starved: false };                      // the worklet waits for a few seconds of it
       if (from) Object.assign(t, { rate: from.rate, total: from.total, bitrate: from.bitrate,
         start: from.start, padding: from.padding, size: from.size, file: from.file, seek: from.seek, block: from.block,
@@ -2487,6 +2518,33 @@ html[data-tp-mini] body { padding-bottom: var(--tp-mini-h, 0px); }
           await new Promise((r) => global.setTimeout(r, Math.min(15000, 1000 * 2 ** tries++)));
         }
       }
+      // live: one request as long as it plays, its bytes on as they come (at the sound's
+      // own pace: nothing to wait for); it ending (the relay restarted) — asked again
+      while (t.live && !ctrl.signal.aborted) {
+        try {
+          const res = await global.fetch(t.url, { signal: ctrl.signal, cache: "no-store" });
+          DBG.bump("net.req");
+          if (!res.ok || !res.body) throw httpError(res.status);
+          const r = res.body.getReader();
+          for (;;) {
+            const { done, value } = await r.read();
+            if (done) break;
+            tries = 0;
+            t.signedOut = false;
+            DBG.bump("net.bytes", value.byteLength);
+            give(value.byteOffset || value.byteLength !== value.buffer.byteLength
+              ? value.buffer.slice(value.byteOffset, value.byteOffset + value.byteLength) : value.buffer);
+          }
+          throw new Error("the live stream ended");
+        } catch (e) {
+          if (ctrl.signal.aborted) return;
+          if (e.status && refused(t, e.status)) return;
+          global.console.warn(`textplayer: ${t.url}: ${e.message}; trying again`);
+          if (t === cur) fire("waiting");
+          await new Promise((r) => global.setTimeout(r, Math.min(15000, 1000 * 2 ** tries++)));
+        }
+      }
+      if (t.live) return;
       // a module: the whole file at once (kept, so a replay needs no new download)
       while (t.kind === "mod" && !ctrl.signal.aborted) {
         try {
@@ -2671,7 +2729,8 @@ html[data-tp-mini] body { padding-bottom: var(--tp-mini-h, 0px); }
     function preload() {
       if (!cfg.gapless || next || !cur || !cur.done) return;
       const url = cfg.next();
-      if (!url) return;
+      // (a live stream is not taken ahead: its bytes would pile up, and play on late)
+      if (!url || LIVE.test(pathOf(url))) return;
       next = track(url, 0);
       post({ t: "open", id: next.id, trim: 0, kind: next.kind, machine: cfg.machine, format: ayFormat(next.url), font: cfg.font });
       post({ t: "next", id: next.id });
@@ -3221,6 +3280,8 @@ html[data-tp-mini] body { padding-bottom: var(--tp-mini-h, 0px); }
       },
       play() {
         if (ended && cur) start(cur.url, 0);
+        // live, paused: its stream was closed — taken again where the air is now
+        else if (cur && cur.halted) start(cur.url, 0);
         paused = false;
         post({ t: "resume" });
         localSync();
@@ -3231,6 +3292,8 @@ html[data-tp-mini] body { padding-bottom: var(--tp-mini-h, 0px); }
       pause() {
         paused = true;
         post({ t: "pause" });
+        // live: nothing is kept while paused (the bytes would pile up, and play on late)
+        if (cur && cur.live && !cur.halted) { stop(cur); cur.halted = true; }
         if (shadow) visQuiet();
         localSync();
         if (keep) keep.pause();
@@ -3300,6 +3363,8 @@ html[data-tp-mini] body { padding-bottom: var(--tp-mini-h, 0px); }
     let cur = -1;
     // a time to be set once the track's length is known (resumeAt), and the time shown
     let held = null;
+    // the track playing is a live stream (no length, no seek)
+    const liveNow = () => cur >= 0 && LIVE.test(pathOf(links[cur].href));
     const position = () => (held && held.a === audio && held.i === cur && !(audio.duration > 0) ? held.at : audio.currentTime);
     // closed (not folded into the bar): nothing playing to show; the links of a page the
     // site showed after the one the list played came from (adopt)
@@ -3808,7 +3873,7 @@ html[data-tp-mini] body { padding-bottom: var(--tp-mini-h, 0px); }
       ];
       const title = ` ${fit(o.title, W - 4 - 2 * 3 * tbtns.length)} `;
       const left = Math.floor((W - title.length) / 2);
-      const ct = time(position()), dt = time(dur);
+      const ct = time(position()), dt = liveNow() ? " LIVE" : time(dur);
       const pw = W - 2 - 2 - ct.length - 1 - 1 - dt.length;   // "► " time " " bar " " time
 
       let html = [
@@ -5671,7 +5736,7 @@ html[data-tp-mini] body { padding-bottom: var(--tp-mini-h, 0px); }
       const ttl = ` ${fit(name, room)} `;
       miniSet("ttl", ttl);
       miniSet("fill", "═".repeat(Math.max(1, N - 4 - textCols(ttl) - 6)));
-      const ct = time(position()), dt = time(audio.duration);
+      const ct = time(position()), dt = liveNow() ? " LIVE" : time(audio.duration);
       const volW = mini.narrow ? 4 : 8;
       // the progress bar: the rest of its line
       const pw = mini.narrow ? N - 4 - ct.length - dt.length - 2

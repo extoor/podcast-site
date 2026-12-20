@@ -801,8 +801,8 @@ struct Head {
     range: Option<String>,
 }
 
-/// The pieces read from Audius, as a body's stream.
-struct Pieces(tokio::sync::mpsc::Receiver<std::io::Result<bytes::Bytes>>);
+/// The pieces read from Audius (or radiod, `live`), as a body's stream.
+pub(crate) struct Pieces(pub(crate) tokio::sync::mpsc::Receiver<std::io::Result<bytes::Bytes>>);
 
 impl futures_core::Stream for Pieces {
     type Item = std::io::Result<bytes::Bytes>;

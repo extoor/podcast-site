@@ -27,6 +27,10 @@ pub struct App {
     pub auth: Option<Arc<Auth>>,
     /// Audius as a library (`--audius`): its charts in the scan, its tracks streamed on.
     pub audius: Option<Arc<crate::audius::Audius>>,
+    /// The DAB+ radio as a library (`--live`): its stations in the scan, streamed on.
+    pub live: Option<Arc<crate::live::Live>>,
+    /// The last full scan had no stations from radiod: the next one comes soon.
+    pub live_missing: std::sync::atomic::AtomicBool,
     /// Asks the builder to scan the libraries again (the admin pages' button).
     pub rescan: Arc<tokio::sync::Notify>,
     /// The next scan takes the libraries as they are, an empty one too (the admin's

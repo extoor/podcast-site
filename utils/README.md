@@ -16,7 +16,13 @@ to the player or the engine shows after a restart and a reload. Range requests w
 node utils/player-test.mjs                      # build/test-media, port 8088
 node utils/player-test.mjs path/to/folder --port 8090
 node utils/player-test.mjs path/to/folder --milkdrop build/milkviz-test/served
+node utils/player-test.mjs path/to/folder --live http://127.0.0.1:8090
 ```
+
+`--live <radiod>`: the stations of a running `radiod serve` (asked once, at the start) as
+live links after the files, their streams passed on from radiod (the player's live mode:
+`LIVE` instead of the length, no seek, a pause closes the stream). Without the dongle,
+radiod reads a recording through `rtl-replay.py` (below).
 
 `--milkdrop <folder>`: the MilkDrop plugin too (milkviz built for wasm32), `M` in the player
 shows it; its starter list (`milkviz/presets/starter.txt`) names the presets
@@ -44,6 +50,18 @@ dev site (nginx serves `build/soundfonts/` under `/soundfonts/`) give them to si
 
 The help's language: `#ru` or `#uk` at the end of the address (`http://localhost:8088/#ru`),
 English without it.
+
+## rtl-replay.py: a stand-in rtl_tcp
+
+For development without the dongle: a recording of IQ samples (rtl_sdr's output at the
+ensemble's frequency, 2.048 MS/s; one `radiod scan` reads) played in a loop at its real
+rate to one client at a time, as `rtl_tcp` does, on 127.0.0.1 only; the client's commands
+are printed (tuning does nothing: the recording holds one channel).
+
+```sh
+python3 -I utils/rtl-replay.py build/test-media/dab/<recording>.iq 1234 &
+cargo run --release -p radiod -- serve --rtl 127.0.0.1:1234 --channel 11D
+```
 
 ## player-shots.mjs: screenshots of every panel of the player
 
