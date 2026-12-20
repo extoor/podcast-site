@@ -29,6 +29,9 @@ web:
   # image is the last one pushed, and the site may need what it lacks.
   server: nginx
   replicas: 1
+  # Seconds a pod going away still serves before its server is told to stop: Traefik and
+  # the Service take it out meanwhile, so an update drops no request. 0: none.
+  drainSeconds: 5
   # Proxies whose X-Real-IP the web server believes (the access log and the limits get
   # the visitor's address): CIDRs or private_ranges; e.g. the pod CIDR of Traefik.
   trustedProxies: [private_ranges]

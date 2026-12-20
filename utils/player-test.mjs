@@ -15,7 +15,8 @@
 // the pictures its shaders read (with index.json, as utils/milkviz-textures.sh makes
 // them; by default build/milkviz-textures/set/textures if it is there): without them
 // presets that draw with pictures stay black. --live: the stations of a radiod
-// (http://<host>:<port>, `radiod serve`) as live links too, its streams passed on.
+// (http://<host>:<port>, `radiod serve`) as live links too, its streams and how each comes
+// in (`<SId>.json`) passed on.
 
 import http from "node:http";
 import fs from "node:fs";
@@ -160,6 +161,12 @@ http.createServer((req, res) => {
       && fs.existsSync(path.join(textures, p.slice(19)))) {
     const ext = p.split(".").pop().toLowerCase();
     send(req, res, path.join(textures, p.slice(19)), ext === "png" ? "image/png" : ext === "json" ? "application/json" : "image/jpeg");
+  } else if (radiod && /^\/live\/[0-9A-F]{4,8}\.json$/.test(p)) {
+    // how it comes in (the player's signal bars): radiod's answer as it is
+    http.get(`${radiod}/stations/${p.slice(6)}`, (r) => {
+      res.writeHead(r.statusCode, { "Content-Type": "application/json", "Cache-Control": "no-store" });
+      r.pipe(res);
+    }).on("error", () => { res.writeHead(502); res.end(); });
   } else if (radiod && /^\/live\/[0-9A-F]{4,8}\.loas$/.test(p)) {
     // a station: radiod's stream as it comes, until the page lets it go
     const up = http.get(`${radiod}/stations/${p.slice(6)}`, (r) => {

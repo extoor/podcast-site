@@ -126,7 +126,7 @@ async fn stations(State(hub): State<Arc<Hub>>) -> Response {
         "receiver": {
             "connected": r.connected,
             "synced": r.synced,
-            "snr_db": (r.snr_db * 10.0).round() / 10.0,
+            "snr_db": (f64::from(r.snr_db) * 10.0).round() / 10.0,
             "offset_hz": r.offset_hz.round(),
             "tuner": r.tuner,
             "error": r.error,
@@ -138,12 +138,33 @@ async fn stations(State(hub): State<Arc<Hub>>) -> Response {
     res
 }
 
-/// The station id of `<SId>.loas`: four or eight hex digits.
-fn station_id(file: &str) -> Option<u32> {
-    let hex = file.strip_suffix(".loas")?;
+/// The station id of `<SId><ext>`: four or eight hex digits.
+fn station_id(file: &str, ext: &str) -> Option<u32> {
+    let hex = file.strip_suffix(ext)?;
     (matches!(hex.len(), 4 | 8) && hex.bytes().all(|b| b.is_ascii_hexdigit()))
         .then(|| u32::from_str_radix(hex, 16).ok())
         .flatten()
+}
+
+/// `<SId>.json`: how the station comes in now — the bars of a signal indicator (`level`, 0
+/// to 5), the sync, the SNR and the station's errors over the last seconds (`errors`: none
+/// when it is not being decoded).
+fn reception(hub: &Hub, id: u32) -> Response {
+    let Some(r) = hub.reception(id) else {
+        return StatusCode::NOT_FOUND.into_response();
+    };
+    let body = json!({
+        "level": r.level,
+        "synced": r.synced,
+        "synced_s": r.synced_for.map(|d| d.as_secs()),
+        "snr_db": (f64::from(r.snr_db) * 10.0).round() / 10.0,
+        "window_s": hub::WINDOW,
+        "errors": r.errors.map(|(au, rs)| json!({ "au": au, "rs": rs })),
+    });
+    let mut res = axum::Json(body).into_response();
+    res.headers_mut()
+        .insert(header::CACHE_CONTROL, HeaderValue::from_static("no-store"));
+    res
 }
 
 /// Says when a listener goes: how long, how much.
@@ -172,7 +193,10 @@ async fn station(
     Path(file): Path<String>,
     headers: HeaderMap,
 ) -> Response {
-    let Some(id) = station_id(&file) else {
+    if let Some(id) = station_id(&file, ".json") {
+        return reception(&hub, id);
+    }
+    let Some(id) = station_id(&file, ".loas") else {
         return StatusCode::NOT_FOUND.into_response();
     };
     // the visitor's address as the proxy in front says it, else the peer's (only for the log)
@@ -248,8 +272,8 @@ mod tests {
 
     #[test]
     fn station_ids() {
-        assert_eq!(station_id("6007.loas"), Some(0x6007));
-        assert_eq!(station_id("e1c0ffee.loas"), Some(0xE1C0_FFEE));
+        assert_eq!(station_id("6007.loas", ".loas"), Some(0x6007));
+        assert_eq!(station_id("e1c0ffee.loas", ".loas"), Some(0xE1C0_FFEE));
         for bad in [
             "6007",
             "607.loas",
@@ -258,7 +282,11 @@ mod tests {
             "60070.loas",
             "zzzz.loas",
         ] {
-            assert_eq!(station_id(bad), None, "{bad}");
+            assert_eq!(station_id(bad, ".loas"), None, "{bad}");
+        }
+        assert_eq!(station_id("6007.json", ".json"), Some(0x6007));
+        for bad in ["6007.loas", "6007.json.loas", "607.json"] {
+            assert_eq!(station_id(bad, ".json"), None, "{bad}");
         }
     }
 }

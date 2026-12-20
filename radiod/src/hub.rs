@@ -70,6 +70,46 @@ pub struct Receiver {
     pub offset_hz: f64,
     pub tuner: Option<&'static str>,
     pub error: Option<String>,
+    /// Since when it is synced (none: not synced).
+    pub synced_since: Option<Instant>,
+}
+
+/// How a station comes in now (`/stations/<SId>.json`): the receiver's sync and SNR, the
+/// station's errors over the last [`WINDOW`] seconds (none: it is not being decoded) and
+/// the bars they make ([`level`]).
+#[derive(Clone, Debug, PartialEq)]
+pub struct Reception {
+    pub synced: bool,
+    pub snr_db: f32,
+    pub synced_for: Option<Duration>,
+    /// Access units with a bad CRC, RS codewords not corrected.
+    pub errors: Option<(u64, u64)>,
+    pub level: u8,
+}
+
+/// Seconds the errors of [`Reception`] are counted over.
+pub const WINDOW: usize = 10;
+
+/// The bars of a signal indicator, 0 to 5: the SNR by steps of 3 dB from 5 dB (below 5 — one
+/// bar, from 17 — five), at most three when an RS codeword went uncorrected in the window, at
+/// most one when an access unit was lost (the sound broke); no sync — none.
+pub fn level(synced: bool, snr_db: f32, errors: Option<(u64, u64)>) -> u8 {
+    if !synced {
+        return 0;
+    }
+    let by_snr = match snr_db {
+        s if s >= 17.0 => 5,
+        s if s >= 14.0 => 4,
+        s if s >= 11.0 => 3,
+        s if s >= 8.0 => 2,
+        _ => 1,
+    };
+    let cap = match errors {
+        Some((bad, _)) if bad > 0 => 1,
+        Some((_, rs)) if rs > 0 => 3,
+        _ => 5,
+    };
+    by_snr.min(cap).max(1)
 }
 
 #[derive(Default)]
@@ -81,6 +121,8 @@ struct Inner {
     /// When the list of stations was last complete.
     scanned: Option<Instant>,
     senders: HashMap<u32, Channel>,
+    /// The errors of the stations being decoded over the last [`WINDOW`] seconds.
+    errors: HashMap<u32, (u64, u64)>,
 }
 
 /// A station's listeners, and its air of the last [`RECENT`].
@@ -207,6 +249,23 @@ impl Hub {
         }
     }
 
+    /// How station `id` comes in now; none if there is no such DAB+ station.
+    pub fn reception(&self, id: u32) -> Option<Reception> {
+        let g = self.lock();
+        if !g.stations.get(&id).is_some_and(|s| s.dab_plus) {
+            return None;
+        }
+        let r = &g.receiver;
+        let errors = g.errors.get(&id).copied();
+        Some(Reception {
+            synced: r.synced,
+            snr_db: r.snr_db,
+            synced_for: r.synced_since.map(|t| t.elapsed()),
+            errors,
+            level: level(r.synced, r.snr_db, errors),
+        })
+    }
+
     /// Whether the receiver should be connected now; if not, how long until it should be.
     fn due(&self, g: &Inner) -> Option<Duration> {
         if g.listeners() > 0 {
@@ -246,6 +305,7 @@ pub fn run(hub: Arc<Hub>) {
                     error: Some(e),
                     ..Receiver::default()
                 };
+                g.errors.clear();
                 drop(g);
                 // a session that ran a while starts the backoff over
                 if started.elapsed() > Duration::from_secs(60) {
@@ -268,6 +328,24 @@ struct Decoding {
     superframes: u64,
     bad: u64,
     uncorrectable: u64,
+    /// The errors of the last [`WINDOW`] seconds.
+    window: Window,
+}
+
+/// `bad` and `uncorrectable` at each of the last ticks: the errors of the window.
+#[derive(Default)]
+struct Window(VecDeque<(u64, u64)>);
+
+impl Window {
+    /// The counts now into the window; the errors over it.
+    fn tick(&mut self, now: (u64, u64)) -> (u64, u64) {
+        self.0.push_back(now);
+        while self.0.len() > WINDOW + 1 {
+            self.0.pop_front();
+        }
+        let first = self.0.front().copied().unwrap_or_default();
+        (now.0 - first.0, now.1 - first.1)
+    }
 }
 
 /// One connection to rtl_tcp: until no one needs it (`Ok`) or it fails.
@@ -370,7 +448,7 @@ fn session(hub: &Hub) -> std::io::Result<()> {
             );
         }
         let mut g = hub.lock();
-        publish(&mut g, &ensemble, &decoding, &st);
+        publish(&mut g, &ensemble, &mut decoding, &st);
         // the stations decoded: those with listeners, whose subchannel the FIC told
         decoding.retain(|id, d| {
             let keep = g.senders.get(id).is_some_and(|c| c.listeners() > 0)
@@ -410,6 +488,7 @@ fn session(hub: &Hub) -> std::io::Result<()> {
                     superframes: 0,
                     bad: 0,
                     uncorrectable: 0,
+                    window: Window::default(),
                 },
             );
         }
@@ -438,6 +517,7 @@ fn session(hub: &Hub) -> std::io::Result<()> {
             );
             let mut g = hub.lock();
             g.receiver = Receiver::default();
+            g.errors.clear();
             return Ok(());
         }
     }
@@ -447,9 +527,13 @@ fn session(hub: &Hub) -> std::io::Result<()> {
 fn publish(
     g: &mut Inner,
     e: &Ensemble,
-    decoding: &HashMap<u32, Decoding>,
+    decoding: &mut HashMap<u32, Decoding>,
     st: &crate::ofdm::Status,
 ) {
+    g.errors = decoding
+        .iter_mut()
+        .map(|(&id, d)| (id, d.window.tick((d.bad, d.uncorrectable))))
+        .collect();
     if e.complete() {
         g.scanned = Some(Instant::now());
     }
@@ -474,6 +558,9 @@ fn publish(
     if e.complete() {
         g.stations.retain(|id, _| e.services.contains_key(id));
     }
+    if st.synced != g.receiver.synced || g.receiver.synced_since.is_none() {
+        g.receiver.synced_since = st.synced.then(Instant::now);
+    }
     g.receiver.synced = st.synced;
     g.receiver.snr_db = st.snr_db;
     g.receiver.offset_hz = st.offset_hz;
@@ -497,4 +584,39 @@ pub fn describe(f: &Format) -> String {
         "моно"
     };
     format!("{codec}, {} кГц, {channels}", f.rate() / 1000)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn signal_bars() {
+        assert_eq!(level(false, 20.0, None), 0);
+        assert_eq!(level(true, 3.0, None), 1);
+        assert_eq!(level(true, 5.0, None), 1);
+        assert_eq!(level(true, 8.0, None), 2);
+        assert_eq!(level(true, 11.0, Some((0, 0))), 3);
+        assert_eq!(level(true, 14.5, None), 4);
+        assert_eq!(level(true, 17.0, None), 5);
+        // an uncorrected RS codeword: at most three; a lost access unit: one
+        assert_eq!(level(true, 20.0, Some((0, 2))), 3);
+        assert_eq!(level(true, 9.0, Some((0, 2))), 2);
+        assert_eq!(level(true, 20.0, Some((1, 0))), 1);
+    }
+
+    #[test]
+    fn errors_over_the_window() {
+        let mut w = Window::default();
+        let mut d = (0u64, 0u64);
+        let mut tick = |d| w.tick(d);
+        assert_eq!(tick(d), (0, 0));
+        d = (2, 1);
+        assert_eq!(tick(d), (2, 1));
+        for _ in 0..WINDOW - 1 {
+            assert_eq!(tick(d), (2, 1));
+        }
+        // ten ticks later the errors are out of the window
+        assert_eq!(tick(d), (0, 0));
+    }
 }

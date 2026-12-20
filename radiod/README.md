@@ -69,6 +69,12 @@ HTTP:
   seeking. It starts with the last 2.4 s of the air when the station is being decoded already
   (0.3.0): the player starts at once and keeps them ahead. A listener that falls behind by
   more than ~4 s loses superframes, not the stream; a stream with no audio for 30 s ends;
+- `GET /stations/<SId>.json` — how the station comes in now (0.4.0; the player's signal
+  bars): `level` 0 to 5 (no sync — 0; by the SNR in steps of 3 dB from 5 dB to 17; at most 3
+  when a Reed–Solomon codeword went uncorrected in the last 10 s, at most 1 when an audio
+  frame was lost), `synced`, `synced_s` (since when), `snr_db`, `window_s` (10) and `errors`
+  (`au` lost frames, `rs` uncorrected codewords over that window; `null` while the station is
+  not being decoded);
 - `GET /health` on its own address — 200 while the service runs (a missing dongle shows in
   `/stations`, it is no reason to restart).
 

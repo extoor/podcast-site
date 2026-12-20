@@ -409,6 +409,13 @@ With ArgoCD the first command is `argocd app sync podcast-site` (or wait for the
 sync). Argo CD alone does not see a new image: the tag stays `latest`, the manifests don't
 change. With Image Updater (below) new images roll out by themselves.
 
+The web server rolls out without a gap: the new pod is ready before the old one goes
+(`maxUnavailable: 0`), and the old one keeps serving `web.drainSeconds` (5) after it is taken
+out of the Service, then finishes what it serves (nginx stops on SIGQUIT). A live stream is
+cut then all the same; the player takes it again within a second. The application cannot do
+the same (one writer of its database: `Recreate`), so a new app image is a few seconds without
+pages.
+
 ## ArgoCD
 
 `deploy/argocd/application.yaml` is an example; keep your copy with the real values in

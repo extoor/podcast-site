@@ -1,5 +1,14 @@
 # Changelog
 
+## 0.4.0 — 2026-12-21
+
+- `GET /stations/<SId>.json`: how the station comes in now — `level` 0 to 5 for a signal
+  indicator (no sync: 0; by the SNR in steps of 3 dB from 5 dB to 17; at most 3 when a
+  Reed–Solomon codeword went uncorrected in the last 10 s, at most 1 when an audio frame was
+  lost), `synced` and since when, `snr_db`, and the station's errors over that window (`null`
+  while it is not being decoded). No access of its own: radiod is for the site's application
+  only, which asks it for whoever may have the station.
+
 ## 0.3.0 — 2026-12-20
 
 - A new listener of a station being decoded gets its last 2.4 s of the air at once, then the

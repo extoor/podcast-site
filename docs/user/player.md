@@ -99,6 +99,16 @@ remembered in this browser.
   chip** (AY-3-8910 or YM2149) and **AY stereo** (ABC, ACB, mono) — they change the sound at once.
 - **Full screen on open** — on phones and tablets.
 
+## Live radio
+
+A station of the site's radio plays live: `LIVE` instead of its length, no seeking; a pause
+stops it, and playing again takes it from where the air is now. A break in it is picked up
+again within a second or two. The bars `[▂▃▄▆█]` beside the buttons at the top (and after
+`LIVE` in the bar at the bottom) show how the site's receiver gets it: five — clean, one — the
+sound breaks up, none and "no signal" — not received at all. Their colour goes with them, from
+olive to red. The mouse over them, or **Output › Reception** in the options, tells the details:
+the signal-to-noise ratio and the errors of the last ten seconds.
+
 ## On a phone
 
 The window fits the screen and the first track opens it full screen, sideways; the key

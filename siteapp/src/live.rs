@@ -109,6 +109,15 @@ impl Live {
 
     /// A GET of radiod's `path`: its body (status 200, at most [`LIST_MAX`]).
     fn get(&self, path: &str) -> Result<Vec<u8>> {
+        let (status, body) = self.ask(path)?;
+        if status != 200 {
+            bail!("radiod {path}: ответ {status}");
+        }
+        Ok(body)
+    }
+
+    /// A GET of radiod's `path`: its status and body (at most [`LIST_MAX`]).
+    fn ask(&self, path: &str) -> Result<(u16, Vec<u8>)> {
         use std::net::{TcpStream, ToSocketAddrs};
         let to = (self.addr.to_socket_addrs())
             .with_context(|| format!("radiod {}", self.addr))?
@@ -122,10 +131,7 @@ impl Live {
         let mut all = Vec::new();
         s.take(LIST_MAX + HEAD_MAX as u64).read_to_end(&mut all)?;
         let (status, at) = head(&all).with_context(|| format!("radiod {path}: не HTTP"))?;
-        if status != 200 {
-            bail!("radiod {path}: ответ {status}");
-        }
-        Ok(all.split_off(at))
+        Ok((status, all.split_off(at)))
     }
 
     /// Station `id` live (`lib/live/<id>.loas`), radiod's stream passed on as it comes;
@@ -171,6 +177,47 @@ impl Live {
         // live: never cached, never kept by nginx until a buffer fills
         h.insert(header::CACHE_CONTROL, HeaderValue::from_static("no-store"));
         h.insert("x-accel-buffering", HeaderValue::from_static("no"));
+        r
+    }
+
+    /// How station `id` comes in now (`lib/live/<id>.json`): radiod's `<id>.json` — the
+    /// bars of the player's signal indicator, sync, SNR, the errors of the last seconds —
+    /// read again here (only a JSON object passes) and never cached.
+    pub async fn reception(self: std::sync::Arc<Self>, id: String) -> Response {
+        if !valid_id(&id) {
+            return crate::routes::error_page(StatusCode::NOT_FOUND);
+        }
+        let asked = tokio::task::spawn_blocking(move || self.ask(&format!("/stations/{id}.json")));
+        let body = match asked.await {
+            Ok(Ok((200, b))) => b,
+            Ok(Ok((404, _))) => return crate::routes::error_page(StatusCode::NOT_FOUND),
+            Ok(Ok((status, _))) => {
+                qlog::warn!("radiod: приём: ответ {status}");
+                return crate::routes::error_page(StatusCode::BAD_GATEWAY);
+            }
+            Ok(Err(e)) => {
+                qlog::warn!("radiod: приём: {e:#}");
+                return crate::routes::error_page(StatusCode::BAD_GATEWAY);
+            }
+            Err(e) => {
+                qlog::error!("radiod: приём: {e}");
+                return crate::routes::error_page(StatusCode::BAD_GATEWAY);
+            }
+        };
+        let Some(v) = serde_json::from_slice::<serde_json::Value>(&body)
+            .ok()
+            .filter(serde_json::Value::is_object)
+        else {
+            qlog::warn!("radiod: приём: ответ не JSON-объект");
+            return crate::routes::error_page(StatusCode::BAD_GATEWAY);
+        };
+        let mut r = (StatusCode::OK, v.to_string()).into_response();
+        let h = r.headers_mut();
+        h.insert(
+            header::CONTENT_TYPE,
+            HeaderValue::from_static("application/json"),
+        );
+        h.insert(header::CACHE_CONTROL, HeaderValue::from_static("no-store"));
         r
     }
 

@@ -15,7 +15,7 @@
 
   // Semantic version of this module, its only copy: the title and TextPlayer.version
   // show it. Bump it with every change and add a CHANGELOG.md entry (CI checks).
-  const VERSION = "0.58.2";
+  const VERSION = "0.59.0";
 
   const DEFAULTS = {
     links: "a[data-tp]",                 // CSS selector or an array of <a> elements
@@ -376,6 +376,7 @@
       resample: "Resampler", resamples: { best: "best", high: "high", fast: "fast", never: "off" },
       resampleList: { best: "best: 170 dB, flat to 95%", high: "high: 120 dB, 90% (a third of the CPU)", fast: "fast: 90 dB, 80% (a seventh)", never: "off: bit-perfect only" },
       resampleNow: "{from}→{to} kHz, not bit-perfect", resampleNone: "bit-perfect", resampleBrowser: "{from}→{to} kHz",
+      signal: "Reception", noSignal: "no signal", signalOf: "{n} of 5, SNR {snr} dB", signalErr: "in {w} s {au} frames lost, {rs} not corrected", signalClean: "no errors in {w} s",
       sinkFilter: "DSD filter", dsdFilters: { "": "auto", sharp: "sharp", soft: "soft roll-off" },
       sinkPhase: "DSD phase", dsdPhases: { "": "auto", linear: "linear", minimum: "minimum" },
       sinkBand: "DSD band", dsdBands: { "": "auto", normal: "normal", wide: "wide (176.4 kHz+, DSD128+)" },
@@ -409,6 +410,7 @@
       resample: "Пересчёт частоты", resamples: { best: "лучший", high: "высокий", fast: "быстрый", never: "выкл." },
       resampleList: { best: "лучший: 170 дБ, ровно до 95%", high: "высокий: 120 дБ, 90% (треть ЦП)", fast: "быстрый: 90 дБ, 80% (седьмая часть)", never: "выкл.: только бит в бит" },
       resampleNow: "{from}→{to} кГц, не бит в бит", resampleNone: "бит в бит", resampleBrowser: "{from}→{to} кГц",
+      signal: "Приём", noSignal: "нет сигнала", signalOf: "{n} из 5, SNR {snr} дБ", signalErr: "за {w} с потеряно кадров {au}, не исправлено {rs}", signalClean: "за {w} с без ошибок",
       sinkFilter: "DSD фильтр", dsdFilters: { "": "авто", sharp: "резкий", soft: "мягкий спад" },
       sinkPhase: "DSD фаза", dsdPhases: { "": "авто", linear: "линейная", minimum: "минимальная" },
       sinkBand: "DSD полоса", dsdBands: { "": "авто", normal: "обычная", wide: "широкая (от 176,4 кГц, DSD128+)" },
@@ -442,6 +444,7 @@
       resample: "Перерахунок частоти", resamples: { best: "найкращий", high: "високий", fast: "швидкий", never: "вимк." },
       resampleList: { best: "найкращий: 170 дБ, рівно до 95%", high: "високий: 120 дБ, 90% (третина ЦП)", fast: "швидкий: 90 дБ, 80% (сьома частина)", never: "вимк.: лише біт у біт" },
       resampleNow: "{from}→{to} кГц, не біт у біт", resampleNone: "біт у біт", resampleBrowser: "{from}→{to} кГц",
+      signal: "Прийом", noSignal: "немає сигналу", signalOf: "{n} з 5, SNR {snr} дБ", signalErr: "за {w} с втрачено кадрів {au}, не виправлено {rs}", signalClean: "за {w} с без помилок",
       sinkFilter: "DSD фільтр", dsdFilters: { "": "авто", sharp: "різкий", soft: "м'який спад" },
       sinkPhase: "DSD фаза", dsdPhases: { "": "авто", linear: "лінійна", minimum: "мінімальна" },
       sinkBand: "DSD смуга", dsdBands: { "": "авто", normal: "звичайна", wide: "широка (від 176,4 кГц, DSD128+)" },
@@ -549,6 +552,13 @@
     { id: "synthwave", name: "Synthwave", color: gradient("#330088", "#7700cc", "#cc00cc", "#ff0088", "#00dddd") },
   ];
 
+  // A live station's signal (radiod's level, 0 to 5): the bars, and the colour of all its
+  // lit ones by the level, warm and muted (--tp-sig-<level> to change them)
+  const SIG_BARS = "▂▃▄▆█";
+  const SIG_COLORS = ["", "#954B3A", "#A96534", "#B0853A", "#8F8C3A", "#6F8F45"];
+  // how often it is asked while the station plays and is seen
+  const SIG_EVERY = 3000;
+
   // Look of the window. Every color and the font can be changed with CSS variables
   // (--tp-*) on :root or on .tp-overlay, without touching this file.
   const CSS = `
@@ -588,6 +598,14 @@ ${lookCss}
 .tp-win .tp-ink[data-ink="fold"] { font-family: var(--tp-mark-font, "JetBrains Mono Box", "JetBrains Mono", "DejaVu Sans Mono", monospace); }
 .tp-win .tp-ink[data-ink="gear"] { font-family: var(--tp-braille-font, "Noto Sans Symbols 2", "DejaVu Sans Mono", "DejaVu Sans", sans-serif);
   font-weight: normal; }
+/* a live station's signal: its bars of the marks' font (lower blocks), each in its cell,
+   narrowed to leave a little gap and as tall as the brackets (inkFit); one colour for all
+   lit bars by the level, warm and muted, the others dim */
+.tp-win .tp-ink[data-ink="bar"] { font-family: var(--tp-mark-font, "JetBrains Mono Box", "JetBrains Mono", "DejaVu Sans Mono", monospace);
+  color: var(--tp-sig-dim, #8c8c8c); }
+.tp-dark .tp-win .tp-ink[data-ink="bar"] { color: var(--tp-sig-dim-dark, #4a4a4a); }
+.tp-win .tp-sig .tp-ink.tp-lit { color: var(--tp-sig-now); }
+.tp-win .tp-sig-none { color: var(--tp-sig-1, ${SIG_COLORS[1]}); font-weight: normal; }
 .tp-win .tp-pipbtn:hover, .tp-win .tp-pipbtn.tp-on { background: var(--tp-title-bg, #fff); color: var(--tp-title, #555); }
 .tp-win { margin: 0; padding: .5lh 1ch; background: var(--tp-bg, #aaa); color: var(--tp-label, #00a);
   user-select: none; font: bold var(--tp-font-size, min(16px, calc((100vw - 2rem) / 46))) / normal
@@ -821,6 +839,9 @@ html[data-tp-mini] body { padding-bottom: var(--tp-mini-h, 0px); }
   // the glyphs between the brackets of one size (an ink box's larger side; a triangle's
   // width, its height 0.866 of it: equilateral), the brackets as they are.
   const INK = { gear: [0.62], arrow: [0.54], fold: [0.58, 0.866], close: [0.5] };
+  // a signal bar: the full block narrowed to this share of its cell (the rest a gap), all
+  // of them as tall as the brackets, their bottoms on the brackets' bottom
+  const BAR_WIDTH = 0.8;
   const inkDocs = new WeakMap();      // document → { ctx, at: Map(key → transform), roots: Set }
   function inkFit(root) {
     const cells = root.querySelectorAll(".tp-ink");
@@ -856,9 +877,24 @@ html[data-tp-mini] body { padding-bottom: var(--tp-mini-h, 0px); }
         // the baseline below the top of the point (a line of no height: the middle of the
         // font's ascent and descent)
         const b = Number.isFinite(m.fontBoundingBoxAscent) ? (m.fontBoundingBoxAscent - m.fontBoundingBoxDescent) / 200 : 0.35;
-        const cx = (r - l) / 2, cy = (d - a) / 2, w = r + l, h = a + d, want = INK[kind];
+        let cx = (r - l) / 2, cy = (d - a) / 2, w = r + l, h = a + d, want = INK[kind];
         let sx = 1, sy = 1, tx;
-        if (want && w > 0 && h > 0) {
+        if (kind === "bar") {
+          // placed as the full block is (the lower ones share its bottom and sides): as tall
+          // as a bracket of the cell's font, centred on the line as the brackets are, the
+          // given share of the cell wide
+          const f = ctx.measureText("█");
+          const fl = f.actualBoundingBoxLeft / 100, fr = f.actualBoundingBoxRight / 100;
+          const fa = f.actualBoundingBoxAscent / 100, fd = f.actualBoundingBoxDescent / 100;
+          ctx.font = font(cell);
+          const br = ctx.measureText("["), ch = ctx.measureText("0").width / 100;
+          const bh = (br.actualBoundingBoxAscent + br.actualBoundingBoxDescent) / 100;
+          if (fr + fl > 0 && fa + fd > 0 && bh > 0 && ch > 0) {
+            cx = (fr - fl) / 2; cy = (fd - fa) / 2;
+            sx = BAR_WIDTH * ch / (fr + fl); sy = bh / (fa + fd);
+          }
+          tx = -sx * cx;
+        } else if (want && w > 0 && h > 0) {
           if (want[1]) { sx = want[0] / w; sy = want[0] * want[1] / h; } else sx = sy = want[0] / Math.max(w, h);
           tx = -sx * cx;
         } else tx = -m.width / 200;     // a bracket: where its cell puts it
@@ -870,6 +906,19 @@ html[data-tp-mini] body { padding-bottom: var(--tp-mini-h, 0px); }
       if (el.style.transform !== t) el.style.transform = t;
     }
   }
+  // a live station's signal in the top border: [▂▃▄▆█], the bars it has lit, no sync — "no
+  // signal" after it; its columns and HTML
+  const sigCells = (level, title, none) => {
+    const lit = level > 0 ? `var(--tp-sig-${level}, ${SIG_COLORS[level]})` : "";
+    const bars = [...SIG_BARS].map((g, i) => `<span class="tp-bcell"><span class="tp-ink${i < level ? " tp-lit" : ""}" data-ink="bar">${g}</span></span>`).join("");
+    const tail = level > 0 || !none ? "" : ` <span class="tp-sig-none">${esc(none)}</span>`;
+    return {
+      cols: SIG_BARS.length + 2 + (tail ? 1 + textCols(none) : 0),
+      html: `<span class="tp-fr tp-sig" role="img" aria-label="${esc(title)}" title="${esc(title)}"${lit ? ` style="--tp-sig-now: ${lit}"` : ""}>`
+        + `<span class="tp-bcell"><span class="tp-ink" data-ink="open">[</span></span>${bars}`
+        + `<span class="tp-bcell"><span class="tp-ink" data-ink="shut">]</span></span>${tail}</span>`,
+    };
+  };
   // a title button's three cells
   const inkCells = (kind, glyph) => `<span class="tp-bcell"><span class="tp-ink" data-ink="open">[</span></span>`
     + `<span class="tp-bcell"><span class="tp-ink" data-ink="${kind}">${glyph}</span></span>`
@@ -1746,6 +1795,8 @@ html[data-tp-mini] body { padding-bottom: var(--tp-mini-h, 0px); }
   const LIVE_RATE = 8000;
   // the seconds of it ahead that are a full "Buf" bar when the site waits for none
   const PRIME_LIVE = 3;
+  // a live stream that broke is asked again after 0.25, 0.5, 1 s, then every 2 s
+  const LIVE_RETRY_FIRST = 250, LIVE_RETRY_MAX = 2000;
   const ADTS = /\.aac$/i;
   // MIDI: the whole file (small; a format 1 file's tracks follow each other), played on a
   // SoundFont of which the engine asks only the parts its notes need (see wasmAudio)
@@ -2653,7 +2704,9 @@ html[data-tp-mini] body { padding-bottom: var(--tp-mini-h, 0px); }
           if (e.status && refused(t, e.status)) return;
           global.console.warn(`textplayer: ${t.url}: ${e.message}; trying again`);
           if (t === cur) fire("waiting");
-          await new Promise((r) => global.setTimeout(r, Math.min(15000, 1000 * 2 ** tries++)));
+          // the air goes on without us: soon again (a relay that restarted is back in a
+          // second or two), at most every two seconds
+          await new Promise((r) => global.setTimeout(r, Math.min(LIVE_RETRY_MAX, LIVE_RETRY_FIRST * 2 ** tries++)));
         }
       }
       if (t.live) return;
@@ -3692,7 +3745,7 @@ html[data-tp-mini] body { padding-bottom: var(--tp-mini-h, 0px); }
     }
     // the DAC's format for the codec line, longest first: "Pi 96 kHz bit-perfect" (FLAC,
     // WAV: the samples as in the file; other kinds "direct": decoded, at their own rate),
-    // "Pi DSD64 DoP", "Pi DSD256 native", "Mac 48→44.1 kHz, not bit-perfect" (resampled
+    // "Pi DSD64 DoP", "Pi DSD256 native", "Mac 48→44.1 kHz" (resampled
     // there: the output does not take the rate); before the DAC opened, the name alone
     const sinkOut = (out, name) => {
       if (!out || !out.rate) return [name];
@@ -3708,12 +3761,12 @@ html[data-tp-mini] body { padding-bottom: var(--tp-mini-h, 0px); }
         const n = Math.round(out.rate * (out.dop ? 16 : Number(bits[1])) / 44100);
         return [`${name} DSD${n} ${out.dop ? "DoP" : "native"}`, `${name} DSD${n}`, name];
       }
-      // a rate the output does not take: resampled there, not bit for bit; the shortest
-      // form keeps the rate and the words (a long codec, a station's, is cut for them)
+      // a rate the output does not take: resampled there (the arrow says it: no
+      // "bit-perfect"); the shortest form keeps the rate (a long codec, a station's, is
+      // cut for it)
       if (out.from) {
         const f = +(out.from / 1000).toFixed(1);
-        return [`${name} ${f}→${k} kHz, not bit-perfect`, `${f}→${k} kHz, not bit-perfect`,
-          `→${k} kHz, not bit-perfect`];
+        return [`${name} ${f}→${k} kHz`, `${f}→${k} kHz`, `→${k} kHz`];
       }
       const exact = cur >= 0 && (FLAC.test(pathOf(links[cur].href)) || WAV.test(pathOf(links[cur].href)));
       return [`${name} ${k} kHz ${exact ? "bit-perfect" : "direct"}`, `${name} ${k} kHz`, name];
@@ -4010,15 +4063,19 @@ html[data-tp-mini] body { padding-bottom: var(--tp-mini-h, 0px); }
         ...(o.mini ? [tbtn("Fold", "Esc", miniT.fold, "▼", "fold")] : []),
         tbtn("Close", "", miniT.close, "×", "close"),
       ];
-      const title = ` ${fit(o.title, W - 4 - 2 * 3 * tbtns.length)} `;
-      const left = Math.floor((W - title.length) / 2);
+      // a live station: its signal left of the buttons
+      const sg = liveNow() && sigNow(), sigv = sg ? sigView(sg, optsText.noSignal) : { cols: 0, html: "" };
+      const btnCols = 3 * tbtns.length + sigv.cols;
+      // the title centred when the buttons leave room for that, else moved left of them
+      const title = ` ${fit(o.title, Math.max(W - 4 - 2 * btnCols, W - 6 - btnCols, 4))} `;
+      const left = Math.max(1, Math.min(Math.floor((W - title.length) / 2), W - title.length - btnCols - 2));
       const ct = time(position()), dt = liveNow() ? " LIVE" : time(dur);
       const pw = W - 2 - 2 - ct.length - 1 - 1 - dt.length;   // "► " time " " bar " " time
 
       let html = [
         // the title: a button for About (Ctrl+A)
         `<span class="tp-fr">╔${"═".repeat(left)}</span><span class="tp-ttl" data-key="About" title="Ctrl+A">${esc(title)}</span>` +
-          `<span class="tp-fr">${"═".repeat(W - left - title.length - 3 * tbtns.length - 1)}</span>${tbtns.join("")}<span class="tp-fr">═╗</span>`,
+          `<span class="tp-fr">${"═".repeat(W - left - title.length - btnCols - 1)}</span>${sigv.html}${tbtns.join("")}<span class="tp-fr">═╗</span>`,
         row(L("File:    "), V(fit(a.file || fileName(link.href), W - 11))),
         sep(),
         row(L("Title:   "), V(fit(a.title || link.textContent.trim(), W - 11))),
@@ -5618,6 +5675,9 @@ html[data-tp-mini] body { padding-bottom: var(--tp-mini-h, 0px); }
       ...(canCast ? [{ label: optsText.cast, can: () => !!cast || (cur >= 0 && castable(links[cur].href)),
         value: () => (cast ? `[■] ${optsText.casting}` : castNote || optsText.castPick),
         change: () => castStart() }] : []),
+      // a live station: how it comes in (radiod's level, SNR, errors), nothing to change
+      ...(liveNow() ? [{ label: optsText.signal, can: () => !!sigNow(), value: () => (sigNow() ? sigWords(sigNow()) : "…"),
+        change: () => {} }] : []),
     ];
     const optsZx = () => [
       optsBackRow(),
@@ -5834,6 +5894,7 @@ html[data-tp-mini] body { padding-bottom: var(--tp-mini-h, 0px); }
       away();
       miniShow();
       plugBehind();
+      sigKeep();
       if (links[cur].isConnected) links[cur].focus({ preventScroll: true });
     }
     // [▲] in the bar: the window again, as it was
@@ -5851,6 +5912,7 @@ html[data-tp-mini] body { padding-bottom: var(--tp-mini-h, 0px); }
       win.focus({ preventScroll: true });
       render();
       fitFont();
+      sigKeep();
     }
 
     // --- the bar (the folded player) ----------------------------------------------------
@@ -5891,7 +5953,7 @@ html[data-tp-mini] body { padding-bottom: var(--tp-mini-h, 0px); }
       const icon = (act, kind, label) => `<button type="button" class="tp-ctl" data-mini="${act}" aria-label="${esc(label)}"><span class="tp-ico tp-ico-${kind}"></span></button>`;
       const ctl = (w) => [icon("prev", "prev", miniT.prev), icon("pp", "pause", miniT.pause), icon("next", "next", miniT.next)]
         .map((b) => (w ? `<span class="tp-cell" style="display:inline-block;width:${w}ch;text-align:center">${b}</span>` : b));
-      const prog = part("ct", "tp-va") + " " + part("seek", "tp-lb tp-slider", `data-act="seek" role="slider" aria-label="${esc(miniT.seek)}"`) + " " + part("dt", "tp-va");
+      const prog = part("ct", "tp-va") + " " + part("seek", "tp-lb tp-slider", `data-act="seek" role="slider" aria-label="${esc(miniT.seek)}"`) + " " + part("dt", "tp-va") + part("sig");
       const vol = `<span class="tp-lb">♪ </span>` + part("vol", "tp-va tp-slider", `data-act="vol" role="slider" aria-label="${esc(miniT.vol)}"`);
       const rows = narrow
         ? [top, fr("║ ") + prog + fr(" ║"),
@@ -5927,12 +5989,21 @@ html[data-tp-mini] body { padding-bottom: var(--tp-mini-h, 0px); }
       miniSet("ttl", ttl);
       miniSet("fill", "═".repeat(Math.max(1, N - 4 - textCols(ttl) - 6)));
       const ct = time(position()), dt = liveNow() ? " LIVE" : time(audio.duration);
+      // a live station: its signal after LIVE, the bars alone
+      const sg = liveNow() && sigNow(), sigv = sg ? sigView(sg, "") : null;
+      const sigW = sigv ? 1 + sigv.cols : 0;
       const volW = mini.narrow ? 4 : 8;
       // the progress bar: the rest of its line
-      const pw = mini.narrow ? N - 4 - ct.length - dt.length - 2
-        : N - 4 - 10 - 3 - ct.length - dt.length - 2 - 3 - 2 - volW;
+      const pw = (mini.narrow ? N - 4 - ct.length - dt.length - 2
+        : N - 4 - 10 - 3 - ct.length - dt.length - 2 - 3 - 2 - volW) - sigW;
       miniSet("ct", ct);
       miniSet("dt", dt);
+      const sigHtml = sigv ? ` ${sigv.html}` : "";
+      if (mini.last.sig !== sigHtml) {
+        mini.last.sig = sigHtml;
+        mini.parts.sig.innerHTML = sigHtml;
+        inkFit(mini.parts.sig);
+      }
       miniSet("seek", bar(audio.currentTime / audio.duration, Math.max(4, pw)));
       miniSet("vol", bar(audio.volume, volW));
       if (mini.narrow) miniSet("pad", " ".repeat(Math.max(0, N - 4 - 3 * Math.floor((N - 4 - 7) / 3) - 7)));
@@ -6161,8 +6232,48 @@ html[data-tp-mini] body { padding-bottom: var(--tp-mini-h, 0px); }
       say(optsText.goneFile.replace("{name}", trackName(cur)));
       open(cur + 1);
     }
+    // --- a live station's signal ----------------------------------------------------------
+    // radiod's level for the station playing (lib/live/<SId>.json beside its stream, the
+    // same access), asked every SIG_EVERY only while it plays and the window or the bar is
+    // seen; none (not answered, not a station) — no bars
+    let sig = null, sigTimer = 0, sigAsking = false;
+    const sigWanted = () => liveNow() && !audio.paused && doc.visibilityState === "visible" && (!overlay.hidden || miniOn());
+    // the one of the station playing now
+    const sigNow = () => (sig && cur >= 0 && sig.href === links[cur].href ? sig : null);
+    const sigWords = (g) => {
+      const t = optsText;
+      if (!g.synced || !g.level) return t.noSignal;
+      const e = g.errors, w = g.window_s || 10;
+      const errs = !e ? "" : e.au || e.rs ? t.signalErr.replace("{w}", w).replace("{au}", e.au).replace("{rs}", e.rs)
+        : t.signalClean.replace("{w}", w);
+      return t.signalOf.replace("{n}", g.level).replace("{snr}", (+g.snr_db).toFixed(1)) + (errs ? `, ${errs}` : "");
+    };
+    const sigView = (g, none) => sigCells(g.synced ? g.level : 0, `${optsText.signal}: ${sigWords(g)}`, none);
+    function sigKeep() {
+      if (!sigTimer && !sigAsking && sigWanted()) sigAsk();
+    }
+    async function sigAsk() {
+      const href = links[cur].href, u = new URL(href, global.location.href);
+      u.pathname = u.pathname.replace(LIVE, ".json");
+      u.hash = "";
+      sigAsking = true;
+      let got = null;
+      try {
+        const res = await global.fetch(u.href, { credentials: "same-origin", cache: "no-store" });
+        const j = res.ok ? await res.json() : null;
+        if (j && Number.isInteger(j.level) && j.level >= 0 && j.level <= 5) got = { ...j, href };
+      } catch { /* none: no bars */ }
+      sigAsking = false;
+      const was = JSON.stringify(sig);
+      sig = got;
+      if (JSON.stringify(sig) !== was) { if (!overlay.hidden) render(); else if (miniOn()) miniDraw(); }
+      if (sigWanted()) sigTimer = global.setTimeout(() => { sigTimer = 0; sigKeep(); }, SIG_EVERY);
+    }
+    doc.addEventListener("visibilitychange", sigKeep);
     function bind(a) {
       a.addEventListener("play", () => { if (a === audio) wake(); });
+      // (the engine's stream tells no "playing": its time going on starts it too; cheap)
+      for (const ev of ["play", "playing", "timeupdate"]) a.addEventListener(ev, () => { if (a === audio) sigKeep(); });
       // the snake looks at the time while it should play
       for (const ev of ["play", "playing", "waiting", "seeking", "timeupdate"]) {
         a.addEventListener(ev, () => { if (a === audio && !a.paused && !overlay.hidden) snake.watch(); });

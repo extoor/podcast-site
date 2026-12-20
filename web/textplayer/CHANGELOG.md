@@ -5,6 +5,21 @@ MAJOR for incompatible changes to options, the API or the CSS variables, MINOR f
 features, PATCH for fixes. The version lives in one place, `VERSION` in `textplayer.js`;
 CI checks that every change to the file bumps it and that this file has an entry for it.
 
+## 0.59.0
+
+- A live station's signal, as the site's relay (radiod 0.4.0) receives it: bars `[▂▃▄▆█]` in
+  the window's top border left of its buttons and after `LIVE` in the bar — the lower blocks of
+  the marks' font, each in its cell narrowed to leave a small gap, as tall as the brackets (the
+  `bar` kind of `inkFit`); the lit ones in one colour by the level, warm and muted (red to
+  olive; `--tp-sig-1` … `--tp-sig-5`), the others dim (`--tp-sig-dim`, `--tp-sig-dim-dark`);
+  no sync — no bar lit and "no signal" in the window. The level, the SNR and the errors of the
+  last 10 s on hover and in Options › Output ("Reception"). Asked every 3 s
+  (`lib/live/<SId>.json` beside the stream, the same access) only while the station plays and
+  the window or the bar is seen. A title that leaves the buttons no room is moved left.
+- A broken live stream is asked again after 0.25, 0.5, 1 s, then every 2 s (was up to 15 s).
+- The codec line says a resampled rate by its arrow alone: `Out: Mac 48→44.1 kHz`, no "not
+  bit-perfect" (the Output page still says it).
+
 ## 0.58.2
 
 - A quasar-sink device's short name changed on that device (its page, its settings, a device
