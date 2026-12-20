@@ -1,0 +1,11 @@
+[package]
+name = "radiod"
+version = "0.1.0"
+edition.workspace = true
+license.workspace = true
+publish.workspace = true
+description = "DAB+ receiver: one ensemble from rtl_tcp IQ, every station as a live stream"
+
+[dependencies]
+anyhow = "1.0.105"
+qlog = { path = "../qlog" }

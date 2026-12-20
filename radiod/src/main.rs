@@ -1,0 +1,171 @@
+//! radiod: a DAB+ receiver for the site. For now the offline tool: `radiod scan <file.iq>`.
+
+use anyhow::{Context, Result, bail};
+use radiod::dabplus::Assembler;
+use radiod::fic::{Ensemble, Fic};
+use radiod::msc::SubchannelDecoder;
+use radiod::ofdm::Demod;
+use radiod::tables::CIF_BITS;
+use std::collections::BTreeMap;
+use std::io::Read;
+use std::io::Write;
+
+fn main() -> Result<()> {
+    let args: Vec<String> = std::env::args().skip(1).collect();
+    match args.as_slice() {
+        [cmd, file] if cmd == "scan" => scan(file),
+        [cmd, file, dir] if cmd == "dump" => dump(file, dir),
+        _ => bail!(
+            "использование: radiod scan <файл.iq> | radiod dump <файл.iq> <папка>  (u8 I/Q, 2,048 MS/s)"
+        ),
+    }
+}
+
+fn scan(path: &str) -> Result<()> {
+    let mut f = std::fs::File::open(path).with_context(|| format!("не открыть {path}"))?;
+    let mut demod = Demod::new();
+    let mut fic = Fic::new();
+    let mut ensemble = Ensemble::default();
+    let mut chunk = vec![0u8; 1 << 20];
+    let started = std::time::Instant::now();
+    loop {
+        let n = f.read(&mut chunk)?;
+        if n == 0 {
+            break;
+        }
+        demod.push(&chunk[..n], |frame| fic.frame(&frame.fic, &mut ensemble));
+    }
+    let s = demod.status();
+    println!(
+        "кадров {}, частота {:+.1} Гц, пик PRS {:.0}, SNR ~{:.1} дБ, FIB {} (с ошибкой CRC {}), {:.1} с",
+        s.frames,
+        s.offset_hz,
+        s.peak,
+        s.snr_db,
+        ensemble.fibs,
+        ensemble.fib_errors,
+        started.elapsed().as_secs_f32()
+    );
+    println!(
+        "ансамбль {} {:04X?}",
+        ensemble.label.as_deref().unwrap_or("?"),
+        ensemble.id
+    );
+    for s in ensemble.services.values() {
+        let sub = s.subchannel.and_then(|id| ensemble.subchannels.get(&id));
+        println!(
+            "  {:08X} {:16} DAB+ {:5} подканал {:?} {:?} {} кбит/с",
+            s.id,
+            s.label.as_deref().unwrap_or("?"),
+            s.dab_plus,
+            s.subchannel,
+            sub.map(|x| (x.start, x.size, x.protection)),
+            sub.and_then(|x| x.bitrate())
+                .map_or("?".into(), |b| b.to_string())
+        );
+    }
+    Ok(())
+}
+
+/// Every DAB+ service of the recording to `<dir>/<SId>.loas`.
+fn dump(path: &str, dir: &str) -> Result<()> {
+    std::fs::create_dir_all(dir)?;
+    let mut f = std::fs::File::open(path).with_context(|| format!("не открыть {path}"))?;
+    let mut demod = Demod::new();
+    let mut fic = Fic::new();
+    let mut ensemble = Ensemble::default();
+    struct Out {
+        label: String,
+        dec: SubchannelDecoder,
+        asm: Assembler,
+        file: std::fs::File,
+        units: u64,
+        bad: u64,
+        corrected: u64,
+        uncorrectable: u64,
+        format: Option<radiod::dabplus::Format>,
+    }
+    let mut outs: BTreeMap<u32, Out> = BTreeMap::new();
+    let mut chunk = vec![0u8; 1 << 20];
+    let mut error: Option<anyhow::Error> = None;
+    loop {
+        let n = f.read(&mut chunk)?;
+        if n == 0 {
+            break;
+        }
+        demod.push(&chunk[..n], |frame| {
+            fic.frame(&frame.fic, &mut ensemble);
+            for s in ensemble.services.values() {
+                if outs.contains_key(&s.id) || !s.dab_plus {
+                    continue;
+                }
+                let Some(sub) = s.subchannel.and_then(|id| ensemble.subchannels.get(&id)) else {
+                    continue;
+                };
+                let Some(dec) = SubchannelDecoder::new(*sub) else {
+                    continue;
+                };
+                match std::fs::File::create(format!("{dir}/{:04X}.loas", s.id)) {
+                    Ok(file) => {
+                        let label = s.label.clone().unwrap_or_default();
+                        outs.insert(
+                            s.id,
+                            Out {
+                                label,
+                                dec,
+                                asm: Assembler::new(),
+                                file,
+                                units: 0,
+                                bad: 0,
+                                corrected: 0,
+                                uncorrectable: 0,
+                                format: None,
+                            },
+                        );
+                    }
+                    Err(e) => error = Some(e.into()),
+                }
+            }
+            for cif in frame.msc.as_chunks::<CIF_BITS>().0 {
+                for o in outs.values_mut() {
+                    let Some(bytes) = o.dec.cif(cif) else {
+                        continue;
+                    };
+                    let Some(sf) = o.asm.frame(bytes) else {
+                        continue;
+                    };
+                    o.format = Some(sf.format);
+                    o.bad += sf.bad_units as u64;
+                    o.corrected += sf.corrected as u64;
+                    o.uncorrectable += sf.uncorrectable as u64;
+                    for u in &sf.units {
+                        o.units += 1;
+                        if let Err(e) = o.file.write_all(&radiod::latm::frame(&sf.format, u)) {
+                            error = Some(e.into());
+                        }
+                    }
+                }
+            }
+        });
+        if let Some(e) = error.take() {
+            return Err(e);
+        }
+    }
+    for (id, o) in &mut outs {
+        if let Some(l) = ensemble.services.get(id).and_then(|s| s.label.clone()) {
+            o.label = l;
+        }
+        println!(
+            "{id:04X} {:16} суперкадров {} (пропущено кадров {}), AU {} (плохих {}), RS исправил {} байт, не смог {} слов, {:?}",
+            o.label,
+            o.asm.superframes,
+            o.asm.skipped,
+            o.units,
+            o.bad,
+            o.corrected,
+            o.uncorrectable,
+            o.format
+        );
+    }
+    Ok(())
+}
