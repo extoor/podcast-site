@@ -47,9 +47,9 @@ Every line of the generator, the application and gopherd is the time in UTC, a s
 environment turns the colours off.
 
 ```text
-2026-12-07 21:15:03  ·  скан media: /media
-2026-12-07 21:15:04  !  media/KissFM: пропущено не-аудио: 1
-2026-12-07 21:15:19  ✗  Audius: тренды: таймаут
+2026-12-07 21:15:03 UTC  ·  скан media: /media
+2026-12-07 21:15:04 UTC  !  media/KissFM: пропущено не-аудио: 1
+2026-12-07 21:15:19 UTC  ✗  Audius: тренды: таймаут
 ```
 
 The log ends with `Готово: … страниц HTML …`. The version of the built site is at the bottom of

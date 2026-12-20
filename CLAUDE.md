@@ -556,7 +556,7 @@
   настройки, справка, справка анализатора, «О плеере») на странице `utils/player-test.mjs`.
 - Сообщения программ пользователю (вывод CLI, ошибки) — на русском.
 - Лог программ (podscan, sitegen, siteapp, gopherd) — только через крейт `qlog` (07.12.2026):
-  `qlog::info!`/`warn!`/`error!` → `ГГГГ-ММ-ДД ЧЧ:ММ:СС  ·|!|✗  сообщение`, время UTC, в stderr, в цвете
+  `qlog::info!`/`warn!`/`error!` → `ГГГГ-ММ-ДД ЧЧ:ММ:СС UTC  ·|!|✗  сообщение`, время UTC (с 20.12.2026 — с меткой ` UTC`, вопрос сессии Mac, решение владельца), в stderr, в цвете
   (ANSI; `NO_COLOR` выключает); `println!` — только вывод CLI (справка, `--check`).
 - Модули с версией ведут changelog по semver: `web/textplayer/`, `web/keynav/`,
   `web/localfiles/`, `web/milkviz/` (`CHANGELOG.md`, версия — `VERSION` в `<модуль>.js`),
