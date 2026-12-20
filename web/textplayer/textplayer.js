@@ -15,7 +15,7 @@
 
   // Semantic version of this module, its only copy: the title and TextPlayer.version
   // show it. Bump it with every change and add a CHANGELOG.md entry (CI checks).
-  const VERSION = "0.54.1";
+  const VERSION = "0.55.0";
 
   const DEFAULTS = {
     links: "a[data-tp]",                 // CSS selector or an array of <a> elements
@@ -2078,11 +2078,10 @@ html[data-tp-mini] body { padding-bottom: var(--tp-mini-h, 0px); }
     const [mode = "", rate = "", filter = ""] = String(v || "").split("@");
     return { t: "dsd", mode: mode || null, rate: rate === "" ? null : Number(rate), filter: filter || null };
   };
-  // the files quasar-sink plays (the others play in the browser, by the engine there); not
-  // a live stream: its releases have no LOAS, and the radio's 64 kbit/s gain nothing on
-  // the DAC — the air starts at once here, with no device to wait for
-  const SINK_PLAYS = (url) => !LIVE.test(pathOf(url)) && (/\.mp3$/i.test(pathOf(url)) || FLAC.test(pathOf(url))
-    || WAV.test(pathOf(url)) || DSD.test(pathOf(url)) || OGG.test(pathOf(url)) || AAC.test(pathOf(url)));
+  // the files quasar-sink plays (the others play in the browser, by the engine there); a
+  // live stream (LOAS) only on a device whose hello says `live` (0.17.0+; see message())
+  const SINK_PLAYS = (url) => /\.mp3$/i.test(pathOf(url)) || FLAC.test(pathOf(url)) || WAV.test(pathOf(url))
+    || DSD.test(pathOf(url)) || OGG.test(pathOf(url)) || AAC.test(pathOf(url));
 
   // cfg: { wasm, worklet, silence, gapless, buffering, machine, chip, stereo, sink, next(),
   // rate(url), fail(), head(url, bytes), cover(url, bytes), coverWanted(url), remote }; with
@@ -3014,6 +3013,12 @@ html[data-tp-mini] body { padding-bottom: var(--tp-mini-h, 0px); }
           fetches = !!m.fetch;
           devVis = !!m.vis;
           visApply();                                      // "as the files": now it is known how they go
+          // a device older than LOAS would take the radio's bytes as AAC and stay silent:
+          // a live stream plays in the browser at once (one ahead is just not preloaded)
+          if (remote && !m.live) {
+            if (next && next.live) { stop(next); next = null; }
+            if (cur && cur.live && !dead) remote.lost("unsupported");
+          }
           break;
         case "vis":
           DBG.tick("sink.vis");

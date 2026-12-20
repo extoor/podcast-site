@@ -5,6 +5,13 @@ MAJOR for incompatible changes to options, the API or the CSS variables, MINOR f
 features, PATCH for fixes. The version lives in one place, `VERSION` in `textplayer.js`;
 CI checks that every change to the file bumps it and that this file has an entry for it.
 
+## 0.55.0
+
+- A live stream plays on a quasar-sink device again, when the device says it can (`live`
+  in its hello, quasar-sink 0.17.0+): the radio's bytes go there through the page, as the
+  air comes. A device that doesn't say so gets none: the station plays in the browser at
+  once, with a word why.
+
 ## 0.54.1
 
 - A live stream always plays in the browser, also with a quasar-sink device as the output:
