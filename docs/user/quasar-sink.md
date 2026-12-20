@@ -172,6 +172,12 @@ The rows of the Output page while a device is the output:
   roll-off, *linear* or *minimum* phase (no ringing before a sound), a *normal* or *wide*
   band (from DSD128: up to 80 kHz). A matter of taste: try them while it plays.
 
+- **Resampler** — a rate the output does not take (a Bluetooth speaker takes 44.1 kHz alone;
+  DAB+ radio is 48): the device converts the track to one it does — *best* (the default),
+  *high* or *fast* —, or with *off* it doesn't play it (bit for bit only). Then it is **not
+  bit-perfect**, and it says so: beside the row (`48→44.1 kHz, not bit-perfect`), in the
+  player's `Out:` line, in the icon's menu and in the log.
+
 Each *auto* says in brackets what it means: `auto (DoP)`, `auto (352.8 kHz)`, `auto (sharp)`,
 or `(not in use)` while nothing is made PCM.
 

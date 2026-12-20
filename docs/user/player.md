@@ -79,7 +79,9 @@ remembered in this browser.
 - **Output** — a page of its own: where the sound goes. A USB DAC, headphones, HDMI —
   through the system's mixer (the browser asks once to list the outputs); a quasar-sink
   device — bit for bit ([how to set it up](quasar-sink.md#in-the-player)); **Play on** —
-  Chromecast or AirPlay, where the browser can.
+  Chromecast or AirPlay, where the browser can. **Resampler** there — how well a track at
+  another rate than the output's is converted: *best* (the default), *high* or *fast* (a slow
+  computer takes less of its processor); beside it, what happens now (`48→44.1 kHz`).
 - **Gapless playback** — the next track starts at the very next sample (on by default).
 - **Cover** — the picture of the album beside the analyzer, from the file or the site.
 - **Analyzer**, its **mode**, **theme** and **frame rate** (20, 30, 60 a second or the screen's: a
