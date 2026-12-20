@@ -17,7 +17,7 @@ id3 = { version = "1.17.4", default-features = false }
 serde = { version = "1.0.229", features = ["derive"] }
 serde_json = "1.0.154"
 # AY music (PT3): the player engine itself, for a module's length as it plays
-audiocore = { git = "https://github.com/extoor/audiocore", rev = "c8b75baa35b36e047fb2b7f0800f58a33dadc3c9" }
+audiocore = { git = "https://github.com/extoor/audiocore", rev = "b3f14c808d29f5e16e372c04c39e47278defb6e6" }
 # tracker modules: the player engine's data model (title, length), only the importers
 xmrs = { version = "0.15.2", default-features = false, features = ["std", "import_mod", "import_xm", "import_s3m", "import_it"] }
 toml = { version = "1.2.3", default-features = false, features = ["parse", "serde"] }
