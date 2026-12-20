@@ -5,6 +5,19 @@ MAJOR for incompatible changes to options, the API or the CSS variables, MINOR f
 features, PATCH for fixes. The version lives in one place, `VERSION` in `textplayer.js`;
 CI checks that every change to the file bumps it and that this file has an entry for it.
 
+## 0.58.2
+
+- A quasar-sink device's short name changed on that device (its page, its settings, a device
+  in the network) shows by itself: while the Output page is seen (the window open, the tab
+  visible), the devices' outputs are asked again every 15 s (`sinkOutsKeep`), and the alias
+  that `outputs` says now (quasar-sink 0.18.4) replaces the kept one; nothing is asked once
+  the page is left, the window closed or the tab hidden.
+- A live station on a quasar-sink device: the analyzer's sound "as the files" is decoded here,
+  not asked of the device — the station's bytes go through the page anyway, and the device's
+  sound back was ~1.2 Mbit/s (18.8 MB in two minutes, the check on the Mac, 21.12.2026) for
+  a 64 kbit/s station; its bytes now reach the analyzers' worklet here (before, none: "in the
+  browser" stayed empty for a station).
+
 ## 0.58.1
 
 - The analyzer's line height is a whole number of the screen's pixels too (`--tp-spec-line`,

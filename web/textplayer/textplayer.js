@@ -15,7 +15,7 @@
 
   // Semantic version of this module, its only copy: the title and TextPlayer.version
   // show it. Bump it with every change and add a CHANGELOG.md entry (CI checks).
-  const VERSION = "0.58.1";
+  const VERSION = "0.58.2";
 
   const DEFAULTS = {
     links: "a[data-tp]",                 // CSS selector or an array of <a> elements
@@ -2161,6 +2161,8 @@ html[data-tp-mini] body { padding-bottom: var(--tp-mini-h, 0px); }
           c.port.onmessage = (e) => {
             const m = e.data || {};
             if (m.t === "outputs" && Array.isArray(m.list)) {
+              // its short name as it is now (quasar-sink 0.18.4; older: not said, kept as it was)
+              if ("alias" in m) this.alias(id, m.alias);
               end({
                 list: m.list.filter((x) => x && typeof x.id === "string" && typeof x.name === "string")
                   .map((x) => ({ id: x.id, name: x.name.slice(0, 60), usb: !!x.usb,
@@ -2235,9 +2237,10 @@ html[data-tp-mini] body { padding-bottom: var(--tp-mini-h, 0px); }
     // on this context when it is heard; where the hearing is (its last `time`, on this clock)
     let shadow = null, visAsked = false, visId = 0, visNext = -1, visEnd = 0;
     // the device downloads the track itself: it can, the visitor lets it, and the file is the
-    // site's own (a LOCAL file, a blob, it can't reach: the page sends those)
+    // site's own (a LOCAL file, a blob, it can't reach: the page sends those), and not a
+    // live station (its one stream always goes through the page)
     const devGets = (t) => {
-      if (!(fetches && viaDevice && t)) return false;
+      if (!(fetches && viaDevice && t) || t.live) return false;
       try { const u = new URL(t.url, global.location.href); return /^https?:$/.test(u.protocol) && u.origin === global.location.origin; } catch { return false; }
     };
     // the visitor's choice of the analysers' sound: "device", "local" or "" — as the track's
@@ -5640,8 +5643,25 @@ html[data-tp-mini] body { padding-bottom: var(--tp-mini-h, 0px); }
       optsMainAt = optsAt;
       optsPage = page;
       optsAt = 1;                         // the first option, past the way back
-      if (page === "output") sinkOutsAsk();   // the devices' outputs as they are now
+      if (page === "output") { sinkOutsAsk(); sinkOutsKeep(); }   // the devices' outputs as they are now
     }
+    // While the Output page is seen, the devices asked again now and then: a device's name
+    // changed there (its page, its settings) comes here by itself (the owner's wish,
+    // 21.12.2026); nothing asked once the page is left, the window closed or the tab hidden.
+    const SINK_OUTS_EVERY = 15000;
+    let sinkOutsTimer = 0;
+    const sinkOutsSeen = () => optsShown && optsPage === "output" && !overlay.hidden && doc.visibilityState === "visible";
+    function sinkOutsKeep() {
+      global.clearTimeout(sinkOutsTimer);
+      sinkOutsTimer = global.setTimeout(() => {
+        sinkOutsTimer = 0;
+        if (!sinkOutsSeen()) return;
+        sinkOutsAsk();
+        sinkOutsKeep();
+      }, SINK_OUTS_EVERY);
+    }
+    // the tab seen again on the Output page: asked at once, and on
+    doc.addEventListener("visibilitychange", () => { if (!sinkOutsTimer && sinkOutsSeen()) { sinkOutsAsk(); sinkOutsKeep(); } });
     function optsBack() {
       optsPage = "";
       optsAt = optsMainAt;
