@@ -22,8 +22,8 @@ checksum = "1505bd5d3d116872e7271a6d4e16d81d0c8570876c8de68093a09ac269d8aac0"
 
 [[package]]
 name = "audiocore"
-version = "0.20.0"
-source = "git+https://github.com/extoor/audiocore?rev=b3f14c808d29f5e16e372c04c39e47278defb6e6#b3f14c808d29f5e16e372c04c39e47278defb6e6"
+version = "0.21.0"
+source = "git+https://github.com/extoor/audiocore?rev=83404d8432dc616c29333d13e85446844536843d#83404d8432dc616c29333d13e85446844536843d"
 dependencies = [
  "claxon",
  "lewton",
