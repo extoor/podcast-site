@@ -5,6 +5,14 @@ MAJOR for incompatible changes to options, the API or the CSS variables, MINOR f
 features, PATCH for fixes. The version lives in one place, `VERSION` in `textplayer.js`;
 CI checks that every change to the file bumps it and that this file has an entry for it.
 
+## 0.58.1
+
+- The analyzer's line height is a whole number of the screen's pixels too (`--tp-spec-line`,
+  set by `snapCell`; `SPEC_LINE` em before it): at 0.42em a line was 6.97 pixels at 100%
+  and 8.4 at 125%, and the gaps between the segments of a column came out by turns a pixel
+  wider and narrower (at 125% steps of 9 and 8 pixels). Now one step and one segment height
+  in every column at 100%, 125%, 150% and 200%; the other modes fill the same height.
+
 ## 0.58.0
 
 - A quasar-sink device goes by its short name (`--alias`, or set on its own page:

@@ -15,7 +15,7 @@
 
   // Semantic version of this module, its only copy: the title and TextPlayer.version
   // show it. Bump it with every change and add a CHANGELOG.md entry (CI checks).
-  const VERSION = "0.58.0";
+  const VERSION = "0.58.1";
 
   const DEFAULTS = {
     links: "a[data-tp]",                 // CSS selector or an array of <a> elements
@@ -110,6 +110,9 @@
   // the help's first rows ("{space}" — the word in the help's language, "{plugin}" — the
   // plugin's key); `line`: the key line at the bottom; `plugin`: the plugin's key.
   // The single source of the keys: the action map, the help, the key line and the bar's.
+  // the analyzer's line height, of the font: a segment "▂" is a quarter of a cell, thick
+  // segments with thin gaps
+  const SPEC_LINE = 0.42;
   const KEYS_COMMON = {
     Equal: "louder", NumpadAdd: "louder", Minus: "quieter", NumpadSubtract: "quieter",
     KeyA: "spectrum", KeyT: "theme", KeyV: "viz", KeyH: "help", KeyO: "opts", KeyD: "detach",
@@ -4065,7 +4068,7 @@ html[data-tp-mini] body { padding-bottom: var(--tp-mini-h, 0px); }
         // the cover at its left, the analyzer narrowed beside it (coverFit); the analyzer
         // hidden (A): the cover alone
         // (its lines' drawing put in below, SPEC_AT: see there)
-        ...(spec.on && (spec.shown || coverNow()) && !plugPanel() ? [`<span class="tp-specbox${coverNow() ? " tp-hascover" : ""}">${coverNow() ? '<canvas class="tp-cover"></canvas>' : ""}${SIDES.replaceAll("║", Array(sideRows).fill("║").join("\n"))}${gapBlank(gaps()[0])}\n<span class="tp-specin" style="line-height:${spec.lineHeight()}em;--tp-spec-w:${W + 2}ch;--tp-spec-h:${spec.lines()}lh">${SPEC_AT}</span>\n${gapBlank(gaps()[1])}</span>`] : []),
+        ...(spec.on && (spec.shown || coverNow()) && !plugPanel() ? [`<span class="tp-specbox${coverNow() ? " tp-hascover" : ""}">${coverNow() ? '<canvas class="tp-cover"></canvas>' : ""}${SIDES.replaceAll("║", Array(sideRows).fill("║").join("\n"))}${gapBlank(gaps()[0])}\n<span class="tp-specin" style="line-height:calc(var(--tp-spec-line, ${SPEC_LINE}em) * ${spec.lineHeight()});--tp-spec-w:${W + 2}ch;--tp-spec-h:${spec.lines()}lh">${SPEC_AT}</span>\n${gapBlank(gaps()[1])}</span>`] : []),
         // a plugin (M): its panel, in the playback section as the analyzer is (no title line:
         // its name shows for a while in the line below it, at the right)
         ...(plugVisible() ? [plugBox()] : []),
@@ -4152,7 +4155,9 @@ html[data-tp-mini] body { padding-bottom: var(--tp-mini-h, 0px); }
       lines() { return this.viz.rows || this.rows; },
       lead: Infinity,                       // blank columns left of the drawing (center), this mode
       // every mode fills the height of the spectrum's thin lines
-      lineHeight() { return this.viz.rows ? (this.rows * 0.42) / this.viz.rows : 0.42; },
+      // the line height in the spectrum's lines (`SPEC_LINE` em, snapped by `snapCell`): a mode
+      // of other rows fills the same height
+      lineHeight() { return this.viz.rows ? this.rows / this.viz.rows : 1; },
       color(f) { return THEMES[this.theme].color(Math.min(1, Math.max(0, f))); },
       // the current mode as HTML lines of W - 2 columns
       draw() {
@@ -6652,6 +6657,10 @@ html[data-tp-mini] body { padding-bottom: var(--tp-mini-h, 0px); }
       // spacing, which goes in finer ones — then the cell is the pixels to the thousandth
       if (want && Math.abs(at - want) >= 0.001) win.style.letterSpacing = `${((want - at) / dpr).toFixed(5)}px`;
       cellProbe.remove();
+      // the analyzer's line a whole number of pixels too: at 0.42em (6.97 pixels) its
+      // segments sat on different fractions of a pixel, the gaps in a column 2 and 3 pixels
+      const line = Math.max(1, (down ? Math.floor : Math.round)(parseFloat(view.getComputedStyle(win).fontSize) * SPEC_LINE * dpr + (down ? 0.01 : 0)));
+      win.style.setProperty("--tp-spec-line", `${line / dpr}px`);
     }
     // the fonts arrive after the window is drawn: the cell measured again
     if (doc.fonts && doc.fonts.addEventListener) doc.fonts.addEventListener("loadingdone", () => { if (!overlay.hidden) (pip ? pipFollow() : fitFont()); });
