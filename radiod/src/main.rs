@@ -1,6 +1,6 @@
 //! radiod: a DAB+ receiver for the site. `radiod serve` — the service (`serve.rs`): one
-//! ensemble from rtl_tcp, every station a live stream; `radiod scan|dump <file.iq>` — a
-//! recording read offline.
+//! ensemble from rtl_tcp, every station a live stream; `radiod sweep` — which channels of
+//! Band III carry an ensemble; `radiod scan|dump <file.iq>` — a recording read offline.
 
 #![forbid(unsafe_code)]
 
@@ -33,6 +33,9 @@ fn main() -> Result<()> {
             let a = args::parse(rest, |k| std::env::var(k).ok()).map_err(anyhow::Error::msg)?;
             qlog::set_level(a.level);
             serve::run(a)
+        }
+        [cmd, rest @ ..] if cmd == "sweep" => {
+            sweep(args::parse_sweep(rest, |k| std::env::var(k).ok()).map_err(anyhow::Error::msg)?)
         }
         [cmd] if cmd == "health" => health("127.0.0.1:8091"),
         [cmd, addr] if cmd == "health" => health(addr),
@@ -88,15 +91,21 @@ fn scan(path: &str) -> Result<()> {
         ensemble.fib_errors,
         started.elapsed().as_secs_f32()
     );
+    print_ensemble(&ensemble, "");
+    Ok(())
+}
+
+/// The ensemble's name and its services, each line after `indent`.
+fn print_ensemble(ensemble: &Ensemble, indent: &str) {
     println!(
-        "ансамбль {} {:04X?}",
+        "{indent}ансамбль {} {:04X?}",
         ensemble.label.as_deref().unwrap_or("?"),
         ensemble.id
     );
     for s in ensemble.services.values() {
         let sub = s.subchannel.and_then(|id| ensemble.subchannels.get(&id));
         println!(
-            "  {:08X} {:16} DAB+ {:5} подканал {:?} {:?} {} кбит/с",
+            "{indent}  {:08X} {:16} DAB+ {:5} подканал {:?} {:?} {} кбит/с",
             s.id,
             s.label.as_deref().unwrap_or("?"),
             s.dab_plus,
@@ -106,6 +115,51 @@ fn scan(path: &str) -> Result<()> {
                 .map_or("?".into(), |b| b.to_string())
         );
     }
+}
+
+/// `radiod sweep`: every channel asked for, a line each as it is done, the ensembles found
+/// under theirs.
+fn sweep(a: args::Sweep) -> Result<()> {
+    let timeout = std::time::Duration::from_secs(5);
+    let (mut rtl, dongle) = radiod::rtl::Rtl::connect(&a.rtl, timeout).with_context(|| {
+        format!(
+            "rtl_tcp {}: нет ответа (он держит одного клиента: не занят ли radiod serve?)",
+            a.rtl
+        )
+    })?;
+    println!(
+        "тюнер {}, усиление {}, поправка {} ppm, каналов {} (~{} с)",
+        dongle.tuner_name(),
+        a.gain,
+        a.ppm,
+        a.channels.len(),
+        a.channels.len() * 3
+    );
+    println!("канал  МГц       уровень  перегруз  DAB");
+    let mut found = 0;
+    radiod::sweep::sweep(&mut rtl, &a.channels, a.gain, a.ppm, |c| {
+        let dab = if c.synced {
+            format!("да, SNR ~{:.1} дБ, {:+.0} Гц", c.snr_db, c.offset_hz)
+        } else {
+            "—".into()
+        };
+        println!(
+            "{:5}  {:8.3}  {:5.1} дБ  {:6.2}%  {dab}",
+            c.name,
+            f64::from(c.khz) / 1000.0,
+            c.level_db,
+            100.0 * c.clipped
+        );
+        if let Some(e) = &c.ensemble {
+            found += 1;
+            print_ensemble(e, "       ");
+            if !e.complete() {
+                println!("         (список неполный: FIC не досказал за 10 с)");
+            }
+        }
+        let _ = std::io::stdout().flush();
+    })?;
+    println!("мультиплексов найдено: {found}");
     Ok(())
 }
 

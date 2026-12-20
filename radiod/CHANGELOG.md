@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.2.0 — 2026-12-20
+
+- `radiod sweep`: every channel of Band III (or those given with `--channels`) tuned in turn —
+  the level, the share of overloaded samples, and where a DAB signal syncs its SNR, frequency
+  offset, ensemble and stations; about two minutes for all 41. The library's `sweep` module, for
+  the admin pages later.
+
 ## 0.1.0 — 2026-12-20
 
 - First version: a DAB+ receiver library and an offline tool. OFDM of transmission mode I

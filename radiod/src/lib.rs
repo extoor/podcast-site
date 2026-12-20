@@ -13,5 +13,6 @@ pub mod msc;
 pub mod ofdm;
 pub mod rs;
 pub mod rtl;
+pub mod sweep;
 pub mod tables;
 pub mod viterbi;

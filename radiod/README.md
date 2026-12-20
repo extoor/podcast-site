@@ -89,6 +89,19 @@ one station 14% of a core, three 21%; 7.5 MB of memory.
 `rtl_tcp` has no authentication: keep it on the local network and let only this service's
 node reach it (a network policy in the cluster, a firewall at the dongle's host).
 
+## Which channel: a sweep
+
+```
+radiod sweep --rtl <host:port> [--gain <dB|auto>] [--ppm <n>] [--channels 5A,11D,…]
+```
+
+Tunes the 41 channels of Band III in turn (or those given) and prints a line each: the level
+(dB below full scale), the share of overloaded samples (above 0 — lower the gain), and where a
+DAB signal syncs, its SNR, frequency offset, the ensemble and its stations. A channel without
+DAB takes 2.8 s, one with an ensemble until its list is complete (about a second, at most
+10 s): all of them in about two minutes. It needs the dongle to itself: rtl_tcp takes one
+client, so not while `radiod serve` holds it.
+
 ## Offline
 
 ```
@@ -102,6 +115,10 @@ The recording: unsigned 8-bit I/Q at 2.048 MS/s, as `rtl_sdr -s 2048000` writes 
 
 - unit tests: FFT, Viterbi with errors and erasures, Reed–Solomon up to 5 errors,
   puncturing tables, PRBS, the rtl_tcp client against a stand-in server, the settings;
+- `RADIOD_IQ=<file.iq> cargo test --release -p radiod --test sweep` — the sweep against a
+  stand-in rtl_tcp: noise on the other channels (its level as computed, no false sync), the
+  recording on its channel (the whole ensemble); against it in real time all 41 channels took
+  1 min 53 s, 6% of a core;
 - `RADIOD_IQ=<file.iq> cargo test -p radiod --test iq` — a real recording fed in pieces of
   odd lengths, as the network gives them: the same frames and FIC as in whole pieces;
 - on two recordings of a real ensemble (60 s each): every frame synced, no FIB with a bad CRC,
