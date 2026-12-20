@@ -19,7 +19,6 @@ image:
     gopherd: ""
     web: ""
     web-nginx: ""
-    radiod: ""
   pullPolicy: Always
 imagePullSecrets: []
 
@@ -151,6 +150,18 @@ app:
     # redirects to (siteapp's DIRECT).
     mediaSources:
       - "https://*.r2.cloudflarestorage.com"
+  # The DAB+ radio as one more library, "live": radiod (its own chart, deploy/helm/radiod:
+  # one for every site, rtl_tcp takes one client) gives the ensemble's stations, the
+  # application plays them live (/lib/live/<SId>.loas) to those who see its section; the
+  # first scan makes it, closed (/live/, QUASAR / LIVE: tick the users in the admin pages).
+  # url: radiod's Service (http://<service>.<namespace>:8090); empty: off. namespace and
+  # podLabels: where it runs, for the network policy (app → radiod, the url's port); add
+  # this site to radiod's clients there as well.
+  live:
+    url: ""
+    namespace: ""
+    podLabels:
+      app.kubernetes.io/name: radiod
   # The application's database (SQLite, /data/siteapp.db) is on the data volume (data
   # below). Before a schema change and once a day the application copies it beside it
   # (siteapp.db.v<N>.bak, siteapp.db.daily.bak). A database of the site volume's
@@ -158,43 +169,6 @@ app:
   resources:
     requests: { cpu: 20m, memory: 64Mi }
     limits: { memory: 256Mi }
-
-# --- radiod: DAB+ radio from an RTL-SDR dongle --------------------------------------------
-# radiod (its own image, radiod/README.md) takes the I/Q of one ensemble from rtl_tcp and
-# gives every station as a live stream to the site application (app ← radiod, port 8090).
-# With app.enabled the application takes them as the library "live" (LIVE_URL): on its
-# first scan a closed section QUASAR / LIVE (/live/) is made, tick its users in the admin
-# pages.
-# rtl_tcp has no authentication: the network policy lets only this pod to it and only the
-# application to this pod. One replica: rtl_tcp takes one client at a time.
-radiod:
-  enabled: false
-  # rtl_tcp, host:port (required). With an IPv4 address the network policy allows that
-  # address; with a host name give rtlCidr (and DNS is allowed).
-  rtl: ""
-  rtlCidr: ""
-  # The Band III channel of the ensemble (5A … 13F; required), the tuner's gain (dB or auto)
-  # and the crystal's correction (ppm).
-  channel: ""
-  gain: auto
-  ppm: 0
-  # The dongle is let go this long after the last listener; the station list is refreshed
-  # this often while no one listens; listeners in all.
-  lingerSeconds: 30
-  rescanHours: 6
-  maxListeners: 64
-  logLevel: info
-  # Nodes it must not run on, one host name per line (kubernetes.io/hostname): those that
-  # cannot reach the dongle's network. Your own values (deploy/local), not here.
-  avoidNodes: ""
-  # Its own placement: radiod has no volumes, so it is not kept with the site's pods.
-  nodeSelector: {}
-  tolerations: []
-  affinity: {}
-  # Measured on x86: idle 0%, one station 14% of a core, three 21%; 7.5 MB.
-  resources:
-    requests: { cpu: 150m, memory: 16Mi }
-    limits: { memory: 64Mi }
 
 # --- storage ---------------------------------------------------------------------------
 # The built site: written by the generator, read by gopherd and the web server. ReadWriteOnce is
@@ -383,7 +357,7 @@ affinity: {}
 #   web       ← Traefik (traefikNamespace), port 8080;
 #   gopherd   ← anyone, the Gopher port (a public service);
 #   app       ← web, port 8082 (with app.enabled; web → app and DNS to find it);
-#   radiod    ← app, port 8090; radiod → rtl_tcp only (radiod.rtl, radiod.rtlCidr);
+#   app       → radiod of app.live (its namespace and pods, the url's port) and DNS;
 #   the SoundFont download Job → DNS (dns below) and HTTPS (443) to public addresses
 #             only (private, link-local and loopback ranges excepted).
 # The kubelet's probes come from the node itself and are not subject to the policy

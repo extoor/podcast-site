@@ -55,7 +55,7 @@ radiod serve --rtl <rtl-host>:1234 --channel <канал> [--gain <дБ>|auto] [
 в нём нет).
 
 Образ — `ghcr.io/<owner>/<repo>/radiod` (distroless, UID 65532, `docker/Dockerfile`, цель
-`radiod`; свой workflow, `radiod.yml`); в кластере — `radiod.*` чарта, см.
+`radiod`; свой workflow, `radiod.yml`); в кластере — свой чарт `deploy/helm/radiod`, один на все сайты, см.
 [docs/deploy.ru.md](../docs/deploy.ru.md#радио-dab-radiod).
 
 HTTP:

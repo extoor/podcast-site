@@ -210,9 +210,7 @@ together. Added to .Values.affinity.
 {{- $pa := get $aff "podAffinity" | default dict }}
 {{- $req := get $pa "requiredDuringSchedulingIgnoredDuringExecution" | default list }}
 {{- $sel := dict "app.kubernetes.io/name" .Chart.Name "app.kubernetes.io/instance" .Release.Name }}
-{{- /* radiod has no volume: it goes where the dongle is reachable, the others don't follow it */}}
-{{- $not := list (dict "key" "app.kubernetes.io/component" "operator" "NotIn" "values" (list "radiod")) }}
-{{- $term := dict "labelSelector" (dict "matchLabels" $sel "matchExpressions" $not) "topologyKey" "kubernetes.io/hostname" }}
+{{- $term := dict "labelSelector" (dict "matchLabels" $sel) "topologyKey" "kubernetes.io/hostname" }}
 {{- $_ := set $pa "requiredDuringSchedulingIgnoredDuringExecution" (append $req $term) }}
 {{- $_ := set $aff "podAffinity" $pa }}
 {{- end }}
@@ -502,32 +500,19 @@ write there. The only container that sees the whole volume besides the applicati
       mountPath: /data
 {{- end }}
 
-{{/* radiod's rtl_tcp: (dict "host" … "port" … "cidr" …), checked. */}}
-{{- define "ps.rtl" -}}
-{{- $v := .Values.radiod -}}
-{{- $rtl := required "radiod.rtl: rtl_tcp's host:port is required" $v.rtl -}}
-{{- $m := regexFind "^([A-Za-z0-9.-]+):([0-9]{1,5})$" $rtl -}}
-{{- if not $m -}}
-{{- fail (printf "radiod.rtl: host:port (IPv4 or a name), not %q" $rtl) -}}
+{{/* app.live: radiod's address, checked: (dict "url" … "port" …); empty when off. */}}
+{{- define "ps.live" -}}
+{{- $v := .Values.app.live | default dict -}}
+{{- with $v.url -}}
+{{- if not (regexMatch "^http://[A-Za-z0-9.-]+(:[0-9]{1,5})?/?$" .) -}}
+{{- fail (printf "app.live.url: http://<host>[:<port>] of radiod, not %q" .) -}}
 {{- end -}}
-{{- $host := regexReplaceAll ":[0-9]+$" $rtl "" -}}
-{{- $port := regexReplaceAll "^.*:" $rtl "" | int -}}
-{{- $ip := regexMatch "^[0-9]{1,3}(\\.[0-9]{1,3}){3}$" $host -}}
-{{- $cidr := $v.rtlCidr | default (ternary (printf "%s/32" $host) "" $ip) -}}
-{{- if and .Values.networkPolicy.enabled (not $cidr) -}}
-{{- fail "radiod.rtlCidr: rtl_tcp's address range is required when radiod.rtl is a host name" -}}
+{{- if and $.Values.networkPolicy.enabled (not $v.namespace) -}}
+{{- fail "app.live.namespace: radiod's namespace is required for the network policy" -}}
 {{- end -}}
-{{- toJson (dict "host" $host "port" $port "cidr" $cidr "name" (not $ip)) -}}
-{{- end -}}
-
-{{/* radiod.avoidNodes: a block of host names (one per line) or a list. */}}
-{{- define "ps.avoidNodes" -}}
-{{- $v := .Values.radiod.avoidNodes -}}
-{{- $l := list -}}
-{{- if kindIs "string" $v -}}
-{{- range splitList "\n" $v }}{{ with trim . }}{{ $l = append $l . }}{{ end }}{{ end -}}
+{{- $port := regexFind ":[0-9]+" (trimPrefix "http://" .) | trimPrefix ":" | default "80" | int -}}
+{{- toJson (dict "url" (trimSuffix "/" .) "port" $port) -}}
 {{- else -}}
-{{- $l = $v | default list -}}
+{}
 {{- end -}}
-{{- toJson $l -}}
 {{- end -}}

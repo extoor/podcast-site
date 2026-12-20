@@ -350,36 +350,46 @@ kubectl -n podcasts logs deploy/podcast-site-web | tail -3
 
 ## Радио DAB+ (radiod)
 
-`radiod.enabled: true` запускает [radiod](../radiod/README.ru.md): он берёт один мультиплекс DAB+
-с брелока RTL-SDR за `rtl_tcp` и отдаёт его станции приложению сайта. В ваших values:
+[radiod](../radiod/README.ru.md) берёт один мультиплекс DAB+ с брелока RTL-SDR за `rtl_tcp` и
+отдаёт его станции сайтам. `rtl_tcp` принимает одного клиента за раз, поэтому radiod — одно
+развёртывание своего чарта (`deploy/helm/radiod`, своё пространство имён), а каждый сайт — и
+прод, и бета — его клиент по HTTP: станция декодируется один раз, сколько бы её ни слушали. Его
+Application (`deploy/argocd/radiod.yaml`; настоящий — в `deploy/local/`):
 
 ```yaml
-radiod:
-  enabled: true
-  rtl: 192.0.2.10:1234      # rtl_tcp; для имени хоста нужен ещё rtlCidr
-  channel: 11D              # канал мультиплекса в Band III
-  gain: "29.7"              # дБ или auto
-  avoidNodes: |             # узлы, которые не видят сеть брелока
-    <node-1>
-    <node-2>
+rtl: 192.0.2.10:1234      # rtl_tcp; для имени хоста нужен ещё rtlCidr
+channel: 11D              # канал мультиплекса в диапазоне III
+gain: "29.7"              # дБ или auto
+avoidNodes: |             # узлы, которые не видят сеть брелока
+  <node-1>
+  <node-2>
+clients:                  # кто может слушать: пространство имён → метки его подов
+  podcasts: { app.kubernetes.io/name: podcast-site, app.kubernetes.io/component: app }
+  podcasts-beta: { app.kubernetes.io/name: podcast-site, app.kubernetes.io/component: app }
 ```
 
-- У `rtl_tcp` нет аутентификации, и он принимает одного клиента за раз: чарт запускает одну
-  реплику, а сетевая политика пускает к нему только radiod (адрес и порт из `rtl` или
-  `rtlCidr`) и к radiod — только приложение (порт 8090). Закройте порт брелока на его хосте
-  для всех, кроме узлов, где может работать radiod.
+а в значениях каждого сайта (с `app.enabled`):
+
+```yaml
+app:
+  live:
+    url: http://radiod.radio:8090   # Service radiod
+    namespace: radio                # для сетевой политики app → radiod
+```
+
+- У `rtl_tcp` нет аутентификации: сетевая политика radiod пускает его только к `rtl_tcp`
+  (адрес и порт из `rtl` или `rtlCidr`), а к нему — только `clients` (порт 8090). Закройте порт
+  брелока на его хосте для всех, кроме узлов, где может работать radiod.
 - `avoidNodes` (имена хостов, по одному в строке) не пускает radiod на узлы, которые не видят
-  брелок; `nodeSelector`, `tolerations` и `affinity` у `radiod` — свои: тома у него нет, поэтому
-  он не привязан к узлу сайта, а поды сайта не идут за ним.
-- Образ: `ghcr.io/<owner>/<repo>/radiod`, собирается своим workflow (`radiod.yml`); с Image
-  Updater добавьте его, как в `deploy/argocd/image-updater.yaml` (`image.tags.radiod`).
-- Проверка: `kubectl -n podcasts port-forward deploy/podcast-site-radiod 8090` и
-  `curl localhost:8090/stations` — мультиплекс, его станции и состояние приёмника.
-- С `app.enabled` приложение получает адрес radiod (`LIVE_URL`) и добавляет радио медиатекой
-  `live`: станции мультиплекса — одной папкой, каждая играет вживую через приложение
-  (`/lib/live/<SId>.loas`, nginx передаёт поток без буферизации). Её раздел «QUASAR / LIVE»
-  (`live/`) заводится после первого скана закрытым: отметьте слушателей в админке (права на
-  ретрансляцию: держите его закрытым).
+  брелок; `nodeSelector`, `tolerations` и `affinity` — его собственные.
+- Приложение сайта добавляет радио медиатекой `live`: станции мультиплекса — одной папкой,
+  каждая играет вживую через приложение (`/lib/live/<SId>.loas`, nginx передаёт поток без
+  буферизации). Её раздел «QUASAR / LIVE» (`live/`) заводится после первого скана закрытым:
+  отметьте слушателей в админке (права на ретрансляцию: держите его закрытым).
+- Образ: `ghcr.io/<owner>/<repo>/radiod`, его собирает свой workflow (`radiod.yml`); с Image
+  Updater — как в `deploy/argocd/image-updater.yaml` (`image.tag` у Application `radiod`).
+- Проверка: `kubectl -n radio port-forward deploy/radiod 8090` и `curl localhost:8090/stations`
+  — мультиплекс, его станции и состояние приёмника.
 
 ## Обновление
 

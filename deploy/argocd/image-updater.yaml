@@ -47,15 +47,6 @@ spec:
           manifestTargets:
             helm:
               tag: image.tags.web-nginx
-        # radiod (with radiod.enabled; its own workflow, radiod.yml)
-        - alias: radiod
-          imageName: ghcr.io/extoor/podcast-site/radiod:latest
-          commonUpdateSettings:
-            updateStrategy: digest
-            platforms: [linux/amd64, linux/arm64]
-          manifestTargets:
-            helm:
-              tag: image.tags.radiod
     - namePattern: podcast-site-beta     # the beta environment: images built from the beta branch
       images:
         - alias: generator
@@ -86,12 +77,15 @@ spec:
           manifestTargets:
             helm:
               tag: image.tags.web-nginx
-        # radiod (with radiod.enabled; its own workflow, radiod.yml)
+    # radiod: its own Application (radiod.yaml), one for every site; its own workflow
+    # (radiod.yml) builds the image
+    - namePattern: radiod
+      images:
         - alias: radiod
-          imageName: ghcr.io/extoor/podcast-site/radiod:beta
+          imageName: ghcr.io/extoor/podcast-site/radiod:latest
           commonUpdateSettings:
             updateStrategy: digest
             platforms: [linux/amd64, linux/arm64]
           manifestTargets:
             helm:
-              tag: image.tags.radiod
+              tag: image.tag

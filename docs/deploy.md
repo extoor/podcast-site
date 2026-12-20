@@ -353,41 +353,46 @@ kubectl -n podcasts logs deploy/podcast-site-web | tail -3
 
 ## DAB+ radio (radiod)
 
-`radiod.enabled: true` runs [radiod](../radiod/README.md): it takes one DAB+ ensemble from an
-RTL-SDR dongle behind `rtl_tcp` and gives its stations to the site application. In your values:
+[radiod](../radiod/README.md) takes one DAB+ ensemble from an RTL-SDR dongle behind `rtl_tcp`
+and gives its stations to the sites. `rtl_tcp` takes one client at a time, so radiod is one
+deployment of its own chart (`deploy/helm/radiod`, its own namespace), and every site —
+production and beta alike — is its client over HTTP: a station is decoded once, however many
+listen. Its Application (`deploy/argocd/radiod.yaml`; the real one in `deploy/local/`):
 
 ```yaml
-radiod:
-  enabled: true
-  rtl: 192.0.2.10:1234      # rtl_tcp; a host name needs rtlCidr as well
-  channel: 11D              # the ensemble's Band III channel
-  gain: "29.7"              # dB, or auto
-  avoidNodes: |             # nodes that cannot reach the dongle's network
-    <node-1>
-    <node-2>
+rtl: 192.0.2.10:1234      # rtl_tcp; a host name needs rtlCidr as well
+channel: 11D              # the ensemble's Band III channel
+gain: "29.7"              # dB, or auto
+avoidNodes: |             # nodes that cannot reach the dongle's network
+  <node-1>
+  <node-2>
+clients:                  # who may listen: namespace → the labels of its pods
+  podcasts: { app.kubernetes.io/name: podcast-site, app.kubernetes.io/component: app }
+  podcasts-beta: { app.kubernetes.io/name: podcast-site, app.kubernetes.io/component: app }
 ```
 
-- `rtl_tcp` has no authentication and takes one client at a time: the chart runs one replica,
-  and the network policy lets only radiod to it (`rtl`'s address and port, or `rtlCidr`) and
-  only the application to radiod (port 8090). Close the dongle's port on its host to everyone
-  but the nodes radiod may run on.
+and in each site's values (with `app.enabled`):
+
+```yaml
+app:
+  live:
+    url: http://radiod.radio:8090   # radiod's Service
+    namespace: radio                # for the network policy app → radiod
+```
+
+- `rtl_tcp` has no authentication: radiod's network policy lets it reach only `rtl_tcp`
+  (`rtl`'s address and port, or `rtlCidr`) and only the `clients` reach it (port 8090). Close
+  the dongle's port on its host to everyone but the nodes radiod may run on.
 - `avoidNodes` (host names, one per line) keeps radiod off the nodes that cannot reach the
-  dongle; `nodeSelector`, `tolerations` and `affinity` of `radiod` are its own: it has no
-  volume, so it is not kept on the site's node, and the site's pods do not follow it.
+  dongle; `nodeSelector`, `tolerations` and `affinity` are its own.
+- The site's application adds the radio as the library `live`: the ensemble's stations as
+  one folder, each played live through the application (`/lib/live/<SId>.loas`, nginx passes
+  the stream on unbuffered). Its section «QUASAR / LIVE» (`live/`) is made after the first
+  scan, closed: tick its listeners in the admin pages (rebroadcast rights: keep it closed).
 - Image: `ghcr.io/<owner>/<repo>/radiod`, built by its own workflow (`radiod.yml`); with Image
-  Updater add it as in `deploy/argocd/image-updater.yaml` (`image.tags.radiod`).
-- Check: `kubectl -n podcasts port-forward deploy/podcast-site-radiod 8090` and
-  `curl localhost:8090/stations` — the ensemble, its stations and the receiver's state.
-- With `app.enabled` the application gets radiod's address (`LIVE_URL`) and adds the radio as
-  the library `live`: the ensemble's stations as one folder, each played live through the
-  application (`/lib/live/<SId>.loas`, nginx passes the stream on unbuffered). Its section
-  «QUASAR / LIVE» (`live/`) is made after the first scan, closed: tick its listeners in the
-  admin pages (rebroadcast rights: keep it closed).
-- With `app.enabled` the application gets radiod's address (`LIVE_URL`) and adds the radio as
-  the library `live`: the ensemble's stations as one folder, each played live through the
-  application (`/lib/live/<SId>.loas`, nginx passes the stream on unbuffered). Its section
-  «QUASAR / LIVE» (`live/`) is made after the first scan, closed: tick its listeners in the
-  admin pages (radio rights: keep it closed).
+  Updater as in `deploy/argocd/image-updater.yaml` (`image.tag` of the Application `radiod`).
+- Check: `kubectl -n radio port-forward deploy/radiod 8090` and `curl localhost:8090/stations`
+  — the ensemble, its stations and the receiver's state.
 
 ## Updates
 

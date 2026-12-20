@@ -348,36 +348,46 @@ kubectl -n podcasts logs deploy/podcast-site-web | tail -3
 
 ## Радіо DAB+ (radiod)
 
-`radiod.enabled: true` запускає [radiod](../radiod/README.uk.md): він бере один мультиплекс DAB+
-з донгла RTL-SDR за `rtl_tcp` і віддає його станції застосунку сайту. У ваших values:
+[radiod](../radiod/README.uk.md) бере один мультиплекс DAB+ з брелока RTL-SDR за `rtl_tcp` і
+віддає його станції сайтам. `rtl_tcp` приймає одного клієнта за раз, тому radiod — одне
+розгортання власного чарту (`deploy/helm/radiod`, свій простір імен), а кожен сайт — і прод, і
+бета — його клієнт по HTTP: станція декодується один раз, скільки б її не слухали. Його
+Application (`deploy/argocd/radiod.yaml`; справжній — у `deploy/local/`):
 
 ```yaml
-radiod:
-  enabled: true
-  rtl: 192.0.2.10:1234      # rtl_tcp; для імені хоста потрібен ще rtlCidr
-  channel: 11D              # канал мультиплексу в Band III
-  gain: "29.7"              # дБ або auto
-  avoidNodes: |             # вузли, що не бачать мережі донгла
-    <node-1>
-    <node-2>
+rtl: 192.0.2.10:1234      # rtl_tcp; для імені хоста потрібен ще rtlCidr
+channel: 11D              # канал мультиплексу в діапазоні III
+gain: "29.7"              # дБ або auto
+avoidNodes: |             # вузли, які не бачать мережу брелока
+  <node-1>
+  <node-2>
+clients:                  # хто може слухати: простір імен → мітки його подів
+  podcasts: { app.kubernetes.io/name: podcast-site, app.kubernetes.io/component: app }
+  podcasts-beta: { app.kubernetes.io/name: podcast-site, app.kubernetes.io/component: app }
 ```
 
-- `rtl_tcp` не має автентифікації й приймає одного клієнта за раз: чарт запускає одну репліку,
-  а мережева політика пускає до нього лише radiod (адреса й порт з `rtl` або `rtlCidr`) і до
-  radiod — лише застосунок (порт 8090). Закрийте порт донгла на його хості для всіх, крім
-  вузлів, де може працювати radiod.
-- `avoidNodes` (імена хостів, по одному в рядку) не пускає radiod на вузли, що не бачать
-  донгла; `nodeSelector`, `tolerations` і `affinity` у `radiod` — власні: тому немає, тож він
-  не прив'язаний до вузла сайту, а поди сайту не йдуть за ним.
-- Образ: `ghcr.io/<owner>/<repo>/radiod`, збирається своїм workflow (`radiod.yml`); з Image
-  Updater додайте його, як у `deploy/argocd/image-updater.yaml` (`image.tags.radiod`).
-- Перевірка: `kubectl -n podcasts port-forward deploy/podcast-site-radiod 8090` і
-  `curl localhost:8090/stations` — мультиплекс, його станції й стан приймача.
-- З `app.enabled` застосунок отримує адресу radiod (`LIVE_URL`) і додає радіо медіатекою
-  `live`: станції мультиплексу — однією текою, кожна грає наживо через застосунок
-  (`/lib/live/<SId>.loas`, nginx передає потік без буферизації). Її розділ «QUASAR / LIVE»
-  (`live/`) створюється після першого сканування закритим: відмітьте слухачів в адмінці
-  (права на ретрансляцію: тримайте його закритим).
+а у значеннях кожного сайту (з `app.enabled`):
+
+```yaml
+app:
+  live:
+    url: http://radiod.radio:8090   # Service radiod
+    namespace: radio                # для мережевої політики app → radiod
+```
+
+- У `rtl_tcp` немає автентифікації: мережева політика radiod пускає його лише до `rtl_tcp`
+  (адреса й порт з `rtl` або `rtlCidr`), а до нього — лише `clients` (порт 8090). Закрийте порт
+  брелока на його хості для всіх, крім вузлів, де може працювати radiod.
+- `avoidNodes` (імена хостів, по одному в рядку) не пускає radiod на вузли, які не бачать
+  брелок; `nodeSelector`, `tolerations` і `affinity` — його власні.
+- Застосунок сайту додає радіо медіатекою `live`: станції мультиплексу — однією текою, кожна
+  грає наживо через застосунок (`/lib/live/<SId>.loas`, nginx передає потік без буферизації).
+  Її розділ «QUASAR / LIVE» (`live/`) створюється після першого сканування закритим:
+  відмітьте слухачів в адмінці (права на ретрансляцію: тримайте його закритим).
+- Образ: `ghcr.io/<owner>/<repo>/radiod`, його збирає власний workflow (`radiod.yml`); з Image
+  Updater — як у `deploy/argocd/image-updater.yaml` (`image.tag` в Application `radiod`).
+- Перевірка: `kubectl -n radio port-forward deploy/radiod 8090` і `curl localhost:8090/stations`
+  — мультиплекс, його станції й стан приймача.
 
 ## Оновлення
 

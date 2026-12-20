@@ -57,7 +57,7 @@ it too. `radiod health [address:port]` checks `/health` (the image's health chec
 shell in it).
 
 The image is `ghcr.io/<owner>/<repo>/radiod` (distroless, UID 65532, `docker/Dockerfile`, target
-`radiod`; its own workflow, `radiod.yml`); in the cluster — `radiod.*` of the chart, see
+`radiod`; its own workflow, `radiod.yml`); in the cluster — its own chart `deploy/helm/radiod`, one for every site, see
 [docs/deploy.md](../docs/deploy.md#dab-radio-radiod).
 
 HTTP:

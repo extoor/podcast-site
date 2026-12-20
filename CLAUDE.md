@@ -1753,17 +1753,20 @@
        поток декодирует audiocore; простой — 0% ЦП, 7,5 МБ; одна станция — 14% ядра x86, три — 21%. С настоящим
        брелоком — ещё нет. Образ и чарт (20.12.2026): цель `radiod` в `docker/Dockerfile` (этап `toolchain` общий с сайтом,
        `radiod-build` — только `-p radiod`), свой workflow `radiod.yml` (правка сайта не перезапускает приёмник, правка
-       radiod не пересобирает сайт), `radiod health` — проверка образа без оболочки; в чарте `radiod.*`
-       (`templates/radiod.yaml`): одна реплика, `avoidNodes` — ноды, которые не видят ресивер (решение владельца: две
-       amd64-ноды его не видят; имена — в `deploy/local/sdr.md`), своя affinity (поды сайта за radiod не идут — в их
-       podAffinity `component NotIn [radiod]`), политики app → radiod:8090 → rtl_tcp (адрес и порт из `radiod.rtl`, для
-       имени — `rtlCidr` и DNS); `ci/radiod-values.yaml`, `docs/deploy.md` «DAB+ radio». audiocore 0.20.0 (LOAS) —
+       radiod не пересобирает сайт), `radiod health` — проверка образа без оболочки. Чарт — свой, `deploy/helm/radiod`
+       (решение владельца 20.12.2026: `rtl_tcp` держит одного клиента, прод и бета не уживутся каждый со своим radiod —
+       один radiod отдельным развёртыванием, в своём пространстве имён `radio`, сайты — его клиенты по HTTP; станция
+       декодируется один раз): одна реплика, `avoidNodes` — ноды, которые не видят ресивер (две amd64-ноды; имена — в
+       `deploy/local/sdr.md`), политики: всё закрыто, внутрь — только `clients` (пространство имён → метки подов
+       приложений сайтов), порт 8090, наружу — только rtl_tcp (адрес и порт из `rtl`, для имени — `rtlCidr` и DNS);
+       Application — `deploy/argocd/radiod.yaml`, Image Updater — `image.tag` у Application `radiod`. У сайта —
+       `app.live` (`url` Service radiod, `namespace`, `podLabels`: политика app → radiod, `templates/live.yaml`);
+       `ci/live-values.yaml`, `docs/deploy.md` «DAB+ radio». audiocore 0.20.0 (LOAS) —
        в сайте (PR #33 слит 20.12.2026). Обход Band III (20.12.2026, radiod 0.2.0): `radiod sweep` (модуль `sweep`) —
        каждый из 41 канала: уровень, перегруз, синхронизация, мультиплекс и станции; канал без DAB — 2,8 с, все — ~2 мин;
        брелок нужен целиком (не вместе с `serve`). Решение владельца: потом обход — из админки, когда никто не слушает
        (не мешать слушателям). Раздел сайта — «QUASAR / LIVE» (решено владельцем 20.12.2026). Раздел и прямой эфир (20.12.2026):
-       siteapp — медиатека `live` (`siteapp/src/live.rs`, `--live`/`$LIVE_URL`, в чарте — адрес radiod при
-       `radiod.enabled`): при каждом полном скане `/stations` radiod — одной папкой мультиплекса, станция DAB+ —
+       siteapp — медиатека `live` (`siteapp/src/live.rs`, `--live`/`$LIVE_URL`, в чарте — `app.live.url`): при каждом полном скане `/stations` radiod — одной папкой мультиплекса, станция DAB+ —
        эпизод `lib/live/<SId>.loas` (вид `aac`, размер 0, без длительности; формат — после первого
        декодирования станции, до того «DAB+ <канал>»); radiod не ответил или станций нет — повтор скана через
        2 мин (`LIVE_RETRY`); раздел `live/` «QUASAR / LIVE» заводится сам (`auto_sections`), закрытый; поток —
