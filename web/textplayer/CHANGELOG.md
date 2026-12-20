@@ -5,6 +5,14 @@ MAJOR for incompatible changes to options, the API or the CSS variables, MINOR f
 features, PATCH for fixes. The version lives in one place, `VERSION` in `textplayer.js`;
 CI checks that every change to the file bumps it and that this file has an entry for it.
 
+## 0.54.1
+
+- A live stream always plays in the browser, also with a quasar-sink device as the output:
+  the device's releases have no LOAS, and it was sent there first — the first station
+  started only after the device's connection gave up (6 s), with a "not answering" message,
+  and the rest of the session stayed in the browser. The files after it go to the device as
+  before.
+
 ## 0.54.0
 
 - Live streams: a `.loas` link (AAC in LOAS, a DAB+ station the site relays) plays from one

@@ -261,7 +261,8 @@ without a range, its bytes to the engine as they come, for as long as it plays. 
 opens it anew, where the air is then (nothing piles up meanwhile, and the sound is not
 late). Until decoding says its bitrate, the seconds the worklet waits for are counted at
 64 kbit/s (DAB+'s common rate); a full `Buf` bar is those seconds. A live stream is never
-fetched ahead for a gapless change; one that breaks off is asked for again.
+fetched ahead for a gapless change; one that breaks off is asked for again. It plays in the
+browser also when the output is a quasar-sink device (the device has no LOAS yet).
 
 And **VGM** of the OPL chips (`.vgm`, `.vgz`): YMF262 (OPL3), YM3812 (OPL2), YM3526
 (OPL), on audiocore's port of ymfm, played as it downloads, in chunks like FLAC (a `.vgz`
