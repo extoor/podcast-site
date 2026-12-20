@@ -181,8 +181,8 @@ async fn station(
         .and_then(|v| v.to_str().ok())
         .filter(|v| v.len() <= 64 && v.parse::<std::net::IpAddr>().is_ok())
         .map_or_else(|| peer.ip().to_string(), str::to_owned);
-    let rx = match hub.listen(id) {
-        Ok(rx) => rx,
+    let (recent, rx) = match hub.listen(id) {
+        Ok(r) => r,
         Err(Refused::Unknown) => return StatusCode::NOT_FOUND.into_response(),
         Err(Refused::Full) => {
             qlog::warn!(
@@ -202,7 +202,9 @@ async fn station(
         started: Instant::now(),
         bytes: AtomicU64::new(0),
     };
-    let stream = futures_util::stream::unfold((rx, listener), |(mut rx, l)| async move {
+    // the air of the last seconds first: its player starts at once, with them ahead
+    let head = futures_util::stream::iter(recent.into_iter().map(Ok::<Bytes, Infallible>));
+    let live = futures_util::stream::unfold((rx, listener), |(mut rx, l)| async move {
         loop {
             match tokio::time::timeout(IDLE, rx.recv()).await {
                 Ok(Ok(b)) => {
@@ -229,7 +231,7 @@ async fn station(
             }
         }
     });
-    let mut res = Body::from_stream(stream).into_response();
+    let mut res = Body::from_stream(futures_util::StreamExt::chain(head, live)).into_response();
     let h = res.headers_mut();
     h.insert(header::CONTENT_TYPE, HeaderValue::from_static("audio/aac"));
     h.insert(header::CACHE_CONTROL, HeaderValue::from_static("no-store"));

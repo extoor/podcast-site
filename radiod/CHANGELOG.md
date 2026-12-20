@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.3.0 — 2026-12-20
+
+- A new listener of a station being decoded gets its last 2.4 s of the air at once, then the
+  air on, without a gap or a superframe twice (both under the lock the decoder sends under):
+  the player starts at once and keeps those seconds ahead, instead of waiting for them or
+  playing hand to mouth. A station no one listens to keeps none.
+
 ## 0.2.0 — 2026-12-20
 
 - `radiod sweep`: every channel of Band III (or those given with `--channels`) tuned in turn —

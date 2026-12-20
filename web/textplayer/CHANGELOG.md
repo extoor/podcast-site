@@ -5,6 +5,14 @@ MAJOR for incompatible changes to options, the API or the CSS variables, MINOR f
 features, PATCH for fixes. The version lives in one place, `VERSION` in `textplayer.js`;
 CI checks that every change to the file bumps it and that this file has an entry for it.
 
+## 0.57.0
+
+- A live stream has buffering of its own, `live` (`Buffering.LIVE`, the site's settings
+  `live`): it waits for a second by default whatever every kind does. Every kind's `wait`
+  may be off (clicking through a track: the site's own setting), and the air then played
+  hand to mouth — on a quasar-sink device it ran dry several times a second. radiod 0.3.0
+  gives a new listener the last seconds of the air, so it starts at once all the same.
+
 ## 0.56.0
 
 - `Resampler` on the Output page, for every output: the quality a track at another rate

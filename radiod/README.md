@@ -66,8 +66,9 @@ HTTP:
   label, `dab_plus`, kbit/s, the audio's format once it was decoded, listeners) and the
   receiver (connected, synced, SNR, frequency offset, tuner, the last error);
 - `GET /stations/<SId>.loas` — the station live (`audio/aac`, chunked): no length, no
-  seeking. A listener that falls behind by more than ~4 s loses superframes, not the
-  stream; a stream with no audio for 30 s ends;
+  seeking. It starts with the last 2.4 s of the air when the station is being decoded already
+  (0.3.0): the player starts at once and keeps them ahead. A listener that falls behind by
+  more than ~4 s loses superframes, not the stream; a stream with no audio for 30 s ends;
 - `GET /health` on its own address — 200 while the service runs (a missing dongle shows in
   `/stations`, it is no reason to restart).
 

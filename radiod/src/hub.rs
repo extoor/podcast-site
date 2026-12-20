@@ -18,13 +18,18 @@ use crate::ofdm::Demod;
 use crate::rtl::{Gain, Rtl};
 use crate::tables::{CIF_BITS, RATE};
 use bytes::Bytes;
-use std::collections::{BTreeMap, HashMap};
+use std::collections::{BTreeMap, HashMap, VecDeque};
 use std::sync::{Arc, Condvar, Mutex, MutexGuard, PoisonError};
 use std::time::{Duration, Instant};
 use tokio::sync::broadcast;
 
 /// Superframes a listener may fall behind (~3.8 s).
 const BACKLOG: usize = 32;
+
+/// The air a new listener gets at once: the last superframes of a station being decoded, as
+/// long ago as this at most. Its player starts at once, with that much ahead — a reserve it
+/// keeps (the air comes as fast as it plays) — not after waiting for it.
+const RECENT: Duration = Duration::from_millis(2400);
 
 /// How long a connection waits for the dongle's bytes, and to connect.
 const TIMEOUT: Duration = Duration::from_secs(5);
@@ -75,12 +80,34 @@ struct Inner {
     receiver: Receiver,
     /// When the list of stations was last complete.
     scanned: Option<Instant>,
-    senders: HashMap<u32, broadcast::Sender<Bytes>>,
+    senders: HashMap<u32, Channel>,
+}
+
+/// A station's listeners, and its air of the last [`RECENT`].
+struct Channel {
+    tx: broadcast::Sender<Bytes>,
+    recent: VecDeque<(Instant, Bytes)>,
+}
+
+impl Channel {
+    fn listeners(&self) -> usize {
+        self.tx.receiver_count()
+    }
+
+    fn forget_old(&mut self, now: Instant) {
+        while self
+            .recent
+            .front()
+            .is_some_and(|(at, _)| now.duration_since(*at) > RECENT)
+        {
+            self.recent.pop_front();
+        }
+    }
 }
 
 impl Inner {
     fn listeners(&self) -> usize {
-        self.senders.values().map(|s| s.receiver_count()).sum()
+        self.senders.values().map(Channel::listeners).sum()
     }
 }
 
@@ -126,8 +153,10 @@ impl Hub {
         self.inner.lock().unwrap_or_else(PoisonError::into_inner)
     }
 
-    /// A listener of station `id`: its superframes from now on.
-    pub fn listen(&self, id: u32) -> Result<broadcast::Receiver<Bytes>, Refused> {
+    /// A listener of station `id`: the air of the last [`RECENT`] (none if it is not being
+    /// decoded yet), then its superframes from now on — the two meet without a gap or a
+    /// superframe twice (both under the lock the decoder sends under).
+    pub fn listen(&self, id: u32) -> Result<(Vec<Bytes>, broadcast::Receiver<Bytes>), Refused> {
         let mut g = self.lock();
         if !g.stations.get(&id).is_some_and(|s| s.dab_plus) {
             return Err(Refused::Unknown);
@@ -135,14 +164,29 @@ impl Hub {
         if g.listeners() >= self.settings.max_listeners {
             return Err(Refused::Full);
         }
-        let rx = g
-            .senders
-            .entry(id)
-            .or_insert_with(|| broadcast::channel(BACKLOG).0)
-            .subscribe();
+        let c = g.senders.entry(id).or_insert_with(|| Channel {
+            tx: broadcast::channel(BACKLOG).0,
+            recent: VecDeque::new(),
+        });
+        c.forget_old(Instant::now());
+        let recent = c.recent.iter().map(|(_, b)| b.clone()).collect();
+        let rx = c.tx.subscribe();
         drop(g);
         self.wake.notify_all();
-        Ok(rx)
+        Ok((recent, rx))
+    }
+
+    /// A superframe of station `id` to its listeners, and kept for the next ones.
+    fn send(&self, id: u32, b: Bytes) {
+        let mut g = self.lock();
+        let Some(c) = g.senders.get_mut(&id) else {
+            return;
+        };
+        let now = Instant::now();
+        c.forget_old(now);
+        c.recent.push_back((now, b.clone()));
+        // no listener left: nothing to send to, the next tick stops it
+        let _ = c.tx.send(b);
     }
 
     pub fn snapshot(&self) -> Snapshot {
@@ -155,7 +199,7 @@ impl Hub {
                 .stations
                 .iter()
                 .map(|(&id, s)| {
-                    let n = g.senders.get(&id).map_or(0, |t| t.receiver_count());
+                    let n = g.senders.get(&id).map_or(0, Channel::listeners);
                     (id, s.clone(), n)
                 })
                 .collect(),
@@ -219,7 +263,6 @@ struct Decoding {
     sub: Subchannel,
     dec: SubchannelDecoder,
     asm: Assembler,
-    tx: broadcast::Sender<Bytes>,
     format: Option<Format>,
     /// Superframes sent, access units with a bad CRC, RS codewords not corrected.
     superframes: u64,
@@ -284,8 +327,7 @@ fn session(hub: &Hub) -> std::io::Result<()> {
                     for u in &sf.units {
                         out.extend_from_slice(&latm::frame(&sf.format, u));
                     }
-                    // no listener left: nothing to send to, the next tick stops it
-                    let _ = d.tx.send(Bytes::from(out));
+                    hub.send(*id, Bytes::from(out));
                 }
             }
         });
@@ -331,7 +373,7 @@ fn session(hub: &Hub) -> std::io::Result<()> {
         publish(&mut g, &ensemble, &decoding, &st);
         // the stations decoded: those with listeners, whose subchannel the FIC told
         decoding.retain(|id, d| {
-            let keep = d.tx.receiver_count() > 0
+            let keep = g.senders.get(id).is_some_and(|c| c.listeners() > 0)
                 && subchannel_of(&ensemble, *id) == Some(d.sub);
             if !keep {
                 qlog::info!(
@@ -343,8 +385,8 @@ fn session(hub: &Hub) -> std::io::Result<()> {
             }
             keep
         });
-        for (&id, tx) in &g.senders {
-            if tx.receiver_count() == 0 || decoding.contains_key(&id) {
+        for (&id, c) in &g.senders {
+            if c.listeners() == 0 || decoding.contains_key(&id) {
                 continue;
             }
             let Some(sub) = subchannel_of(&ensemble, id) else {
@@ -364,7 +406,6 @@ fn session(hub: &Hub) -> std::io::Result<()> {
                     sub,
                     dec,
                     asm: Assembler::new(),
-                    tx: tx.clone(),
                     format: None,
                     superframes: 0,
                     bad: 0,
@@ -372,7 +413,9 @@ fn session(hub: &Hub) -> std::io::Result<()> {
                 },
             );
         }
-        g.senders.retain(|_, tx| tx.receiver_count() > 0);
+        // a station no one listens to: its air goes with it (a listener later gets none
+        // that old)
+        g.senders.retain(|_, c| c.listeners() > 0);
         let listeners = g.listeners();
         drop(g);
         if listeners > 0 {

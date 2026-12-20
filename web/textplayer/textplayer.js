@@ -15,7 +15,7 @@
 
   // Semantic version of this module, its only copy: the title and TextPlayer.version
   // show it. Bump it with every change and add a CHANGELOG.md entry (CI checks).
-  const VERSION = "0.56.0";
+  const VERSION = "0.57.0";
 
   const DEFAULTS = {
     links: "a[data-tp]",                 // CSS selector or an array of <a> elements
@@ -1612,7 +1612,7 @@ html[data-tp-mini] body { padding-bottom: var(--tp-mini-h, 0px); }
    * - `prime`    s   how many.
    */
   class Buffering {
-    constructor() { this.sets = { all: { ...Buffering.DEFAULTS } }; }
+    constructor() { this.sets = { all: { ...Buffering.DEFAULTS }, live: { ...Buffering.DEFAULTS, ...Buffering.LIVE } }; }
     // the site's settings over the defaults (unknown names and bad values are left out)
     set(json) {
       const clean = (o) => {
@@ -1628,11 +1628,17 @@ html[data-tp-mini] body { padding-bottom: var(--tp-mini-h, 0px); }
       for (const kind of Buffering.KINDS) {
         if (json && json[kind]) this.sets[kind] = { ...all, ...clean(json[kind]) };
       }
+      // a live stream: its own defaults over every kind's (that `wait` is for clicking
+      // through a track; the air has no seek), then its own settings
+      this.sets.live = { ...all, ...Buffering.LIVE, ...clean(json && json.live) };
     }
     // the parameters of a kind of stream
     of(kind) { return this.sets[kind] || this.sets.all; }
   }
-  Buffering.KINDS = ["mp3", "flac", "wav", "dsd", "ogg", "aac", "vgm"];
+  Buffering.KINDS = ["mp3", "flac", "wav", "dsd", "ogg", "aac", "vgm", "live"];
+  // a live stream waits by default whatever every kind does (a second: radiod gives a new
+  // listener the last seconds of the air, so it starts at once and keeps them ahead)
+  Buffering.LIVE = Object.freeze({ wait: true, prime: 1 });
   Buffering.DEFAULTS = Object.freeze({ reserve: 120, initial: 8, growth: 2, maxMb: 32, first: 4,
     chunk: 20, chunkMinKb: 256, chunkMaxKb: 4096, wait: true, prime: 3 });
   const CHUNK = 512 * 1024;             // bytes per range request before the rate is known
@@ -2303,7 +2309,7 @@ html[data-tp-mini] body { padding-bottom: var(--tp-mini-h, 0px); }
     // another origin whose Content-Range the page may not read, as a redirect to a
     // storage gives) from the length and the bitrate
     const body = (t) => (t.size > t.start ? t.size - t.start : rateOf(t) * duration(t) || 0);
-    const params = (t) => cfg.buffering.of(t.kind);
+    const params = (t) => cfg.buffering.of(t.live ? "live" : t.kind);
     // (a device that downloads itself, from quasar-sink 0.10.0, holds up to SINK_MB: the
     // bytes are its, not this page's — 23 s of DSD512 instead of 5.7)
     const maxBytes = (t) => (devGets(t) && sinkBig() ? Math.max(params(t).maxMb, SINK_MB) : params(t).maxMb) * 1048576;
