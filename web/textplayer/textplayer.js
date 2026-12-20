@@ -47,6 +47,8 @@
                                          // soundfonts: [{ id, name, url }] for MIDI, the visitor picks one
     soundfont: "",                       // with the engine: the SoundFont MIDI plays on (an id; "" the first)
     soundfontCookie: "tp_soundfont",
+    keys: "mpv",                         // the key layout: "mpv" (Space pauses) or "classic" (Space: the next track)
+    keysCookie: "tp_keys",               // cookie that keeps the choice in the options (O key)
     gapless: true,                       // with the engine: the next track follows without a gap
     gaplessCookie: "tp_gapless",         // cookie that keeps the choice in the options (O key)
     ayMachine: "spectrum128",            // with the engine: AY music (PT3) as on "spectrum128" or "pentagon"
@@ -101,74 +103,136 @@
   // the room above it, under the progress line's text, in lines
   const PLUG_TOP = 0.3;
 
-  // The H key help, in the page's language. Each row: the keys, what they do (wrapped
-  // to the window). The short key line at the bottom stays English, like the window.
+  // The key layouts (O › Keys, cookie `tp_keys`): "mpv", the default — Space pauses, as in
+  // most players —, and "classic", the player's own until 0.58.0 — Space the next track.
+  // `keys`: a KeyboardEvent.code ("Shift+" in front where Shift makes it another key) →
+  // what it does (ACTIONS in the player), over the keys both share (KEYS_COMMON); `help`:
+  // the help's first rows ("{space}" — the word in the help's language, "{plugin}" — the
+  // plugin's key); `line`: the key line at the bottom; `plugin`: the plugin's key.
+  // The single source of the keys: the action map, the help, the key line and the bar's.
+  const KEYS_COMMON = {
+    Equal: "louder", NumpadAdd: "louder", Minus: "quieter", NumpadSubtract: "quieter",
+    KeyA: "spectrum", KeyT: "theme", KeyV: "viz", KeyH: "help", KeyO: "opts", KeyD: "detach",
+    KeyF: "full", KeyI: "debug", Escape: "back", Backspace: "back",
+  };
+  const SEEK_KEYS = ["ArrowLeft", "ArrowRight", "ArrowUp", "ArrowDown"];
+  const KEYMAPS = {
+    mpv: {
+      keys: {
+        Space: "pause", KeyP: "pause", KeyS: "pause", "Shift+Comma": "prev", "Shift+Period": "next",
+        ArrowLeft: "back5", ArrowRight: "fwd5", "Shift+ArrowLeft": "back1", "Shift+ArrowRight": "fwd1",
+        ArrowUp: "fwd60", ArrowDown: "back60", Digit9: "quieter", Digit0: "louder",
+        KeyM: "mute", KeyK: "plugin", KeyQ: "close",
+      },
+      plugin: "K",
+      help: [["{space} P S", "pause"], ["< >", "prevNext"], ["← →", "seek5"], ["Shift+← →", "seek1"],
+        ["↑ ↓", "seek60"], ["9 0  - +", "vol"], ["M", "mute"], ["Q", "close"]],
+      line: [["Spc", "pause", "Space"], ["<>", "track", ["Shift+Comma", "Shift+Period"]], ["←→↑↓", "seek", SEEK_KEYS],
+        ["90", "vol", ["Digit9", "Digit0"]], ["M", "mute", "KeyM"]],
+    },
+    classic: {
+      keys: {
+        Space: "next", KeyP: "prev", KeyS: "pause", Comma: "back10", Period: "fwd10",
+        ArrowLeft: "back10", ArrowRight: "fwd10", ArrowUp: "fwd60", ArrowDown: "back60", KeyM: "plugin",
+      },
+      plugin: "M",
+      help: [["{space}  P", "nextPrev"], ["← →  < >", "seek10"], ["↑ ↓", "seek60"], ["S", "pause"], ["+ -", "vol"]],
+      line: [["Spc", "next", "Space"], ["P", "prev", "KeyP"], ["←→↑↓", "seek", SEEK_KEYS], ["S", "pause", "KeyS"],
+        ["+-", "vol", ["Equal", "Minus"]]],
+    },
+  };
+  const KEYMAP_IDS = Object.keys(KEYMAPS);
+  // what a key does in a layout: Shift+key as its own, else the key (its action gets the Shift)
+  const keyOf = (map, code, shift) => (shift && map.keys[`Shift+${code}`]) || map.keys[code] || KEYS_COMMON[code];
+  // after the layout's own rows, the help's: the keys they share
+  const HELP_COMMON = [["A", "spectrum"], ["V  Shift+V", "viz"], ["T  Shift+T", "theme"], ["O", "opts"],
+    ["{plugin}  Shift+{plugin}", "plugin"], ["H  Shift+H", "help"], ["Ctrl+A", "about"], ["I", "debug"],
+    ["D", "detach"], ["F", "full"], ["Esc  Bksp", "back"], ["{mouse}", "mouse"]];
+
+  // The H key help, in the page's language: what each row of the layout's and the shared
+  // ones does (wrapped to the window). The short key line at the bottom stays English,
+  // like the window.
   const HELP = {
     en: {
-      title: "Keys",
-      rows: [
-        ["Space  P", "next / previous track"],
-        ["← →  < >", "seek 10 seconds back / forward"],
-        ["↑ ↓", "seek a minute forward / back"],
-        ["S", "pause / resume"],
-        ["+ -", "volume up / down"],
-        ["A", "show / hide the analyzer"],
-        ["V  Shift+V", "next / previous analyzer mode"],
-        ["T  Shift+T", "next / previous analyzer theme"],
-        ["O", "options: window, output (its own page: the device, cast), gapless, cover, analyzer, its mode and theme, plugin, MIDI SoundFont, ZX Spectrum (its own page: AY machine, chip and stereo); or [⚙] up right"],
-        ["M  Shift+M", "show / hide the plugin (MilkDrop) / where: in the analyzer's place, the page's background, full screen; a click on it gives it the keys: M its menu, N B next / previous preset, L lock the preset"],
-        ["H  Shift+H", "this help / what the analyzer mode shows"],
-        ["Ctrl+A", "about the player (or a click on the title)"],
-        ["I", "debug: what each module of the player uses (CPU, time, memory), now and at most; R resets the maxima"],
-        ["D", "detach into a small window over all others, or [↗]"],
-        ["F", "full screen and back"],
-        ["Esc  Bksp", "fold the player into the bar at the bottom, or [▼] up right (the music goes on; there S, Space and P still pause and change the track, the other keys are the page's); [×] up right, here or in the bar, closes it and stops the music"],
-        ["Mouse", "the progress and volume bars, key hints, titles and options are buttons (Shift+click on H is Shift+H); a click outside the window folds it into the bar"],
-      ],
+      title: "Keys", space: "Space", mouse: "Mouse",
+      text: {
+        pause: "pause / play",
+        nextPrev: "next / previous track",
+        prevNext: "previous / next track",
+        seek10: "seek 10 seconds back / forward",
+        seek5: "seek 5 seconds back / forward",
+        seek1: "seek 1 second back / forward",
+        seek60: "seek a minute forward / back",
+        vol: "volume down / up",
+        mute: "sound off / on",
+        close: "close the player, the music stops",
+        spectrum: "show / hide the analyzer",
+        viz: "next / previous analyzer mode",
+        theme: "next / previous analyzer theme",
+        opts: "options: window, keys (mpv or classic), output (its own page: the device, cast), gapless, cover, analyzer, its mode and theme, plugin, MIDI SoundFont, ZX Spectrum (its own page: AY machine, chip and stereo); or [⚙] up right",
+        plugin: "show / hide the plugin (MilkDrop) / where: in the analyzer's place, the page's background, full screen; a click on it gives it the keys: M its menu, N B next / previous preset, L lock the preset",
+        help: "this help / what the analyzer mode shows",
+        about: "about the player (or a click on the title)",
+        debug: "debug: what each module of the player uses (CPU, time, memory), now and at most; R resets the maxima",
+        detach: "detach into a small window over all others, or [↗]",
+        full: "full screen and back",
+        back: "fold the player into the bar at the bottom, or [▼] up right (the music goes on; there the keys of pause and of the next and previous track still work, the other keys are the page's); [×] up right, here or in the bar, closes it and stops the music",
+        mouse: "the progress and volume bars, key hints, titles and options are buttons (Shift+click on H is Shift+H); a click outside the window folds it into the bar",
+      },
     },
     ru: {
-      title: "Клавиши",
-      rows: [
-        ["Пробел  P", "следующий / предыдущий трек"],
-        ["← →  < >", "перемотка на 10 секунд назад / вперёд"],
-        ["↑ ↓", "перемотка на минуту вперёд / назад"],
-        ["S", "пауза / продолжить"],
-        ["+ -", "громче / тише"],
-        ["A", "показать / спрятать анализатор"],
-        ["V  Shift+V", "следующий / предыдущий режим анализатора"],
-        ["T  Shift+T", "следующая / предыдущая тема анализатора"],
-        ["O", "настройки: окно, выход (своя страница: устройство, трансляция), бесшовность, обложка, анализатор, его режим и тема, плагин, SoundFont для MIDI, ZX Spectrum (своя страница: машина, чип и стерео AY); или [⚙] справа вверху"],
-        ["M  Shift+M", "показать / спрятать плагин (MilkDrop) / где: вместо анализатора, фоном страницы, на весь экран; клик по нему отдаёт ему клавиши: M его меню, N B следующий / предыдущий пресет, L закрепить пресет"],
-        ["H  Shift+H", "эта справка / что показывает режим анализатора"],
-        ["Ctrl+A", "о плеере (или клик по заголовку окна)"],
-        ["I", "отладка: что тратит каждый модуль плеера (ЦП, время, память), сейчас и в максимуме; R сбрасывает максимумы"],
-        ["D", "открепить в маленькое окно поверх всех, или [↗]"],
-        ["F", "полный экран и обратно"],
-        ["Esc  Bksp", "свернуть плеер в полосу внизу, или [▼] справа вверху (музыка играет дальше; в ней S, Space и P — пауза и смена трека, остальные клавиши — страницы); [×] справа вверху, здесь или в полосе, — закрыть и остановить музыку"],
-        ["Мышь", "полосы перемотки и громкости, подсказки, заголовки и опции — кнопки (Shift+клик по H — это Shift+H); клик мимо окна сворачивает плеер в полосу"],
-      ],
+      title: "Клавиши", space: "Пробел", mouse: "Мышь",
+      text: {
+        pause: "пауза / играть",
+        nextPrev: "следующий / предыдущий трек",
+        prevNext: "предыдущий / следующий трек",
+        seek10: "перемотка на 10 секунд назад / вперёд",
+        seek5: "перемотка на 5 секунд назад / вперёд",
+        seek1: "перемотка на 1 секунду назад / вперёд",
+        seek60: "перемотка на минуту вперёд / назад",
+        vol: "тише / громче",
+        mute: "выключить / включить звук",
+        close: "закрыть плеер, музыка останавливается",
+        spectrum: "показать / спрятать анализатор",
+        viz: "следующий / предыдущий режим анализатора",
+        theme: "следующая / предыдущая тема анализатора",
+        opts: "настройки: окно, клавиши (mpv или классические), выход (своя страница: устройство, трансляция), бесшовность, обложка, анализатор, его режим и тема, плагин, SoundFont для MIDI, ZX Spectrum (своя страница: машина, чип и стерео AY); или [⚙] справа вверху",
+        plugin: "показать / спрятать плагин (MilkDrop) / где: вместо анализатора, фоном страницы, на весь экран; клик по нему отдаёт ему клавиши: M его меню, N B следующий / предыдущий пресет, L закрепить пресет",
+        help: "эта справка / что показывает режим анализатора",
+        about: "о плеере (или клик по заголовку окна)",
+        debug: "отладка: что тратит каждый модуль плеера (ЦП, время, память), сейчас и в максимуме; R сбрасывает максимумы",
+        detach: "открепить в маленькое окно поверх всех, или [↗]",
+        full: "полный экран и обратно",
+        back: "свернуть плеер в полосу внизу, или [▼] справа вверху (музыка играет дальше; в ней клавиши паузы и следующего и предыдущего трека работают, остальные клавиши — страницы); [×] справа вверху, здесь или в полосе, — закрыть и остановить музыку",
+        mouse: "полосы перемотки и громкости, подсказки, заголовки и опции — кнопки (Shift+клик по H — это Shift+H); клик мимо окна сворачивает плеер в полосу",
+      },
     },
     uk: {
-      title: "Клавіші",
-      rows: [
-        ["Пробіл  P", "наступний / попередній трек"],
-        ["← →  < >", "перемотка на 10 секунд назад / вперед"],
-        ["↑ ↓", "перемотка на хвилину вперед / назад"],
-        ["S", "пауза / продовжити"],
-        ["+ -", "гучніше / тихіше"],
-        ["A", "показати / сховати аналізатор"],
-        ["V  Shift+V", "наступний / попередній режим аналізатора"],
-        ["T  Shift+T", "наступна / попередня тема аналізатора"],
-        ["O", "налаштування: вікно, вихід (своя сторінка: пристрій, трансляція), безшовність, обкладинка, аналізатор, його режим і тема, плагін, SoundFont для MIDI, ZX Spectrum (своя сторінка: машина, чип і стерео AY); або [⚙] праворуч угорі"],
-        ["M  Shift+M", "показати / сховати плагін (MilkDrop) / де: замість аналізатора, тлом сторінки, на весь екран; клік по ньому віддає йому клавіші: M його меню, N B наступний / попередній пресет, L закріпити пресет"],
-        ["H  Shift+H", "ця довідка / що показує режим аналізатора"],
-        ["Ctrl+A", "про плеєр (або клік по заголовку вікна)"],
-        ["I", "налагодження: що витрачає кожен модуль плеєра (ЦП, час, пам'ять), зараз і в максимумі; R скидає максимуми"],
-        ["D", "відкріпити в маленьке вікно поверх усіх, або [↗]"],
-        ["F", "повний екран і назад"],
-        ["Esc  Bksp", "згорнути плеєр у смугу внизу, або [▼] праворуч угорі (музика грає далі; у ній S, Space і P — пауза й зміна треку, решта клавіш — сторінки); [×] праворуч угорі, тут або в смузі, — закрити й зупинити музику"],
-        ["Миша", "смуги перемотки й гучності, підказки, заголовки та опції — кнопки (Shift+клік по H — це Shift+H); клік поза вікном згортає плеєр у смугу"],
-      ],
+      title: "Клавіші", space: "Пробіл", mouse: "Миша",
+      text: {
+        pause: "пауза / грати",
+        nextPrev: "наступний / попередній трек",
+        prevNext: "попередній / наступний трек",
+        seek10: "перемотка на 10 секунд назад / вперед",
+        seek5: "перемотка на 5 секунд назад / вперед",
+        seek1: "перемотка на 1 секунду назад / вперед",
+        seek60: "перемотка на хвилину вперед / назад",
+        vol: "тихіше / гучніше",
+        mute: "вимкнути / увімкнути звук",
+        close: "закрити плеєр, музика зупиняється",
+        spectrum: "показати / сховати аналізатор",
+        viz: "наступний / попередній режим аналізатора",
+        theme: "наступна / попередня тема аналізатора",
+        opts: "налаштування: вікно, клавіші (mpv або класичні), вихід (своя сторінка: пристрій, трансляція), безшовність, обкладинка, аналізатор, його режим і тема, плагін, SoundFont для MIDI, ZX Spectrum (своя сторінка: машина, чип і стерео AY); або [⚙] праворуч угорі",
+        plugin: "показати / сховати плагін (MilkDrop) / де: замість аналізатора, тлом сторінки, на весь екран; клік по ньому віддає йому клавіші: M його меню, N B наступний / попередній пресет, L закріпити пресет",
+        help: "ця довідка / що показує режим аналізатора",
+        about: "про плеєр (або клік по заголовку вікна)",
+        debug: "налагодження: що витрачає кожен модуль плеєра (ЦП, час, пам'ять), зараз і в максимумі; R скидає максимуми",
+        detach: "відкріпити в маленьке вікно поверх усіх, або [↗]",
+        full: "повний екран і назад",
+        back: "згорнути плеєр у смугу внизу, або [▼] праворуч угорі (музика грає далі; у ній клавіші паузи та наступного й попереднього треку працюють, решта клавіш — сторінки); [×] праворуч угорі, тут або в смузі, — закрити й зупинити музику",
+        mouse: "смуги перемотки й гучності, підказки, заголовки та опції — кнопки (Shift+клік по H — це Shift+H); клік поза вікном згортає плеєр у смугу",
+      },
     },
   };
 
@@ -299,7 +363,7 @@
   HELP.ua = HELP.uk;                    // the country code is a common mistake for the language
   // The O key options, in the page's language.
   const OPTIONS = {
-    en: { title: "Options", font: "MIDI SoundFont", machine: "AY machine", chip: "AY chip", stereo: "AY stereo", gapless: "Gapless playback", spectrum: "Analyzer", mode: "Analyzer mode", theme: "Analyzer theme", fps: "Analyzer frame rate", fpsUnit: "fps", fpsScreen: "the screen's", fullscreen: "Full screen on open", look: "Window", cover: "Cover",
+    en: { title: "Options", font: "MIDI SoundFont", machine: "AY machine", chip: "AY chip", stereo: "AY stereo", gapless: "Gapless playback", spectrum: "Analyzer", mode: "Analyzer mode", theme: "Analyzer theme", fps: "Analyzer frame rate", fpsUnit: "fps", fpsScreen: "the screen's", fullscreen: "Full screen on open", look: "Window", cover: "Cover", keymap: "Keys", keymaps: { mpv: "mpv", classic: "classic" },
       output: "Output", outDevice: "Device", system: "system default", device: "a device", list: "Enter: list the devices", listAsk: "the browser's devices…", gone: "not connected",
       cast: "Play on", castPick: "Enter: Chromecast / AirPlay", casting: "the device", castNo: "not in this browser",
       castFail: "The device couldn't play this file. Files of closed sections need a sign-in, which a device can't do yet.",
@@ -332,7 +396,7 @@
       plugin: "Plugin", panel: "Plugin panel", view: "Plugin view", views: ["in the window", "page background", "full screen"], none: "none", plugFail: "the plugin did not start",
       on: "on", off: "off", shown: "shown", hidden: "hidden", na: "not available",
       keys: "↑↓ select   ←→ Space change   Enter list   O Esc close", keysSub: "↑↓ select   ←→ Space change   Enter list   Esc back", zx: "ZX Spectrum" },
-    ru: { title: "Настройки", font: "SoundFont для MIDI", machine: "Машина для AY", chip: "Чип AY", stereo: "Стерео AY", gapless: "Бесшовное воспроизведение", spectrum: "Анализатор", mode: "Режим анализатора", theme: "Тема анализатора", fps: "Кадры анализатора", fpsUnit: "в секунду", fpsScreen: "как у экрана", fullscreen: "Открывать на весь экран", look: "Окно", cover: "Обложка",
+    ru: { title: "Настройки", font: "SoundFont для MIDI", machine: "Машина для AY", chip: "Чип AY", stereo: "Стерео AY", gapless: "Бесшовное воспроизведение", spectrum: "Анализатор", mode: "Режим анализатора", theme: "Тема анализатора", fps: "Кадры анализатора", fpsUnit: "в секунду", fpsScreen: "как у экрана", fullscreen: "Открывать на весь экран", look: "Окно", cover: "Обложка", keymap: "Клавиши", keymaps: { mpv: "mpv", classic: "классические" },
       output: "Выход", outDevice: "Устройство", system: "по умолчанию в системе", device: "устройство", list: "Enter: список устройств", listAsk: "устройства браузера…", gone: "не подключено",
       cast: "Играть на", castPick: "Enter: Chromecast / AirPlay", casting: "устройстве", castNo: "нет в этом браузере",
       castFail: "Устройство не смогло сыграть этот файл. Файлам закрытых разделов нужен вход, а устройство пока так не умеет.",
@@ -365,7 +429,7 @@
       plugin: "Плагин", panel: "Панель плагина", view: "Вид плагина", views: ["в окне", "фон страницы", "весь экран"], none: "нет", plugFail: "плагин не запустился",
       on: "вкл", off: "выкл", shown: "показан", hidden: "скрыт", na: "недоступно",
       keys: "↑↓ выбор   ←→ пробел изменить   Enter список   O Esc закрыть", keysSub: "↑↓ выбор   ←→ пробел изменить   Enter список   Esc назад", zx: "ZX Spectrum" },
-    uk: { title: "Налаштування", font: "SoundFont для MIDI", machine: "Машина для AY", chip: "Чип AY", stereo: "Стерео AY", gapless: "Безшовне відтворення", spectrum: "Аналізатор", mode: "Режим аналізатора", theme: "Тема аналізатора", fps: "Кадри аналізатора", fpsUnit: "на секунду", fpsScreen: "як у екрана", fullscreen: "Відкривати на весь екран", look: "Вікно", cover: "Обкладинка",
+    uk: { title: "Налаштування", font: "SoundFont для MIDI", machine: "Машина для AY", chip: "Чип AY", stereo: "Стерео AY", gapless: "Безшовне відтворення", spectrum: "Аналізатор", mode: "Режим аналізатора", theme: "Тема аналізатора", fps: "Кадри аналізатора", fpsUnit: "на секунду", fpsScreen: "як у екрана", fullscreen: "Відкривати на весь екран", look: "Вікно", cover: "Обкладинка", keymap: "Клавіші", keymaps: { mpv: "mpv", classic: "класичні" },
       output: "Вихід", outDevice: "Пристрій", system: "типовий у системі", device: "пристрій", list: "Enter: список пристроїв", listAsk: "пристрої браузера…", gone: "не підключено",
       cast: "Грати на", castPick: "Enter: Chromecast / AirPlay", casting: "пристрої", castNo: "немає в цьому браузері",
       castFail: "Пристрій не зміг зіграти цей файл. Файлам закритих розділів потрібен вхід, а пристрій поки так не вміє.",
@@ -3808,6 +3872,8 @@ html[data-tp-mini] body { padding-bottom: var(--tp-mini-h, 0px); }
     }
     // the playing file's cover cells, if shown and it has one
     const coverNow = () => (coverOn() && spec.on && cur >= 0 && covers.get(links[cur].href)) || null;
+    // the key layout (KEYMAPS), as chosen in the options
+    let keymap = [readCookie(o.keysCookie), o.keys].find((id) => KEYMAPS[id]) || KEYMAP_IDS[0];
     let look = [readCookie(o.lookCookie), o.look]
       .map((id) => LOOKS.findIndex((l) => l.id === (LOOK_ALIASES[id] || id)))
       .find((i) => i >= 0) ?? 0;
@@ -4010,9 +4076,8 @@ html[data-tp-mini] body { padding-bottom: var(--tp-mini-h, 0px); }
         sepWith(helpShown === "viz" ? `${vizHelp.title}: ${spec.viz.name}` : helpShown === "about" ? about.title : helpShown === "debug" ? dbgT.title : helpShown ? help.title : optsShown ? optsPageTitle() : "",
           spec.on && spec.shown && spec.named ? spec.flash : "", helpShown || optsShown ? "Escape" : "")]),
         // Esc is in the help: the line has no room left for it next to O
-        ...(helpShown ? helpRows() : optsShown ? optsRows() : plugVisible() ? [] : [row(...keys(["Spc", "next", "Space"], ["P", "prev", "KeyP"],
-          ["←→↑↓", "seek", ["ArrowLeft", "ArrowRight", "ArrowUp", "ArrowDown"]], ["S", "pause", "KeyS"],
-          ["+-", "vol", ["Equal", "Minus"]], ["O", "opts", "KeyO"], ["H", "help", "KeyH"]))]),
+        ...(helpShown ? helpRows() : optsShown ? optsRows() : plugVisible() ? [] : [row(...keys(...KEYMAPS[keymap].line,
+          ["O", "opts", "KeyO"], ["H", "help", "KeyH"]))]),
         plugVisible() && plug.flash ? plugBottom() : `<span class="tp-fr">╚${"═".repeat(W)}╝</span>`,
       ].join("\n");
       // The window as it was (the clock ticks a dozen times a second, its text changes
@@ -4800,7 +4865,7 @@ html[data-tp-mini] body { padding-bottom: var(--tp-mini-h, 0px); }
     // the bottom frame with the name at the right (over the picture's edge; a click hides it)
     function plugBottom() {
       const t = plug.flash, at = W - textCols(t) - 3;
-      return `<span class="tp-fr">╚${"═".repeat(at)} </span><span class="tp-help tp-plugname" data-key="KeyM" title="M">${esc(t)}</span><span class="tp-fr"> ═╝</span>`;
+      return `<span class="tp-fr">╚${"═".repeat(at)} </span><span class="tp-help tp-plugname" data-key="Plugin" title="${KEYMAPS[keymap].plugin}">${esc(t)}</span><span class="tp-fr"> ═╝</span>`;
     }
     // its lines: the frame only (the canvas over them), or what went wrong in the middle
     function plugBox() {
@@ -5192,10 +5257,12 @@ html[data-tp-mini] body { padding-bottom: var(--tp-mini-h, 0px); }
       }
       const kw = 12, tw = W - 2 - kw;
       const lines = [];                                       // the title is in the separator
-      for (const [k, text] of help.rows) {
-        if (!spec.on && /^[ATV]\b/.test(k)) continue;
-        if (!canDetach && /^D\b/.test(k)) continue;
-        wrap(text, tw).forEach((t, i) => lines.push(row(V((i ? "" : k).padEnd(kw)), seg(t, "tp-help"))));
+      const map = KEYMAPS[keymap];
+      for (const [label, id] of [...map.help, ...HELP_COMMON]) {
+        if (!spec.on && /^(spectrum|viz|theme)$/.test(id)) continue;
+        if (!canDetach && id === "detach") continue;
+        const k = label.replace("{space}", help.space).replace("{mouse}", help.mouse).replaceAll("{plugin}", map.plugin);
+        wrap(help.text[id] || "", tw).forEach((t, i) => lines.push(row(V((i ? "" : k).padEnd(kw)), seg(t, "tp-help"))));
       }
       return lines;
     }
@@ -5331,6 +5398,11 @@ html[data-tp-mini] body { padding-bottom: var(--tp-mini-h, 0px); }
       ...(canSink || (canEngine && (sinkBridge.there() || !touch)) || canCast ? [{ label: optsText.output, sub: "output", can: () => true,
         value: () => (cast ? optsText.casting : sinkName()),
         change: () => optsOpen("output") }] : []),
+      choice(optsText.keymap, () => true, () => KEYMAP_IDS.map((id) => optsText.keymaps[id]), () => KEYMAP_IDS.indexOf(keymap), (i) => {
+        keymap = KEYMAP_IDS[i];
+        writeCookie(o.keysCookie, keymap);
+        render();
+      }),
       twoWay({ label: optsText.gapless, can: () => "gapless" in audio,
         value: () => (audio.gapless ? `[■] ${optsText.on}` : `[ ] ${optsText.off}`),
         change: () => {
@@ -5889,7 +5961,12 @@ html[data-tp-mini] body { padding-bottom: var(--tp-mini-h, 0px); }
     global.addEventListener("resize", miniResize);
     if (doc.fonts && doc.fonts.addEventListener) doc.fonts.addEventListener("loadingdone", miniResize);
     const seekBy = (d) => { if (isFinite(audio.duration)) audio.currentTime = Math.max(0, Math.min(audio.duration, audio.currentTime + d)); };
-    const volBy = (d) => { audio.volume = Math.max(0, Math.min(1, Math.round((audio.volume + d) * 16) / 16)); };
+    const volBy = (d) => { unmuted = 0; audio.volume = Math.max(0, Math.min(1, Math.round((audio.volume + d) * 16) / 16)); };
+    // M (mpv's keys): the sound off, and back to the volume it had
+    let unmuted = 0;
+    const muteToggle = () => {
+      if (audio.volume > 0) { unmuted = audio.volume; audio.volume = 0; } else { audio.volume = unmuted || 1; unmuted = 0; }
+    };
     const toggle = () => (audio.paused ? audio.play().catch(() => {}) : audio.pause());
 
     // a link plays its track (with a modifier key it stays a link: a new tab); a link of
@@ -6352,23 +6429,32 @@ html[data-tp-mini] body { padding-bottom: var(--tp-mini-h, 0px); }
     overlay.addEventListener("pointercancel", endDrag);
 
     // What a key does (KeyboardEvent.code); the key hints run the same.
+    // Esc / Backspace (`back`) close an open panel (help, options; a page of the options goes
+    // back to the main one) first, then the player
     function action(code, shift) {
-      // Esc / Backspace close an open panel (help, options; a page of the options goes back
-      // to the main one) first, then the player
-      const back = () => (helpShown ? helpToggle(false) : optsShown && optsPage ? (optsBack(), render()) : optsShown ? optsToggle(false) : fold());
-      return {
-        Space: () => open(cur + 1), KeyP: () => open(cur - 1), KeyS: toggle, KeyA: specToggle, KeyT: () => specTheme(shift), KeyV: () => specMode(shift), KeyH: () => (shift ? spec.on && helpToggle(helpShown === "viz" ? false : "viz") : helpToggle(helpShown !== true)),
-        KeyO: () => optsToggle(), KeyM: () => (shift ? plugViewNext() : plugToggle()), KeyD: () => detachToggle(), KeyF: () => fullscreen(!isFull()), Escape: back, Backspace: back,
-        About: () => helpToggle(helpShown === "about" ? false : "about"),
-        // [▼] and [×] in the top border ([⚙] is KeyO)
-        Fold: fold, Close: close,
-        KeyI: () => helpToggle(helpShown === "debug" ? false : "debug"),
-        ...(helpShown === "debug" ? { KeyR: () => { dbgReset(); render(); } } : {}),
-        Comma: () => seekBy(-10), Period: () => seekBy(10), ArrowLeft: () => seekBy(-10), ArrowRight: () => seekBy(10),
-        ArrowUp: () => seekBy(60), ArrowDown: () => seekBy(-60),   // bigger steps, as in mpv
-        Equal: () => volBy(1 / 16), NumpadAdd: () => volBy(1 / 16), Minus: () => volBy(-1 / 16), NumpadSubtract: () => volBy(-1 / 16),
-      }[code];
+      // not keys: [▼] and [×] in the top border ([⚙] is KeyO), Ctrl+A, the plugin's name in
+      // the bottom frame; R in the debug panel
+      const own = { About: () => helpToggle(helpShown === "about" ? false : "about"), Fold: fold, Close: close,
+        Plugin: () => ACTIONS.plugin(shift), ...(helpShown === "debug" ? { KeyR: () => { dbgReset(); render(); } } : {}) }[code];
+      if (own) return own;
+      // a key hint's button says "Shift+Comma": the key with the Shift
+      const shifted = code.startsWith("Shift+");
+      const id = keyOf(KEYMAPS[keymap], shifted ? code.slice(6) : code, shift || shifted);
+      return id && (() => ACTIONS[id](shift || shifted));
     }
+    // what the keys do (KEYMAPS, KEYS_COMMON); each gets whether Shift was held
+    const ACTIONS = {
+      pause: () => toggle(), next: () => open(cur + 1), prev: () => open(cur - 1),
+      back1: () => seekBy(-1), fwd1: () => seekBy(1), back5: () => seekBy(-5), fwd5: () => seekBy(5),
+      back10: () => seekBy(-10), fwd10: () => seekBy(10), back60: () => seekBy(-60), fwd60: () => seekBy(60),
+      louder: () => volBy(1 / 16), quieter: () => volBy(-1 / 16), mute: () => muteToggle(), close: () => close(),
+      spectrum: () => specToggle(), theme: (shift) => specTheme(shift), viz: (shift) => specMode(shift),
+      help: (shift) => (shift ? spec.on && helpToggle(helpShown === "viz" ? false : "viz") : helpToggle(helpShown !== true)),
+      opts: () => optsToggle(), plugin: (shift) => (shift ? plugViewNext() : plugToggle()),
+      detach: () => detachToggle(), full: () => fullscreen(!isFull()),
+      debug: () => helpToggle(helpShown === "debug" ? false : "debug"),
+      back: () => (helpShown ? helpToggle(false) : optsShown && optsPage ? (optsBack(), render()) : optsShown ? optsToggle(false) : fold()),
+    };
     const onKey = (e) => {
       // Ctrl+A: About, while the window is open (else the page's own select-all)
       if (!overlay.hidden && e.ctrlKey && !e.metaKey && !e.altKey && e.code === "KeyA") {
@@ -6384,14 +6470,15 @@ html[data-tp-mini] body { padding-bottom: var(--tp-mini-h, 0px); }
       const act = action(e.code, e.shiftKey);
       if (act) { e.preventDefault(); act(); }
     };
-    // The bar: the window's track keys (S, Space, P), the rest stay the page's (keynav).
+    // The bar: the window's track keys (pause, the next and previous track, as the layout
+    // has them), the rest stay the page's (keynav).
     // Not while the visitor types; Space on a button presses it, as the browser does.
     function miniKey(e) {
       const t = e.target;
       if (e.defaultPrevented || (t && (t.isContentEditable || /^(INPUT|TEXTAREA|SELECT)$/.test(t.tagName)))) return;
       if (e.code === "Space" && t && t.closest && t.closest("button, summary, [role=button], [role=menuitem]")) return;
-      const act = { Space: () => open(cur + 1), KeyP: () => open(cur - 1), KeyS: toggle }[e.code];
-      if (act) { e.preventDefault(); act(); }
+      const id = keyOf(KEYMAPS[keymap], e.code, e.shiftKey);
+      if (id === "pause" || id === "next" || id === "prev") { e.preventDefault(); ACTIONS[id](); }
     }
     doc.addEventListener("keydown", onKey);
     // Back to the browser (from another app, another tab, a minimised window): the focus
@@ -6486,6 +6573,7 @@ html[data-tp-mini] body { padding-bottom: var(--tp-mini-h, 0px); }
       }
       pipFont = Math.min(pipBase, Math.floor(pipBase * Math.min(pip.innerWidth / w, pip.innerHeight / h) * 100) / 100);
       win.style.fontSize = `${pipFont}px`;
+      snapCell(true, pip);
     }
 
     // F: the window full screen, on a phone turned sideways (it is wider than high);
@@ -6514,16 +6602,59 @@ html[data-tp-mini] body { padding-bottom: var(--tp-mini-h, 0px); }
     let lines = 0, fitShape = -1;           // the window's lines: now, and when last fitted
     function fitFont() {
       if (pip) return;
-      if (!fitting()) { win.style.fontSize = ""; fitShape = -1; coverFit(); return; }
+      if (!fitting()) {
+        win.style.fontSize = "";
+        fitShape = -1;
+        // the nearest cell; one that makes the window wider than the room: the one below
+        snapCell(false, global);
+        if (win.offsetWidth > overlay.clientWidth) { win.style.fontSize = ""; snapCell(true, global); }
+        coverFit();
+        return;
+      }
       win.style.fontSize = "16px";
       const cs = global.getComputedStyle(overlay);
       const ow = overlay.clientWidth - parseFloat(cs.paddingLeft) - parseFloat(cs.paddingRight);
       const oh = overlay.clientHeight - parseFloat(cs.paddingTop) - parseFloat(cs.paddingBottom);
       const k = Math.min(ow / win.offsetWidth, oh / win.offsetHeight, 2);
       win.style.fontSize = `${Math.floor(16 * k * 100) / 100}px`;
+      snapCell(true, global);               // fitted to the space: not past it
       fitShape = lines;
       coverFit();                           // the cover follows the font (the window may not be drawn again)
     }
+    // The character cell a whole number of the screen's pixels wide: with a fraction (16px
+    // JetBrains Mono: 9.6) the glyphs of a line sit on different fractions of a pixel, and
+    // the gaps between the analyzer's bars came out a pixel wider or narrower by turns. The
+    // font size as it is, a little bigger or smaller (`down`: smaller, the size was fitted
+    // to the room there is) and what is left by the letter spacing; measured on a line of the
+    // window's own font (`view`: the page's window, or the detached one's).
+    let cellProbe = null;
+    function snapCell(down, view) {
+      if (!win.isConnected) return;
+      if (!cellProbe) {
+        cellProbe = doc.createElement("span");
+        cellProbe.setAttribute("aria-hidden", "true");
+        cellProbe.style.cssText = "position:absolute;visibility:hidden;white-space:pre;left:0;top:0";
+        cellProbe.textContent = "0".repeat(100);
+      }
+      const dpr = view.devicePixelRatio || 1;
+      win.style.letterSpacing = "";
+      win.append(cellProbe);
+      const cell = () => cellProbe.getBoundingClientRect().width / 100 * dpr;
+      let at = cell(), want = 0;
+      // the browser's advance is not quite in proportion to the size: a few steps to it
+      for (let i = 0; i < 4 && at > 0; i++) {
+        want ||= Math.max(1, down ? Math.floor(at + 0.01) : Math.round(at));
+        if (Math.abs(at - want) < 0.001) break;
+        win.style.fontSize = `${(parseFloat(view.getComputedStyle(win).fontSize) * want / at).toFixed(4)}px`;
+        at = cell();
+      }
+      // the advance moves in steps (at 125%: 0.009 of a pixel): the rest by the letter
+      // spacing, which goes in finer ones — then the cell is the pixels to the thousandth
+      if (want && Math.abs(at - want) >= 0.001) win.style.letterSpacing = `${((want - at) / dpr).toFixed(5)}px`;
+      cellProbe.remove();
+    }
+    // the fonts arrive after the window is drawn: the cell measured again
+    if (doc.fonts && doc.fonts.addEventListener) doc.fonts.addEventListener("loadingdone", () => { if (!overlay.hidden) (pip ? pipFollow() : fitFont()); });
     for (const t of ["fullscreenchange", "webkitfullscreenchange"]) doc.addEventListener(t, () => { if (!overlay.hidden) { render(); fitFont(); } });
     global.addEventListener("resize", () => { if (!overlay.hidden) fitFont(); });
 

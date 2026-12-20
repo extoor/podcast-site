@@ -110,6 +110,8 @@ the options (`O`) turns it off (then no metadata is kept).
 | `engine`       | `null`                  | `{ wasm, worklet, silence, soundfonts }`: URLs of `audiocore.wasm`, `worklet.js` and a silent audio file of at least 5 s — the WebAssembly engine (see below); `soundfonts`: `[{ id, name, url }]`, the SoundFonts MIDI may play on (the server must answer Range requests) |
 | `soundfont` | `""` | with the engine: the SoundFont MIDI plays on, an `id` of `engine.soundfonts` (`""`: the first) |
 | `soundfontCookie` | `"tp_soundfont"` | cookie that keeps the choice made in the options |
+| `keys`         | `"mpv"`                 | the key layout: `"mpv"` (Space pauses) or `"classic"` (Space: the next track); the visitor picks it in the options |
+| `keysCookie`   | `"tp_keys"`             | cookie that keeps that choice |
 | `gapless`      | `true`                  | with the engine: the next track follows the current one without a gap |
 | `gaplessCookie` | `"tp_gapless"`         | cookie that keeps the choice made in the options (`O`) for a year; it wins over `gapless` |
 | `artwork`      | `""`                    | image URL shown with the track in the system's "now playing" |
@@ -309,8 +311,10 @@ says; a SoundFont is cached as usual.
 
 ## Controls
 
-- Keys: Space — next track, `P` — previous, `<` `>` or `←` `→` — seek 10 seconds, `↑` `↓` — seek a minute,
-  `S` — pause, `+` `-` — volume, `A` — show / hide the spectrum analyzer (the window
+- Keys in two layouts (options › **Keys**, option `keys`): **mpv**, the default — Space, `P` and `S` pause and play,
+  `<` `>` the previous / next track, `←` `→` seek 5 seconds (`Shift` — 1), `↑` `↓` a minute, `9` `0` (and `-` `+`) the volume,
+  `M` the sound off and on, `Q` closes the player, `K` the plugin; **classic** — Space the next track, `P` the previous,
+  `<` `>` or `←` `→` seek 10 seconds, `↑` `↓` a minute, `S` pause, `+` `-` the volume, `M` the plugin. In both: `A` — show / hide the spectrum analyzer (the window
   resizes to fit, the choice is kept in a cookie), `V` / `Shift+V` — next / previous analyzer mode (see below), `T` / `Shift+T` — next / previous analyzer
   theme (kept in a cookie too; shows a hidden analyzer), `H` — a detailed help in place of
   the key line (every key and the mouse, in the page's language), `Ctrl+A` (or a click on
@@ -347,8 +351,8 @@ change of mode), `O` — the options in its
   (the window again) and `[×]` (close: the music stops), then `◄◄ ▌▌ ►►` (drawn shapes, the same in every font), the progress and
   the volume (click or drag). Narrower than 60 columns (a phone) the buttons get a line of
   their own, each wider and taller under a finger than its glyphs. Only glyphs, no key names;
-  every button and slider is named for a screen reader. `Esc` does nothing there; `S` pauses, Space and `P` play the
-  next / previous track (not while typing in a field), the other keys are the page's; the next track plays in the bar, a click on a track opens the window. While
+  every button and slider is named for a screen reader. `Esc` does nothing there; the layout's keys of pause and of the
+  next / previous track work (not while typing in a field), the other keys are the page's; the next track plays in the bar, a click on a track opens the window. While
   it is shown `<html>` has `data-tp-mini` and `--tp-mini-h` (its height): the page's
   `<body>` gets as much room below its end (`padding-bottom`, `scroll-padding-bottom`). It is
   built once for its width, then only what changed is written: the time once a second. The
@@ -372,7 +376,7 @@ change of mode), `O` — the options in its
 
 ## Visualizer plugins
 
-With `plugins`, `M` shows a plugin's panel in the analyzer's place: MilkDrop presets
+With `plugins`, `M` (`K` with mpv's keys) shows a plugin's panel in the analyzer's place: MilkDrop presets
 ([milkviz](../../milkviz/README.md)). The analyzer and the cover are not drawn while it is
 shown, nor the key line (`H` and `O` open in the panel's place). The panel has no title
 line: it sits in the playback section, as the analyzer does, and the plugin's name shows at

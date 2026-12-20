@@ -12,6 +12,19 @@ CI checks that every change to the file bumps it and that this file has an entry
   line. It comes with the device's key, in the list of the devices in the network and on
   every connection (`hello`), and is kept in `localStorage` (`quasar-sink-names`) for the
   next page; a device without one keeps its name.
+- Key layouts, chosen in the options (O › Keys, cookie `tp_keys`, option `keys`): "mpv",
+  now the default — Space, P and S pause and play, `<` `>` the previous / next track,
+  ← → 5 seconds (Shift: 1 second), ↑ ↓ a minute, 9 0 the volume (+ − too), M the sound
+  off and on, Q closes the player, K (Shift+K) the plugin —, and "classic", the keys as
+  they were (Space the next track, P the previous, S pause, ← → and `<` `>` 10 seconds,
+  M the plugin). One table (`KEYMAPS`) gives the keys, the help, the key line at the
+  bottom and the keys of the bar; the options keep Space for changing a row.
+- The window's character cell is a whole number of the screen's pixels (`snapCell`: the
+  font size a little up or down, down where it was fitted to the room, measured on the
+  window's own font, again when the fonts arrive): at 16px a cell was 9.6 pixels, and the
+  gaps between the analyzer's bars came out 28 and 29 pixels by turns. The browser's advance
+  moves in steps (at 125%: 0.009 of a pixel), the rest goes by the letter spacing: all the
+  same at 100%, 125%, 150% and 200%.
 
 ## 0.57.1
 
