@@ -15,6 +15,8 @@ Kubernetes ([deploy.uk.md](deploy.uk.md)); хост — лише для розр
   сайт працює на nginx; плагіни журналу й обмеження запитів додано `caddy add-package` для
   старого `caddy/Caddyfile`);
 - Chromium, Node.js, GPG (коміти підписуються через проброшений агент), GitHub CLI;
+- gitleaks (історія перед push) і GoReleaser (випуски перевіряються тут до тегу) —
+  завантаження випусків із закріпленою версією і sha256;
 - для візуалізатора MilkDrop: glslang (перевіряє шейдери, перекладені в GLSL), ImageMagick
   і unzip (архів картинок, `utils/milkviz-textures.sh`), cmake, заголовки EGL і GL, glm і
   ffmpeg (звірка з еталоном, `utils/milkviz-ref.sh`);
@@ -27,7 +29,9 @@ Kubernetes ([deploy.uk.md](deploy.uk.md)); хост — лише для розр
   x86_64) і тестовий пристрій `quasar-test` — `.devcontainer/android.sh`. Емулятор працює з KVM
   (ACL на `/dev/kvm` для користувача контейнера), без вікна: `emulator -avd quasar-test -no-window
   -no-audio -no-snapshot -no-metrics`, далі `adb`. Android CLI (`android`, за ним `sdkmanager`)
-  надсилає дані про використання, якщо не дати йому `--no-metrics`. Після роботи емулятор зупинити
+  надсилає дані про використання, якщо не дати йому `--no-metrics`: його додає `android` у
+  `/usr/local/bin`. Інструменти — у `PATH` кожної оболонки (`/etc/profile.d/android-sdk.sh`, його
+  читає й `/etc/zsh/zshenv`). Після роботи емулятор зупинити
   (`adb emu kill`): він займає кілька ядер.
 
 Усе це ставить `.devcontainer/post-create.sh`. Порти 7070 (Gopher) і 8080 (HTTP)

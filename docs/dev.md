@@ -15,6 +15,8 @@ Kubernetes ([deploy.md](deploy.md)); the host only develops.
   nginx; the log and rate-limit plugins are added with `caddy add-package` for the old
   `caddy/Caddyfile`);
 - Chromium, Node.js, GPG (commits are signed through the forwarded agent), the GitHub CLI;
+- gitleaks (the history before a push) and GoReleaser (releases are checked here before the
+  tag), pinned release downloads with their sha256;
 - for the MilkDrop visualizer: glslang (checks the shaders translated to GLSL), ImageMagick
   and unzip (the texture archive, `utils/milkviz-textures.sh`), cmake, the EGL and GL
   headers, glm and ffmpeg (the check against a reference, `utils/milkviz-ref.sh`);
@@ -27,7 +29,9 @@ Kubernetes ([deploy.md](deploy.md)); the host only develops.
   (Google APIs, x86_64) and its test device `quasar-test` — `.devcontainer/android.sh`. The
   emulator runs with KVM (an ACL on `/dev/kvm` for the container's user), without a window:
   `emulator -avd quasar-test -no-window -no-audio -no-snapshot -no-metrics`, then `adb`. The
-  Android CLI (`android`, behind `sdkmanager`) sends usage data unless it gets `--no-metrics`.
+  Android CLI (`android`, behind `sdkmanager`) sends usage data unless it gets `--no-metrics`:
+  `android` in `/usr/local/bin` adds it. The tools are on `PATH` of every shell
+  (`/etc/profile.d/android-sdk.sh`, read by `/etc/zsh/zshenv` too).
   Stop the emulator when done (`adb emu kill`): it keeps several cores busy.
 
 `.devcontainer/post-create.sh` installs all that. Ports 7070 (Gopher) and 8080 (HTTP)

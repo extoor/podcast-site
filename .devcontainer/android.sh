@@ -35,13 +35,23 @@ fi
 sdk="$ANDROID_HOME/cmdline-tools/latest/bin"
 
 # sdkmanager is only a wrapper of the Android CLI now (`android sdk`), and the CLI sends usage
-# data to Google unless told not to: it is run through a wrapper with --no-metrics (also how to
-# run `android` by hand here). The CLI's own copy in ~/.android/bin updates itself.
-wrap=$(mktemp)
-trap 'rm -f "$wrap"' EXIT
-printf '#!/bin/sh\nexec "%s/android" --no-metrics "$@"\n' "$sdk" >"$wrap"
-chmod +x "$wrap"
-export ANDROID_CLI_BIN="$wrap"
+# data to Google unless told not to: `android` in /usr/local/bin (ahead of the SDK's own on
+# PATH) adds --no-metrics, and ANDROID_CLI_BIN points sdkmanager and avdmanager to it. The
+# CLI's own copy in ~/.android/bin updates itself.
+printf '#!/bin/sh\nexec "%s/android" --no-metrics "$@"\n' "$sdk" | sudo tee /usr/local/bin/android >/dev/null
+sudo chmod 755 /usr/local/bin/android
+export ANDROID_CLI_BIN=/usr/local/bin/android
+
+# The tools on PATH and the wrapper above for every shell, not only VS Code's (remoteEnv reaches
+# only processes VS Code starts): profile.d for login shells, zshenv for every zsh.
+env=/etc/profile.d/android-sdk.sh
+printf '%s\n' \
+	"# Written by .devcontainer/android.sh" \
+	"export ANDROID_HOME=$ANDROID_HOME ANDROID_CLI_BIN=$ANDROID_CLI_BIN" \
+	'case ":$PATH:" in *":$ANDROID_HOME/emulator:"*) ;; *)' \
+	'	PATH="$PATH:$ANDROID_HOME/cmdline-tools/latest/bin:$ANDROID_HOME/platform-tools:$ANDROID_HOME/emulator" ;;' \
+	'esac' | sudo tee "$env" >/dev/null
+grep -qxF ". $env" /etc/zsh/zshenv || echo ". $env" | sudo tee -a /etc/zsh/zshenv >/dev/null
 
 # The SDK's licenses (the Android SDK License and the others its packages come under) must be
 # accepted before sdkmanager installs anything.

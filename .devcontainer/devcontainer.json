@@ -41,9 +41,6 @@
     "CLAUDE_CONFIG_DIR": "/home/vscode/.claude",
     "ANDROID_HOME": "/opt/android-sdk"
   },
-  "remoteEnv": {
-    "PATH": "${containerEnv:PATH}:/opt/android-sdk/cmdline-tools/latest/bin:/opt/android-sdk/platform-tools:/opt/android-sdk/emulator"
-  },
 
   "forwardPorts": [7070, 8080, 8090],
   // Gopher and HTTP are also published on the dev host itself, for clients in
