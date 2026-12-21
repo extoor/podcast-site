@@ -386,6 +386,9 @@ app:
   відмітьте слухачів в адмінці (права на ретрансляцію: тримайте його закритим).
 - Образ: `ghcr.io/<owner>/<repo>/radiod`, його збирає власний workflow (`radiod.yml`); з Image
   Updater — як у `deploy/argocd/image-updater.yaml` (`image.tag` в Application `radiod`).
+  Приклад стежить за `radiod:latest` (radiod на main); поки його Application на гілці beta (тег
+  образу `beta`), запис має стежити за `radiod:beta` — без запису нова збірка не викочується
+  ніколи.
 - Перевірка: `kubectl -n radio port-forward deploy/radiod 8090` і `curl localhost:8090/stations`
   — мультиплекс, його станції й стан приймача.
 

@@ -391,6 +391,9 @@ app:
   scan, closed: tick its listeners in the admin pages (rebroadcast rights: keep it closed).
 - Image: `ghcr.io/<owner>/<repo>/radiod`, built by its own workflow (`radiod.yml`); with Image
   Updater as in `deploy/argocd/image-updater.yaml` (`image.tag` of the Application `radiod`).
+  The example follows `radiod:latest` (radiod on main); while its Application is on the beta
+  branch (image tag `beta`), the entry must follow `radiod:beta` instead — without an entry,
+  a new build never rolls out.
 - Check: `kubectl -n radio port-forward deploy/radiod 8090` and `curl localhost:8090/stations`
   — the ensemble, its stations and the receiver's state.
 
