@@ -130,14 +130,21 @@ impl Rtl {
         self.command(SET_FREQUENCY, hz)
     }
 
-    /// I/Q bytes as they come (any number; a closed connection is an error).
+    /// I/Q bytes as they come (any number; a closed connection is an error, a read a
+    /// signal interrupted is read again).
     pub fn read(&mut self, buf: &mut [u8]) -> io::Result<usize> {
-        match self.stream.read(buf)? {
-            0 => Err(io::Error::new(
-                io::ErrorKind::UnexpectedEof,
-                "rtl_tcp закрыл соединение",
-            )),
-            n => Ok(n),
+        loop {
+            match self.stream.read(buf) {
+                Ok(0) => {
+                    return Err(io::Error::new(
+                        io::ErrorKind::UnexpectedEof,
+                        "rtl_tcp закрыл соединение",
+                    ));
+                }
+                Ok(n) => return Ok(n),
+                Err(e) if e.kind() == io::ErrorKind::Interrupted => {}
+                Err(e) => return Err(e),
+            }
         }
     }
 }

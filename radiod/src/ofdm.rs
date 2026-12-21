@@ -11,6 +11,12 @@ use crate::tables::{self, FRAME, GUARD, K, SYMBOL_BITS, SYMBOLS, TNULL, TS, TU};
 const WINDOW: usize = GUARD - 32;
 /// The largest whole-carrier frequency offset looked for (kHz, ±).
 const COARSE: i32 = 40;
+/// A phase reference symbol stands out of the other shifts' correlations by this much at
+/// least: in noise the best of them is 2–3 times their mean (above 5 — one in ~10⁹), on the
+/// recordings of the air (SNR ~15 dB) — 15.
+const PRS_OVER: f32 = 5.0;
+/// A frame's timing peak over the mean of the impulse response (noise: ~8).
+pub const PEAK_MIN: f32 = 20.0;
 /// A frame's soft bits: the FIC's three symbols and the MSC's 72, each SYMBOL_BITS long.
 pub struct Frame {
     pub fic: Vec<i8>,
@@ -28,6 +34,9 @@ pub struct Status {
     /// A rough SNR of the differential symbols (dB).
     pub snr_db: f32,
     pub frames: u64,
+    /// Times the sync was lost, and the timing peak of the last of them.
+    pub losses: u64,
+    pub lost_peak: f32,
 }
 
 pub struct Demod {
@@ -138,8 +147,14 @@ impl Demod {
                             self.status.frames += 1;
                         }
                         None => {
+                            // past this frame's start, up to just before the next one's
+                            // null symbol: the search looks at new samples, not at the
+                            // same ones again (it found this very start in them)
+                            self.buf.drain(..pos + FRAME - 2 * TNULL);
                             self.pos = None;
                             self.status.synced = false;
+                            self.status.losses += 1;
+                            self.status.lost_peak = self.status.peak;
                         }
                     }
                 }
@@ -166,7 +181,7 @@ impl Demod {
             }
         }
         let mean: f64 = power[..FRAME].iter().map(|&p| p as f64).sum::<f64>() / FRAME as f64;
-        if best / TNULL as f64 > 0.5 * mean {
+        if !(best / (TNULL as f64) <= 0.5 * mean && mean > 0.0) {
             // no null symbol: drop most of what was looked at
             self.buf.drain(..FRAME);
             return true;
@@ -176,6 +191,7 @@ impl Demod {
         self.window(pos);
         let mut best_shift = 0;
         let mut best_metric = 0.0f32;
+        let mut all = 0.0f32;
         for shift in -COARSE..=COARSE {
             let mut acc = C32::ZERO;
             for c in 0..K - 1 {
@@ -188,13 +204,23 @@ impl Demod {
                 acc = acc + a * b.conj() * want.conj();
             }
             let m = acc.abs();
+            all += m;
             if m > best_metric {
                 best_metric = m;
                 best_shift = shift;
             }
         }
+        let others = (all - best_metric) / (2 * COARSE) as f32;
+        // false for NaN too, as below
+        let prs = best_metric > PRS_OVER * others;
+        if !prs {
+            // a dip, but no phase reference symbol after it: not a frame's start (and no
+            // shift: in noise the best one is random, and they would add up)
+            self.buf.drain(..pos);
+            return true;
+        }
         if best_shift != 0 {
-            qlog::info!("DAB: сдвиг частоты на {} кГц", best_shift);
+            qlog::debug!("DAB: сдвиг частоты на {} кГц", best_shift);
             self.set_freq(self.freq + best_shift as f64 * 1000.0);
             // the samples were mixed with the old frequency: start over
             self.buf.clear();
@@ -236,8 +262,10 @@ impl Demod {
         }
         let quality = top / (total / TU as f32);
         self.status.peak = quality;
-        if quality < 20.0 {
-            qlog::warn!("DAB: синхронизация потеряна (пик {:.1})", quality);
+        let held = quality >= PEAK_MIN;
+        if !held {
+            // the receiver says so, once (hub.rs): this comes up to ten times a second
+            qlog::debug!("DAB: синхронизация потеряна (пик {:.1})", quality);
             return None;
         }
         let d = if peak < TU / 2 {
@@ -300,5 +328,64 @@ impl Demod {
         self.buf.drain(..keep_from);
         self.pos = Some(next - keep_from);
         Some(Frame { fic, msc })
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::sync::mpsc;
+    use std::time::Duration;
+
+    /// `push` in a thread: its status, or none if it did not return within 30 s (a loop
+    /// that never takes the next bytes).
+    fn pushed(iq: Vec<u8>) -> Option<Status> {
+        let (tx, rx) = mpsc::channel();
+        std::thread::spawn(move || {
+            let mut d = Demod::new();
+            let mut frames = 0;
+            for piece in iq.chunks(256 * 1024) {
+                d.push(piece, |_| frames += 1);
+            }
+            let _ = tx.send((d.status(), frames));
+        });
+        let (s, frames) = rx.recv_timeout(Duration::from_secs(30)).ok()?;
+        assert_eq!(frames, s.frames);
+        Some(s)
+    }
+
+    /// Noise of a small amplitude around the middle, from a fixed seed.
+    fn noise(seed: u64, n: usize) -> Vec<u8> {
+        let mut x = seed.wrapping_mul(0x9E37_79B9_7F4A_7C15) | 1;
+        (0..n)
+            .map(|_| {
+                x ^= x << 13;
+                x ^= x >> 7;
+                x ^= x << 17;
+                112 + (x >> 59) as u8
+            })
+            .collect()
+    }
+
+    /// The dongle's bytes all at the middle (no signal at all): no frame, no sync, and
+    /// the bytes are taken as they come.
+    #[test]
+    fn silence_is_no_signal() {
+        let s = pushed(vec![128; 2 * 4 * FRAME]).expect("push did not return");
+        assert!(!s.synced);
+        assert_eq!(s.frames, 0);
+    }
+
+    /// Noise with a dip as long as a null symbol: whatever the search makes of it, no
+    /// frame, and push always comes back for more.
+    #[test]
+    fn a_dip_in_noise_is_no_frame() {
+        for seed in 0..40 {
+            let mut iq = noise(seed, 2 * (FRAME / 2));
+            iq.extend(std::iter::repeat_n(128u8, 2 * TNULL));
+            iq.extend(noise(seed + 1000, 2 * 3 * FRAME));
+            let s = pushed(iq).unwrap_or_else(|| panic!("seed {seed}: push did not return"));
+            assert!(!s.synced && s.frames == 0, "seed {seed}: {s:?}");
+        }
     }
 }

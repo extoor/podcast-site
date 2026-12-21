@@ -91,6 +91,16 @@ FIC read, but only the subchannels of the stations listened to are decoded. Meas
 x86 development server, the dongle stand-in replaying a recording in real time: idle 0% CPU,
 one station 14% of a core, three 21%; 7.5 MB of memory.
 
+When `rtl_tcp` closes the connection or sends nothing for 5 s, the receiver connects again
+while it is still needed: after 1 s, then twice as long each time up to 30 s (a session that
+got as far as the dongle starts over at 1 s). A lost sync is logged once (with the timing
+peak that lost it), then once a minute while there is none; the demodulator always takes the
+next samples (0.4.1: before that, a sync lost right after a false start could keep it on the
+same samples for good — a core busy, the dongle's bytes no longer read, `rtl_tcp` queuing
+them until its memory ran out). When the receiver reads slower than `rtl_tcp` sends (below
+97% over 10 s: the CPU cannot keep up, `rtl_tcp` queues the rest), the log says so once a
+minute.
+
 ### Security
 
 `rtl_tcp` has no authentication: keep it on the local network and let only this service's
@@ -121,7 +131,9 @@ The recording: unsigned 8-bit I/Q at 2.048 MS/s, as `rtl_sdr -s 2048000` writes 
 ## Checks
 
 - unit tests: FFT, Viterbi with errors and erasures, Reed–Solomon up to 5 errors,
-  puncturing tables, PRBS, the rtl_tcp client against a stand-in server, the settings;
+  puncturing tables, PRBS, the rtl_tcp client against a stand-in server, the settings; the
+  demodulator on silence and on noise with a dip as long as a null symbol (no frame, and it
+  always comes back for more samples);
 - `RADIOD_IQ=<file.iq> cargo test --release -p radiod --test sweep` — the sweep against a
   stand-in rtl_tcp: noise on the other channels (its level as computed, no false sync), the
   recording on its channel (the whole ensemble); against it in real time all 41 channels took

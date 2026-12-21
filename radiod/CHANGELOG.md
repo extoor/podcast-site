@@ -1,5 +1,20 @@
 # Changelog
 
+## 0.4.1 — 2026-12-21
+
+- A sync lost right after a false start (a dip in the signal taken for the null symbol, no
+  phase reference symbol after it) no longer keeps the demodulator on the same samples for
+  good: it busied a core, stopped reading the dongle — `rtl_tcp` queued its bytes until it ran
+  out of memory and was killed — and never saw the connection go. A lost sync now moves on
+  past that frame; a dip without a phase reference symbol after it is no frame's start and
+  shifts the frequency no more (in noise the shifts were random and added up).
+- The log says a lost sync once, with the timing peak that lost it, then once a minute while
+  there is none (it said it up to ten times a second); a receiver that reads slower than
+  `rtl_tcp` sends (below 97% over 10 s) is said once a minute.
+- After a session that got as far as the dongle the next try is in 1 s, not after the
+  backoff of earlier failures (up to 30 s); a read a signal interrupted is read again, not a
+  broken connection.
+
 ## 0.4.0 — 2026-12-21
 
 - `GET /stations/<SId>.json`: how the station comes in now — `level` 0 to 5 for a signal

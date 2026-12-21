@@ -40,6 +40,14 @@ const SCAN_FOR: Duration = Duration::from_secs(20);
 /// How often the shared state is brought up to date while connected.
 const TICK: Duration = Duration::from_secs(1);
 
+/// How often the log says the receiver is still without sync, or too slow.
+const NOTE: Duration = Duration::from_secs(60);
+
+/// Over how long the reading pace is measured; below this share of rtl_tcp's (two bytes a
+/// sample) the receiver falls behind, and rtl_tcp queues what it has not taken.
+const PACE_OVER: Duration = Duration::from_secs(10);
+const PACE_MIN: f64 = 0.97;
+
 #[derive(Clone, Debug)]
 pub struct Settings {
     /// `host:port` of rtl_tcp.
@@ -299,18 +307,19 @@ pub fn run(hub: Arc<Hub>) {
             Ok(()) => backoff = Duration::from_secs(1),
             Err(e) => {
                 let e = e.to_string();
-                qlog::warn!("приёмник: {e}; снова через {} с", backoff.as_secs());
                 let mut g = hub.lock();
+                // a session that got as far as the dongle (rtl_tcp restarted, the network
+                // broke) or ran a while starts the backoff over
+                if g.receiver.connected || started.elapsed() > Duration::from_secs(60) {
+                    backoff = Duration::from_secs(1);
+                }
+                qlog::warn!("приёмник: {e}; снова через {} с", backoff.as_secs());
                 g.receiver = Receiver {
                     error: Some(e),
                     ..Receiver::default()
                 };
                 g.errors.clear();
                 drop(g);
-                // a session that ran a while starts the backoff over
-                if started.elapsed() > Duration::from_secs(60) {
-                    backoff = Duration::from_secs(1);
-                }
                 std::thread::sleep(backoff);
                 backoff = (backoff * 2).min(Duration::from_secs(30));
             }
@@ -376,6 +385,12 @@ fn session(hub: &Hub) -> std::io::Result<()> {
     let started = Instant::now();
     let mut tick = Instant::now();
     let mut synced = false;
+    let mut losses = 0;
+    // since when it is without sync, and when the log last said so
+    let mut lost_at = Instant::now();
+    let mut unsynced_note = Instant::now();
+    let mut pace = (Instant::now(), 0u64);
+    let mut slow_note: Option<Instant> = None;
     let mut announced = false;
     let mut had_listeners = false;
     let mut idle_since: Option<Instant> = None;
@@ -414,16 +429,46 @@ fn session(hub: &Hub) -> std::io::Result<()> {
         }
         tick = Instant::now();
         let st = demod.status();
-        if st.synced != synced {
-            synced = st.synced;
-            if synced {
-                qlog::info!(
-                    "приёмник: синхронизация, поправка частоты {:+.0} Гц, SNR ~{:.1} дБ",
-                    st.offset_hz,
-                    st.snr_db
+        // lost since the last tick, even if found again by now (once a loss, not each try)
+        if synced && st.losses > losses {
+            qlog::warn!(
+                "приёмник: синхронизация потеряна (пик {:.1}, нужно {})",
+                st.lost_peak,
+                crate::ofdm::PEAK_MIN
+            );
+            synced = false;
+            lost_at = Instant::now();
+            unsynced_note = lost_at;
+        }
+        losses = st.losses;
+        if st.synced && !synced {
+            synced = true;
+            qlog::info!(
+                "приёмник: синхронизация, поправка частоты {:+.0} Гц, SNR ~{:.1} дБ",
+                st.offset_hz,
+                st.snr_db
+            );
+        } else if !synced && unsynced_note.elapsed() >= NOTE {
+            unsynced_note = Instant::now();
+            qlog::warn!(
+                "приёмник: нет синхронизации {} с (потерь с подключения {}), принято {} МБ",
+                lost_at.elapsed().as_secs(),
+                st.losses,
+                bytes >> 20
+            );
+        }
+        let span = pace.0.elapsed();
+        if span >= PACE_OVER {
+            let share = (bytes - pace.1) as f64 / span.as_secs_f64() / (2.0 * f64::from(RATE));
+            pace = (Instant::now(), bytes);
+            if share < PACE_MIN && slow_note.is_none_or(|t| t.elapsed() >= NOTE) {
+                slow_note = Some(Instant::now());
+                qlog::warn!(
+                    "приёмник не успевает: читает {:.0}% темпа rtl_tcp за {} с (станций в работе {}), rtl_tcp копит очередь",
+                    share * 100.0,
+                    span.as_secs(),
+                    decoding.len()
                 );
-            } else {
-                qlog::warn!("приёмник: синхронизация потеряна");
             }
         }
         qlog::debug!(
