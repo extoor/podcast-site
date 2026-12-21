@@ -7,14 +7,16 @@
 // system's, hollow dots on a Mac). Not for production.
 //
 //   node utils/player-test.mjs [folder] [--port 8088] [--milkdrop <presets folder>]
-//       [--textures <folder>] [--list <file>] [--first <preset>]
+//       [--textures <folder>] [--list <file>] [--first <preset>] [--live <radiod URL>]
 //
 // --milkdrop: the MilkDrop plugin too (milkviz, built here): presets of that folder (its
 // starter list milkviz/presets/starter.txt names them original/… and cream/…: a folder
 // with those two, as links to the unpacked sets), M in the player shows it. --textures:
 // the pictures its shaders read (with index.json, as utils/milkviz-textures.sh makes
 // them; by default build/milkviz-textures/set/textures if it is there): without them
-// presets that draw with pictures stay black.
+// presets that draw with pictures stay black. --live: the stations of a radiod
+// (http://<host>:<port>, `radiod serve`) as live links too, its streams and how each comes
+// in (`<SId>.json`) passed on.
 
 import http from "node:http";
 import fs from "node:fs";
@@ -37,6 +39,12 @@ const presetList = listAt >= 0 ? path.resolve(args.splice(listAt, 2)[1]) : path.
 // --first <preset path in the folder>[\t<version>]: the plugin starts with it
 const firstAt = args.indexOf("--first");
 const first = firstAt >= 0 ? args.splice(firstAt, 2)[1] : null;
+// --live <radiod URL>: its stations listed (asked once, at the start) and streamed on
+const liveAt = args.indexOf("--live");
+const radiod = liveAt >= 0 ? args.splice(liveAt, 2)[1].replace(/\/$/, "") : null;
+const stations = radiod
+  ? (await (await fetch(`${radiod}/stations`)).json()).stations.filter((s) => s.dab_plus && /^[0-9A-F]{4,8}$/.test(s.id))
+  : [];
 const dir = path.resolve(args[0] || path.join(root, "build/test-media"));
 if (!fs.existsSync(dir)) {
   console.error(`Нет папки ${dir}: укажите папку с файлами первым аргументом.`);
@@ -82,7 +90,8 @@ function page() {
     return PLAYABLE.test(n)
       ? `<li><a href="/files/${encodeURIComponent(n)}">${esc(n)}</a>${s}`
       : `<li class="no">${esc(n)}${s}  (not played yet)`;
-  }).join("\n");
+  }).join("\n") + stations.map((st) =>
+    `\n<li><a href="/live/${st.id}.loas" data-title="${esc(st.label || st.id)}">${esc(st.label || st.id)}</a>  (live)`).join("");
   return `<!doctype html><meta charset="utf-8"><meta name="viewport" content="width=device-width">
 <title>player test</title>
 <link rel="stylesheet" href="/fonts.css">
@@ -152,6 +161,20 @@ http.createServer((req, res) => {
       && fs.existsSync(path.join(textures, p.slice(19)))) {
     const ext = p.split(".").pop().toLowerCase();
     send(req, res, path.join(textures, p.slice(19)), ext === "png" ? "image/png" : ext === "json" ? "application/json" : "image/jpeg");
+  } else if (radiod && /^\/live\/[0-9A-F]{4,8}\.json$/.test(p)) {
+    // how it comes in (the player's signal bars): radiod's answer as it is
+    http.get(`${radiod}/stations/${p.slice(6)}`, (r) => {
+      res.writeHead(r.statusCode, { "Content-Type": "application/json", "Cache-Control": "no-store" });
+      r.pipe(res);
+    }).on("error", () => { res.writeHead(502); res.end(); });
+  } else if (radiod && /^\/live\/[0-9A-F]{4,8}\.loas$/.test(p)) {
+    // a station: radiod's stream as it comes, until the page lets it go
+    const up = http.get(`${radiod}/stations/${p.slice(6)}`, (r) => {
+      res.writeHead(r.statusCode, { "Content-Type": "audio/aac", "Cache-Control": "no-store" });
+      r.pipe(res);
+    });
+    up.on("error", () => { if (!res.headersSent) res.writeHead(502); res.end(); });
+    res.on("close", () => up.destroy());
   } else if (p === "/audiocore.wasm") {
     send(req, res, wasm, TYPES.wasm);
   } else if (p.startsWith("/files/") && !p.slice(7).includes("/") && fs.existsSync(path.join(dir, p.slice(7)))) {

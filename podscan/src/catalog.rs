@@ -266,6 +266,8 @@ pub fn kind_of(name: &str) -> Option<&'static str> {
             ("m4a", "aac"),
             ("m4b", "aac"),
             ("mp4", "aac"),
+            // a live AAC stream (DAB+ radio, siteapp's `live`)
+            ("loas", "aac"),
             ("vgm", "vgm"),
             ("vgz", "vgm"),
             ("mid", "midi"),

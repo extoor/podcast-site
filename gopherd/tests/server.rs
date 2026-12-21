@@ -1,6 +1,7 @@
 //! End-to-end tests: a real server on a random port, fixture directories with
 //! a secret file outside the roots and symlinks pointing at it.
 
+use gopherd::proxy::Trusted;
 use gopherd::server::{self, Config};
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
@@ -27,6 +28,12 @@ fn write(path: &Path, text: &str) {
 }
 
 async fn start(name: &str, max_conns: usize) -> Fixture {
+    start_behind(name, max_conns, "").await
+}
+
+/// A server whose PROXY sources are `proxy` (CIDR blocks; the tests connect from
+/// 127.0.0.1).
+async fn start_behind(name: &str, max_conns: usize, proxy: &str) -> Fixture {
     let dir = std::env::temp_dir().join(format!("gopherd-{}-{name}", std::process::id()));
     let _ = std::fs::remove_dir_all(&dir);
     let (menus, playlists, media) = (dir.join("gopher"), dir.join("playlists"), dir.join("media"));
@@ -69,6 +76,8 @@ async fn start(name: &str, max_conns: usize) -> Fixture {
         io_timeout: Duration::from_secs(2),
         log_probes: false,
         listed: Default::default(),
+        proxy: Trusted::parse(proxy).unwrap(),
+        proxy_timeout: Duration::from_millis(300),
     }
     .canonicalize()
     .unwrap();
@@ -227,4 +236,134 @@ async fn connection_limit() {
     tokio::time::sleep(Duration::from_millis(50)).await;
     let got = get(&f, b"/\r\n").await;
     assert!(got.starts_with("3Сервер перегружен"), "{got:?}");
+}
+
+/// A PROXY version 2 header: TCP over IPv4, 192.0.2.7:40000 to 198.51.100.1:70.
+fn proxy_v2(command: u8) -> Vec<u8> {
+    let mut h = b"\r\n\r\n\0\r\nQUIT\n".to_vec();
+    h.extend([0x20 | command, 0x11, 0, 12, 192, 0, 2, 7, 198, 51, 100, 1]);
+    h.extend(40000u16.to_be_bytes());
+    h.extend(70u16.to_be_bytes());
+    h
+}
+
+fn with(header: &[u8], request: &[u8]) -> Vec<u8> {
+    [header, request].concat()
+}
+
+#[tokio::test]
+async fn proxy_header_from_a_trusted_source() {
+    let f = start_behind("proxy", 8, "127.0.0.0/8").await;
+    let root = "iroot\t\th\t1\r\n.\r\n";
+    // version 2, PROXY and LOCAL; the request right after it, in the same packet
+    assert_eq!(get(&f, &with(&proxy_v2(1), b"/\r\n")).await, root);
+    assert_eq!(get(&f, &with(&proxy_v2(0), b"/\r\n")).await, root);
+    assert_eq!(
+        get(&f, &with(&proxy_v2(1), b"/media/Show/ep 1.mp3\r\n")).await,
+        "MP3DATA"
+    );
+    // version 1, TCP4, TCP6, UNKNOWN; the request in the same read as the line
+    for v1 in [
+        &b"PROXY TCP4 192.0.2.7 198.51.100.1 40000 70\r\n"[..],
+        b"PROXY TCP6 2001:db8::7 2001:db8::1 40000 70\r\n",
+        b"PROXY UNKNOWN\r\n",
+    ] {
+        assert_eq!(
+            get(&f, &with(v1, b"/podcast/x/\r\n")).await,
+            "ipodcast x\t\th\t1\r\n.\r\n"
+        );
+    }
+    // the header and the request in separate packets
+    let mut s = TcpStream::connect(f.addr).await.unwrap();
+    s.write_all(&proxy_v2(1)[..7]).await.unwrap();
+    tokio::time::sleep(Duration::from_millis(50)).await;
+    s.write_all(&proxy_v2(1)[7..]).await.unwrap();
+    tokio::time::sleep(Duration::from_millis(50)).await;
+    s.write_all(b"/\r\n").await.unwrap();
+    let mut out = Vec::new();
+    s.read_to_end(&mut out).await.unwrap();
+    assert_eq!(String::from_utf8_lossy(&out), root);
+}
+
+/// What comes back before the server closes (a reset — it closed with the client's bytes
+/// unread — is the same as nothing).
+async fn answer(f: &Fixture, request: &[u8]) -> Vec<u8> {
+    let mut s = TcpStream::connect(f.addr).await.unwrap();
+    let _ = s.write_all(request).await;
+    let mut out = Vec::new();
+    match tokio::time::timeout(Duration::from_secs(5), s.read_to_end(&mut out)).await {
+        Ok(Ok(_)) => {}
+        Ok(Err(e)) => assert_eq!(e.kind(), std::io::ErrorKind::ConnectionReset),
+        Err(_) => panic!("not closed in 5 s"),
+    }
+    out
+}
+
+/// From a trusted source a connection without a good header is closed with no answer.
+#[tokio::test]
+async fn trusted_source_without_a_header_is_closed() {
+    let f = start_behind("proxy-bad", 8, "127.0.0.1/32").await;
+    let cut = proxy_v2(1);
+    let mut huge = b"\r\n\r\n\0\r\nQUIT\n\x21\x11\xff\xff".to_vec();
+    huge.extend([0u8; 600]);
+    let mut long_v1 = b"PROXY UNKNOWN ".to_vec();
+    long_v1.extend([b'x'; 200]);
+    long_v1.extend(b"\r\n/\r\n");
+    for req in [
+        &b"/\r\n"[..],
+        b"\r\n",
+        b"PROXY TCP4 192.0.2.7\r\n/\r\n",
+        b"PROXY TCP4 2001:db8::7 198.51.100.1 1 70\r\n/\r\n",
+        &huge,
+        &long_v1,
+        // cut short: the rest never comes, the header's time runs out
+        &cut[..cut.len() - 3],
+        b"PROXY TCP4 192.0.2.7 198.51.100.1 40000 70",
+    ] {
+        let started = std::time::Instant::now();
+        assert!(
+            answer(&f, req).await.is_empty(),
+            "{}",
+            String::from_utf8_lossy(req)
+        );
+        assert!(started.elapsed() < Duration::from_secs(2));
+    }
+}
+
+/// A slow header: the connection is closed once its time (300 ms here) is up, even while
+/// bytes keep coming.
+#[tokio::test]
+async fn slow_proxy_header_times_out() {
+    let f = start_behind("proxy-slow", 8, "127.0.0.1/32").await;
+    let mut s = TcpStream::connect(f.addr).await.unwrap();
+    let started = std::time::Instant::now();
+    let header = b"PROXY TCP4 192.0.2.7 198.51.100.1 40000 70\r\n/\r\n";
+    let mut closed = false;
+    for b in header {
+        if s.write_all(&[*b]).await.is_err() {
+            closed = true;
+            break;
+        }
+        tokio::time::sleep(Duration::from_millis(50)).await;
+    }
+    let mut out = Vec::new();
+    let _ = s.read_to_end(&mut out).await;
+    assert!(out.is_empty(), "{}", String::from_utf8_lossy(&out));
+    assert!(closed || started.elapsed() >= Duration::from_millis(300));
+}
+
+/// From anyone else a header is not looked for: its bytes are the request.
+#[tokio::test]
+async fn untrusted_source_header_is_a_request() {
+    let f = start_behind("proxy-untrusted", 8, "192.0.2.0/24").await;
+    assert_eq!(get(&f, b"/\r\n").await, "iroot\t\th\t1\r\n.\r\n");
+    assert_eq!(
+        get(&f, b"PROXY TCP4 192.0.2.7 198.51.100.1 40000 70\r\n/\r\n").await,
+        BAD
+    );
+    // version 2 starts with an empty line: the root menu, the rest unread
+    assert_eq!(
+        get(&f, &with(&proxy_v2(1), b"/media/Show/ep 1.mp3\r\n")).await,
+        "iroot\t\th\t1\r\n.\r\n"
+    );
 }

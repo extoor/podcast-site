@@ -94,7 +94,12 @@
   потрібен HTTPS назовні (мережева політика чарту це дозволяє);
 - `gopherd` отримує свою адресу через Multus (`gopher.network`) і слухає порт 70
   без root (sysctl пода `net.ipv4.ip_unprivileged_port_start=0`); меню посилаються на
-  `gopher.host` (типово `domain` — те саме ім'я, що й у вебу);
+  `gopher.host` (типово `domain` — те саме ім'я, що й у вебу); за проксі, що пересилає
+  порт Gopher (крайова машина, HAProxy `send-proxy-v2` або `send-proxy`), його адреси —
+  у `gopher.proxyProtocol.trustedSources`: з'єднання з них мусять починатися із заголовка
+  протоколу PROXY (v1 або v2; без нього чи з битим — закриваються), і в журналі — адреса
+  клієнта з нього; решту обслуговують як раніше, тож прямі клієнти працюють, поки триває
+  переїзд;
 - том даних: ще один PVC ReadWriteOnce, `<release>-data` (`data.*`; клас —
   `data.storageClass`, порожньо — як у сайту; локальний на вузлі тримав би поди на своєму
   вузлі), для того, що сканування не перебудовує: база застосунку в корені, SoundFont'и й
@@ -160,6 +165,8 @@ gopher:
     master: eth0.100       # інтерфейс ноди (тут VLAN 100 на eth0)
     address: 192.0.2.41/24
     gateway: 192.0.2.1
+  proxyProtocol:           # необов'язково: проксі перед портом Gopher
+    trustedSources: [198.51.100.7/32]
 web:
   server: nginx            # типово (образ web-nginx)
   trustedProxies: [<traefik-pod-cidr>]   # типово private_ranges
@@ -346,6 +353,52 @@ kubectl -n podcasts logs deploy/podcast-site-web | tail -3
   (`externalTrafficPolicy: Local` у його Service, без SNAT перед ним), а поди Traefik входять у
   `web.trustedProxies`.
 
+## Радіо DAB+ (radiod)
+
+[radiod](../radiod/README.uk.md) бере один мультиплекс DAB+ з брелока RTL-SDR за `rtl_tcp` і
+віддає його станції сайтам. `rtl_tcp` приймає одного клієнта за раз, тому radiod — одне
+розгортання власного чарту (`deploy/helm/radiod`, свій простір імен), а кожен сайт — і прод, і
+бета — його клієнт по HTTP: станція декодується один раз, скільки б її не слухали. Його
+Application (`deploy/argocd/radiod.yaml`; справжній — у `deploy/local/`):
+
+```yaml
+rtl: 192.0.2.10:1234      # rtl_tcp; для імені хоста потрібен ще rtlCidr
+channel: 11D              # канал мультиплексу в діапазоні III
+gain: "29.7"              # дБ або auto
+avoidNodes: |             # вузли, які не бачать мережу брелока
+  <node-1>
+  <node-2>
+clients:                  # хто може слухати: простір імен → мітки його подів
+  podcasts: { app.kubernetes.io/name: podcast-site, app.kubernetes.io/component: app }
+  podcasts-beta: { app.kubernetes.io/name: podcast-site, app.kubernetes.io/component: app }
+```
+
+а у значеннях кожного сайту (з `app.enabled`):
+
+```yaml
+app:
+  live:
+    url: http://radiod.radio:8090   # Service radiod
+    namespace: radio                # для мережевої політики app → radiod
+```
+
+- У `rtl_tcp` немає автентифікації: мережева політика radiod пускає його лише до `rtl_tcp`
+  (адреса й порт з `rtl` або `rtlCidr`), а до нього — лише `clients` (порт 8090). Закрийте порт
+  брелока на його хості для всіх, крім вузлів, де може працювати radiod.
+- `avoidNodes` (імена хостів, по одному в рядку) не пускає radiod на вузли, які не бачать
+  брелок; `nodeSelector`, `tolerations` і `affinity` — його власні.
+- Застосунок сайту додає радіо медіатекою `live`: станції мультиплексу — однією текою, кожна
+  грає наживо через застосунок (`/lib/live/<SId>.loas`, nginx передає потік без буферизації).
+  Її розділ «QUASAR / LIVE» (`live/`) створюється після першого сканування закритим:
+  відмітьте слухачів в адмінці (права на ретрансляцію: тримайте його закритим).
+- Образ: `ghcr.io/<owner>/<repo>/radiod`, його збирає власний workflow (`radiod.yml`); з Image
+  Updater — як у `deploy/argocd/image-updater.yaml` (`image.tag` в Application `radiod`).
+  Приклад стежить за `radiod:latest` (radiod на main); поки його Application на гілці beta (тег
+  образу `beta`), запис має стежити за `radiod:beta` — без запису нова збірка не викочується
+  ніколи.
+- Перевірка: `kubectl -n radio port-forward deploy/radiod 8090` і `curl localhost:8090/stations`
+  — мультиплекс, його станції й стан приймача.
+
 ## Оновлення
 
 Образи — `latest` з `pullPolicy: Always`, перезбираються з `main` і раз на тиждень. Підтягнути їх
@@ -360,6 +413,12 @@ kubectl -n podcasts create job --from=cronjob/podcast-site-generator podcast-sit
 З ArgoCD перша команда — `argocd app sync podcast-site` (або дочекайтеся автосинхронізації).
 Сам Argo CD нового образу не помічає: тег залишається `latest`, маніфести не змінюються. З Image
 Updater (нижче) нові образи викочуються самі.
+
+Вебсервер викочується без перерви: новий под готовий раніше, ніж іде старий
+(`maxUnavailable: 0`), а старий ще `web.drainSeconds` (5) секунд відповідає після того, як його
+прибрали з Service, і потім доробляє розпочате (nginx зупиняється за SIGQUIT). Прямий ефір при
+цьому все одно обривається; плеєр підхоплює його за секунду. Застосунок так не може (у його бази
+один писар: `Recreate`), тому новий образ app — кілька секунд без сторінок.
 
 ## ArgoCD
 

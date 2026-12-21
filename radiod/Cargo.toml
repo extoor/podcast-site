@@ -1,0 +1,17 @@
+[package]
+name = "radiod"
+version = "0.4.1"
+edition.workspace = true
+license.workspace = true
+publish.workspace = true
+description = "DAB+ receiver: one ensemble from rtl_tcp IQ, every station as a live stream"
+
+[dependencies]
+anyhow = "1.0.105"
+axum = { version = "0.8.9", default-features = false, features = ["http1", "tokio", "json"] }
+bytes = "1.12.2"
+dlmalloc = { version = "0.2.14", features = ["global"] }
+futures-util = { version = "0.3.34", default-features = false }
+qlog = { path = "../qlog" }
+serde_json = "1.0.154"
+tokio = { version = "1.54.1", default-features = false, features = ["rt-multi-thread", "net", "time", "sync", "macros", "signal"] }

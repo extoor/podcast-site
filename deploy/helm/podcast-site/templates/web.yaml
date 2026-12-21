@@ -9,6 +9,11 @@ metadata:
     app.kubernetes.io/component: web
 spec:
   replicas: {{ .Values.web.replicas }}
+  # an update without a gap: the new pod is ready before the old one goes (the site volume
+  # is RWO, but all its pods are on one node: podAffinity, see storage)
+  strategy:
+    type: RollingUpdate
+    rollingUpdate: { maxSurge: 1, maxUnavailable: 0 }
   selector:
     matchLabels:
       {{- include "ps.selector" (list . "web") | nindent 6 }}
@@ -61,6 +66,14 @@ spec:
             {{- end }}
           securityContext:
             {{- toYaml .Values.containerSecurityContext | nindent 12 }}
+          {{- if .Values.web.drainSeconds }}
+          # going away: first off the Service and Traefik (they learn it in a few seconds),
+          # then the server's stop signal (nginx: SIGQUIT — what it serves is finished)
+          lifecycle:
+            preStop:
+              exec:
+                command: ["sleep", {{ .Values.web.drainSeconds | int | toString | quote }}]
+          {{- end }}
           resources:
             {{- toYaml .Values.web.resources | nindent 12 }}
           # alive = listening; ready = the site is built (/health is 503 until then)

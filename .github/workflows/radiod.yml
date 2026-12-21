@@ -1,0 +1,84 @@
+# The image of radiod (the DAB+ receiver, radiod/), linux/amd64 + linux/arm64, in GHCR:
+#   ghcr.io/<owner>/<repo>/radiod
+# Its own workflow, not a target of images.yml: a change to the site does not restart the
+# receiver (and drop its listeners), and a change to radiod does not rebuild the site.
+# Tags: sha-…, the crate's version (radiod/Cargo.toml), latest from main, beta from beta;
+# pull requests only build. A weekly run picks up base image fixes.
+name: radiod
+
+on:
+  push:
+    branches: [main, beta]
+    paths:
+      - Cargo.toml
+      - Cargo.lock
+      - qlog/**
+      - radiod/**
+      - docker/Dockerfile
+      - .github/workflows/radiod.yml
+      - '!**/*.md'
+  pull_request:
+    paths:
+      - Cargo.toml
+      - Cargo.lock
+      - qlog/**
+      - radiod/**
+      - docker/Dockerfile
+      - .github/workflows/radiod.yml
+  schedule:
+    - cron: '41 4 * * 1'   # Mondays 04:41 UTC
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  image:
+    name: radiod image
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      packages: write        # push to GHCR with the workflow's own token
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Version
+        id: version
+        run: |
+          v=$(sed -n 's/^version = "\(.*\)"$/\1/p' radiod/Cargo.toml | head -1)
+          [ -n "$v" ] || { echo "no version in radiod/Cargo.toml" >&2; exit 1; }
+          echo "version=$v" >> "$GITHUB_OUTPUT"
+      - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
+      - name: Log in to GHCR
+        if: github.event_name != 'pull_request'
+        uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550 # v4.8.0
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+      - name: Tags
+        id: meta
+        uses: docker/metadata-action@dc802804100637a589fabce1cb79ff13a1411302 # v6.2.0
+        with:
+          images: ghcr.io/${{ github.repository }}/radiod
+          tags: |
+            type=sha
+            type=raw,value=${{ steps.version.outputs.version }},enable={{is_default_branch}}
+            type=schedule,pattern=weekly-{{date 'YYYYMMDD'}}
+            type=raw,value=latest,enable={{is_default_branch}}
+            type=raw,value=beta,enable=${{ github.ref == 'refs/heads/beta' }}
+      - uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
+        with:
+          context: .
+          file: docker/Dockerfile
+          target: radiod
+          platforms: linux/amd64,linux/arm64
+          pull: true
+          push: ${{ github.event_name != 'pull_request' }}
+          tags: ${{ steps.meta.outputs.tags }}
+          labels: ${{ steps.meta.outputs.labels }}
+          cache-from: type=gha,scope=radiod
+          cache-to: type=gha,mode=max,scope=radiod
+          provenance: mode=max
+          sbom: true

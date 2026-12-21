@@ -158,6 +158,13 @@ one. What it can't play (tracker modules, ZX Spectrum music, MIDI) plays in the 
 and the next track goes back to the device. The line under the track's format says what the
 DAC got: `Out: Pi 96 kHz bit-perfect`, `Out: Mac DSD128 DoP`, `Out: Pi DSD256 native`.
 
+A device shows by its mDNS name (`gentooplayer`, `macbookair`) unless it has a short one:
+on quasar-sink's page (`http://127.0.0.1:7700/` on that computer) type it under **Name in
+the player** — `Pi`, `Mac`, `Win` — and **save**; on a Pi, `install.sh --alias Pi` (or
+`QS_ALIAS="Pi"` in its settings, then restart the service). A name changed there, on this
+computer or on a device in the network, shows in the player by itself while the Output page
+is open (within about 15 seconds), else at the next connection.
+
 The rows of the Output page while a device is the output:
 
 - **Files to the device** — *it downloads* (the device fetches the track from the site
@@ -171,6 +178,12 @@ The rows of the Output page while a device is the output:
 - **DSD filter**, **DSD phase**, **DSD band** — how that PCM is made: a *sharp* or *soft*
   roll-off, *linear* or *minimum* phase (no ringing before a sound), a *normal* or *wide*
   band (from DSD128: up to 80 kHz). A matter of taste: try them while it plays.
+
+- **Resampler** — a rate the output does not take (a Bluetooth speaker takes 44.1 kHz alone;
+  DAB+ radio is 48): the device converts the track to one it does — *best* (the default),
+  *high* or *fast* —, or with *off* it doesn't play it (bit for bit only). Then it is **not
+  bit-perfect**: beside the row it says from which rate to which (`48→44.1 kHz`), the icon's
+  menu and the log say "not bit-perfect"; the player's `Out:` line shows the arrow (`→44.1 kHz`).
 
 Each *auto* says in brackets what it means: `auto (DoP)`, `auto (352.8 kHz)`, `auto (sharp)`,
 or `(not in use)` while nothing is made PCM.

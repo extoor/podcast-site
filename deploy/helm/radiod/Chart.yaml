@@ -1,0 +1,12 @@
+apiVersion: v2
+name: radiod
+description: >-
+  DAB+ radio from an RTL-SDR dongle behind rtl_tcp: one ensemble decoded once, its
+  stations as live streams over HTTP to the site applications (podcast-site's app.live),
+  as many as there are (production and beta alike).
+type: application
+version: 0.1.0
+appVersion: "latest"
+home: https://github.com/extoor/podcast-site
+sources:
+  - https://github.com/extoor/podcast-site

@@ -97,7 +97,12 @@ The Helm chart `deploy/helm/podcast-site` deploys everything:
   network policy allows it);
 - `gopherd` gets its own address through Multus (`gopher.network`) and listens on
   port 70 without root (the pod sysctl `net.ipv4.ip_unprivileged_port_start=0`); menus
-  point to `gopher.host` (default: `domain`, the same name as the web);
+  point to `gopher.host` (default: `domain`, the same name as the web); behind a proxy
+  that forwards the Gopher port (an edge machine, HAProxy `send-proxy-v2` or `send-proxy`)
+  list its addresses in `gopher.proxyProtocol.trustedSources`: connections from them must
+  start with a PROXY protocol header (v1 or v2; without one, or a broken one, they are
+  closed), and the client's address from it is the one in the log; anyone else is served
+  as before, so direct clients keep working while the move goes on;
 - the data volume: one more ReadWriteOnce PVC, `<release>-data` (`data.*`; class
   `data.storageClass`, empty: the site's — a node-local one would keep the pods on its
   node), for what a scan does not rebuild: the application's database at its root, the
@@ -164,6 +169,8 @@ gopher:
     master: eth0.100       # the node interface (here VLAN 100 on eth0)
     address: 192.0.2.41/24
     gateway: 192.0.2.1
+  proxyProtocol:           # optional: the proxy in front of the Gopher port
+    trustedSources: [198.51.100.7/32]
 web:
   server: nginx            # the default (image web-nginx)
   trustedProxies: [<traefik-pod-cidr>]   # default private_ranges
@@ -351,6 +358,52 @@ kubectl -n podcasts logs deploy/podcast-site-web | tail -3
   (`externalTrafficPolicy: Local` on its Service, no SNAT before it) and its pods are in
   `web.trustedProxies`.
 
+## DAB+ radio (radiod)
+
+[radiod](../radiod/README.md) takes one DAB+ ensemble from an RTL-SDR dongle behind `rtl_tcp`
+and gives its stations to the sites. `rtl_tcp` takes one client at a time, so radiod is one
+deployment of its own chart (`deploy/helm/radiod`, its own namespace), and every site —
+production and beta alike — is its client over HTTP: a station is decoded once, however many
+listen. Its Application (`deploy/argocd/radiod.yaml`; the real one in `deploy/local/`):
+
+```yaml
+rtl: 192.0.2.10:1234      # rtl_tcp; a host name needs rtlCidr as well
+channel: 11D              # the ensemble's Band III channel
+gain: "29.7"              # dB, or auto
+avoidNodes: |             # nodes that cannot reach the dongle's network
+  <node-1>
+  <node-2>
+clients:                  # who may listen: namespace → the labels of its pods
+  podcasts: { app.kubernetes.io/name: podcast-site, app.kubernetes.io/component: app }
+  podcasts-beta: { app.kubernetes.io/name: podcast-site, app.kubernetes.io/component: app }
+```
+
+and in each site's values (with `app.enabled`):
+
+```yaml
+app:
+  live:
+    url: http://radiod.radio:8090   # radiod's Service
+    namespace: radio                # for the network policy app → radiod
+```
+
+- `rtl_tcp` has no authentication: radiod's network policy lets it reach only `rtl_tcp`
+  (`rtl`'s address and port, or `rtlCidr`) and only the `clients` reach it (port 8090). Close
+  the dongle's port on its host to everyone but the nodes radiod may run on.
+- `avoidNodes` (host names, one per line) keeps radiod off the nodes that cannot reach the
+  dongle; `nodeSelector`, `tolerations` and `affinity` are its own.
+- The site's application adds the radio as the library `live`: the ensemble's stations as
+  one folder, each played live through the application (`/lib/live/<SId>.loas`, nginx passes
+  the stream on unbuffered). Its section «QUASAR / LIVE» (`live/`) is made after the first
+  scan, closed: tick its listeners in the admin pages (rebroadcast rights: keep it closed).
+- Image: `ghcr.io/<owner>/<repo>/radiod`, built by its own workflow (`radiod.yml`); with Image
+  Updater as in `deploy/argocd/image-updater.yaml` (`image.tag` of the Application `radiod`).
+  The example follows `radiod:latest` (radiod on main); while its Application is on the beta
+  branch (image tag `beta`), the entry must follow `radiod:beta` instead — without an entry,
+  a new build never rolls out.
+- Check: `kubectl -n radio port-forward deploy/radiod 8090` and `curl localhost:8090/stations`
+  — the ensemble, its stations and the receiver's state.
+
 ## Updates
 
 The images are `latest` with `pullPolicy: Always`, rebuilt from `main` and weekly. To take
@@ -365,6 +418,13 @@ kubectl -n podcasts create job --from=cronjob/podcast-site-generator podcast-sit
 With ArgoCD the first command is `argocd app sync podcast-site` (or wait for the automated
 sync). Argo CD alone does not see a new image: the tag stays `latest`, the manifests don't
 change. With Image Updater (below) new images roll out by themselves.
+
+The web server rolls out without a gap: the new pod is ready before the old one goes
+(`maxUnavailable: 0`), and the old one keeps serving `web.drainSeconds` (5) after it is taken
+out of the Service, then finishes what it serves (nginx stops on SIGQUIT). A live stream is
+cut then all the same; the player takes it again within a second. The application cannot do
+the same (one writer of its database: `Recreate`), so a new app image is a few seconds without
+pages.
 
 ## ArgoCD
 

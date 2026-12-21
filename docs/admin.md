@@ -100,15 +100,18 @@ again in 10 minutes. A library emptied on purpose: **Rescan** takes it as it is.
 A library added to the deployment gets a section of its own after its first scan: closed,
 with nobody ticked, so nobody sees it until users are ticked here (or it is opened to the
 administrators, as a section for testing the site and the player would be). It is made once: a deleted
-one does not come back.
+one does not come back. The radio (the library `live`, from radiod) gets the section
+«QUASAR / LIVE» at `live/` so: its stations are one folder, the ensemble.
 
 ## 4 Player
 
 How the player downloads a track: how far ahead, in what pieces, how much is in before the
 sound starts. The values are for all file types, and any type may have its own (empty — as
 for all types; for all types empty — the player's defaults, shown in the field). The frame
-**How it downloads** explains each value. A change is seen when the player starts again (the
-page opened or reloaded).
+**How it downloads** explains each value. **LIVE (DAB+)** — the site's radio: only how long it
+waits (by default it does, a second, whatever all types do: the air has no seek; it starts at
+once anyway when the receiver gives the last seconds of the air). A change is seen when the
+player starts again (the page opened or reloaded).
 
 ## 5 Profile
 

@@ -51,6 +51,9 @@ const APP_HELP: &str = "\
   --audius <ИМЯ>        Audius медиатекой audius: его подборки (тренды) — папки при
                         каждом скане, треки — через приложение; ИМЯ — имя приложения
                         для API Audius (по умолчанию $AUDIUS_APP_NAME; пусто — выкл.)
+  --live <URL>          радио DAB+ медиатекой live: станции radiod (http://<хост>:<порт>)
+                        — папка при каждом скане, поток — через приложение
+                        (по умолчанию $LIVE_URL; пусто — выкл.)
 
 Вход через Google включается, когда заданы --public-url, $GOOGLE_CLIENT_ID и
 $GOOGLE_CLIENT_SECRET; $SITE_ADMINS — e-mail администраторов через запятую.";
@@ -63,6 +66,7 @@ struct App {
     public_url: Option<String>,
     db: Option<PathBuf>,
     audius: Option<String>,
+    live: Option<String>,
 }
 
 fn parse() -> Result<Option<(Settings, App)>> {
@@ -85,6 +89,7 @@ fn parse() -> Result<Option<(Settings, App)>> {
     let mut audius = std::env::var("AUDIUS_APP_NAME")
         .ok()
         .filter(|v| !v.is_empty());
+    let mut live = std::env::var("LIVE_URL").ok().filter(|v| !v.is_empty());
     let settings = Settings::parse(std::env::args().skip(1), &usage, &mut |arg, value| {
         match arg {
             "--listen" => listen = value()?,
@@ -95,6 +100,7 @@ fn parse() -> Result<Option<(Settings, App)>> {
             "--limit-files" => limit_files = value()?,
             "--limit-gb" => limit_gb = value()?,
             "--audius" => audius = Some(value()?).filter(|v| !v.is_empty()),
+            "--live" => live = Some(value()?).filter(|v| !v.is_empty()),
             _ => return Ok(false),
         }
         Ok(true)
@@ -130,6 +136,7 @@ fn parse() -> Result<Option<(Settings, App)>> {
         public_url: public_url.map(|u| origin(&u)).transpose()?,
         db,
         audius,
+        live,
     };
     if app.listen == app.health {
         bail!("--listen и --health должны различаться");
@@ -160,6 +167,21 @@ async fn main() -> Result<()> {
         }
         None => None,
     };
+    let live = match &app.live {
+        Some(url) => {
+            let ids = settings.scan.iter().flat_map(|o| &o.libraries);
+            if ids.into_iter().any(|(id, _)| id == siteapp::live::LIBRARY) {
+                bail!("медиатека {} занята радио", siteapp::live::LIBRARY);
+            }
+            if settings.scan.is_none() {
+                bail!("--live — только со сканом (--scan)");
+            }
+            let live = siteapp::live::Live::new(url)?;
+            qlog::info!("радио: медиатека {}, radiod {url}", siteapp::live::LIBRARY);
+            Some(Arc::new(live))
+        }
+        None => None,
+    };
     // every page and playlist handed out by this application (it checks who sees what)
     let mut settings = settings;
     settings.app = true;
@@ -172,8 +194,10 @@ async fn main() -> Result<()> {
         usage: Default::default(),
         auth,
         audius: audius.clone(),
+        live: live.clone(),
         rescan: rebuild.clone(),
         rescan_as_is: Default::default(),
+        live_missing: Default::default(),
         resplit: Arc::new(Notify::new()),
         library: std::sync::RwLock::new(siteapp::routes::Library {
             added: (settings.scan.iter())
@@ -183,6 +207,7 @@ async fn main() -> Result<()> {
                         .is_some()
                         .then(|| siteapp::audius::LIBRARY.to_owned()),
                 )
+                .chain(live.is_some().then(|| siteapp::live::LIBRARY.to_owned()))
                 .collect(),
             ..Default::default()
         }),
@@ -443,6 +468,9 @@ fn library_of(folders: &[Folder]) -> Vec<(String, String, [usize; KINDS.len()])>
 /// first (if there is one), so the pages are up in a moment rather than after the scan.
 /// After a full scan that failed: the next one.
 const RETRY: Duration = Duration::from_secs(600);
+/// After a full scan without the radio's stations (see `live`): the next one (a scan
+/// with nothing new to read takes seconds).
+const LIVE_RETRY: Duration = Duration::from_secs(120);
 
 async fn builder(
     settings: Arc<Settings>,
@@ -514,6 +542,23 @@ async fn builder(
                             Err(e) => qlog::error!("Audius: {e:#}"),
                         }
                     }
+                    // the radio: its stations as of now (radiod not answering, or not
+                    // through the ensemble yet: none this time, asked again soon)
+                    if let Some(live) = &a.live {
+                        match live.folders(&o.base_url) {
+                            Ok(more) if !more.is_empty() => f.extend(more),
+                            Ok(_) => {
+                                qlog::warn!("радио: у radiod ещё нет станций");
+                                a.live_missing
+                                    .store(true, std::sync::atomic::Ordering::Relaxed);
+                            }
+                            Err(e) => {
+                                qlog::error!("радио: {e:#}");
+                                a.live_missing
+                                    .store(true, std::sync::atomic::Ordering::Relaxed);
+                            }
+                        }
+                    }
                     Arc::new(f)
                 }
             };
@@ -522,6 +567,9 @@ async fn builder(
                 let mut ids = o.libraries.clone();
                 if a.audius.is_some() {
                     ids.push((siteapp::audius::LIBRARY.to_owned(), PathBuf::new()));
+                }
+                if a.live.is_some() {
+                    ids.push((siteapp::live::LIBRARY.to_owned(), PathBuf::new()));
                 }
                 let found = library_kinds(&ids, &scanned);
                 o.sections = siteapp::sections::add_library_sections(auth, o.sections, &found);
@@ -568,15 +616,22 @@ async fn builder(
             Err(e) => qlog::error!("ошибка сборки: {e}"),
         }
         let resplit = app.resplit.clone();
+        // the radio had no stations (radiod just started, or did not answer): soon again
+        let live_missing = full
+            && app
+                .live_missing
+                .swap(false, std::sync::atomic::Ordering::Relaxed);
         let every = if failed {
             Some(every.map_or(RETRY, |d| d.min(RETRY)))
+        } else if live_missing {
+            Some(every.map_or(LIVE_RETRY, |d| d.min(LIVE_RETRY)))
         } else {
             every
         };
         (scan, why) = match every {
             Some(d) => {
                 tokio::select! {
-                    _ = tokio::time::sleep(d) => (true, if failed { "повтор после ошибки скана" } else { "по расписанию" }),
+                    _ = tokio::time::sleep(d) => (true, if failed { "повтор после ошибки скана" } else if live_missing { "повтор: станции радио" } else { "по расписанию" }),
                     _ = rebuild.notified() => (true, "по запросу: админка или SIGHUP"),
                     _ = resplit.notified() => (false, "разделы изменены"),
                 }

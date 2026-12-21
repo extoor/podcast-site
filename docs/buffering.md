@@ -160,6 +160,16 @@ is 2²⁰ bytes, as in `maxMb`.
 FLAC's rate depends on the music: these are typical values. The later request is shorter
 while the goal is small: right after a start it is `min(20 s, 8 s)`.
 
+## A live stream
+
+A station of the site's radio (`.loas`) is one request without a range, as long as it plays:
+the air comes as fast as it plays, so what is ahead is what was in when the sound started. It
+has buffering of its own, `live` in the admin pages: it waits for a second by default,
+whatever all types do (their `wait` may be off for clicking through a track; the air has no
+seek). radiod gives a new listener the last 2.4 s of the air of a station it decodes already:
+the sound starts at once, with them ahead. A pause closes the stream; playing again takes the
+air from then.
+
 ## Whole files
 
 ```mermaid
@@ -229,7 +239,7 @@ What changes against the browser:
 
 ```mermaid
 flowchart LR
-    N["Network<br/>(fetch threads)"] --> Q["Stream: bytes not decoded yet<br/>up to 192 MB<br/>(page: up to 32 MB / 128 MB)"]
+    N["Network<br/>(fetch threads)"] --> Q["Stream: bytes not decoded yet<br/>up to 192 MB, pieces as they came;<br/>the decoder holds 8 MB of them<br/>(page: up to 32 MB / 128 MB)"]
     Q -- "after prime = 3 s<br/>(and after a stall)" --> A["Audio thread: decoder<br/>(audiocore, native)"]
     A --> R["Ring buffer<br/>~0.5 s"]
     R --> W["Writer thread<br/>(real-time priority)"]

@@ -73,7 +73,7 @@ The web and Gopher use the same paths:
 | `/media/<path>` | MP3 and modules (only `*.mp3`, `*.mod`, `*.xm`, `*.s3m`, `*.it`, `*.pt3`) | the same (type 9) |
 | `/modules/<path>` | the same from the second library, the tracker modules (`--modules`, default `/media/trackers`) | the same (type 9) |
 | `/ay/<path>` | the same from the third, ZX Spectrum (AY) music (`--ay`, default `/media/ay`) | the same (type 9) |
-| `/lib/<id>/<path>` | the files of the added libraries (albums: FLAC, DSD, MP3; `lib/audius/<id>.mp3` — tracks of Audius: a redirect to Audius's storage, the browser fetches the media itself; `lib/audius/<id>.jpg` — its picture, through the application) through the application, only to those who see their section (else 404, signed out 401) | — |
+| `/lib/<id>/<path>` | the files of the added libraries (albums: FLAC, DSD, MP3; `lib/audius/<id>.mp3` — tracks of Audius: a redirect to Audius's storage, the browser fetches the media itself; `lib/audius/<id>.jpg` — its picture, through the application; `lib/live/<SId>.loas` — a DAB+ station live from radiod, streamed through the application) through the application, only to those who see their section (else 404, signed out 401) | — |
 | `/<section>/search/<words>/` | a search of Audius's tracks, in the section that has them (its page has the box; the words are part of the path, the page is made when asked for) | — |
 
 The pages, the player's files and the playlists are built with gzip copies next to them
@@ -162,6 +162,8 @@ GitHub Actions (`.github/workflows/`):
   `cargo audit`, `cargo deny`, the inlined JavaScript modules, the nginx configuration with the newest nginx (static pages and the site
   application), gitleaks over the whole history (no secrets in this public repository), and
   the Helm chart (`helm lint`, kubeconform with the cert-manager and Traefik schemas).
+- `radiod.yml`: the image of [radiod](radiod/README.md) (DAB+ radio), `ghcr.io/<owner>/<repo>/radiod`,
+  only when it or the workspace changes: a change to the site does not restart the receiver.
 - `images.yml`: the three images for amd64 + arm64, pushed to
   `ghcr.io/<owner>/<repo>/{generator,gopherd,web-nginx}` from `main` and `v*` tags (pull requests
   only build them); a weekly run rebuilds them with the newest nginx and base images.
@@ -180,7 +182,10 @@ GitHub Actions (`.github/workflows/`):
 - `gopherd` validates every selector before touching the disk (no `..`, hidden
   files, absolute paths, NUL or control bytes), resolves every path including symlinks
   and serves it only if it stays inside its root. Request length, read and write
-  timeouts and the number of connections are limited. It only reads files.
+  timeouts and the number of connections are limited. It only reads files. Behind a
+  proxy it takes the client's address from a PROXY protocol header (v1, v2) only from the
+  proxy's own addresses (`--proxy-from`): from them the header is required, size- and
+  time-limited; from anyone else it is never looked for.
   Attacks are covered by integration tests (`gopherd/tests/server.rs`).
 - nginx serves only audio files from the media libraries (modules always as
   `application/octet-stream`, never by their contents) and sends a Content Security Policy

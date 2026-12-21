@@ -77,3 +77,15 @@ spec:
           manifestTargets:
             helm:
               tag: image.tags.web-nginx
+    # radiod: its own Application (radiod.yaml), one for every site; its own workflow
+    # (radiod.yml) builds the image
+    - namePattern: radiod
+      images:
+        - alias: radiod
+          imageName: ghcr.io/extoor/podcast-site/radiod:latest
+          commonUpdateSettings:
+            updateStrategy: digest
+            platforms: [linux/amd64, linux/arm64]
+          manifestTargets:
+            helm:
+              tag: image.tag

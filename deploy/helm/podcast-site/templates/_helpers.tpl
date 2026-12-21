@@ -499,3 +499,20 @@ write there. The only container that sees the whole volume besides the applicati
     - name: data
       mountPath: /data
 {{- end }}
+
+{{/* app.live: radiod's address, checked: (dict "url" … "port" …); empty when off. */}}
+{{- define "ps.live" -}}
+{{- $v := .Values.app.live | default dict -}}
+{{- with $v.url -}}
+{{- if not (regexMatch "^http://[A-Za-z0-9.-]+(:[0-9]{1,5})?/?$" .) -}}
+{{- fail (printf "app.live.url: http://<host>[:<port>] of radiod, not %q" .) -}}
+{{- end -}}
+{{- if and $.Values.networkPolicy.enabled (not $v.namespace) -}}
+{{- fail "app.live.namespace: radiod's namespace is required for the network policy" -}}
+{{- end -}}
+{{- $port := regexFind ":[0-9]+" (trimPrefix "http://" .) | trimPrefix ":" | default "80" | int -}}
+{{- toJson (dict "url" (trimSuffix "/" .) "port" $port) -}}
+{{- else -}}
+{}
+{{- end -}}
+{{- end -}}

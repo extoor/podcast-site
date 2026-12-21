@@ -889,12 +889,11 @@ pub fn auto_sections(
             continue;
         }
         let name: String = id.to_uppercase();
-        let def = SectionDef {
-            id: id.clone(),
-            path: format!("{id}/"),
-            label: name.chars().take(16).collect(),
-            // Audius gives tracks, the other libraries albums
-            banner: [
+        // the radio has a banner of its own; Audius gives tracks, the other libraries albums
+        let banner = if id == crate::live::LIBRARY {
+            crate::live::BANNER.map(str::to_owned)
+        } else {
+            [
                 name.chars().take(12).collect(),
                 if id == crate::audius::LIBRARY {
                     "TRACKS"
@@ -902,7 +901,17 @@ pub fn auto_sections(
                     "ALBUMS"
                 }
                 .to_owned(),
-            ],
+            ]
+        };
+        let def = SectionDef {
+            id: id.clone(),
+            path: format!("{id}/"),
+            label: if id == crate::live::LIBRARY {
+                banner.join(" ")
+            } else {
+                name.chars().take(16).collect()
+            },
+            banner,
             local: false,
             kinds: kinds.clone(),
             libraries: vec![id.clone()],
@@ -1000,6 +1009,27 @@ mod tests {
             auto_sections(&presets, &bad, &[]),
             (None, vec!["player".to_owned()])
         );
+    }
+
+    #[test]
+    fn the_radio_s_section() {
+        let presets = podscan::catalog::presets();
+        let found = vec![(crate::live::LIBRARY.to_owned(), vec!["aac".to_owned()])];
+        let new = auto_sections(&presets, &found, &[]).0.expect("added");
+        let d = new.last().unwrap();
+        assert_eq!(
+            (d.path.as_str(), d.label.as_str(), &d.banner),
+            (
+                "live/",
+                "QUASAR LIVE",
+                &["QUASAR".to_owned(), "LIVE".to_owned()]
+            )
+        );
+        assert_eq!(
+            (d.access, d.libraries.as_slice()),
+            (Access::Users, &["live".to_owned()][..])
+        );
+        assert!(check_sections(&new).is_ok());
     }
 
     #[test]

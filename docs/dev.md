@@ -246,6 +246,14 @@ siteapp's `--audius <app name>` (or `$AUDIUS_APP_NAME`) adds Audius as the libra
 on its section's page, its tracks checked by the application (`/lib/audius/<id>.mp3`)
 and fetched by the browser from Audius's storage — run nginx with
 `MEDIA_SOURCES='https://*.r2.cloudflarestorage.com'`, or the pages' CSP stops the player.
+`--live <radiod>` (or `$LIVE_URL`; `http://<host>:<port>` of `radiod serve`) adds the radio
+as the library `live`: at every scan the ensemble's DAB+ stations as one folder (radiod not
+answering, or no stations yet: none, and the next scan in 2 minutes), a station an episode
+`lib/live/<SId>.loas` that the application streams on from radiod as it comes, to those who
+see its section (`live/`, «QUASAR / LIVE», made closed after the first scan). Without the
+dongle, `radiod serve` takes a recording through `utils/rtl-replay.py` (`utils/README.md`);
+`node utils/player-test.mjs <folder> --live http://<host>:8090` lists the stations on the
+player's test page.
 A scan reads only new and changed files (size and time of change): the rest comes from
 `build/scan-cache.json`; delete it to read everything again. A library found empty though
 the cache has files of it, most of its files unreadable or its folder unreachable (not

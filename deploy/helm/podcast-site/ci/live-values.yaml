@@ -1,0 +1,5 @@
+# The radio (CI: helm lint, kubeconform): radiod of its own release in another namespace.
+app:
+  live:
+    url: http://radiod.radio:8090
+    namespace: radio

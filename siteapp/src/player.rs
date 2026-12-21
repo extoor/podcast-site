@@ -19,7 +19,9 @@ pub const KEY: &str = "player_buffering";
 
 /// The kinds of stream with settings of their own (the player's `Buffering.KINDS`) and their
 /// names. Modules, AY music, TFC, SAA and MIDI are downloaded whole: nothing to set.
-pub const KINDS: [(&str, &str); 7] = [
+/// `live` — a station of the site's radio: only `wait` and `prime` (one request, no seek),
+/// and its defaults are its own ([`LIVE_WAIT`], [`LIVE_PRIME`]), not every kind's.
+pub const KINDS: [(&str, &str); 8] = [
     ("mp3", "MP3"),
     ("flac", "FLAC"),
     ("wav", "WAV"),
@@ -27,7 +29,15 @@ pub const KINDS: [(&str, &str); 7] = [
     ("ogg", "Ogg Vorbis, Opus"),
     ("aac", "AAC (M4A, ADTS)"),
     ("vgm", "VGM"),
+    ("live", "LIVE (DAB+)"),
 ];
+
+/// A live stream's defaults (`Buffering.LIVE`): it always waits, a second — every kind's
+/// `wait` is off for clicking through a track, and the air has no seek; it starts at once
+/// anyway when radiod gives the last seconds of the air ahead.
+const LIVE_WAIT: bool = true;
+const LIVE_PRIME: f64 = 1.0;
+const LIVE_PARAMS: [&str; 1] = ["prime"];
 
 /// One parameter: its name in the JSON, the smallest and largest value, the player's
 /// default, whether it is a whole number.
@@ -215,10 +225,16 @@ pub async fn page(
     let mine = own.flatten().cloned().unwrap_or_default();
     let set = if kind == "all" { &all } else { &mine };
     let mut rows = String::new();
+    let live = kind == "live";
     for (p, (label, hint)) in PARAMS.iter().zip(pt.params) {
+        if live && !LIVE_PARAMS.contains(&p.name) {
+            continue;
+        }
         // empty: what it gets from above (shown dim in the field)
         let above = if kind == "all" {
             p.default
+        } else if live {
+            LIVE_PRIME
         } else {
             effective(&all, None, p)
         };
@@ -239,6 +255,8 @@ pub async fn page(
     let checked = |on: bool| if on { " checked" } else { "" };
     let wait_above = if kind == "all" {
         WAIT
+    } else if live {
+        LIVE_WAIT
     } else {
         all.wait.unwrap_or(WAIT)
     };
@@ -248,7 +266,7 @@ pub async fn page(
         format!(
             r#"<label><input type="radio" name="wait" value=""{}> {} ({})</label>"#,
             checked(set.wait.is_none()),
-            esc(pt.as_all),
+            esc(if live { pt.as_live } else { pt.as_all }),
             esc(if wait_above { pt.yes } else { pt.no })
         )
     };
@@ -286,6 +304,8 @@ pub async fn page(
     };
     let hint = if kind == "all" {
         pt.all_hint
+    } else if live {
+        pt.live_hint
     } else {
         pt.kind_hint
     };
@@ -294,7 +314,7 @@ pub async fn page(
         esc(hint),
         esc(&s.csrf),
         esc(t.save),
-        esc(if kind == "all" {
+        esc(if kind == "all" || live {
             pt.reset_all
         } else {
             pt.reset
@@ -345,6 +365,9 @@ fn from_form(fields: &[(String, String)], kind: &str) -> Result<Set, String> {
     };
     let mut set = Set::default();
     for p in &PARAMS {
+        if kind == "live" && !LIVE_PARAMS.contains(&p.name) {
+            continue;
+        }
         let v = one(p.name).replace(',', ".");
         if v.is_empty() {
             continue;
@@ -445,7 +468,9 @@ pub struct PlayerText {
     all: &'static str,
     all_hint: &'static str,
     kind_hint: &'static str,
+    live_hint: &'static str,
     as_all: &'static str,
+    as_live: &'static str,
     yes: &'static str,
     no: &'static str,
     saved: &'static str,
@@ -476,7 +501,9 @@ static EN: PlayerText = PlayerText {
     all: "Every kind",
     all_hint: "For every kind of file; a kind may have its own values (on the left). An empty field: the player's default (shown in it).",
     kind_hint: "Only for this kind; an empty field: as for every kind (shown in it).",
+    live_hint: "A station of the site's radio: one stream, no seek, so only how long it waits. Its own defaults (shown in the field), not every kind's: it waits, a second. It starts at once anyway when the receiver gives the last seconds of the air ahead.",
     as_all: "as for every kind",
+    as_live: "the player's default",
     yes: "yes",
     no: "no",
     saved: "Saved: the player takes it at its next start (a page opened again).",
@@ -536,7 +563,9 @@ static UK: PlayerText = PlayerText {
     all: "Усі типи",
     all_hint: "Для всіх типів файлів; тип може мати свої значення (ліворуч). Порожнє поле — значення плеєра за замовчуванням (показане в ньому).",
     kind_hint: "Лише для цього типу; порожнє поле — як для всіх типів (показане в ньому).",
+    live_hint: "Станція радіо сайту: один потік, без перемотування, тож лише скільки чекати. Свої значення за замовчуванням (показані в полі), не як для всіх: чекає, секунду. Однаково починає одразу, коли приймач дає останні секунди ефіру наперед.",
     as_all: "як для всіх",
+    as_live: "як у плеєра",
     yes: "так",
     no: "ні",
     saved: "Збережено: плеєр візьме це під час наступного запуску (сторінку відкрито знову).",
@@ -596,7 +625,9 @@ static RU: PlayerText = PlayerText {
     all: "Все типы",
     all_hint: "Для всех типов файлов; у типа могут быть свои значения (слева). Пустое поле — значение плеера по умолчанию (показано в нём).",
     kind_hint: "Только для этого типа; пустое поле — как для всех типов (показано в нём).",
+    live_hint: "Станция радио сайта: один поток, без перемотки, поэтому только сколько ждать. Свои значения по умолчанию (показаны в поле), не как для всех: ждёт, секунду. Всё равно начинает сразу, когда приёмник даёт последние секунды эфира вперёд.",
     as_all: "как для всех",
+    as_live: "как у плеера",
     yes: "да",
     no: "нет",
     saved: "Сохранено: плеер возьмёт это при следующем запуске (страница открыта заново).",
@@ -725,6 +756,10 @@ mod tests {
             );
         }
         assert!(defaults.contains(&format!("wait: {WAIT},")));
+        assert!(js.contains(&format!(
+            "Buffering.LIVE = Object.freeze({{ wait: {LIVE_WAIT}, prime: {} }});",
+            number(LIVE_PRIME)
+        )));
         for (id, _) in KINDS {
             assert!(js.contains(&format!(r#""{id}""#)), "{id}");
         }

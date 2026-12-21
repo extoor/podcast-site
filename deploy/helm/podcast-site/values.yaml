@@ -29,6 +29,9 @@ web:
   # image is the last one pushed, and the site may need what it lacks.
   server: nginx
   replicas: 1
+  # Seconds a pod going away still serves before its server is told to stop: Traefik and
+  # the Service take it out meanwhile, so an update drops no request. 0: none.
+  drainSeconds: 5
   # Proxies whose X-Real-IP the web server believes (the access log and the limits get
   # the visitor's address): CIDRs or private_ranges; e.g. the pod CIDR of Traefik.
   trustedProxies: [private_ranges]
@@ -74,6 +77,16 @@ gopher:
   maxConns: 256
   # Log the Kubernetes probes (gopherd --check asks for /health, every 10 and 30 s)
   logProbes: false
+  # debug, info, warn, error (debug: also the PROXY header's peer and client of each request)
+  logLevel: info
+  # A proxy in front of gopherd (an edge machine forwarding the Gopher port) that starts
+  # each connection with a PROXY protocol header (HAProxy send-proxy-v2 or send-proxy):
+  # its addresses as CIDR blocks. A connection from them must start with the header (else
+  # it is closed), and the client's address from it is the one logged; from anyone else
+  # no header is looked for. Empty: none. Not the pod or node network: the probes and
+  # direct clients come from there.
+  proxyProtocol:
+    trustedSources: []   # e.g. [192.0.2.7/32]
   # The pod's own address (Multus macvlan): the chart makes a NetworkAttachmentDefinition
   # and the pod annotation. With a gateway, the routes 0.0.0.0/1 and 128.0.0.0/1 go
   # through it: more specific than the default route on eth0 (which Multus' default-route
@@ -150,6 +163,18 @@ app:
     # redirects to (siteapp's DIRECT).
     mediaSources:
       - "https://*.r2.cloudflarestorage.com"
+  # The DAB+ radio as one more library, "live": radiod (its own chart, deploy/helm/radiod:
+  # one for every site, rtl_tcp takes one client) gives the ensemble's stations, the
+  # application plays them live (/lib/live/<SId>.loas) to those who see its section; the
+  # first scan makes it, closed (/live/, QUASAR / LIVE: tick the users in the admin pages).
+  # url: radiod's Service (http://<service>.<namespace>:8090); empty: off. namespace and
+  # podLabels: where it runs, for the network policy (app → radiod, the url's port); add
+  # this site to radiod's clients there as well.
+  live:
+    url: ""
+    namespace: ""
+    podLabels:
+      app.kubernetes.io/name: radiod
   # The application's database (SQLite, /data/siteapp.db) is on the data volume (data
   # below). Before a schema change and once a day the application copies it beside it
   # (siteapp.db.v<N>.bak, siteapp.db.daily.bak). A database of the site volume's
@@ -345,6 +370,7 @@ affinity: {}
 #   web       ← Traefik (traefikNamespace), port 8080;
 #   gopherd   ← anyone, the Gopher port (a public service);
 #   app       ← web, port 8082 (with app.enabled; web → app and DNS to find it);
+#   app       → radiod of app.live (its namespace and pods, the url's port) and DNS;
 #   the SoundFont download Job → DNS (dns below) and HTTPS (443) to public addresses
 #             only (private, link-local and loopback ranges excepted).
 # The kubelet's probes come from the node itself and are not subject to the policy

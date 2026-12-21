@@ -40,10 +40,8 @@ RUN GOOS=$TARGETOS GOARCH=$TARGETARCH CGO_ENABLED=0 XCADDY_SETCAP=0 \
     xcaddy build --output /out/caddy --with "$TRANSFORM_ENCODER" --with "$RATELIMIT"
 
 # --- build -----------------------------------------------------------------------------
-FROM --platform=$BUILDPLATFORM docker.io/library/rust:1.100.1-slim-bookworm AS build
+FROM --platform=$BUILDPLATFORM docker.io/library/rust:1.100.1-slim-bookworm AS toolchain
 ARG TARGETARCH BUILDARCH
-# the commit shown on the site as its version (sitegen/build.rs); there is no .git here
-ARG GIT_COMMIT=""
 ARG ZIG_VERSION=0.17.1 CARGO_ZIGBUILD_VERSION=0.24.1
 # xz to unpack the downloads; perl, make and cmake for C libraries' build scripts
 RUN apt-get update \
@@ -74,6 +72,12 @@ RUN case "$TARGETARCH" in \
     esac \
  && echo "$t" > /rust-target \
  && rustup target add "$t" wasm32-unknown-unknown
+
+# --- the site's programs and WebAssembly modules ----------------------------------------
+FROM toolchain AS build
+ARG TARGETARCH
+# the commit shown on the site as its version (sitegen/build.rs); there is no .git here
+ARG GIT_COMMIT=""
 COPY Cargo.toml Cargo.lock ./
 COPY qlog qlog
 COPY podscan podscan
@@ -81,6 +85,8 @@ COPY sitegen sitegen
 COPY siteapp siteapp
 COPY gopherd gopherd
 COPY milkviz milkviz
+# a workspace member: cargo reads every member's manifest (not built here)
+COPY radiod radiod
 # inlined into the pages at compile time (include_str!)
 COPY web web
 # the documentation's pages (/docs/), drawn by sitegen from its Markdown (include_str!)
@@ -119,6 +125,37 @@ RUN --mount=type=cache,target=/usr/local/cargo/registry,sharing=locked \
     --mount=type=cache,target=/src/target,id=podcast-site-target-${TARGETARCH} \
     cargo build --release --locked --target wasm32-unknown-unknown -p milkviz \
  && cp target/wasm32-unknown-unknown/release/milkviz.wasm /out/
+
+# --- radiod: its own image and workflow (radiod.yml), not built with the site's ----------
+# Only its sources and the workspace's manifests matter; the other members are copied
+# because cargo reads every member of the workspace.
+FROM toolchain AS radiod-build
+ARG TARGETARCH
+COPY Cargo.toml Cargo.lock ./
+COPY qlog qlog
+COPY podscan podscan
+COPY sitegen sitegen
+COPY siteapp siteapp
+COPY gopherd gopherd
+COPY milkviz milkviz
+COPY radiod radiod
+RUN --mount=type=cache,target=/usr/local/cargo/registry,sharing=locked \
+    --mount=type=cache,target=/usr/local/cargo/git,sharing=locked \
+    --mount=type=cache,target=/src/target,id=radiod-target-${TARGETARCH} \
+    t="$(cat /rust-target)" \
+ && cargo zigbuild --release --locked --target "$t" -p radiod \
+ && mkdir -p /out && cp "target/$t/release/radiod" /out/
+
+# Needs: rtl_tcp reachable (RADIOD_RTL) and the channel (RADIOD_CHANNEL); no volumes, no
+# writes. Listens on 8090 (stations) and 8091 (health).
+FROM gcr.io/distroless/static-debian12:nonroot AS radiod
+COPY --from=radiod-build /out/radiod /usr/local/bin/radiod
+USER 65532:65532
+EXPOSE 8090 8091
+ENTRYPOINT ["/usr/local/bin/radiod"]
+CMD ["serve"]
+HEALTHCHECK --interval=30s --timeout=5s \
+  CMD ["/usr/local/bin/radiod", "health", "127.0.0.1:8091"]
 
 # --- generator: CronJob ----------------------------------------------------------------
 # Needs: /media (read-only), /site (writable); /modules and /ay (read-only), the tracker

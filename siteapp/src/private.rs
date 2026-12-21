@@ -84,6 +84,22 @@ pub async fn handout(
         }
         return au.cover(id.to_owned()).await;
     }
+    // how a radio station comes in (the player's signal indicator, asked every few seconds
+    // while it plays): to whoever may have the station's stream (not a file: no limits,
+    // no log)
+    if let Some(live) = app.live.clone()
+        && let Some(id) = uri
+            .path()
+            .strip_prefix("/lib/live/")
+            .and_then(|f| f.strip_suffix(".json"))
+            .filter(|id| crate::live::valid_id(id))
+    {
+        let viewer = viewer(&app, &headers);
+        if let Err(code) = may_have(&app, &format!("lib/live/{id}.loas"), viewer) {
+            return error_page(code);
+        }
+        return live.reception(id.to_owned()).await;
+    }
     let signed = uri.path().starts_with(crate::links::PREFIX);
     if signed || library_root(uri.path().trim_start_matches('/')).is_some() {
         let mut headers = headers;
@@ -112,6 +128,14 @@ pub async fn handout(
                 .and_then(|v| v.to_str().ok())
                 .map(str::to_owned);
             return au.send(id.to_owned(), range, method == Method::HEAD).await;
+        }
+        // the radio's stations: radiod's stream passed on (see `live`)
+        if let Some(live) = app.live.clone()
+            && let Some(id) = rel
+                .strip_prefix("lib/live/")
+                .and_then(|f| f.strip_suffix(".loas"))
+        {
+            return live.stream(id.to_owned(), method == Method::HEAD).await;
         }
         return library_file(&rel);
     }

@@ -15,7 +15,7 @@
 
   // Semantic version of this module, its only copy: the title and TextPlayer.version
   // show it. Bump it with every change and add a CHANGELOG.md entry (CI checks).
-  const VERSION = "0.53.1";
+  const VERSION = "0.59.1";
 
   const DEFAULTS = {
     links: "a[data-tp]",                 // CSS selector or an array of <a> elements
@@ -47,6 +47,8 @@
                                          // soundfonts: [{ id, name, url }] for MIDI, the visitor picks one
     soundfont: "",                       // with the engine: the SoundFont MIDI plays on (an id; "" the first)
     soundfontCookie: "tp_soundfont",
+    keys: "mpv",                         // the key layout: "mpv" (Space pauses) or "classic" (Space: the next track)
+    keysCookie: "tp_keys",               // cookie that keeps the choice in the options (O key)
     gapless: true,                       // with the engine: the next track follows without a gap
     gaplessCookie: "tp_gapless",         // cookie that keeps the choice in the options (O key)
     ayMachine: "spectrum128",            // with the engine: AY music (PT3) as on "spectrum128" or "pentagon"
@@ -65,6 +67,7 @@
     outputCookie: "tp_output",           // the audio output picked in the options (a device id; none: the system's)
     sinkFetchCookie: "tp_sink_fetch",    // quasar-sink: "0" — the page sends it the files' bytes, though it can download them itself
     sinkDsdCookie: "tp_sink_dsd",        // quasar-sink: how DSD goes out, by output (JSON { output: "<mode>[@<×88.2 kHz, 0: max>[@<filter>]]" })
+    resampleCookie: "tp_resample",       // a stream at another rate than the output: the resampler's quality ("high", "fast"; none: "best"), or "never" — a quasar-sink output plays only what it takes bit for bit
     sinkVisCookie: "tp_sink_vis_from",   // quasar-sink: the analyzer's sound — "device" (its sound back), "local" (the bytes decoded here); none: as the files go
     plugins: null,                       // visualizer plugins by id: { milkdrop: { script, wasm, presets, list, textures, first } }
                                          // (URLs: milkviz.js, its engine, the presets' folder, their list, pictures);
@@ -100,74 +103,139 @@
   // the room above it, under the progress line's text, in lines
   const PLUG_TOP = 0.3;
 
-  // The H key help, in the page's language. Each row: the keys, what they do (wrapped
-  // to the window). The short key line at the bottom stays English, like the window.
+  // The key layouts (O › Keys, cookie `tp_keys`): "mpv", the default — Space pauses, as in
+  // most players —, and "classic", the player's own until 0.58.0 — Space the next track.
+  // `keys`: a KeyboardEvent.code ("Shift+" in front where Shift makes it another key) →
+  // what it does (ACTIONS in the player), over the keys both share (KEYS_COMMON); `help`:
+  // the help's first rows ("{space}" — the word in the help's language, "{plugin}" — the
+  // plugin's key); `line`: the key line at the bottom; `plugin`: the plugin's key.
+  // The single source of the keys: the action map, the help, the key line and the bar's.
+  // the analyzer's line height, of the font: a segment "▂" is a quarter of a cell, thick
+  // segments with thin gaps
+  const SPEC_LINE = 0.42;
+  const KEYS_COMMON = {
+    Equal: "louder", NumpadAdd: "louder", Minus: "quieter", NumpadSubtract: "quieter",
+    KeyA: "spectrum", KeyT: "theme", KeyV: "viz", KeyH: "help", KeyO: "opts", KeyD: "detach",
+    KeyF: "full", KeyI: "debug", Escape: "back", Backspace: "back",
+  };
+  const SEEK_KEYS = ["ArrowLeft", "ArrowRight", "ArrowUp", "ArrowDown"];
+  const KEYMAPS = {
+    mpv: {
+      keys: {
+        Space: "pause", KeyP: "pause", KeyS: "pause", "Shift+Comma": "prev", "Shift+Period": "next",
+        ArrowLeft: "back5", ArrowRight: "fwd5", "Shift+ArrowLeft": "back1", "Shift+ArrowRight": "fwd1",
+        ArrowUp: "fwd60", ArrowDown: "back60", Digit9: "quieter", Digit0: "louder",
+        KeyM: "mute", KeyK: "plugin", KeyQ: "close",
+      },
+      plugin: "K",
+      help: [["{space} P S", "pause"], ["< >", "prevNext"], ["← →", "seek5"], ["Shift+← →", "seek1"],
+        ["↑ ↓", "seek60"], ["9 0  - +", "vol"], ["M", "mute"], ["Q", "close"]],
+      line: [["Spc", "pause", "Space"], ["<>", "track", ["Shift+Comma", "Shift+Period"]], ["←→↑↓", "seek", SEEK_KEYS],
+        ["90", "vol", ["Digit9", "Digit0"]], ["M", "mute", "KeyM"]],
+    },
+    classic: {
+      keys: {
+        Space: "next", KeyP: "prev", KeyS: "pause", Comma: "back10", Period: "fwd10",
+        ArrowLeft: "back10", ArrowRight: "fwd10", ArrowUp: "fwd60", ArrowDown: "back60", KeyM: "plugin",
+      },
+      plugin: "M",
+      help: [["{space}  P", "nextPrev"], ["← →  < >", "seek10"], ["↑ ↓", "seek60"], ["S", "pause"], ["+ -", "vol"]],
+      line: [["Spc", "next", "Space"], ["P", "prev", "KeyP"], ["←→↑↓", "seek", SEEK_KEYS], ["S", "pause", "KeyS"],
+        ["+-", "vol", ["Equal", "Minus"]]],
+    },
+  };
+  const KEYMAP_IDS = Object.keys(KEYMAPS);
+  // what a key does in a layout: Shift+key as its own, else the key (its action gets the Shift)
+  const keyOf = (map, code, shift) => (shift && map.keys[`Shift+${code}`]) || map.keys[code] || KEYS_COMMON[code];
+  // after the layout's own rows, the help's: the keys they share
+  const HELP_COMMON = [["A", "spectrum"], ["V  Shift+V", "viz"], ["T  Shift+T", "theme"], ["O", "opts"],
+    ["{plugin}  Shift+{plugin}", "plugin"], ["H  Shift+H", "help"], ["Ctrl+A", "about"], ["I", "debug"],
+    ["D", "detach"], ["F", "full"], ["Esc  Bksp", "back"], ["{mouse}", "mouse"]];
+
+  // The H key help, in the page's language: what each row of the layout's and the shared
+  // ones does (wrapped to the window). The short key line at the bottom stays English,
+  // like the window.
   const HELP = {
     en: {
-      title: "Keys",
-      rows: [
-        ["Space  P", "next / previous track"],
-        ["← →  < >", "seek 10 seconds back / forward"],
-        ["↑ ↓", "seek a minute forward / back"],
-        ["S", "pause / resume"],
-        ["+ -", "volume up / down"],
-        ["A", "show / hide the analyzer"],
-        ["V  Shift+V", "next / previous analyzer mode"],
-        ["T  Shift+T", "next / previous analyzer theme"],
-        ["O", "options: window, output (its own page: the device, cast), gapless, cover, analyzer, its mode and theme, plugin, MIDI SoundFont, ZX Spectrum (its own page: AY machine, chip and stereo); or [⚙] up right"],
-        ["M  Shift+M", "show / hide the plugin (MilkDrop) / where: in the analyzer's place, the page's background, full screen; a click on it gives it the keys: M its menu, N B next / previous preset, L lock the preset"],
-        ["H  Shift+H", "this help / what the analyzer mode shows"],
-        ["Ctrl+A", "about the player (or a click on the title)"],
-        ["I", "debug: what each module of the player uses (CPU, time, memory), now and at most; R resets the maxima"],
-        ["D", "detach into a small window over all others, or [↗]"],
-        ["F", "full screen and back"],
-        ["Esc  Bksp", "fold the player into the bar at the bottom, or [▼] up right (the music goes on; there S, Space and P still pause and change the track, the other keys are the page's); [×] up right, here or in the bar, closes it and stops the music"],
-        ["Mouse", "the progress and volume bars, key hints, titles and options are buttons (Shift+click on H is Shift+H); a click outside the window folds it into the bar"],
-      ],
+      title: "Keys", space: "Space", mouse: "Mouse",
+      text: {
+        pause: "pause / play",
+        nextPrev: "next / previous track",
+        prevNext: "previous / next track",
+        seek10: "seek 10 seconds back / forward",
+        seek5: "seek 5 seconds back / forward",
+        seek1: "seek 1 second back / forward",
+        seek60: "seek a minute forward / back",
+        vol: "volume down / up",
+        mute: "sound off / on",
+        close: "close the player, the music stops",
+        spectrum: "show / hide the analyzer",
+        viz: "next / previous analyzer mode",
+        theme: "next / previous analyzer theme",
+        opts: "options: window, keys (mpv or classic), output (its own page: the device, cast), gapless, cover, analyzer, its mode and theme, plugin, MIDI SoundFont, ZX Spectrum (its own page: AY machine, chip and stereo); or [⚙] up right",
+        plugin: "show / hide the plugin (MilkDrop) / where: in the analyzer's place, the page's background, full screen; a click on it gives it the keys: M its menu, N B next / previous preset, L lock the preset",
+        help: "this help / what the analyzer mode shows",
+        about: "about the player (or a click on the title)",
+        debug: "debug: what each module of the player uses (CPU, time, memory), now and at most; R resets the maxima",
+        detach: "detach into a small window over all others, or [↗]",
+        full: "full screen and back",
+        back: "fold the player into the bar at the bottom, or [▼] up right (the music goes on; there the keys of pause and of the next and previous track still work, the other keys are the page's); [×] up right, here or in the bar, closes it and stops the music",
+        mouse: "the progress and volume bars, key hints, titles and options are buttons (Shift+click on H is Shift+H); a click outside the window folds it into the bar",
+      },
     },
     ru: {
-      title: "Клавиши",
-      rows: [
-        ["Пробел  P", "следующий / предыдущий трек"],
-        ["← →  < >", "перемотка на 10 секунд назад / вперёд"],
-        ["↑ ↓", "перемотка на минуту вперёд / назад"],
-        ["S", "пауза / продолжить"],
-        ["+ -", "громче / тише"],
-        ["A", "показать / спрятать анализатор"],
-        ["V  Shift+V", "следующий / предыдущий режим анализатора"],
-        ["T  Shift+T", "следующая / предыдущая тема анализатора"],
-        ["O", "настройки: окно, выход (своя страница: устройство, трансляция), бесшовность, обложка, анализатор, его режим и тема, плагин, SoundFont для MIDI, ZX Spectrum (своя страница: машина, чип и стерео AY); или [⚙] справа вверху"],
-        ["M  Shift+M", "показать / спрятать плагин (MilkDrop) / где: вместо анализатора, фоном страницы, на весь экран; клик по нему отдаёт ему клавиши: M его меню, N B следующий / предыдущий пресет, L закрепить пресет"],
-        ["H  Shift+H", "эта справка / что показывает режим анализатора"],
-        ["Ctrl+A", "о плеере (или клик по заголовку окна)"],
-        ["I", "отладка: что тратит каждый модуль плеера (ЦП, время, память), сейчас и в максимуме; R сбрасывает максимумы"],
-        ["D", "открепить в маленькое окно поверх всех, или [↗]"],
-        ["F", "полный экран и обратно"],
-        ["Esc  Bksp", "свернуть плеер в полосу внизу, или [▼] справа вверху (музыка играет дальше; в ней S, Space и P — пауза и смена трека, остальные клавиши — страницы); [×] справа вверху, здесь или в полосе, — закрыть и остановить музыку"],
-        ["Мышь", "полосы перемотки и громкости, подсказки, заголовки и опции — кнопки (Shift+клик по H — это Shift+H); клик мимо окна сворачивает плеер в полосу"],
-      ],
+      title: "Клавиши", space: "Пробел", mouse: "Мышь",
+      text: {
+        pause: "пауза / играть",
+        nextPrev: "следующий / предыдущий трек",
+        prevNext: "предыдущий / следующий трек",
+        seek10: "перемотка на 10 секунд назад / вперёд",
+        seek5: "перемотка на 5 секунд назад / вперёд",
+        seek1: "перемотка на 1 секунду назад / вперёд",
+        seek60: "перемотка на минуту вперёд / назад",
+        vol: "тише / громче",
+        mute: "выключить / включить звук",
+        close: "закрыть плеер, музыка останавливается",
+        spectrum: "показать / спрятать анализатор",
+        viz: "следующий / предыдущий режим анализатора",
+        theme: "следующая / предыдущая тема анализатора",
+        opts: "настройки: окно, клавиши (mpv или классические), выход (своя страница: устройство, трансляция), бесшовность, обложка, анализатор, его режим и тема, плагин, SoundFont для MIDI, ZX Spectrum (своя страница: машина, чип и стерео AY); или [⚙] справа вверху",
+        plugin: "показать / спрятать плагин (MilkDrop) / где: вместо анализатора, фоном страницы, на весь экран; клик по нему отдаёт ему клавиши: M его меню, N B следующий / предыдущий пресет, L закрепить пресет",
+        help: "эта справка / что показывает режим анализатора",
+        about: "о плеере (или клик по заголовку окна)",
+        debug: "отладка: что тратит каждый модуль плеера (ЦП, время, память), сейчас и в максимуме; R сбрасывает максимумы",
+        detach: "открепить в маленькое окно поверх всех, или [↗]",
+        full: "полный экран и обратно",
+        back: "свернуть плеер в полосу внизу, или [▼] справа вверху (музыка играет дальше; в ней клавиши паузы и следующего и предыдущего трека работают, остальные клавиши — страницы); [×] справа вверху, здесь или в полосе, — закрыть и остановить музыку",
+        mouse: "полосы перемотки и громкости, подсказки, заголовки и опции — кнопки (Shift+клик по H — это Shift+H); клик мимо окна сворачивает плеер в полосу",
+      },
     },
     uk: {
-      title: "Клавіші",
-      rows: [
-        ["Пробіл  P", "наступний / попередній трек"],
-        ["← →  < >", "перемотка на 10 секунд назад / вперед"],
-        ["↑ ↓", "перемотка на хвилину вперед / назад"],
-        ["S", "пауза / продовжити"],
-        ["+ -", "гучніше / тихіше"],
-        ["A", "показати / сховати аналізатор"],
-        ["V  Shift+V", "наступний / попередній режим аналізатора"],
-        ["T  Shift+T", "наступна / попередня тема аналізатора"],
-        ["O", "налаштування: вікно, вихід (своя сторінка: пристрій, трансляція), безшовність, обкладинка, аналізатор, його режим і тема, плагін, SoundFont для MIDI, ZX Spectrum (своя сторінка: машина, чип і стерео AY); або [⚙] праворуч угорі"],
-        ["M  Shift+M", "показати / сховати плагін (MilkDrop) / де: замість аналізатора, тлом сторінки, на весь екран; клік по ньому віддає йому клавіші: M його меню, N B наступний / попередній пресет, L закріпити пресет"],
-        ["H  Shift+H", "ця довідка / що показує режим аналізатора"],
-        ["Ctrl+A", "про плеєр (або клік по заголовку вікна)"],
-        ["I", "налагодження: що витрачає кожен модуль плеєра (ЦП, час, пам'ять), зараз і в максимумі; R скидає максимуми"],
-        ["D", "відкріпити в маленьке вікно поверх усіх, або [↗]"],
-        ["F", "повний екран і назад"],
-        ["Esc  Bksp", "згорнути плеєр у смугу внизу, або [▼] праворуч угорі (музика грає далі; у ній S, Space і P — пауза й зміна треку, решта клавіш — сторінки); [×] праворуч угорі, тут або в смузі, — закрити й зупинити музику"],
-        ["Миша", "смуги перемотки й гучності, підказки, заголовки та опції — кнопки (Shift+клік по H — це Shift+H); клік поза вікном згортає плеєр у смугу"],
-      ],
+      title: "Клавіші", space: "Пробіл", mouse: "Миша",
+      text: {
+        pause: "пауза / грати",
+        nextPrev: "наступний / попередній трек",
+        prevNext: "попередній / наступний трек",
+        seek10: "перемотка на 10 секунд назад / вперед",
+        seek5: "перемотка на 5 секунд назад / вперед",
+        seek1: "перемотка на 1 секунду назад / вперед",
+        seek60: "перемотка на хвилину вперед / назад",
+        vol: "тихіше / гучніше",
+        mute: "вимкнути / увімкнути звук",
+        close: "закрити плеєр, музика зупиняється",
+        spectrum: "показати / сховати аналізатор",
+        viz: "наступний / попередній режим аналізатора",
+        theme: "наступна / попередня тема аналізатора",
+        opts: "налаштування: вікно, клавіші (mpv або класичні), вихід (своя сторінка: пристрій, трансляція), безшовність, обкладинка, аналізатор, його режим і тема, плагін, SoundFont для MIDI, ZX Spectrum (своя сторінка: машина, чип і стерео AY); або [⚙] праворуч угорі",
+        plugin: "показати / сховати плагін (MilkDrop) / де: замість аналізатора, тлом сторінки, на весь екран; клік по ньому віддає йому клавіші: M його меню, N B наступний / попередній пресет, L закріпити пресет",
+        help: "ця довідка / що показує режим аналізатора",
+        about: "про плеєр (або клік по заголовку вікна)",
+        debug: "налагодження: що витрачає кожен модуль плеєра (ЦП, час, пам'ять), зараз і в максимумі; R скидає максимуми",
+        detach: "відкріпити в маленьке вікно поверх усіх, або [↗]",
+        full: "повний екран і назад",
+        back: "згорнути плеєр у смугу внизу, або [▼] праворуч угорі (музика грає далі; у ній клавіші паузи та наступного й попереднього треку працюють, решта клавіш — сторінки); [×] праворуч угорі, тут або в смузі, — закрити й зупинити музику",
+        mouse: "смуги перемотки й гучності, підказки, заголовки та опції — кнопки (Shift+клік по H — це Shift+H); клік поза вікном згортає плеєр у смугу",
+      },
     },
   };
 
@@ -298,13 +366,17 @@
   HELP.ua = HELP.uk;                    // the country code is a common mistake for the language
   // The O key options, in the page's language.
   const OPTIONS = {
-    en: { title: "Options", font: "MIDI SoundFont", machine: "AY machine", chip: "AY chip", stereo: "AY stereo", gapless: "Gapless playback", spectrum: "Analyzer", mode: "Analyzer mode", theme: "Analyzer theme", fps: "Analyzer frame rate", fpsUnit: "fps", fpsScreen: "the screen's", fullscreen: "Full screen on open", look: "Window", cover: "Cover",
+    en: { title: "Options", font: "MIDI SoundFont", machine: "AY machine", chip: "AY chip", stereo: "AY stereo", gapless: "Gapless playback", spectrum: "Analyzer", mode: "Analyzer mode", theme: "Analyzer theme", fps: "Analyzer frame rate", fpsUnit: "fps", fpsScreen: "the screen's", fullscreen: "Full screen on open", look: "Window", cover: "Cover", keymap: "Keys", keymaps: { mpv: "mpv", classic: "classic" },
       output: "Output", outDevice: "Device", system: "system default", device: "a device", list: "Enter: list the devices", listAsk: "the browser's devices…", gone: "not connected",
       cast: "Play on", castPick: "Enter: Chromecast / AirPlay", casting: "the device", castNo: "not in this browser",
       castFail: "The device couldn't play this file. Files of closed sections need a sign-in, which a device can't do yet.",
       castSkip: "This file is for the player only (the device can't play it): it plays here.",
       sinkDsd: "DSD", dsdModes: { "": "auto", native: "native", dop: "DoP", pcm: "off (→ PCM)" },
       sinkPcm: "DSD → PCM", pcmMax: "max", sinkUnused: "not in use",
+      resample: "Resampler", resamples: { best: "best", high: "high", fast: "fast", never: "off" },
+      resampleList: { best: "best: 170 dB, flat to 95%", high: "high: 120 dB, 90% (a third of the CPU)", fast: "fast: 90 dB, 80% (a seventh)", never: "off: bit-perfect only" },
+      resampleNone: "bit-perfect", resampleRates: "{from}→{to} kHz",
+      signal: "Reception", noSignal: "no signal", signalOf: "{n} of 5, SNR {snr} dB", signalErr: "in {w} s {au} frames lost, {rs} not corrected", signalClean: "no errors in {w} s",
       sinkFilter: "DSD filter", dsdFilters: { "": "auto", sharp: "sharp", soft: "soft roll-off" },
       sinkPhase: "DSD phase", dsdPhases: { "": "auto", linear: "linear", minimum: "minimum" },
       sinkBand: "DSD band", dsdBands: { "": "auto", normal: "normal", wide: "wide (176.4 kHz+, DSD128+)" },
@@ -328,13 +400,17 @@
       plugin: "Plugin", panel: "Plugin panel", view: "Plugin view", views: ["in the window", "page background", "full screen"], none: "none", plugFail: "the plugin did not start",
       on: "on", off: "off", shown: "shown", hidden: "hidden", na: "not available",
       keys: "↑↓ select   ←→ Space change   Enter list   O Esc close", keysSub: "↑↓ select   ←→ Space change   Enter list   Esc back", zx: "ZX Spectrum" },
-    ru: { title: "Настройки", font: "SoundFont для MIDI", machine: "Машина для AY", chip: "Чип AY", stereo: "Стерео AY", gapless: "Бесшовное воспроизведение", spectrum: "Анализатор", mode: "Режим анализатора", theme: "Тема анализатора", fps: "Кадры анализатора", fpsUnit: "в секунду", fpsScreen: "как у экрана", fullscreen: "Открывать на весь экран", look: "Окно", cover: "Обложка",
+    ru: { title: "Настройки", font: "SoundFont для MIDI", machine: "Машина для AY", chip: "Чип AY", stereo: "Стерео AY", gapless: "Бесшовное воспроизведение", spectrum: "Анализатор", mode: "Режим анализатора", theme: "Тема анализатора", fps: "Кадры анализатора", fpsUnit: "в секунду", fpsScreen: "как у экрана", fullscreen: "Открывать на весь экран", look: "Окно", cover: "Обложка", keymap: "Клавиши", keymaps: { mpv: "mpv", classic: "классические" },
       output: "Выход", outDevice: "Устройство", system: "по умолчанию в системе", device: "устройство", list: "Enter: список устройств", listAsk: "устройства браузера…", gone: "не подключено",
       cast: "Играть на", castPick: "Enter: Chromecast / AirPlay", casting: "устройстве", castNo: "нет в этом браузере",
       castFail: "Устройство не смогло сыграть этот файл. Файлам закрытых разделов нужен вход, а устройство пока так не умеет.",
       castSkip: "Этот файл играет только сам плеер (устройство его не сыграет): он звучит здесь.",
       sinkDsd: "DSD", dsdModes: { "": "авто", native: "native", dop: "DoP", pcm: "выкл. (→ PCM)" },
       sinkPcm: "DSD → PCM", pcmMax: "макс.", sinkUnused: "не используется",
+      resample: "Пересчёт частоты", resamples: { best: "лучший", high: "высокий", fast: "быстрый", never: "выкл." },
+      resampleList: { best: "лучший: 170 дБ, ровно до 95%", high: "высокий: 120 дБ, 90% (треть ЦП)", fast: "быстрый: 90 дБ, 80% (седьмая часть)", never: "выкл.: только бит в бит" },
+      resampleNone: "бит в бит", resampleRates: "{from}→{to} кГц",
+      signal: "Приём", noSignal: "нет сигнала", signalOf: "{n} из 5, SNR {snr} дБ", signalErr: "за {w} с потеряно кадров {au}, не исправлено {rs}", signalClean: "за {w} с без ошибок",
       sinkFilter: "DSD фильтр", dsdFilters: { "": "авто", sharp: "резкий", soft: "мягкий спад" },
       sinkPhase: "DSD фаза", dsdPhases: { "": "авто", linear: "линейная", minimum: "минимальная" },
       sinkBand: "DSD полоса", dsdBands: { "": "авто", normal: "обычная", wide: "широкая (от 176,4 кГц, DSD128+)" },
@@ -358,13 +434,17 @@
       plugin: "Плагин", panel: "Панель плагина", view: "Вид плагина", views: ["в окне", "фон страницы", "весь экран"], none: "нет", plugFail: "плагин не запустился",
       on: "вкл", off: "выкл", shown: "показан", hidden: "скрыт", na: "недоступно",
       keys: "↑↓ выбор   ←→ пробел изменить   Enter список   O Esc закрыть", keysSub: "↑↓ выбор   ←→ пробел изменить   Enter список   Esc назад", zx: "ZX Spectrum" },
-    uk: { title: "Налаштування", font: "SoundFont для MIDI", machine: "Машина для AY", chip: "Чип AY", stereo: "Стерео AY", gapless: "Безшовне відтворення", spectrum: "Аналізатор", mode: "Режим аналізатора", theme: "Тема аналізатора", fps: "Кадри аналізатора", fpsUnit: "на секунду", fpsScreen: "як у екрана", fullscreen: "Відкривати на весь екран", look: "Вікно", cover: "Обкладинка",
+    uk: { title: "Налаштування", font: "SoundFont для MIDI", machine: "Машина для AY", chip: "Чип AY", stereo: "Стерео AY", gapless: "Безшовне відтворення", spectrum: "Аналізатор", mode: "Режим аналізатора", theme: "Тема аналізатора", fps: "Кадри аналізатора", fpsUnit: "на секунду", fpsScreen: "як у екрана", fullscreen: "Відкривати на весь екран", look: "Вікно", cover: "Обкладинка", keymap: "Клавіші", keymaps: { mpv: "mpv", classic: "класичні" },
       output: "Вихід", outDevice: "Пристрій", system: "типовий у системі", device: "пристрій", list: "Enter: список пристроїв", listAsk: "пристрої браузера…", gone: "не підключено",
       cast: "Грати на", castPick: "Enter: Chromecast / AirPlay", casting: "пристрої", castNo: "немає в цьому браузері",
       castFail: "Пристрій не зміг зіграти цей файл. Файлам закритих розділів потрібен вхід, а пристрій поки так не вміє.",
       castSkip: "Цей файл грає лише сам плеєр (пристрій його не зіграє): він звучить тут.",
       sinkDsd: "DSD", dsdModes: { "": "авто", native: "native", dop: "DoP", pcm: "вимк. (→ PCM)" },
       sinkPcm: "DSD → PCM", pcmMax: "макс.", sinkUnused: "не використовується",
+      resample: "Перерахунок частоти", resamples: { best: "найкращий", high: "високий", fast: "швидкий", never: "вимк." },
+      resampleList: { best: "найкращий: 170 дБ, рівно до 95%", high: "високий: 120 дБ, 90% (третина ЦП)", fast: "швидкий: 90 дБ, 80% (сьома частина)", never: "вимк.: лише біт у біт" },
+      resampleNone: "біт у біт", resampleRates: "{from}→{to} кГц",
+      signal: "Прийом", noSignal: "немає сигналу", signalOf: "{n} з 5, SNR {snr} дБ", signalErr: "за {w} с втрачено кадрів {au}, не виправлено {rs}", signalClean: "за {w} с без помилок",
       sinkFilter: "DSD фільтр", dsdFilters: { "": "авто", sharp: "різкий", soft: "м'який спад" },
       sinkPhase: "DSD фаза", dsdPhases: { "": "авто", linear: "лінійна", minimum: "мінімальна" },
       sinkBand: "DSD смуга", dsdBands: { "": "авто", normal: "звичайна", wide: "широка (від 176,4 кГц, DSD128+)" },
@@ -472,6 +552,13 @@
     { id: "synthwave", name: "Synthwave", color: gradient("#330088", "#7700cc", "#cc00cc", "#ff0088", "#00dddd") },
   ];
 
+  // A live station's signal (radiod's level, 0 to 5): the bars, and the colour of all its
+  // lit ones by the level, warm and muted (--tp-sig-<level> to change them)
+  const SIG_BARS = "▂▃▄▆█";
+  const SIG_COLORS = ["", "#954B3A", "#A96534", "#B0853A", "#8F8C3A", "#6F8F45"];
+  // how often it is asked while the station plays and is seen
+  const SIG_EVERY = 3000;
+
   // Look of the window. Every color and the font can be changed with CSS variables
   // (--tp-*) on :root or on .tp-overlay, without touching this file.
   const CSS = `
@@ -511,6 +598,13 @@ ${lookCss}
 .tp-win .tp-ink[data-ink="fold"] { font-family: var(--tp-mark-font, "JetBrains Mono Box", "JetBrains Mono", "DejaVu Sans Mono", monospace); }
 .tp-win .tp-ink[data-ink="gear"] { font-family: var(--tp-braille-font, "Noto Sans Symbols 2", "DejaVu Sans Mono", "DejaVu Sans", sans-serif);
   font-weight: normal; }
+/* a live station's signal: its bars of the marks' font (lower blocks), each in its cell,
+   narrowed to leave a little gap and as tall as the brackets (inkFit); one colour for all
+   lit bars by the level, warm and muted, the others dim */
+.tp-win .tp-ink[data-ink="bar"] { font-family: var(--tp-mark-font, "JetBrains Mono Box", "JetBrains Mono", "DejaVu Sans Mono", monospace);
+  color: var(--tp-sig-dim, #8c8c8c); }
+.tp-dark .tp-win .tp-ink[data-ink="bar"] { color: var(--tp-sig-dim-dark, #4a4a4a); }
+.tp-win .tp-sig .tp-ink.tp-lit { color: var(--tp-sig-now); }
 .tp-win .tp-pipbtn:hover, .tp-win .tp-pipbtn.tp-on { background: var(--tp-title-bg, #fff); color: var(--tp-title, #555); }
 .tp-win { margin: 0; padding: .5lh 1ch; background: var(--tp-bg, #aaa); color: var(--tp-label, #00a);
   user-select: none; font: bold var(--tp-font-size, min(16px, calc((100vw - 2rem) / 46))) / normal
@@ -744,6 +838,9 @@ html[data-tp-mini] body { padding-bottom: var(--tp-mini-h, 0px); }
   // the glyphs between the brackets of one size (an ink box's larger side; a triangle's
   // width, its height 0.866 of it: equilateral), the brackets as they are.
   const INK = { gear: [0.62], arrow: [0.54], fold: [0.58, 0.866], close: [0.5] };
+  // a signal bar: the full block narrowed to this share of its cell (the rest a gap), all
+  // of them as tall as the brackets, their bottoms on the brackets' bottom
+  const BAR_WIDTH = 0.8;
   const inkDocs = new WeakMap();      // document → { ctx, at: Map(key → transform), roots: Set }
   function inkFit(root) {
     const cells = root.querySelectorAll(".tp-ink");
@@ -779,9 +876,24 @@ html[data-tp-mini] body { padding-bottom: var(--tp-mini-h, 0px); }
         // the baseline below the top of the point (a line of no height: the middle of the
         // font's ascent and descent)
         const b = Number.isFinite(m.fontBoundingBoxAscent) ? (m.fontBoundingBoxAscent - m.fontBoundingBoxDescent) / 200 : 0.35;
-        const cx = (r - l) / 2, cy = (d - a) / 2, w = r + l, h = a + d, want = INK[kind];
+        let cx = (r - l) / 2, cy = (d - a) / 2, w = r + l, h = a + d, want = INK[kind];
         let sx = 1, sy = 1, tx;
-        if (want && w > 0 && h > 0) {
+        if (kind === "bar") {
+          // placed as the full block is (the lower ones share its bottom and sides): as tall
+          // as a bracket of the cell's font, centred on the line as the brackets are, the
+          // given share of the cell wide
+          const f = ctx.measureText("█");
+          const fl = f.actualBoundingBoxLeft / 100, fr = f.actualBoundingBoxRight / 100;
+          const fa = f.actualBoundingBoxAscent / 100, fd = f.actualBoundingBoxDescent / 100;
+          ctx.font = font(cell);
+          const br = ctx.measureText("["), ch = ctx.measureText("0").width / 100;
+          const bh = (br.actualBoundingBoxAscent + br.actualBoundingBoxDescent) / 100;
+          if (fr + fl > 0 && fa + fd > 0 && bh > 0 && ch > 0) {
+            cx = (fr - fl) / 2; cy = (fd - fa) / 2;
+            sx = BAR_WIDTH * ch / (fr + fl); sy = bh / (fa + fd);
+          }
+          tx = -sx * cx;
+        } else if (want && w > 0 && h > 0) {
           if (want[1]) { sx = want[0] / w; sy = want[0] * want[1] / h; } else sx = sy = want[0] / Math.max(w, h);
           tx = -sx * cx;
         } else tx = -m.width / 200;     // a bracket: where its cell puts it
@@ -793,6 +905,18 @@ html[data-tp-mini] body { padding-bottom: var(--tp-mini-h, 0px); }
       if (el.style.transform !== t) el.style.transform = t;
     }
   }
+  // a live station's signal in the top border: [▂▃▄▆█], the bars it has lit (no sync — none,
+  // and "no signal" in the codec line); its columns and HTML
+  const sigCells = (level, title) => {
+    const lit = level > 0 ? `var(--tp-sig-${level}, ${SIG_COLORS[level]})` : "";
+    const bars = [...SIG_BARS].map((g, i) => `<span class="tp-bcell"><span class="tp-ink${i < level ? " tp-lit" : ""}" data-ink="bar">${g}</span></span>`).join("");
+    return {
+      cols: SIG_BARS.length + 2,
+      html: `<span class="tp-fr tp-sig" role="img" aria-label="${esc(title)}" title="${esc(title)}"${lit ? ` style="--tp-sig-now: ${lit}"` : ""}>`
+        + `<span class="tp-bcell"><span class="tp-ink" data-ink="open">[</span></span>${bars}`
+        + `<span class="tp-bcell"><span class="tp-ink" data-ink="shut">]</span></span></span>`,
+    };
+  };
   // a title button's three cells
   const inkCells = (kind, glyph) => `<span class="tp-bcell"><span class="tp-ink" data-ink="open">[</span></span>`
     + `<span class="tp-bcell"><span class="tp-ink" data-ink="${kind}">${glyph}</span></span>`
@@ -1249,6 +1373,46 @@ html[data-tp-mini] body { padding-bottom: var(--tp-mini-h, 0px); }
     }
     return info;
   }
+  // AAC's AudioSpecificConfig at bit `pos` of `d` (up to bit `end`): its format, rate (with
+  // SBR the extension's) and channel configuration; `pos` after it in `.pos`
+  function audioConfig(d, pos, end) {
+    const bits = (n) => { let v = 0; for (let i = 0; i < n; i++, pos++) v = v * 2 + (pos < end ? (d[pos >> 3] >> (7 - (pos & 7))) & 1 : 0); return v; };
+    const objectOf = () => { const o = bits(5); return o === 31 ? 32 + bits(6) : o; };
+    const rateOf = () => { const i = bits(4); return i === 15 ? bits(24) : AAC_RATES[i] || 0; };
+    // SBR and PS signalled before the core's config, or after it (a sync extension)
+    let object = objectOf(), rate = rateOf();
+    const config = bits(4);
+    let sbr = object === 5 || object === 29, ps = object === 29;
+    if (sbr) { rate = rateOf(); object = objectOf(); }
+    else if (object === 2 && config) {
+      bits(1); if (bits(1)) bits(14); bits(1);
+      if (end - pos >= 16 && bits(11) === 0x2b7 && objectOf() === 5 && bits(1)) {
+        sbr = true;
+        rate = rateOf() || 2 * rate;
+        if (end - pos >= 12 && bits(11) === 0x548) ps = bits(1) === 1;
+      }
+    }
+    const format = sbr ? (ps ? "HE-AAC v2" : "HE-AAC") : object === 2 ? "AAC LC" : `AAC (${object})`;
+    return { format, rate, config, pos };
+  }
+  // AAC in LOAS (a radio's stream): the format from the mux config of its first frame that
+  // has one (StreamMuxConfig, version 0: one program, one layer)
+  function loasFormat(b) {
+    for (let at = 0; at + 3 <= b.length && ((b[at] << 3) | (b[at + 1] >> 5)) === 0x2b7;) {
+      const len = ((b[at + 1] & 31) << 8) | b[at + 2];
+      const end = Math.min(b.length, at + 3 + len) * 8;
+      // useSameStreamMux 0, audioMuxVersion 0; allStreamsSameTimeFraming, numSubFrames,
+      // numProgram 0, numLayer 0 (1 + 6 + 4 + 3 bits), then the config
+      if (!(b[at + 3] & 0xc0) && end > (at + 3) * 8 + 16 && !(b[at + 3] & 0x0f) && !(b[at + 4] & 0xe0)) {
+        const c = audioConfig(b, (at + 3) * 8 + 16, end);
+        // (parametric stereo: a mono core, heard in stereo)
+        const ch = c.format === "HE-AAC v2" ? 2 : c.config;
+        if (c.rate) return `${c.format}  ${c.rate / 1000} kHz${ch === 1 || ch === 2 ? `  ${channelsName(ch)}` : ""}`;
+      }
+      at += 3 + len;
+    }
+    return "";
+  }
   // AAC in ADTS: the format from the first frames' headers (the bitrate: their average)
   const AAC_RATES = [96000, 88200, 64000, 48000, 44100, 32000, 24000, 22050, 16000, 12000, 11025, 8000];
   function adtsFormat(b, from) {
@@ -1318,27 +1482,7 @@ html[data-tp-mini] body { padding-bottom: var(--tp-mini-h, 0px); }
           kbps = Math.round(be32(d, body + 9) / 1000);
           const [t5, asc, ascLen] = desc(body + 13);
           if (t5 === 5) {
-            // AudioSpecificConfig: SBR and PS signalled before the core's config, or
-            // after it (a sync extension); with SBR the rate is the extension's
-            let pos = asc * 8;
-            const end = Math.min(d.length, asc + ascLen) * 8;
-            const bits = (n) => { let v = 0; for (let i = 0; i < n; i++, pos++) v = v * 2 + (pos < end ? (d[pos >> 3] >> (7 - (pos & 7))) & 1 : 0); return v; };
-            const objectOf = () => { const o = bits(5); return o === 31 ? 32 + bits(6) : o; };
-            const rateOf = () => { const i = bits(4); return i === 15 ? bits(24) : AAC_RATES[i] || 0; };
-            let object = objectOf();
-            rate = rateOf();
-            const config = bits(4);
-            let sbr = object === 5 || object === 29, ps = object === 29;
-            if (sbr) { rate = rateOf(); object = objectOf(); }
-            else if (object === 2 && config) {
-              bits(1); if (bits(1)) bits(14); bits(1);
-              if (end - pos >= 16 && bits(11) === 0x2b7 && objectOf() === 5 && bits(1)) {
-                sbr = true;
-                rate = rateOf() || 2 * rate;
-                if (end - pos >= 12 && bits(11) === 0x548) ps = bits(1) === 1;
-              }
-            }
-            format = sbr ? (ps ? "HE-AAC v2" : "HE-AAC") : object === 2 ? "AAC LC" : `AAC (${object})`;
+            ({ format, rate } = audioConfig(d, asc * 8, Math.min(d.length, asc + ascLen) * 8));
           }
         }
       }
@@ -1507,7 +1651,7 @@ html[data-tp-mini] body { padding-bottom: var(--tp-mini-h, 0px); }
       else {
         const t = id3v2(b);
         info = Object.assign({}, t ? t.tags : {});
-        const f = adtsFormat(b, t ? t.end : 0) || mpegFormat(b, t ? t.end : 0);
+        const f = adtsFormat(b, t ? t.end : 0) || loasFormat(b) || mpegFormat(b, t ? t.end : 0);
         if (f) info.format = f;
       }
     } catch { /* a damaged head: what was read so far */ }
@@ -1582,7 +1726,7 @@ html[data-tp-mini] body { padding-bottom: var(--tp-mini-h, 0px); }
    * - `prime`    s   how many.
    */
   class Buffering {
-    constructor() { this.sets = { all: { ...Buffering.DEFAULTS } }; }
+    constructor() { this.sets = { all: { ...Buffering.DEFAULTS }, live: { ...Buffering.DEFAULTS, ...Buffering.LIVE } }; }
     // the site's settings over the defaults (unknown names and bad values are left out)
     set(json) {
       const clean = (o) => {
@@ -1598,11 +1742,17 @@ html[data-tp-mini] body { padding-bottom: var(--tp-mini-h, 0px); }
       for (const kind of Buffering.KINDS) {
         if (json && json[kind]) this.sets[kind] = { ...all, ...clean(json[kind]) };
       }
+      // a live stream: its own defaults over every kind's (that `wait` is for clicking
+      // through a track; the air has no seek), then its own settings
+      this.sets.live = { ...all, ...Buffering.LIVE, ...clean(json && json.live) };
     }
     // the parameters of a kind of stream
     of(kind) { return this.sets[kind] || this.sets.all; }
   }
-  Buffering.KINDS = ["mp3", "flac", "wav", "dsd", "ogg", "aac", "vgm"];
+  Buffering.KINDS = ["mp3", "flac", "wav", "dsd", "ogg", "aac", "vgm", "live"];
+  // a live stream waits by default whatever every kind does (a second: radiod gives a new
+  // listener the last seconds of the air, so it starts at once and keeps them ahead)
+  Buffering.LIVE = Object.freeze({ wait: true, prime: 1 });
   Buffering.DEFAULTS = Object.freeze({ reserve: 120, initial: 8, growth: 2, maxMb: 32, first: 4,
     chunk: 20, chunkMinKb: 256, chunkMaxKb: 4096, wait: true, prime: 3 });
   const CHUNK = 512 * 1024;             // bytes per range request before the rate is known
@@ -1633,7 +1783,18 @@ html[data-tp-mini] body { padding-bottom: var(--tp-mini-h, 0px); }
   const VGM = /\.vg[mz]$/i;
   // AAC: ADTS (`.aac`) or MP4 (`.m4a`, `.m4b`, `.mp4`); an MP4 stream asks for the bytes
   // it needs (its `moov` box after the samples, the sample a seek starts before)
-  const AAC = /\.(aac|m4a|m4b|mp4)$/i;
+  const AAC = /\.(aac|m4a|m4b|mp4|loas)$/i;
+  // a live stream (LOAS: a DAB+ station the site relays): one request without a range, as
+  // long as it plays; no length, no seek; a pause closes it, playing again takes it live
+  const LIVE = /\.loas$/i;
+  // its bytes a second before decoding says (no size, no length on its link): DAB+ at
+  // 64 kbit/s, the common rate (its stations have 32 to 128): the seconds the worklet waits
+  // for are near what they say (else it waited for 100 KB — 12 s of the air)
+  const LIVE_RATE = 8000;
+  // the seconds of it ahead that are a full "Buf" bar when the site waits for none
+  const PRIME_LIVE = 3;
+  // a live stream that broke is asked again after 0.25, 0.5, 1 s, then every 2 s
+  const LIVE_RETRY_FIRST = 250, LIVE_RETRY_MAX = 2000;
   const ADTS = /\.aac$/i;
   // MIDI: the whole file (small; a format 1 file's tracks follow each other), played on a
   // SoundFont of which the engine asks only the parts its notes need (see wasmAudio)
@@ -1804,6 +1965,23 @@ html[data-tp-mini] body { padding-bottom: var(--tp-mini-h, 0px); }
     };
     let direct = stored();
     const there = () => ext() || !!direct;
+    // the devices' short names (quasar-sink 0.18.3, `--alias` or its own page: "Pi" for
+    // quasar-gentooplayer), by device id, as they said last: kept for the next page
+    const ALIASES = "quasar-sink-names", ALIAS = /^[^<>"&\\\u0000-\u001f\u007f]{1,24}$/;
+    let aliases = {};
+    try {
+      const v = JSON.parse(global.localStorage.getItem(ALIASES) || "{}");
+      for (const [id, a] of Object.entries(v && typeof v === "object" ? v : {})) if (typeof a === "string" && ALIAS.test(a)) aliases[id] = a;
+    } catch { /* none kept */ }
+    // a device's alias as it says now (null: none); true when it changed
+    const aliasSet = (id, a) => {
+      const now = typeof a === "string" && ALIAS.test(a.trim()) ? a.trim() : null;
+      if ((aliases[id] || null) === now) return false;
+      if (now) aliases[id] = now; else delete aliases[id];
+      try { global.localStorage.setItem(ALIASES, JSON.stringify(aliases)); } catch { /* this page only */ }
+      return true;
+    };
+    const named = (d) => (aliases[d.id] ? { ...d, name: aliases[d.id] } : d);
     // the page around took the key (back from quasar-sink's page, 0.51.0): read again —
     // our own word after `pair` finds the same key and does nothing
     // the page around dropped a key quasar-sink no longer takes: dropped here too
@@ -1822,7 +2000,7 @@ html[data-tp-mini] body { padding-bottom: var(--tp-mini-h, 0px); }
     let lan = [];
     const lanName = (id) => id.replace(/^quasar-/, "").slice(0, 40);
     const directList = () => (direct ? [{ id: HERE, name: direct.name, local: true },
-      ...lan.map((id) => ({ id: `lan:${id}`, name: lanName(id), local: false }))] : []);
+      ...lan.map((id) => ({ id: `lan:${id}`, name: lanName(id), local: false }))].map(named) : []);
     // one question to the device here, its answer (null: none)
     function directAsk(q) {
       return new Promise((done) => {
@@ -1848,6 +2026,7 @@ html[data-tp-mini] body { padding-bottom: var(--tp-mini-h, 0px); }
     const lanTake = (v) => {
       if (!v || v.t !== "devices" || !Array.isArray(v.list)) return;
       lan = v.list.map((d) => d && d.id).filter((id) => typeof id === "string" && /^[a-z0-9-]{1,63}$/.test(id));
+      for (const d of v.list) if (d && lan.includes(d.id)) aliasSet(`lan:${d.id}`, d.alias);
       tell();
     };
     // the WebSocket to the device here, carried over a MessagePort as the extension's link;
@@ -1917,7 +2096,7 @@ html[data-tp-mini] body { padding-bottom: var(--tp-mini-h, 0px); }
       if (m[KEY] === "devices" && Array.isArray(m.list)) {
         list = m.list.filter((d) => d && typeof d.id === "string" && typeof d.name === "string")
           .map((d) => ({ id: d.id, name: d.name.slice(0, 40), local: d.local === true }));
-        watchers.forEach((f) => f(list));
+        watchers.forEach((f) => f(list.map(named)));
       } else if (m[KEY] === "port" && waiting.has(m.n)) {
         const w = waiting.get(m.n);
         waiting.delete(m.n);
@@ -1962,6 +2141,7 @@ html[data-tp-mini] body { padding-bottom: var(--tp-mini-h, 0px); }
         try { v = JSON.parse(x.data); } catch { return; }
         if (v && v.t === "token" && typeof v.token === "string" && v.token) {
           direct = { token: v.token, name: typeof v.name === "string" && v.name ? v.name.slice(0, 40) : "quasar-sink" };
+          aliasSet(HERE, v.alias);
           try { global.localStorage.setItem(STORE, JSON.stringify(direct)); } catch { /* kept for this page only */ }
           tell();
           directAsk({ t: "devices" }).then(lanTake);
@@ -1973,10 +2153,13 @@ html[data-tp-mini] body { padding-bottom: var(--tp-mini-h, 0px); }
       ws.onerror = ws.onclose = () => end({ why: "down" });
     });
     const tell = () => { if (!ext()) watchers.forEach((f) => f(directList())); };
+    const tellAll = () => (ext() ? watchers.forEach((f) => f(list.map(named))) : tell());
     return {
       there,
       // the extension is on the page (it answers for the devices), or none: "here" only
       extension: ext,
+      // a device's short name as it said on connecting (`hello`): the list again if new
+      alias(id, a) { if (aliasSet(id, a)) tellAll(); },
       // the devices now, and each new list (the extension's options changed, the device
       // here connected or forgotten)
       watch(f) {
@@ -1985,7 +2168,7 @@ html[data-tp-mini] body { padding-bottom: var(--tp-mini-h, 0px); }
           global.queueMicrotask(() => f(directList()));
           if (direct && watchers.size === 1) directAsk({ t: "devices" }).then(lanTake);
         }
-        else if (!asked) { asked = true; ask("devices"); } else global.queueMicrotask(() => f(list));
+        else if (!asked) { asked = true; ask("devices"); } else global.queueMicrotask(() => f(list.map(named)));
       },
       // the device here: whether connected, connect it (its site's key, quasar-sink 0.16.0:
       // { ok: true, name }, or { why: "site" } — this site not allowed on its page yet —
@@ -2027,6 +2210,8 @@ html[data-tp-mini] body { padding-bottom: var(--tp-mini-h, 0px); }
           c.port.onmessage = (e) => {
             const m = e.data || {};
             if (m.t === "outputs" && Array.isArray(m.list)) {
+              // its short name as it is now (quasar-sink 0.18.4; older: not said, kept as it was)
+              if ("alias" in m) this.alias(id, m.alias);
               end({
                 list: m.list.filter((x) => x && typeof x.id === "string" && typeof x.name === "string")
                   .map((x) => ({ id: x.id, name: x.name.slice(0, 60), usb: !!x.usb,
@@ -2044,12 +2229,16 @@ html[data-tp-mini] body { padding-bottom: var(--tp-mini-h, 0px); }
   })();
   // "fLaC" and the STREAMINFO block (its 4-byte header and 34 bytes): a FLAC's seek head
   const FLAC_INFO = 42;
+  // the resampler's qualities (audiocore's `resample::Quality`; the first is the default),
+  // and "never": a quasar-sink output plays only the rates it takes, bit for bit
+  const RESAMPLES = ["best", "high", "fast", "never"];
   // quasar-sink's `dsd`: "<mode>@<rate>@<filter>" (see sinkDsdOf) as the device takes it
   const dsdSay = (v) => {
     const [mode = "", rate = "", filter = ""] = String(v || "").split("@");
     return { t: "dsd", mode: mode || null, rate: rate === "" ? null : Number(rate), filter: filter || null };
   };
-  // the files quasar-sink plays (the others play in the browser, by the engine there)
+  // the files quasar-sink plays (the others play in the browser, by the engine there); a
+  // live stream (LOAS) only on a device whose hello says `live` (0.17.0+; see message())
   const SINK_PLAYS = (url) => /\.mp3$/i.test(pathOf(url)) || FLAC.test(pathOf(url)) || WAV.test(pathOf(url))
     || DSD.test(pathOf(url)) || OGG.test(pathOf(url)) || AAC.test(pathOf(url));
 
@@ -2097,9 +2286,10 @@ html[data-tp-mini] body { padding-bottom: var(--tp-mini-h, 0px); }
     // on this context when it is heard; where the hearing is (its last `time`, on this clock)
     let shadow = null, visAsked = false, visId = 0, visNext = -1, visEnd = 0;
     // the device downloads the track itself: it can, the visitor lets it, and the file is the
-    // site's own (a LOCAL file, a blob, it can't reach: the page sends those)
+    // site's own (a LOCAL file, a blob, it can't reach: the page sends those), and not a
+    // live station (its one stream always goes through the page)
     const devGets = (t) => {
-      if (!(fetches && viaDevice && t)) return false;
+      if (!(fetches && viaDevice && t) || t.live) return false;
       try { const u = new URL(t.url, global.location.href); return /^https?:$/.test(u.protocol) && u.origin === global.location.origin; } catch { return false; }
     };
     // the visitor's choice of the analysers' sound: "device", "local" or "" — as the track's
@@ -2260,7 +2450,7 @@ html[data-tp-mini] body { padding-bottom: var(--tp-mini-h, 0px); }
     // another origin whose Content-Range the page may not read, as a redirect to a
     // storage gives) from the length and the bitrate
     const body = (t) => (t.size > t.start ? t.size - t.start : rateOf(t) * duration(t) || 0);
-    const params = (t) => cfg.buffering.of(t.kind);
+    const params = (t) => cfg.buffering.of(t.live ? "live" : t.kind);
     // (a device that downloads itself, from quasar-sink 0.10.0, holds up to SINK_MB: the
     // bytes are its, not this page's — 23 s of DSD512 instead of 5.7)
     const maxBytes = (t) => (devGets(t) && sinkBig() ? Math.max(params(t).maxMb, SINK_MB) : params(t).maxMb) * 1048576;
@@ -2286,7 +2476,8 @@ html[data-tp-mini] body { padding-bottom: var(--tp-mini-h, 0px); }
       return Math.min(most, Math.max(p.chunkMinKb * 1024, Math.round(rateOf(t) * secs)));
     };
     // the reserve full: `reserve` seconds, or as many as `maxMb` are
-    const full = (t) => Math.min(params(t).reserve, rateOf(t) ? maxBytes(t) / rateOf(t) : params(t).reserve);
+    // (live: what it keeps ahead is the seconds it waits for, the air comes no faster)
+    const full = (t) => t.live ? params(t).prime || PRIME_LIVE : Math.min(params(t).reserve, rateOf(t) ? maxBytes(t) / rateOf(t) : params(t).reserve);
 
     function track(url, base, from) {
       const t = { id: ++seq, url, base, frames: 0, pending: 0, received: 0, done: false,
@@ -2296,7 +2487,8 @@ html[data-tp-mini] body { padding-bottom: var(--tp-mini-h, 0px); }
           : VGM.test(pathOf(url)) ? "vgm" : "mp3",
         file: null, seeking: false, view: null, seek: null, block: 0, granule: 0, warm: 0, head: 0,
         jump: -1, epoch: 0, asked: 0,        // range requests made (the first is `first` seconds)
-        guess: cfg.rate ? cfg.rate(url) : 0,   // bytes a second by the link (rateOf)
+        live: LIVE.test(pathOf(url)),
+        guess: (cfg.rate && cfg.rate(url)) || (LIVE.test(pathOf(url)) ? LIVE_RATE : 0),   // bytes a second by the link (rateOf)
         starved: false };                      // the worklet waits for a few seconds of it
       if (from) Object.assign(t, { rate: from.rate, total: from.total, bitrate: from.bitrate,
         start: from.start, padding: from.padding, size: from.size, file: from.file, seek: from.seek, block: from.block,
@@ -2487,6 +2679,35 @@ html[data-tp-mini] body { padding-bottom: var(--tp-mini-h, 0px); }
           await new Promise((r) => global.setTimeout(r, Math.min(15000, 1000 * 2 ** tries++)));
         }
       }
+      // live: one request as long as it plays, its bytes on as they come (at the sound's
+      // own pace: nothing to wait for); it ending (the relay restarted) — asked again
+      while (t.live && !ctrl.signal.aborted) {
+        try {
+          const res = await global.fetch(t.url, { signal: ctrl.signal, cache: "no-store" });
+          DBG.bump("net.req");
+          if (!res.ok || !res.body) throw httpError(res.status);
+          const r = res.body.getReader();
+          for (;;) {
+            const { done, value } = await r.read();
+            if (done) break;
+            tries = 0;
+            t.signedOut = false;
+            DBG.bump("net.bytes", value.byteLength);
+            give(value.byteOffset || value.byteLength !== value.buffer.byteLength
+              ? value.buffer.slice(value.byteOffset, value.byteOffset + value.byteLength) : value.buffer);
+          }
+          throw new Error("the live stream ended");
+        } catch (e) {
+          if (ctrl.signal.aborted) return;
+          if (e.status && refused(t, e.status)) return;
+          global.console.warn(`textplayer: ${t.url}: ${e.message}; trying again`);
+          if (t === cur) fire("waiting");
+          // the air goes on without us: soon again (a relay that restarted is back in a
+          // second or two), at most every two seconds
+          await new Promise((r) => global.setTimeout(r, Math.min(LIVE_RETRY_MAX, LIVE_RETRY_FIRST * 2 ** tries++)));
+        }
+      }
+      if (t.live) return;
       // a module: the whole file at once (kept, so a replay needs no new download)
       while (t.kind === "mod" && !ctrl.signal.aborted) {
         try {
@@ -2671,7 +2892,8 @@ html[data-tp-mini] body { padding-bottom: var(--tp-mini-h, 0px); }
     function preload() {
       if (!cfg.gapless || next || !cur || !cur.done) return;
       const url = cfg.next();
-      if (!url) return;
+      // (a live stream is not taken ahead: its bytes would pile up, and play on late)
+      if (!url || LIVE.test(pathOf(url))) return;
       next = track(url, 0);
       post({ t: "open", id: next.id, trim: 0, kind: next.kind, machine: cfg.machine, format: ayFormat(next.url), font: cfg.font });
       post({ t: "next", id: next.id });
@@ -2952,7 +3174,14 @@ html[data-tp-mini] body { padding-bottom: var(--tp-mini-h, 0px); }
           sinkVersion = typeof m.version === "string" ? m.version : "";
           fetches = !!m.fetch;
           devVis = !!m.vis;
+          if (remote && remote.alias) remote.alias(m.alias);
           visApply();                                      // "as the files": now it is known how they go
+          // a device older than LOAS would take the radio's bytes as AAC and stay silent:
+          // a live stream plays in the browser at once (one ahead is just not preloaded)
+          if (remote && !m.live) {
+            if (next && next.live) { stop(next); next = null; }
+            if (cur && cur.live && !dead) remote.lost("unsupported");
+          }
           break;
         case "vis":
           DBG.tick("sink.vis");
@@ -3083,7 +3312,9 @@ html[data-tp-mini] body { padding-bottom: var(--tp-mini-h, 0px); }
         // refused (the token) or ended
         case "out":
           out = { format: String(m.format || ""), rate: Number(m.rate) || 0, dop: !!m.dop, dsd: Number(m.dsd) || 0,
-            filter: /^[a-z]+(-[a-z]+)*$/.test(m.filter || "") ? m.filter : "" };
+            filter: /^[a-z]+(-[a-z]+)*$/.test(m.filter || "") ? m.filter : "",
+            // PCM resampled there (quasar-sink 0.18.0+): the stream's rate, and how well
+            from: Number(m.from) || 0, resample: RESAMPLES.includes(m.resample) ? m.resample : "" };
           fire("timeupdate");
           break;
         case "denied":
@@ -3181,6 +3412,10 @@ html[data-tp-mini] body { padding-bottom: var(--tp-mini-h, 0px); }
       set ayChip(c) { cfg.chip = c; post({ t: "ay", chip: cfg.chip, stereo: cfg.stereo }); },
       get ayStereo() { return cfg.stereo; },
       set ayStereo(s) { cfg.stereo = s; post({ t: "ay", chip: cfg.chip, stereo: cfg.stereo }); },
+      // the resampler's quality (RESAMPLES), from the next stream on; "never": a device
+      // plays only what it takes bit for bit (the browser's engine: the best)
+      get resample() { return cfg.resample; },
+      set resample(m) { cfg.resample = m; post({ t: "resample", mode: m }); },
       // the SoundFont MIDI plays on (an index of cfg.fonts): a piece playing starts again
       // on it at the same place, a preloaded one is loaded again
       get fonts() { return cfg.fonts; },
@@ -3221,6 +3456,8 @@ html[data-tp-mini] body { padding-bottom: var(--tp-mini-h, 0px); }
       },
       play() {
         if (ended && cur) start(cur.url, 0);
+        // live, paused: its stream was closed — taken again where the air is now
+        else if (cur && cur.halted) start(cur.url, 0);
         paused = false;
         post({ t: "resume" });
         localSync();
@@ -3231,6 +3468,8 @@ html[data-tp-mini] body { padding-bottom: var(--tp-mini-h, 0px); }
       pause() {
         paused = true;
         post({ t: "pause" });
+        // live: nothing is kept while paused (the bytes would pile up, and play on late)
+        if (cur && cur.live && !cur.halted) { stop(cur); cur.halted = true; }
         if (shadow) visQuiet();
         localSync();
         if (keep) keep.pause();
@@ -3275,6 +3514,7 @@ html[data-tp-mini] body { padding-bottom: var(--tp-mini-h, 0px); }
     };
     post({ t: "pause" });
     post({ t: "ay", chip: cfg.chip, stereo: cfg.stereo });
+    post({ t: "resample", mode: cfg.resample });
     return api;
   }
 
@@ -3300,6 +3540,8 @@ html[data-tp-mini] body { padding-bottom: var(--tp-mini-h, 0px); }
     let cur = -1;
     // a time to be set once the track's length is known (resumeAt), and the time shown
     let held = null;
+    // the track playing is a live stream (no length, no seek)
+    const liveNow = () => cur >= 0 && LIVE.test(pathOf(links[cur].href));
     const position = () => (held && held.a === audio && held.i === cur && !(audio.duration > 0) ? held.at : audio.currentTime);
     // closed (not folded into the bar): nothing playing to show; the links of a page the
     // site showed after the one the list played came from (adopt)
@@ -3342,6 +3584,7 @@ html[data-tp-mini] body { padding-bottom: var(--tp-mini-h, 0px); }
       gapless: readCookie(o.gaplessCookie) ? readCookie(o.gaplessCookie) === "1" : o.gapless,
       sinkFetch: readCookie(o.sinkFetchCookie) !== "0",
       sinkVis: ["device", "local"].find((m) => m === readCookie(o.sinkVisCookie)) || "",
+      resample: RESAMPLES.find((m) => m === readCookie(o.resampleCookie)) || RESAMPLES[0],
       buffering: new Buffering(),
       // a file's bytes a second by its link (size and length), before decoding says it
       rate: (url) => {
@@ -3382,7 +3625,8 @@ html[data-tp-mini] body { padding-bottom: var(--tp-mini-h, 0px); }
     const makeEngine = (prev, url) => wasmAudio(Object.assign({}, engineCfg,
       url && sinkWanted(url) ? { sink: "", remote: sinkRemote(sinkOf(sink).dev, sinkOf(sink).out, sinkDsdOf(sink)) } : { sink: browserSink() },
       prev && "gapless" in prev ? { gapless: prev.gapless, machine: prev.ayMachine, chip: prev.ayChip,
-        stereo: prev.ayStereo, font: "midiFont" in prev ? prev.midiFont : engineCfg.font } : {}));
+        stereo: prev.ayStereo, font: "midiFont" in prev ? prev.midiFont : engineCfg.font,
+        resample: "resample" in prev ? prev.resample : engineCfg.resample } : {}));
     // quasar-sink (see sinkBridge): an output "qs:<id>" of the devices the extension knows
     // (as the device plays by itself), or "qs:<id>/<its output>" (one the device lists,
     // URI-encoded); the files it plays go there, the others play here — on the browser's
@@ -3499,7 +3743,8 @@ html[data-tp-mini] body { padding-bottom: var(--tp-mini-h, 0px); }
     }
     // the DAC's format for the codec line, longest first: "Pi 96 kHz bit-perfect" (FLAC,
     // WAV: the samples as in the file; other kinds "direct": decoded, at their own rate),
-    // "Pi DSD64 DoP", "Pi DSD256 native"; before the DAC opened, the name alone
+    // "Pi DSD64 DoP", "Pi DSD256 native", "Mac 48→44.1 kHz" (resampled
+    // there: the output does not take the rate); before the DAC opened, the name alone
     const sinkOut = (out, name) => {
       if (!out || !out.rate) return [name];
       const k = +(out.rate / 1000).toFixed(1), bits = /^DSD_U(8|16|32)/.exec(out.format);
@@ -3514,6 +3759,13 @@ html[data-tp-mini] body { padding-bottom: var(--tp-mini-h, 0px); }
         const n = Math.round(out.rate * (out.dop ? 16 : Number(bits[1])) / 44100);
         return [`${name} DSD${n} ${out.dop ? "DoP" : "native"}`, `${name} DSD${n}`, name];
       }
+      // a rate the output does not take: resampled there (the arrow says it: no
+      // "bit-perfect"); the shortest form keeps the rate (a long codec, a station's, is
+      // cut for it)
+      if (out.from) {
+        const f = +(out.from / 1000).toFixed(1);
+        return [`${name} ${f}→${k} kHz`, `${f}→${k} kHz`, `→${k} kHz`];
+      }
       const exact = cur >= 0 && (FLAC.test(pathOf(links[cur].href)) || WAV.test(pathOf(links[cur].href)));
       return [`${name} ${k} kHz ${exact ? "bit-perfect" : "direct"}`, `${name} ${k} kHz`, name];
     };
@@ -3523,6 +3775,7 @@ html[data-tp-mini] body { padding-bottom: var(--tp-mini-h, 0px); }
       output,
       dsd,
       connect: () => sinkBridge.connect(id),
+      alias: (a) => sinkBridge.alias(id, a),
       lost: (why) => {
         const at = audio.currentTime, playing = !audio.paused, name = sinkLabel(`qs:${id}`);
         if (why === "unsupported" && cur >= 0) sinkRefused.add(links[cur].href);
@@ -3676,6 +3929,8 @@ html[data-tp-mini] body { padding-bottom: var(--tp-mini-h, 0px); }
     }
     // the playing file's cover cells, if shown and it has one
     const coverNow = () => (coverOn() && spec.on && cur >= 0 && covers.get(links[cur].href)) || null;
+    // the key layout (KEYMAPS), as chosen in the options
+    let keymap = [readCookie(o.keysCookie), o.keys].find((id) => KEYMAPS[id]) || KEYMAP_IDS[0];
     let look = [readCookie(o.lookCookie), o.look]
       .map((id) => LOOKS.findIndex((l) => l.id === (LOOK_ALIASES[id] || id)))
       .find((i) => i >= 0) ?? 0;
@@ -3806,15 +4061,19 @@ html[data-tp-mini] body { padding-bottom: var(--tp-mini-h, 0px); }
         ...(o.mini ? [tbtn("Fold", "Esc", miniT.fold, "▼", "fold")] : []),
         tbtn("Close", "", miniT.close, "×", "close"),
       ];
-      const title = ` ${fit(o.title, W - 4 - 2 * 3 * tbtns.length)} `;
-      const left = Math.floor((W - title.length) / 2);
-      const ct = time(position()), dt = time(dur);
+      // a live station: its signal left of the buttons
+      const sg = liveNow() && sigNow(), sigv = sg ? sigView(sg) : { cols: 0, html: "" };
+      const btnCols = 3 * tbtns.length + sigv.cols;
+      // the title centred when the buttons leave room for that, else moved left of them
+      const title = ` ${fit(o.title, Math.max(W - 4 - 2 * btnCols, W - 6 - btnCols, 4))} `;
+      const left = Math.max(1, Math.min(Math.floor((W - title.length) / 2), W - title.length - btnCols - 2));
+      const ct = time(position()), dt = liveNow() ? " LIVE" : time(dur);
       const pw = W - 2 - 2 - ct.length - 1 - 1 - dt.length;   // "► " time " " bar " " time
 
       let html = [
         // the title: a button for About (Ctrl+A)
         `<span class="tp-fr">╔${"═".repeat(left)}</span><span class="tp-ttl" data-key="About" title="Ctrl+A">${esc(title)}</span>` +
-          `<span class="tp-fr">${"═".repeat(W - left - title.length - 3 * tbtns.length - 1)}</span>${tbtns.join("")}<span class="tp-fr">═╗</span>`,
+          `<span class="tp-fr">${"═".repeat(W - left - title.length - btnCols - 1)}</span>${sigv.html}${tbtns.join("")}<span class="tp-fr">═╗</span>`,
         row(L("File:    "), V(fit(a.file || fileName(link.href), W - 11))),
         sep(),
         row(L("Title:   "), V(fit(a.title || link.textContent.trim(), W - 11))),
@@ -3827,7 +4086,10 @@ html[data-tp-mini] body { padding-bottom: var(--tp-mini-h, 0px); }
         // stream info from the page (e.g. parsed from the MPEG header); else an estimate
         // and on the right, with the engine, the rate it all leaves the browser at
         ...(() => {
-          const codec = a.format || (kbps ? `${kbps} kbps` : "");
+          // a live station the site's receiver has no sync on: "no signal" where its codec is
+          // (no sync — no sound, no codec; the owner's wish)
+          const g = liveNow() && sigNow();
+          const codec = g && !g.synced ? optsText.noSignal : a.format || (kbps ? `${kbps} kbps` : "");
           const hz = audio.tap && audio.outputRate, far = audio.tap && audio.remote;
           if (!hz && !cast && !far) return [row(L("Codec:   "), V(fit(codec, W - 11)))];
           // under "Vol:" (its label, a bar of 13, " " and 5 for the dB): the same column;
@@ -3867,7 +4129,7 @@ html[data-tp-mini] body { padding-bottom: var(--tp-mini-h, 0px); }
         // the cover at its left, the analyzer narrowed beside it (coverFit); the analyzer
         // hidden (A): the cover alone
         // (its lines' drawing put in below, SPEC_AT: see there)
-        ...(spec.on && (spec.shown || coverNow()) && !plugPanel() ? [`<span class="tp-specbox${coverNow() ? " tp-hascover" : ""}">${coverNow() ? '<canvas class="tp-cover"></canvas>' : ""}${SIDES.replaceAll("║", Array(sideRows).fill("║").join("\n"))}${gapBlank(gaps()[0])}\n<span class="tp-specin" style="line-height:${spec.lineHeight()}em;--tp-spec-w:${W + 2}ch;--tp-spec-h:${spec.lines()}lh">${SPEC_AT}</span>\n${gapBlank(gaps()[1])}</span>`] : []),
+        ...(spec.on && (spec.shown || coverNow()) && !plugPanel() ? [`<span class="tp-specbox${coverNow() ? " tp-hascover" : ""}">${coverNow() ? '<canvas class="tp-cover"></canvas>' : ""}${SIDES.replaceAll("║", Array(sideRows).fill("║").join("\n"))}${gapBlank(gaps()[0])}\n<span class="tp-specin" style="line-height:calc(var(--tp-spec-line, ${SPEC_LINE}em) * ${spec.lineHeight()});--tp-spec-w:${W + 2}ch;--tp-spec-h:${spec.lines()}lh">${SPEC_AT}</span>\n${gapBlank(gaps()[1])}</span>`] : []),
         // a plugin (M): its panel, in the playback section as the analyzer is (no title line:
         // its name shows for a while in the line below it, at the right)
         ...(plugVisible() ? [plugBox()] : []),
@@ -3878,9 +4140,8 @@ html[data-tp-mini] body { padding-bottom: var(--tp-mini-h, 0px); }
         sepWith(helpShown === "viz" ? `${vizHelp.title}: ${spec.viz.name}` : helpShown === "about" ? about.title : helpShown === "debug" ? dbgT.title : helpShown ? help.title : optsShown ? optsPageTitle() : "",
           spec.on && spec.shown && spec.named ? spec.flash : "", helpShown || optsShown ? "Escape" : "")]),
         // Esc is in the help: the line has no room left for it next to O
-        ...(helpShown ? helpRows() : optsShown ? optsRows() : plugVisible() ? [] : [row(...keys(["Spc", "next", "Space"], ["P", "prev", "KeyP"],
-          ["←→↑↓", "seek", ["ArrowLeft", "ArrowRight", "ArrowUp", "ArrowDown"]], ["S", "pause", "KeyS"],
-          ["+-", "vol", ["Equal", "Minus"]], ["O", "opts", "KeyO"], ["H", "help", "KeyH"]))]),
+        ...(helpShown ? helpRows() : optsShown ? optsRows() : plugVisible() ? [] : [row(...keys(...KEYMAPS[keymap].line,
+          ["O", "opts", "KeyO"], ["H", "help", "KeyH"]))]),
         plugVisible() && plug.flash ? plugBottom() : `<span class="tp-fr">╚${"═".repeat(W)}╝</span>`,
       ].join("\n");
       // The window as it was (the clock ticks a dozen times a second, its text changes
@@ -3955,7 +4216,9 @@ html[data-tp-mini] body { padding-bottom: var(--tp-mini-h, 0px); }
       lines() { return this.viz.rows || this.rows; },
       lead: Infinity,                       // blank columns left of the drawing (center), this mode
       // every mode fills the height of the spectrum's thin lines
-      lineHeight() { return this.viz.rows ? (this.rows * 0.42) / this.viz.rows : 0.42; },
+      // the line height in the spectrum's lines (`SPEC_LINE` em, snapped by `snapCell`): a mode
+      // of other rows fills the same height
+      lineHeight() { return this.viz.rows ? this.rows / this.viz.rows : 1; },
       color(f) { return THEMES[this.theme].color(Math.min(1, Math.max(0, f))); },
       // the current mode as HTML lines of W - 2 columns
       draw() {
@@ -4668,7 +4931,7 @@ html[data-tp-mini] body { padding-bottom: var(--tp-mini-h, 0px); }
     // the bottom frame with the name at the right (over the picture's edge; a click hides it)
     function plugBottom() {
       const t = plug.flash, at = W - textCols(t) - 3;
-      return `<span class="tp-fr">╚${"═".repeat(at)} </span><span class="tp-help tp-plugname" data-key="KeyM" title="M">${esc(t)}</span><span class="tp-fr"> ═╝</span>`;
+      return `<span class="tp-fr">╚${"═".repeat(at)} </span><span class="tp-help tp-plugname" data-key="Plugin" title="${KEYMAPS[keymap].plugin}">${esc(t)}</span><span class="tp-fr"> ═╝</span>`;
     }
     // its lines: the frame only (the canvas over them), or what went wrong in the middle
     function plugBox() {
@@ -5060,10 +5323,12 @@ html[data-tp-mini] body { padding-bottom: var(--tp-mini-h, 0px); }
       }
       const kw = 12, tw = W - 2 - kw;
       const lines = [];                                       // the title is in the separator
-      for (const [k, text] of help.rows) {
-        if (!spec.on && /^[ATV]\b/.test(k)) continue;
-        if (!canDetach && /^D\b/.test(k)) continue;
-        wrap(text, tw).forEach((t, i) => lines.push(row(V((i ? "" : k).padEnd(kw)), seg(t, "tp-help"))));
+      const map = KEYMAPS[keymap];
+      for (const [label, id] of [...map.help, ...HELP_COMMON]) {
+        if (!spec.on && /^(spectrum|viz|theme)$/.test(id)) continue;
+        if (!canDetach && id === "detach") continue;
+        const k = label.replace("{space}", help.space).replace("{mouse}", help.mouse).replaceAll("{plugin}", map.plugin);
+        wrap(help.text[id] || "", tw).forEach((t, i) => lines.push(row(V((i ? "" : k).padEnd(kw)), seg(t, "tp-help"))));
       }
       return lines;
     }
@@ -5199,6 +5464,11 @@ html[data-tp-mini] body { padding-bottom: var(--tp-mini-h, 0px); }
       ...(canSink || (canEngine && (sinkBridge.there() || !touch)) || canCast ? [{ label: optsText.output, sub: "output", can: () => true,
         value: () => (cast ? optsText.casting : sinkName()),
         change: () => optsOpen("output") }] : []),
+      choice(optsText.keymap, () => true, () => KEYMAP_IDS.map((id) => optsText.keymaps[id]), () => KEYMAP_IDS.indexOf(keymap), (i) => {
+        keymap = KEYMAP_IDS[i];
+        writeCookie(o.keysCookie, keymap);
+        render();
+      }),
       twoWay({ label: optsText.gapless, can: () => "gapless" in audio,
         value: () => (audio.gapless ? `[■] ${optsText.on}` : `[ ] ${optsText.off}`),
         change: () => {
@@ -5277,6 +5547,26 @@ html[data-tp-mini] body { padding-bottom: var(--tp-mini-h, 0px); }
       if ("sinkVis" in audio) audio.sinkVis = engineCfg.sinkVis;
       writeCookie(o.sinkVisCookie, engineCfg.sinkVis);
     };
+    // the resampler's choices for the output (off only on a quasar-sink device), and set
+    const resampleIds = () => (sinkDevice(sink) ? RESAMPLES : RESAMPLES.slice(0, -1));
+    const resampleSet = (m) => {
+      engineCfg.resample = m;
+      writeCookie(o.resampleCookie, m);
+      if ("resample" in audio) audio.resample = m;
+    };
+    // what the track playing goes out as: on a device, resampled (not bit for bit) or
+    // not, by its `out`; in the browser, converted to the context's rate or not
+    const resampleNow = () => {
+      if (!audio.tap) return "";
+      const k = (x) => String(+(x / 1000).toFixed(1)), out = audio.remote && audio.remote.out;
+      const say = (t, from, to) => ` (${t.replace("{from}", k(from)).replace("{to}", k(to))})`;
+      if (audio.remote) {
+        if (!out || !out.rate || out.dsd || out.dop || /^DSD_U/.test(out.format)) return "";
+        return out.from ? say(optsText.resampleRates, out.from, out.rate) : ` (${optsText.resampleNone})`;
+      }
+      const from = audio.sourceRate, to = audio.outputRate;
+      return from && to && from !== to ? say(optsText.resampleRates, from, to) : "";
+    };
     const optsBackRow = () => ({ label: `◄ ${optsText.title}`, can: () => true, value: () => "", change: () => optsBack() });
     const optsOutput = () => [
       optsBackRow(),
@@ -5294,6 +5584,12 @@ html[data-tp-mini] body { padding-bottom: var(--tp-mini-h, 0px); }
           return { names: ids.map((id) => (id === "?" ? optsText.listAsk : sinkName(id))), at: Math.max(0, ids.indexOf(sink)),
             pick: (i) => outPick(ids[i]) };
         } },
+      // the resampler: its quality (a slow computer takes a cheaper one), and on a
+      // quasar-sink output "off" — only the rates it takes, bit for bit; beside it what
+      // goes on now ("48→44.1 kHz" — resampled, so not bit for bit — or "bit-perfect")
+      ...(canEngine ? [{ ...choice(optsText.resample, () => !cast, () => resampleIds().map((m) => optsText.resampleList[m]),
+        () => resampleIds().indexOf(engineCfg.resample), (i) => resampleSet(resampleIds()[i])),
+        value: () => `‹ ${optsText.resamples[engineCfg.resample]} ›${resampleNow()}` }] : []),
       // quasar-sink on this computer without the extension: connect it (Chrome asks once
       // whether the site may reach apps here), or forget it; with the extension it is there
       ...(canEngine && !touch && !sinkBridge.extension() ? [{ label: optsText.sinkHere, can: () => !cast,
@@ -5380,6 +5676,9 @@ html[data-tp-mini] body { padding-bottom: var(--tp-mini-h, 0px); }
       ...(canCast ? [{ label: optsText.cast, can: () => !!cast || (cur >= 0 && castable(links[cur].href)),
         value: () => (cast ? `[■] ${optsText.casting}` : castNote || optsText.castPick),
         change: () => castStart() }] : []),
+      // a live station: how it comes in (radiod's level, SNR, errors), nothing to change
+      ...(liveNow() ? [{ label: optsText.signal, can: () => !!sigNow(), value: () => (sigNow() ? sigWords(sigNow()) : "…"),
+        change: () => {} }] : []),
     ];
     const optsZx = () => [
       optsBackRow(),
@@ -5405,8 +5704,25 @@ html[data-tp-mini] body { padding-bottom: var(--tp-mini-h, 0px); }
       optsMainAt = optsAt;
       optsPage = page;
       optsAt = 1;                         // the first option, past the way back
-      if (page === "output") sinkOutsAsk();   // the devices' outputs as they are now
+      if (page === "output") { sinkOutsAsk(); sinkOutsKeep(); }   // the devices' outputs as they are now
     }
+    // While the Output page is seen, the devices asked again now and then: a device's name
+    // changed there (its page, its settings) comes here by itself (the owner's wish,
+    // 21.12.2026); nothing asked once the page is left, the window closed or the tab hidden.
+    const SINK_OUTS_EVERY = 15000;
+    let sinkOutsTimer = 0;
+    const sinkOutsSeen = () => optsShown && optsPage === "output" && !overlay.hidden && doc.visibilityState === "visible";
+    function sinkOutsKeep() {
+      global.clearTimeout(sinkOutsTimer);
+      sinkOutsTimer = global.setTimeout(() => {
+        sinkOutsTimer = 0;
+        if (!sinkOutsSeen()) return;
+        sinkOutsAsk();
+        sinkOutsKeep();
+      }, SINK_OUTS_EVERY);
+    }
+    // the tab seen again on the Output page: asked at once, and on
+    doc.addEventListener("visibilitychange", () => { if (!sinkOutsTimer && sinkOutsSeen()) { sinkOutsAsk(); sinkOutsKeep(); } });
     function optsBack() {
       optsPage = "";
       optsAt = optsMainAt;
@@ -5579,6 +5895,7 @@ html[data-tp-mini] body { padding-bottom: var(--tp-mini-h, 0px); }
       away();
       miniShow();
       plugBehind();
+      sigKeep();
       if (links[cur].isConnected) links[cur].focus({ preventScroll: true });
     }
     // [▲] in the bar: the window again, as it was
@@ -5596,6 +5913,7 @@ html[data-tp-mini] body { padding-bottom: var(--tp-mini-h, 0px); }
       win.focus({ preventScroll: true });
       render();
       fitFont();
+      sigKeep();
     }
 
     // --- the bar (the folded player) ----------------------------------------------------
@@ -5636,7 +5954,7 @@ html[data-tp-mini] body { padding-bottom: var(--tp-mini-h, 0px); }
       const icon = (act, kind, label) => `<button type="button" class="tp-ctl" data-mini="${act}" aria-label="${esc(label)}"><span class="tp-ico tp-ico-${kind}"></span></button>`;
       const ctl = (w) => [icon("prev", "prev", miniT.prev), icon("pp", "pause", miniT.pause), icon("next", "next", miniT.next)]
         .map((b) => (w ? `<span class="tp-cell" style="display:inline-block;width:${w}ch;text-align:center">${b}</span>` : b));
-      const prog = part("ct", "tp-va") + " " + part("seek", "tp-lb tp-slider", `data-act="seek" role="slider" aria-label="${esc(miniT.seek)}"`) + " " + part("dt", "tp-va");
+      const prog = part("ct", "tp-va") + " " + part("seek", "tp-lb tp-slider", `data-act="seek" role="slider" aria-label="${esc(miniT.seek)}"`) + " " + part("dt", "tp-va") + part("sig");
       const vol = `<span class="tp-lb">♪ </span>` + part("vol", "tp-va tp-slider", `data-act="vol" role="slider" aria-label="${esc(miniT.vol)}"`);
       const rows = narrow
         ? [top, fr("║ ") + prog + fr(" ║"),
@@ -5671,13 +5989,22 @@ html[data-tp-mini] body { padding-bottom: var(--tp-mini-h, 0px); }
       const ttl = ` ${fit(name, room)} `;
       miniSet("ttl", ttl);
       miniSet("fill", "═".repeat(Math.max(1, N - 4 - textCols(ttl) - 6)));
-      const ct = time(position()), dt = time(audio.duration);
+      const ct = time(position()), dt = liveNow() ? " LIVE" : time(audio.duration);
+      // a live station: its signal after LIVE, the bars alone
+      const sg = liveNow() && sigNow(), sigv = sg ? sigView(sg) : null;
+      const sigW = sigv ? 1 + sigv.cols : 0;
       const volW = mini.narrow ? 4 : 8;
       // the progress bar: the rest of its line
-      const pw = mini.narrow ? N - 4 - ct.length - dt.length - 2
-        : N - 4 - 10 - 3 - ct.length - dt.length - 2 - 3 - 2 - volW;
+      const pw = (mini.narrow ? N - 4 - ct.length - dt.length - 2
+        : N - 4 - 10 - 3 - ct.length - dt.length - 2 - 3 - 2 - volW) - sigW;
       miniSet("ct", ct);
       miniSet("dt", dt);
+      const sigHtml = sigv ? ` ${sigv.html}` : "";
+      if (mini.last.sig !== sigHtml) {
+        mini.last.sig = sigHtml;
+        mini.parts.sig.innerHTML = sigHtml;
+        inkFit(mini.parts.sig);
+      }
       miniSet("seek", bar(audio.currentTime / audio.duration, Math.max(4, pw)));
       miniSet("vol", bar(audio.volume, volW));
       if (mini.narrow) miniSet("pad", " ".repeat(Math.max(0, N - 4 - 3 * Math.floor((N - 4 - 7) / 3) - 7)));
@@ -5731,7 +6058,12 @@ html[data-tp-mini] body { padding-bottom: var(--tp-mini-h, 0px); }
     global.addEventListener("resize", miniResize);
     if (doc.fonts && doc.fonts.addEventListener) doc.fonts.addEventListener("loadingdone", miniResize);
     const seekBy = (d) => { if (isFinite(audio.duration)) audio.currentTime = Math.max(0, Math.min(audio.duration, audio.currentTime + d)); };
-    const volBy = (d) => { audio.volume = Math.max(0, Math.min(1, Math.round((audio.volume + d) * 16) / 16)); };
+    const volBy = (d) => { unmuted = 0; audio.volume = Math.max(0, Math.min(1, Math.round((audio.volume + d) * 16) / 16)); };
+    // M (mpv's keys): the sound off, and back to the volume it had
+    let unmuted = 0;
+    const muteToggle = () => {
+      if (audio.volume > 0) { unmuted = audio.volume; audio.volume = 0; } else { audio.volume = unmuted || 1; unmuted = 0; }
+    };
     const toggle = () => (audio.paused ? audio.play().catch(() => {}) : audio.pause());
 
     // a link plays its track (with a modifier key it stays a link: a new tab); a link of
@@ -5901,8 +6233,53 @@ html[data-tp-mini] body { padding-bottom: var(--tp-mini-h, 0px); }
       say(optsText.goneFile.replace("{name}", trackName(cur)));
       open(cur + 1);
     }
+    // --- a live station's signal ----------------------------------------------------------
+    // radiod's level for the station playing (lib/live/<SId>.json beside its stream, the
+    // same access), asked every SIG_EVERY only while it plays and the window or the bar is
+    // seen; none (not answered, not a station) — no bars
+    let sig = null, sigTimer = 0, sigAsking = false;
+    const sigWanted = () => liveNow() && !audio.paused && doc.visibilityState === "visible" && (!overlay.hidden || miniOn());
+    // the one of the station playing now
+    const sigNow = () => (sig && cur >= 0 && sig.href === links[cur].href ? sig : null);
+    const sigWords = (g) => {
+      const t = optsText;
+      if (!g.synced || !g.level) return t.noSignal;
+      const e = g.errors, w = g.window_s || 10;
+      const errs = !e ? "" : e.au || e.rs ? t.signalErr.replace("{w}", w).replace("{au}", e.au).replace("{rs}", e.rs)
+        : t.signalClean.replace("{w}", w);
+      return t.signalOf.replace("{n}", g.level).replace("{snr}", (+g.snr_db).toFixed(1)) + (errs ? `, ${errs}` : "");
+    };
+    // paused: the last answer is not fresh — all bars dim
+    const sigView = (g) => sigCells(g.synced && !audio.paused ? g.level : 0, `${optsText.signal}: ${sigWords(g)}`);
+    function sigKeep() {
+      if (!sigTimer && !sigAsking && sigWanted()) sigAsk();
+    }
+    async function sigAsk() {
+      const href = links[cur].href, u = new URL(href, global.location.href);
+      u.pathname = u.pathname.replace(LIVE, ".json");
+      u.hash = "";
+      sigAsking = true;
+      let got = null;
+      try {
+        const res = await global.fetch(u.href, { credentials: "same-origin", cache: "no-store" });
+        const j = res.ok ? await res.json() : null;
+        if (j && Number.isInteger(j.level) && j.level >= 0 && j.level <= 5) got = { ...j, href };
+      } catch { /* none: no bars */ }
+      sigAsking = false;
+      const was = JSON.stringify(sig);
+      sig = got;
+      if (JSON.stringify(sig) !== was) { if (!overlay.hidden) render(); else if (miniOn()) miniDraw(); }
+      if (sigWanted()) sigTimer = global.setTimeout(() => { sigTimer = 0; sigKeep(); }, SIG_EVERY);
+    }
+    doc.addEventListener("visibilitychange", sigKeep);
     function bind(a) {
       a.addEventListener("play", () => { if (a === audio) wake(); });
+      // (the engine's stream tells no "playing": its time going on starts it too; cheap)
+      for (const ev of ["play", "playing", "timeupdate"]) a.addEventListener(ev, () => { if (a === audio) sigKeep(); });
+      // paused, the bars go dim; playing again, lit
+      for (const ev of ["play", "pause"]) {
+        a.addEventListener(ev, () => { if (a === audio && sigNow()) { if (!overlay.hidden) render(); else if (miniOn()) miniDraw(); } });
+      }
       // the snake looks at the time while it should play
       for (const ev of ["play", "playing", "waiting", "seeking", "timeupdate"]) {
         a.addEventListener(ev, () => { if (a === audio && !a.paused && !overlay.hidden) snake.watch(); });
@@ -6194,23 +6571,32 @@ html[data-tp-mini] body { padding-bottom: var(--tp-mini-h, 0px); }
     overlay.addEventListener("pointercancel", endDrag);
 
     // What a key does (KeyboardEvent.code); the key hints run the same.
+    // Esc / Backspace (`back`) close an open panel (help, options; a page of the options goes
+    // back to the main one) first, then the player
     function action(code, shift) {
-      // Esc / Backspace close an open panel (help, options; a page of the options goes back
-      // to the main one) first, then the player
-      const back = () => (helpShown ? helpToggle(false) : optsShown && optsPage ? (optsBack(), render()) : optsShown ? optsToggle(false) : fold());
-      return {
-        Space: () => open(cur + 1), KeyP: () => open(cur - 1), KeyS: toggle, KeyA: specToggle, KeyT: () => specTheme(shift), KeyV: () => specMode(shift), KeyH: () => (shift ? spec.on && helpToggle(helpShown === "viz" ? false : "viz") : helpToggle(helpShown !== true)),
-        KeyO: () => optsToggle(), KeyM: () => (shift ? plugViewNext() : plugToggle()), KeyD: () => detachToggle(), KeyF: () => fullscreen(!isFull()), Escape: back, Backspace: back,
-        About: () => helpToggle(helpShown === "about" ? false : "about"),
-        // [▼] and [×] in the top border ([⚙] is KeyO)
-        Fold: fold, Close: close,
-        KeyI: () => helpToggle(helpShown === "debug" ? false : "debug"),
-        ...(helpShown === "debug" ? { KeyR: () => { dbgReset(); render(); } } : {}),
-        Comma: () => seekBy(-10), Period: () => seekBy(10), ArrowLeft: () => seekBy(-10), ArrowRight: () => seekBy(10),
-        ArrowUp: () => seekBy(60), ArrowDown: () => seekBy(-60),   // bigger steps, as in mpv
-        Equal: () => volBy(1 / 16), NumpadAdd: () => volBy(1 / 16), Minus: () => volBy(-1 / 16), NumpadSubtract: () => volBy(-1 / 16),
-      }[code];
+      // not keys: [▼] and [×] in the top border ([⚙] is KeyO), Ctrl+A, the plugin's name in
+      // the bottom frame; R in the debug panel
+      const own = { About: () => helpToggle(helpShown === "about" ? false : "about"), Fold: fold, Close: close,
+        Plugin: () => ACTIONS.plugin(shift), ...(helpShown === "debug" ? { KeyR: () => { dbgReset(); render(); } } : {}) }[code];
+      if (own) return own;
+      // a key hint's button says "Shift+Comma": the key with the Shift
+      const shifted = code.startsWith("Shift+");
+      const id = keyOf(KEYMAPS[keymap], shifted ? code.slice(6) : code, shift || shifted);
+      return id && (() => ACTIONS[id](shift || shifted));
     }
+    // what the keys do (KEYMAPS, KEYS_COMMON); each gets whether Shift was held
+    const ACTIONS = {
+      pause: () => toggle(), next: () => open(cur + 1), prev: () => open(cur - 1),
+      back1: () => seekBy(-1), fwd1: () => seekBy(1), back5: () => seekBy(-5), fwd5: () => seekBy(5),
+      back10: () => seekBy(-10), fwd10: () => seekBy(10), back60: () => seekBy(-60), fwd60: () => seekBy(60),
+      louder: () => volBy(1 / 16), quieter: () => volBy(-1 / 16), mute: () => muteToggle(), close: () => close(),
+      spectrum: () => specToggle(), theme: (shift) => specTheme(shift), viz: (shift) => specMode(shift),
+      help: (shift) => (shift ? spec.on && helpToggle(helpShown === "viz" ? false : "viz") : helpToggle(helpShown !== true)),
+      opts: () => optsToggle(), plugin: (shift) => (shift ? plugViewNext() : plugToggle()),
+      detach: () => detachToggle(), full: () => fullscreen(!isFull()),
+      debug: () => helpToggle(helpShown === "debug" ? false : "debug"),
+      back: () => (helpShown ? helpToggle(false) : optsShown && optsPage ? (optsBack(), render()) : optsShown ? optsToggle(false) : fold()),
+    };
     const onKey = (e) => {
       // Ctrl+A: About, while the window is open (else the page's own select-all)
       if (!overlay.hidden && e.ctrlKey && !e.metaKey && !e.altKey && e.code === "KeyA") {
@@ -6226,14 +6612,15 @@ html[data-tp-mini] body { padding-bottom: var(--tp-mini-h, 0px); }
       const act = action(e.code, e.shiftKey);
       if (act) { e.preventDefault(); act(); }
     };
-    // The bar: the window's track keys (S, Space, P), the rest stay the page's (keynav).
+    // The bar: the window's track keys (pause, the next and previous track, as the layout
+    // has them), the rest stay the page's (keynav).
     // Not while the visitor types; Space on a button presses it, as the browser does.
     function miniKey(e) {
       const t = e.target;
       if (e.defaultPrevented || (t && (t.isContentEditable || /^(INPUT|TEXTAREA|SELECT)$/.test(t.tagName)))) return;
       if (e.code === "Space" && t && t.closest && t.closest("button, summary, [role=button], [role=menuitem]")) return;
-      const act = { Space: () => open(cur + 1), KeyP: () => open(cur - 1), KeyS: toggle }[e.code];
-      if (act) { e.preventDefault(); act(); }
+      const id = keyOf(KEYMAPS[keymap], e.code, e.shiftKey);
+      if (id === "pause" || id === "next" || id === "prev") { e.preventDefault(); ACTIONS[id](); }
     }
     doc.addEventListener("keydown", onKey);
     // Back to the browser (from another app, another tab, a minimised window): the focus
@@ -6328,6 +6715,7 @@ html[data-tp-mini] body { padding-bottom: var(--tp-mini-h, 0px); }
       }
       pipFont = Math.min(pipBase, Math.floor(pipBase * Math.min(pip.innerWidth / w, pip.innerHeight / h) * 100) / 100);
       win.style.fontSize = `${pipFont}px`;
+      snapCell(true, pip);
     }
 
     // F: the window full screen, on a phone turned sideways (it is wider than high);
@@ -6356,16 +6744,63 @@ html[data-tp-mini] body { padding-bottom: var(--tp-mini-h, 0px); }
     let lines = 0, fitShape = -1;           // the window's lines: now, and when last fitted
     function fitFont() {
       if (pip) return;
-      if (!fitting()) { win.style.fontSize = ""; fitShape = -1; coverFit(); return; }
+      if (!fitting()) {
+        win.style.fontSize = "";
+        fitShape = -1;
+        // the nearest cell; one that makes the window wider than the room: the one below
+        snapCell(false, global);
+        if (win.offsetWidth > overlay.clientWidth) { win.style.fontSize = ""; snapCell(true, global); }
+        coverFit();
+        return;
+      }
       win.style.fontSize = "16px";
       const cs = global.getComputedStyle(overlay);
       const ow = overlay.clientWidth - parseFloat(cs.paddingLeft) - parseFloat(cs.paddingRight);
       const oh = overlay.clientHeight - parseFloat(cs.paddingTop) - parseFloat(cs.paddingBottom);
       const k = Math.min(ow / win.offsetWidth, oh / win.offsetHeight, 2);
       win.style.fontSize = `${Math.floor(16 * k * 100) / 100}px`;
+      snapCell(true, global);               // fitted to the space: not past it
       fitShape = lines;
       coverFit();                           // the cover follows the font (the window may not be drawn again)
     }
+    // The character cell a whole number of the screen's pixels wide: with a fraction (16px
+    // JetBrains Mono: 9.6) the glyphs of a line sit on different fractions of a pixel, and
+    // the gaps between the analyzer's bars came out a pixel wider or narrower by turns. The
+    // font size as it is, a little bigger or smaller (`down`: smaller, the size was fitted
+    // to the room there is) and what is left by the letter spacing; measured on a line of the
+    // window's own font (`view`: the page's window, or the detached one's).
+    let cellProbe = null;
+    function snapCell(down, view) {
+      if (!win.isConnected) return;
+      if (!cellProbe) {
+        cellProbe = doc.createElement("span");
+        cellProbe.setAttribute("aria-hidden", "true");
+        cellProbe.style.cssText = "position:absolute;visibility:hidden;white-space:pre;left:0;top:0";
+        cellProbe.textContent = "0".repeat(100);
+      }
+      const dpr = view.devicePixelRatio || 1;
+      win.style.letterSpacing = "";
+      win.append(cellProbe);
+      const cell = () => cellProbe.getBoundingClientRect().width / 100 * dpr;
+      let at = cell(), want = 0;
+      // the browser's advance is not quite in proportion to the size: a few steps to it
+      for (let i = 0; i < 4 && at > 0; i++) {
+        want ||= Math.max(1, down ? Math.floor(at + 0.01) : Math.round(at));
+        if (Math.abs(at - want) < 0.001) break;
+        win.style.fontSize = `${(parseFloat(view.getComputedStyle(win).fontSize) * want / at).toFixed(4)}px`;
+        at = cell();
+      }
+      // the advance moves in steps (at 125%: 0.009 of a pixel): the rest by the letter
+      // spacing, which goes in finer ones — then the cell is the pixels to the thousandth
+      if (want && Math.abs(at - want) >= 0.001) win.style.letterSpacing = `${((want - at) / dpr).toFixed(5)}px`;
+      cellProbe.remove();
+      // the analyzer's line a whole number of pixels too: at 0.42em (6.97 pixels) its
+      // segments sat on different fractions of a pixel, the gaps in a column 2 and 3 pixels
+      const line = Math.max(1, (down ? Math.floor : Math.round)(parseFloat(view.getComputedStyle(win).fontSize) * SPEC_LINE * dpr + (down ? 0.01 : 0)));
+      win.style.setProperty("--tp-spec-line", `${line / dpr}px`);
+    }
+    // the fonts arrive after the window is drawn: the cell measured again
+    if (doc.fonts && doc.fonts.addEventListener) doc.fonts.addEventListener("loadingdone", () => { if (!overlay.hidden) (pip ? pipFollow() : fitFont()); });
     for (const t of ["fullscreenchange", "webkitfullscreenchange"]) doc.addEventListener(t, () => { if (!overlay.hidden) { render(); fitFont(); } });
     global.addEventListener("resize", () => { if (!overlay.hidden) fitFont(); });
 

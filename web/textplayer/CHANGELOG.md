@@ -5,6 +5,128 @@ MAJOR for incompatible changes to options, the API or the CSS variables, MINOR f
 features, PATCH for fixes. The version lives in one place, `VERSION` in `textplayer.js`;
 CI checks that every change to the file bumps it and that this file has an entry for it.
 
+## 0.59.1
+
+- No sync: the signal bars all dim, and "no signal" in the codec line instead of after them
+  (the owner's wish: no sync — no sound and no codec); the details stay on hover and in
+  Options › Output.
+- The Output page's resampling row says only the rates, `(48→44.1 kHz)`: resampled is not
+  bit-perfect anyway (the owner's wish); `(bit-perfect)` when it is not resampled stays.
+- On a pause all bars go dim (the last answer is not fresh, nothing is asked), lit again when
+  it plays.
+
+## 0.59.0
+
+- A live station's signal, as the site's relay (radiod 0.4.0) receives it: bars `[▂▃▄▆█]` in
+  the window's top border left of its buttons and after `LIVE` in the bar — the lower blocks of
+  the marks' font, each in its cell narrowed to leave a small gap, as tall as the brackets (the
+  `bar` kind of `inkFit`); the lit ones in one colour by the level, warm and muted (red to
+  olive; `--tp-sig-1` … `--tp-sig-5`), the others dim (`--tp-sig-dim`, `--tp-sig-dim-dark`);
+  no sync — no bar lit and "no signal" in the window. The level, the SNR and the errors of the
+  last 10 s on hover and in Options › Output ("Reception"). Asked every 3 s
+  (`lib/live/<SId>.json` beside the stream, the same access) only while the station plays and
+  the window or the bar is seen. A title that leaves the buttons no room is moved left.
+- A broken live stream is asked again after 0.25, 0.5, 1 s, then every 2 s (was up to 15 s).
+- The codec line says a resampled rate by its arrow alone: `Out: Mac 48→44.1 kHz`, no "not
+  bit-perfect" (the Output page still says it).
+
+## 0.58.2
+
+- A quasar-sink device's short name changed on that device (its page, its settings, a device
+  in the network) shows by itself: while the Output page is seen (the window open, the tab
+  visible), the devices' outputs are asked again every 15 s (`sinkOutsKeep`), and the alias
+  that `outputs` says now (quasar-sink 0.18.4) replaces the kept one; nothing is asked once
+  the page is left, the window closed or the tab hidden.
+- A live station on a quasar-sink device: the analyzer's sound "as the files" is decoded here,
+  not asked of the device — the station's bytes go through the page anyway, and the device's
+  sound back was ~1.2 Mbit/s (18.8 MB in two minutes, the check on the Mac, 21.12.2026) for
+  a 64 kbit/s station; its bytes now reach the analyzers' worklet here (before, none: "in the
+  browser" stayed empty for a station).
+
+## 0.58.1
+
+- The analyzer's line height is a whole number of the screen's pixels too (`--tp-spec-line`,
+  set by `snapCell`; `SPEC_LINE` em before it): at 0.42em a line was 6.97 pixels at 100%
+  and 8.4 at 125%, and the gaps between the segments of a column came out by turns a pixel
+  wider and narrower (at 125% steps of 9 and 8 pixels). Now one step and one segment height
+  in every column at 100%, 125%, 150% and 200%; the other modes fill the same height.
+
+## 0.58.0
+
+- A quasar-sink device goes by its short name (`--alias`, or set on its own page:
+  quasar-sink 0.18.3): "Pi" instead of `gentooplayer` in the Output page and the codec
+  line. It comes with the device's key, in the list of the devices in the network and on
+  every connection (`hello`), and is kept in `localStorage` (`quasar-sink-names`) for the
+  next page; a device without one keeps its name.
+- Key layouts, chosen in the options (O › Keys, cookie `tp_keys`, option `keys`): "mpv",
+  now the default — Space, P and S pause and play, `<` `>` the previous / next track,
+  ← → 5 seconds (Shift: 1 second), ↑ ↓ a minute, 9 0 the volume (+ − too), M the sound
+  off and on, Q closes the player, K (Shift+K) the plugin —, and "classic", the keys as
+  they were (Space the next track, P the previous, S pause, ← → and `<` `>` 10 seconds,
+  M the plugin). One table (`KEYMAPS`) gives the keys, the help, the key line at the
+  bottom and the keys of the bar; the options keep Space for changing a row.
+- The window's character cell is a whole number of the screen's pixels (`snapCell`: the
+  font size a little up or down, down where it was fitted to the room, measured on the
+  window's own font, again when the fonts arrive): at 16px a cell was 9.6 pixels, and the
+  gaps between the analyzer's bars came out 28 and 29 pixels by turns. The browser's advance
+  moves in steps (at 125%: 0.009 of a pixel), the rest goes by the letter spacing: all the
+  same at 100%, 125%, 150% and 200%.
+
+## 0.57.1
+
+- The codec line of a track resampled on a quasar-sink device keeps `→44.1 kHz, not
+  bit-perfect` at the shortest: with a long codec (a DAB+ station's) it showed only `not
+  bit-perfect`; the codec is cut instead (its own rate is in it).
+
+## 0.57.0
+
+- A live stream has buffering of its own, `live` (`Buffering.LIVE`, the site's settings
+  `live`): it waits for a second by default whatever every kind does. Every kind's `wait`
+  may be off (clicking through a track: the site's own setting), and the air then played
+  hand to mouth — on a quasar-sink device it ran dry several times a second. radiod 0.3.0
+  gives a new listener the last seconds of the air, so it starts at once all the same.
+
+## 0.56.0
+
+- `Resampler` on the Output page, for every output: the quality a track at another rate
+  than the output's is converted at — best (the default), high, fast — and, on a
+  quasar-sink device, off (only the rates it takes, bit for bit; another stops with the
+  device's message). Kept in the cookie `tp_resample`; the browser's engine is told with
+  `{ t: "resample", mode }` (audiocore 0.21.0's `rs_quality`: an older engine keeps its
+  own), the device with the same message (quasar-sink 0.18.0; an older one ignores it).
+- A track the device resamples (its output does not take the rate: a Bluetooth speaker at
+  44.1 kHz, a DAB+ station at 48) says so: `out`'s `from` and `resample` give the codec
+  line `Out: <device> 48→44.1 kHz, not bit-perfect` (shorter forms keep "not
+  bit-perfect" to the last), and the Resampler row `(48→44.1 kHz, not bit-perfect)`, or
+  `(bit-perfect)` when it is not resampled; in the browser `(44.1→48 kHz)`.
+
+## 0.55.0
+
+- A live stream plays on a quasar-sink device again, when the device says it can (`live`
+  in its hello, quasar-sink 0.17.0+): the radio's bytes go there through the page, as the
+  air comes. A device that doesn't say so gets none: the station plays in the browser at
+  once, with a word why.
+
+## 0.54.1
+
+- A live stream always plays in the browser, also with a quasar-sink device as the output:
+  the device's releases have no LOAS, and it was sent there first — the first station
+  started only after the device's connection gave up (6 s), with a "not answering" message,
+  and the rest of the session stayed in the browser. The files after it go to the device as
+  before.
+
+## 0.54.0
+
+- Live streams: a `.loas` link (AAC in LOAS, a DAB+ station the site relays) plays from one
+  request without a range, its bytes to the engine as they come. No length (`LIVE` where the
+  length is shown, in the window and the bar) and no seek; a pause closes the stream and
+  playing again opens it where the air is then; one that breaks off is asked for again. Its
+  bitrate is guessed at 64 kbit/s until decoding says it (else the worklet waited for 100 KB,
+  12 s of the air), a full `Buf` bar is the seconds it waits for, and it is never fetched
+  ahead for a gapless change.
+- The codec line of a LOAS stream: the format, rate and channels from the mux config of its
+  first frame (the AudioSpecificConfig parsing shared with MP4's).
+
 ## 0.53.1
 
 - The title buttons' glyphs (`[⚙] [↗] [▼] [×]` of the window, `[▲] [×]` of the bar) line
