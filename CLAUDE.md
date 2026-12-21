@@ -18,7 +18,9 @@
   (на обоих dev-серверах), в контейнере — `/workspaces/audiocore` (`mounts` в
   `.devcontainer/devcontainer.json`, `${localWorkspaceFolder}/../audiocore`; без клона контейнер
   не запустится; `docs/dev.md`). До пересборки контейнера рабочая копия — `build/audiocore/`
-  (её локальные коммиты перенести в новый клон).
+  (её локальные коммиты перенести в новый клон). Приложение сайта (п. 20) — так же: папка
+  `quasar-player` рядом с клоном сайта на хосте (обоих dev-серверов), в контейнере —
+  `/workspaces/quasar-player`, клон (приватный `extoor/quasar-player`) — из контейнера.
 - Разработка идёт в dev-контейнере (`.devcontainer/`, образ `mcr.microsoft.com/devcontainers/rust`),
   подключение из VS Code через Remote-SSH. Установка инструментов — `.devcontainer/post-create.sh`
   (Caddy из официального репозитория — для `dev/preview`, Chromium, musl-цели Rust, cargo-audit/deny, GPG);

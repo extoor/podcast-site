@@ -202,7 +202,9 @@ same setup again.
    `crypt` keys.
 2. Clone the repository, and beside it (the same parent folder) the engine's,
    `git clone https://github.com/extoor/audiocore.git` — the container mounts it as
-   `/workspaces/audiocore` and does not start without it; then reopen it in the container (VS Code over Remote-SSH, then
+   `/workspaces/audiocore` and does not start without it; the same for the site's app (a private
+   repository: a folder `quasar-player` there is enough, the container clones it with its own
+   `gh` login), mounted as `/workspaces/quasar-player`; then reopen it in the container (VS Code over Remote-SSH, then
    “Dev Containers: Reopen in Container”).
 3. Copy by hand what git does not carry: `deploy/local/`, and the container's named volumes
    if you need them: `podcast-site-claude` (Claude Code's settings and memory) —
