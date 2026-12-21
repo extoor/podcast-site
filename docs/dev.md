@@ -24,11 +24,12 @@ Kubernetes ([deploy.md](deploy.md)); the host only develops.
   ffmpeg, mpv and FluidSynth with its General MIDI SoundFont (zxtune123, the reference of the
   chip formats, is built by hand into `build/zxtune/`: without it those parts are skipped);
 - Docker of its own (docker-in-docker), for building the images with `docker buildx`;
-- for the site's app (Quasar Player, its own repository): JDK 21, the Android SDK in
-  `/opt/android-sdk` (a volume of its own, kept over a rebuild), the emulator with Android 37.2
+- for the site's app (Quasar Player, its own repository): JDK 21, fonttools (the app's
+  font subsets), the Android SDK in `/opt/android-sdk` (a volume of its own, kept over a rebuild), the emulator with Android 37.2
   (Google APIs, x86_64) and its test device `quasar-test` — `.devcontainer/android.sh`. The
   emulator runs with KVM (an ACL on `/dev/kvm` for the container's user), without a window:
-  `emulator -avd quasar-test -no-window -no-audio -no-snapshot -no-metrics`, then `adb`. The
+  `emulator -avd quasar-test -no-window -no-audio -no-snapshot -no-metrics -gpu swangle_indirect`,
+  then `adb` (with the default SwiftShader the app's screenshots stay black). The
   Android CLI (`android`, behind `sdkmanager`) sends usage data unless it gets `--no-metrics`:
   `android` in `/usr/local/bin` adds it. The tools are on `PATH` of every shell
   (`/etc/profile.d/android-sdk.sh`, read by `/etc/zsh/zshenv` too).

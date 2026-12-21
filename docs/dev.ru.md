@@ -24,11 +24,12 @@ Kubernetes ([deploy.ru.md](deploy.ru.md)); хост — только для ра
   mpv и FluidSynth с его SoundFont General MIDI (zxtune123, эталон форматов чипов, собирается
   вручную в `build/zxtune/`: без него эти части пропускаются);
 - свой Docker (docker-in-docker) для сборки образов через `docker buildx`;
-- для приложения сайта (Quasar Player, свой репозиторий): JDK 21, Android SDK в
-  `/opt/android-sdk` (свой том, переживает пересборку), эмулятор с Android 37.2 (Google APIs,
+- для приложения сайта (Quasar Player, свой репозиторий): JDK 21, fonttools (урезанные шрифты
+  приложения), Android SDK в `/opt/android-sdk` (свой том, переживает пересборку), эмулятор с Android 37.2 (Google APIs,
   x86_64) и тестовое устройство `quasar-test` — `.devcontainer/android.sh`. Эмулятор работает
   с KVM (ACL на `/dev/kvm` для пользователя контейнера), без окна: `emulator -avd quasar-test
-  -no-window -no-audio -no-snapshot -no-metrics`, дальше `adb`. Android CLI (`android`, за ним
+  -no-window -no-audio -no-snapshot -no-metrics -gpu swangle_indirect`, дальше `adb` (с обычным
+  SwiftShader снимки приложения остаются чёрными). Android CLI (`android`, за ним
   `sdkmanager`) отправляет данные об использовании, если не дать ему `--no-metrics`: его добавляет
   `android` в `/usr/local/bin`. Инструменты — в `PATH` каждой оболочки
   (`/etc/profile.d/android-sdk.sh`, его читает и `/etc/zsh/zshenv`). После работы

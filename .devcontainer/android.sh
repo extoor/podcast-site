@@ -17,8 +17,9 @@ TOOLS_SHA256=c71a5ad028f8cd0ed744b0876beb0007f93d082a7ba3e215685bb2b6420da9d3
 IMAGE='system-images;android-37.2;google_apis;x86_64'
 AVD=quasar-test
 
-# JDK 21 (LTS) for Gradle and the Android Gradle plugin; acl for the KVM device below
-sudo DEBIAN_FRONTEND=noninteractive apt-get install -y -q openjdk-21-jdk-headless acl
+# JDK 21 (LTS) for Gradle and the Android Gradle plugin; acl for the KVM device below; fonttools
+# cuts the fonts the app carries down to the characters it needs (tools/fonts.sh there)
+sudo DEBIAN_FRONTEND=noninteractive apt-get install -y -q openjdk-21-jdk-headless acl fonttools
 
 sudo mkdir -p "$ANDROID_HOME"
 sudo chown vscode:vscode "$ANDROID_HOME"
