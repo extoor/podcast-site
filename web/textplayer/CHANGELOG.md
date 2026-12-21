@@ -10,6 +10,8 @@ CI checks that every change to the file bumps it and that this file has an entry
 - No sync: the signal bars all dim, and "no signal" in the codec line instead of after them
   (the owner's wish: no sync — no sound and no codec); the details stay on hover and in
   Options › Output.
+- The Output page's resampling row says only the rates, `(48→44.1 kHz)`: resampled is not
+  bit-perfect anyway (the owner's wish); `(bit-perfect)` when it is not resampled stays.
 - On a pause all bars go dim (the last answer is not fresh, nothing is asked), lit again when
   it plays.
 

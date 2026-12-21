@@ -375,7 +375,7 @@
       sinkPcm: "DSD → PCM", pcmMax: "max", sinkUnused: "not in use",
       resample: "Resampler", resamples: { best: "best", high: "high", fast: "fast", never: "off" },
       resampleList: { best: "best: 170 dB, flat to 95%", high: "high: 120 dB, 90% (a third of the CPU)", fast: "fast: 90 dB, 80% (a seventh)", never: "off: bit-perfect only" },
-      resampleNow: "{from}→{to} kHz, not bit-perfect", resampleNone: "bit-perfect", resampleBrowser: "{from}→{to} kHz",
+      resampleNone: "bit-perfect", resampleRates: "{from}→{to} kHz",
       signal: "Reception", noSignal: "no signal", signalOf: "{n} of 5, SNR {snr} dB", signalErr: "in {w} s {au} frames lost, {rs} not corrected", signalClean: "no errors in {w} s",
       sinkFilter: "DSD filter", dsdFilters: { "": "auto", sharp: "sharp", soft: "soft roll-off" },
       sinkPhase: "DSD phase", dsdPhases: { "": "auto", linear: "linear", minimum: "minimum" },
@@ -409,7 +409,7 @@
       sinkPcm: "DSD → PCM", pcmMax: "макс.", sinkUnused: "не используется",
       resample: "Пересчёт частоты", resamples: { best: "лучший", high: "высокий", fast: "быстрый", never: "выкл." },
       resampleList: { best: "лучший: 170 дБ, ровно до 95%", high: "высокий: 120 дБ, 90% (треть ЦП)", fast: "быстрый: 90 дБ, 80% (седьмая часть)", never: "выкл.: только бит в бит" },
-      resampleNow: "{from}→{to} кГц, не бит в бит", resampleNone: "бит в бит", resampleBrowser: "{from}→{to} кГц",
+      resampleNone: "бит в бит", resampleRates: "{from}→{to} кГц",
       signal: "Приём", noSignal: "нет сигнала", signalOf: "{n} из 5, SNR {snr} дБ", signalErr: "за {w} с потеряно кадров {au}, не исправлено {rs}", signalClean: "за {w} с без ошибок",
       sinkFilter: "DSD фильтр", dsdFilters: { "": "авто", sharp: "резкий", soft: "мягкий спад" },
       sinkPhase: "DSD фаза", dsdPhases: { "": "авто", linear: "линейная", minimum: "минимальная" },
@@ -443,7 +443,7 @@
       sinkPcm: "DSD → PCM", pcmMax: "макс.", sinkUnused: "не використовується",
       resample: "Перерахунок частоти", resamples: { best: "найкращий", high: "високий", fast: "швидкий", never: "вимк." },
       resampleList: { best: "найкращий: 170 дБ, рівно до 95%", high: "високий: 120 дБ, 90% (третина ЦП)", fast: "швидкий: 90 дБ, 80% (сьома частина)", never: "вимк.: лише біт у біт" },
-      resampleNow: "{from}→{to} кГц, не біт у біт", resampleNone: "біт у біт", resampleBrowser: "{from}→{to} кГц",
+      resampleNone: "біт у біт", resampleRates: "{from}→{to} кГц",
       signal: "Прийом", noSignal: "немає сигналу", signalOf: "{n} з 5, SNR {snr} дБ", signalErr: "за {w} с втрачено кадрів {au}, не виправлено {rs}", signalClean: "за {w} с без помилок",
       sinkFilter: "DSD фільтр", dsdFilters: { "": "авто", sharp: "різкий", soft: "м'який спад" },
       sinkPhase: "DSD фаза", dsdPhases: { "": "авто", linear: "лінійна", minimum: "мінімальна" },
@@ -5562,10 +5562,10 @@ html[data-tp-mini] body { padding-bottom: var(--tp-mini-h, 0px); }
       const say = (t, from, to) => ` (${t.replace("{from}", k(from)).replace("{to}", k(to))})`;
       if (audio.remote) {
         if (!out || !out.rate || out.dsd || out.dop || /^DSD_U/.test(out.format)) return "";
-        return out.from ? say(optsText.resampleNow, out.from, out.rate) : ` (${optsText.resampleNone})`;
+        return out.from ? say(optsText.resampleRates, out.from, out.rate) : ` (${optsText.resampleNone})`;
       }
       const from = audio.sourceRate, to = audio.outputRate;
-      return from && to && from !== to ? say(optsText.resampleBrowser, from, to) : "";
+      return from && to && from !== to ? say(optsText.resampleRates, from, to) : "";
     };
     const optsBackRow = () => ({ label: `◄ ${optsText.title}`, can: () => true, value: () => "", change: () => optsBack() });
     const optsOutput = () => [
@@ -5586,7 +5586,7 @@ html[data-tp-mini] body { padding-bottom: var(--tp-mini-h, 0px); }
         } },
       // the resampler: its quality (a slow computer takes a cheaper one), and on a
       // quasar-sink output "off" — only the rates it takes, bit for bit; beside it what
-      // goes on now ("48→44.1 kHz, not bit-perfect" or "bit-perfect")
+      // goes on now ("48→44.1 kHz" — resampled, so not bit for bit — or "bit-perfect")
       ...(canEngine ? [{ ...choice(optsText.resample, () => !cast, () => resampleIds().map((m) => optsText.resampleList[m]),
         () => resampleIds().indexOf(engineCfg.resample), (i) => resampleSet(resampleIds()[i])),
         value: () => `‹ ${optsText.resamples[engineCfg.resample]} ›${resampleNow()}` }] : []),

@@ -182,8 +182,8 @@ The rows of the Output page while a device is the output:
 - **Resampler** — a rate the output does not take (a Bluetooth speaker takes 44.1 kHz alone;
   DAB+ radio is 48): the device converts the track to one it does — *best* (the default),
   *high* or *fast* —, or with *off* it doesn't play it (bit for bit only). Then it is **not
-  bit-perfect**, and it says so: beside the row (`48→44.1 kHz, not bit-perfect`), in the
-  icon's menu and in the log; the player's `Out:` line shows the arrow (`→44.1 kHz`).
+  bit-perfect**: beside the row it says from which rate to which (`48→44.1 kHz`), the icon's
+  menu and the log say "not bit-perfect"; the player's `Out:` line shows the arrow (`→44.1 kHz`).
 
 Each *auto* says in brackets what it means: `auto (DoP)`, `auto (352.8 kHz)`, `auto (sharp)`,
 or `(not in use)` while nothing is made PCM.
