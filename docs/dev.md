@@ -21,7 +21,14 @@ Kubernetes ([deploy.md](deploy.md)); the host only develops.
 - for the audio engine's check against reference players (`utils/audiocore-results.sh`):
   ffmpeg, mpv and FluidSynth with its General MIDI SoundFont (zxtune123, the reference of the
   chip formats, is built by hand into `build/zxtune/`: without it those parts are skipped);
-- Docker of its own (docker-in-docker), for building the images with `docker buildx`.
+- Docker of its own (docker-in-docker), for building the images with `docker buildx`;
+- for the site's app (Quasar Player, its own repository): JDK 21, the Android SDK in
+  `/opt/android-sdk` (a volume of its own, kept over a rebuild), the emulator with Android 37.2
+  (Google APIs, x86_64) and its test device `quasar-test` — `.devcontainer/android.sh`. The
+  emulator runs with KVM (an ACL on `/dev/kvm` for the container's user), without a window:
+  `emulator -avd quasar-test -no-window -no-audio -no-snapshot -no-metrics`, then `adb`. The
+  Android CLI (`android`, behind `sdkmanager`) sends usage data unless it gets `--no-metrics`.
+  Stop the emulator when done (`adb emu kill`): it keeps several cores busy.
 
 `.devcontainer/post-create.sh` installs all that. Ports 7070 (Gopher) and 8080 (HTTP)
 are published on the host as well, for clients in the LAN.

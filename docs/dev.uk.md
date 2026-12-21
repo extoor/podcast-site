@@ -21,7 +21,14 @@ Kubernetes ([deploy.uk.md](deploy.uk.md)); хост — лише для розр
 - для звірки звукового рушія з еталонними плеєрами (`utils/audiocore-results.sh`): ffmpeg,
   mpv і FluidSynth з його SoundFont General MIDI (zxtune123, еталон форматів чипів, збирається
   вручну в `build/zxtune/`: без нього ці частини пропускаються);
-- власний Docker (docker-in-docker) для збирання образів через `docker buildx`.
+- власний Docker (docker-in-docker) для збирання образів через `docker buildx`;
+- для застосунку сайту (Quasar Player, власний репозиторій): JDK 21, Android SDK в
+  `/opt/android-sdk` (власний том, переживає перезбирання), емулятор з Android 37.2 (Google APIs,
+  x86_64) і тестовий пристрій `quasar-test` — `.devcontainer/android.sh`. Емулятор працює з KVM
+  (ACL на `/dev/kvm` для користувача контейнера), без вікна: `emulator -avd quasar-test -no-window
+  -no-audio -no-snapshot -no-metrics`, далі `adb`. Android CLI (`android`, за ним `sdkmanager`)
+  надсилає дані про використання, якщо не дати йому `--no-metrics`. Після роботи емулятор зупинити
+  (`adb emu kill`): він займає кілька ядер.
 
 Усе це ставить `.devcontainer/post-create.sh`. Порти 7070 (Gopher) і 8080 (HTTP)
 публікуються й на хості — для клієнтів у локальній мережі.

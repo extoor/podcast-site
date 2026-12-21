@@ -41,6 +41,9 @@ sudo caddy add-package github.com/caddyserver/transform-encoder github.com/mholt
 rustup target add x86_64-unknown-linux-musl aarch64-unknown-linux-musl wasm32-unknown-unknown
 cargo install cargo-audit cargo-deny --locked
 
+# The Android tools of the site's app (Quasar Player): JDK, SDK, emulator (android.sh).
+sh .devcontainer/android.sh
+
 # Commit signing: the public key (the secret one stays on the Mac, the agent is forwarded).
 gpg --import .devcontainer/signing-key.asc
 echo 'E1D456A80E71B7AF640F9B5A9D5A6C199F1B5404:6:' | gpg --import-ownertrust

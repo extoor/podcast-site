@@ -22,7 +22,9 @@
 - Разработка идёт в dev-контейнере (`.devcontainer/`, образ `mcr.microsoft.com/devcontainers/rust`),
   подключение из VS Code через Remote-SSH. Установка инструментов — `.devcontainer/post-create.sh`
   (Caddy из официального репозитория — для `dev/preview`, Chromium, musl-цели Rust, cargo-audit/deny, GPG);
-  свой Docker внутри — фича docker-in-docker (контейнер привилегированный).
+  свой Docker внутри — фича docker-in-docker (контейнер привилегированный); инструменты Android
+  для приложения (п. 20) — `.devcontainer/android.sh` (JDK 21, SDK в томе `/opt/android-sdk`,
+  эмулятор `quasar-test` на KVM, без окна; Android CLI — только с `--no-metrics`).
 - Аудио: три rclone-монтирования (`<remote>:<путь>`, настоящие имена — только в `deploy/local/`)
   → `/media/podcasts` (подкасты), `/media/trackers` (трекерные модули), `/media/ay` (музыка ZX
   Spectrum); на хосте — user-юниты systemd (см. `docs/dev.md`), все проброшены в контейнер
