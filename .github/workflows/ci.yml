@@ -186,6 +186,11 @@ jobs:
             # radiod, its own chart: one for every site (rtl_tcp takes one client)
             helm lint --strict /deploy/helm/radiod -f /deploy/helm/radiod/ci/test-values.yaml >&2
             helm template radiod /deploy/helm/radiod -n radio -f /deploy/helm/radiod/ci/test-values.yaml
+            # Image Updater sets image.tag to <tag>@sha256:<digest>: the label keeps only the tag
+            # (a digest in a label failed the Argo CD sync, 21.12.2026)
+            helm template radiod /deploy/helm/radiod -n radio -f /deploy/helm/radiod/ci/test-values.yaml \
+              --set-string image.tag=beta@sha256:0000000000000000000000000000000000000000000000000000000000000000 \
+              | grep -q "app.kubernetes.io/version: \"beta\"" >&2
           ' > rendered.yaml
           docker run --rm -v "$PWD:/w:ro" ghcr.io/yannh/kubeconform:v0.8.0 -strict -summary \
             -schema-location default \

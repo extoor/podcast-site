@@ -15,7 +15,8 @@ app.kubernetes.io/instance: {{ .Release.Name }}
 
 {{- define "radiod.labels" -}}
 {{ include "radiod.selector" . }}
-app.kubernetes.io/version: {{ .Values.image.tag | quote }}
+{{- /* Image Updater sets image.tag to <tag>@sha256:<digest>: a label takes only the tag. */}}
+app.kubernetes.io/version: {{ regexReplaceAll "[^A-Za-z0-9_.-]" (splitList "@" (toString .Values.image.tag) | first) "_" | trunc 63 | trimAll "_.-" | quote }}
 app.kubernetes.io/managed-by: {{ .Release.Service }}
 helm.sh/chart: {{ printf "%s-%s" .Chart.Name .Chart.Version }}
 {{- end -}}
