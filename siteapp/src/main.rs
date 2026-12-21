@@ -192,6 +192,7 @@ async fn main() -> Result<()> {
         build: settings.build.clone(),
         limits: app.limits,
         usage: Default::default(),
+        devices: auth.is_some().then(Default::default),
         auth,
         audius: audius.clone(),
         live: live.clone(),
@@ -221,7 +222,8 @@ async fn main() -> Result<()> {
         .await
         .with_context(|| format!("не удалось открыть {}", app.health))?;
     qlog::info!(
-        "siteapp: страницы — {}, проверки — {}",
+        "siteapp {}: страницы — {}, проверки — {}",
+        env!("CARGO_PKG_VERSION"),
         app.listen,
         app.health
     );
@@ -390,6 +392,10 @@ fn publish(settings: &Settings, app: &AppState, catalog: Catalog) -> Result<usiz
             .collect(),
         files: Arc::new(library_files(&built.catalog)),
         renderer: Some(Arc::new(built.renderer)),
+        api: Some(Arc::new(siteapp::api::Snapshot::of(
+            &built.catalog,
+            settings.engine.is_some() && settings.milkdrop.is_some(),
+        ))),
     });
     *app.last.lock().unwrap_or_else(|e| e.into_inner()) = Some((defs, built.catalog));
     Ok(pages)

@@ -1,0 +1,29 @@
+# Changelog
+
+## 0.2.0 — 2026-12-21
+
+- The API of the site's app (`/api/v1/`, docs/api.md): the sections, their folders and podcasts,
+  the tracks a page of 500 at a time with their format, the player's buffering settings, the
+  MilkDrop presets and how a live station comes in, by the same access rules as the pages (a
+  hidden or foreign section is 404); `ETag` and 304 on every answer of the catalog, errors as
+  `{"error": …}` with no details from inside; cookies are not read there (no CSRF), no CORS.
+- The app signs in through the site in the phone's browser (`/app/allow/<app>/<challenge>/<state>`,
+  RFC 8252, PKCE): the visitor allows it with a form of the site, the browser goes back to the app
+  by its own scheme with a code good for 60 s, once, with the app's verifier only. Only the site's
+  own apps (prod and beta) are taken.
+- Its tokens are bound to a key of the phone (DPoP, RFC 9449, ES256): an access token for 10
+  minutes, a refresh token for 30 days, replaced at every use; each request with a proof of the
+  key for that request, good once. A refresh token used again after it was replaced (later than
+  60 s, or by another key) revokes the device. Only hashes of the tokens are stored; at most 20
+  devices a user, 600 requests a minute a device.
+- Signed links to files for an app (`POST /api/v1/links`): `/sig/d<device>…`, made with the
+  device's own key, checked as the user's own requests; they die with the device.
+- The profile lists the user's apps with «revoke»; the sign-in log notes their sign-ins, sign-outs
+  and a stolen refresh token.
+- The paths `api`, `app`, `sig` and `milkdrop` are taken: no section can have them.
+
+## 0.1.0
+
+- The site application before this changelog: the pages from the catalog, sign-in (Google,
+  passkeys), the admin pages, closed sections and their files, signed links for quasar-sink, Audius,
+  the live radio.

@@ -25,6 +25,8 @@ pub struct App {
     pub usage: crate::usage::Usage,
     /// Sign-in, if configured (the OAuth client and the public origin are known).
     pub auth: Option<Arc<Auth>>,
+    /// The site's app on phones (with sign-in): proofs seen, requests per device.
+    pub devices: Option<Arc<crate::device::Devices>>,
     /// Audius as a library (`--audius`): its charts in the scan, its tracks streamed on.
     pub audius: Option<Arc<crate::audius::Audius>>,
     /// The DAB+ radio as a library (`--live`): its stations in the scan, streamed on.
@@ -110,6 +112,13 @@ pub fn router(app: Arc<App>) -> Router {
             .route("/admin/sections/move", post(crate::sections::move_one))
             .route("/admin/sections/delete", post(crate::sections::delete))
             .route("/admin/rescan", post(crate::sections::rescan))
+            .route(
+                "/app/allow/{app}/{challenge}/{state}",
+                get(crate::device::ask),
+            )
+            .route("/app/allow", post(crate::device::allow))
+            .route("/app/cancel", post(crate::device::cancel))
+            .route("/account/apps/revoke", post(crate::device::revoke))
             .route("/account", get(account))
             .route("/account/nick", post(account_nick))
             .route("/account/sessions/end", post(end_session))
@@ -121,7 +130,8 @@ pub fn router(app: Arc<App>) -> Router {
             .route("/admin/player/{kind}", get(crate::player::page))
             .route("/admin/player/save", post(crate::player::save));
     }
-    r.fallback(crate::private::handout)
+    r.merge(crate::api::router())
+        .fallback(crate::private::handout)
         .layer(axum::middleware::from_fn_with_state(app.clone(), journal))
         .layer(axum::middleware::from_fn(flash_seen))
         .with_state(app)
@@ -509,7 +519,7 @@ pub(crate) fn admin_session(
 }
 
 /// Anyone signed in (the profile), or the way to sign in first.
-fn user_session(
+pub(crate) fn user_session(
     app: &App,
     headers: &HeaderMap,
     here: &str,
@@ -1525,6 +1535,10 @@ async fn account(Shared(app): Shared<Arc<App>>, headers: HeaderMap) -> Response 
             &esc(t.sessions),
             &sessions_list(&auth, &s, &headers, t, m.as_deref())
         )
+    ) + &ui::frame(
+        "",
+        &esc(t.app.devices),
+        &crate::device::list(&auth, u.id, &s.csrf, t, m.as_deref()),
     );
     let admin = auth.is_admin(&u.email);
     let keys: &[ui::Key] = &[

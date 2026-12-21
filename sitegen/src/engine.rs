@@ -38,7 +38,7 @@ pub struct Milkdrop {
 const MILKVIZ_JS: &str = include_str!("../../web/milkviz/milkviz.js");
 
 /// The presets the plugin starts with (milkviz/presets/starter.txt).
-const STARTER: &str = include_str!("../../milkviz/presets/starter.txt");
+pub const STARTER: &str = include_str!("../../milkviz/presets/starter.txt");
 
 /// Our own presets, written by milkviz/presets/quasar/cubes.py (a test checks this list
 /// against the folder).

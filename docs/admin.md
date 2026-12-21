@@ -117,7 +117,10 @@ player starts again (the page opened or reloaded).
 
 Everyone's own page (`/account`), not only an administrator's: the nickname, the passkeys
 (up to ten; add one after signing in with Google) and the sessions — where you are signed in,
-with «end» for one and «sign out everywhere else».
+with «end» for one and «sign out everywhere else» — and the apps (Quasar Player on a phone,
+[API](api.md)): each with its name, when it signed in and was last used, and «revoke». A
+revoked app, and every app of a blocked user, is refused at once; the sign-in log notes the
+apps' sign-ins and a refresh token used by another key (a stolen one: the app is revoked).
 
 ## Keys
 

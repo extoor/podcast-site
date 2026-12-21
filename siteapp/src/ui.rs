@@ -505,6 +505,7 @@ dl.kv dd { margin: 0; color: var(--hi); overflow-wrap: anywhere; }
 .ok { color: var(--ok); } .bad { color: var(--bad); } .gold { color: var(--gold); }
 .actions { display: flex; gap: .6rem 1.2rem; flex-wrap: wrap; align-items: center; }
 .actions .push { margin-left: auto; }
+.actions.spaced { margin-top: .9rem; }
 .actions.order { margin: .6rem 0 .2rem; padding: 0 .4rem; gap: .6rem; }
 .actions.order .note { margin: 0; }
 form { display: inline; margin: 0; }
@@ -685,6 +686,8 @@ pub struct Text {
     pub s: SecText,
     /// Passkeys: the profile's list, the messages of their ceremonies.
     pub pk: PkText,
+    /// The site's app on a phone: its sign-in and the devices.
+    pub app: AppText,
 }
 
 /// The texts of passkeys.
@@ -707,6 +710,24 @@ pub struct PkText {
     pub exists: &'static str,
     pub unknown: &'static str,
     pub sign_in_failed: &'static str,
+}
+
+/// The texts of the app's sign-in and of the devices list.
+pub struct AppText {
+    pub title: &'static str,
+    /// The question: allow the app (its name follows) to sign in as you?
+    pub ask: &'static str,
+    pub beta: &'static str,
+    pub explain: &'static str,
+    pub allow: &'static str,
+    pub cancel: &'static str,
+    pub done: &'static str,
+    pub devices: &'static str,
+    pub devices_none: &'static str,
+    pub revoke: &'static str,
+    pub revoke_confirm: &'static str,
+    pub revoked: &'static str,
+    pub busy: &'static str,
 }
 
 /// The texts of the sections tab.
@@ -884,6 +905,21 @@ pub const TEXTS: [Text; 3] = [
             exists: "This device already has a passkey for this site.",
             unknown: "This passkey is not known here: sign in with Google and add it in the profile.",
             sign_in_failed: "Could not sign in with the passkey.",
+        },
+        app: AppText {
+            title: "Quasar Player",
+            ask: "Let the app sign in as you on this device?",
+            beta: "beta",
+            explain: "It will see the same sections and files as you do on the site. You can revoke it in the profile at any time.",
+            allow: "Allow",
+            cancel: "Cancel",
+            done: "Done: go back to the app.",
+            devices: "Apps",
+            devices_none: "no app signed in",
+            revoke: "revoke",
+            revoke_confirm: "Sign this app out?",
+            revoked: "The app is signed out.",
+            busy: "Too many sign-ins at once: try again in a minute.",
         },
         s: SecText {
             new: "+ new section",
@@ -1084,6 +1120,21 @@ pub const TEXTS: [Text; 3] = [
             unknown: "Цей passkey тут невідомий: увійдіть через Google і додайте його в профілі.",
             sign_in_failed: "Не вдалося увійти з passkey.",
         },
+        app: AppText {
+            title: "Quasar Player",
+            ask: "Дозволити застосунку увійти під вашим ім'ям на цьому пристрої?",
+            beta: "бета",
+            explain: "Він бачитиме ті самі розділи й файли, що й ви на сайті. Відкликати можна в профілі будь-коли.",
+            allow: "Дозволити",
+            cancel: "Скасувати",
+            done: "Готово: поверніться до застосунку.",
+            devices: "Застосунки",
+            devices_none: "жоден застосунок не ввійшов",
+            revoke: "відкликати",
+            revoke_confirm: "Вийти з цього застосунку?",
+            revoked: "Застосунок вийшов.",
+            busy: "Забагато входів одночасно: спробуйте за хвилину.",
+        },
         s: SecText {
             new: "+ новий розділ",
             new_title: "Новий розділ",
@@ -1282,6 +1333,21 @@ pub const TEXTS: [Text; 3] = [
             exists: "На этом устройстве уже есть passkey для этого сайта.",
             unknown: "Этот passkey здесь неизвестен: войдите через Google и добавьте его в профиле.",
             sign_in_failed: "Не удалось войти с passkey.",
+        },
+        app: AppText {
+            title: "Quasar Player",
+            ask: "Разрешить приложению войти под вашим именем на этом устройстве?",
+            beta: "бета",
+            explain: "Оно будет видеть те же разделы и файлы, что и вы на сайте. Отозвать можно в профиле в любой момент.",
+            allow: "Разрешить",
+            cancel: "Отмена",
+            done: "Готово: вернитесь в приложение.",
+            devices: "Приложения",
+            devices_none: "ни одно приложение не вошло",
+            revoke: "отозвать",
+            revoke_confirm: "Выйти из этого приложения?",
+            revoked: "Приложение вышло.",
+            busy: "Слишком много входов сразу: попробуйте через минуту.",
         },
         s: SecText {
             new: "+ новый раздел",

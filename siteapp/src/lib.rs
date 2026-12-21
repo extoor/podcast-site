@@ -6,9 +6,12 @@
 
 #![forbid(unsafe_code)]
 
+pub mod api;
 pub mod audius;
 pub mod auth;
 pub mod db;
+pub mod device;
+pub mod dpop;
 pub mod links;
 pub mod live;
 pub mod passkey;
@@ -41,6 +44,8 @@ pub struct Published {
     pub files: std::sync::Arc<std::collections::HashMap<String, (Vec<std::sync::Arc<str>>, u64)>>,
     /// What drew the pages: a search's page is drawn with it when asked for.
     pub renderer: Option<std::sync::Arc<sitegen::html::Renderer>>,
+    /// The API's answers of this build (`api`).
+    pub api: Option<std::sync::Arc<api::Snapshot>>,
 }
 
 /// What the server shares: the last build (none before the first one).

@@ -72,6 +72,10 @@ const RESERVED: &[&str] = &[
     "health",
     "lang",
     "docs",
+    "sig",
+    "milkdrop",
+    "api",
+    "app",
 ];
 
 /// A section of the site as an administrator defines it: where it lives, how it looks
