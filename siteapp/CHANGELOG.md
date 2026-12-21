@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.2.1 — 2026-12-21
+
+- The app's sign-in page could not be sent: the site's CSP (nginx) had `form-action 'none'` on
+  `/app/`. It now has its own policy: its form, and the redirect back to the site's apps by
+  their own schemes (Chrome checks a form's redirect against `form-action` too); a test keeps
+  the schemes there the same as the apps the site takes.
+
 ## 0.2.0 — 2026-12-21
 
 - The API of the site's app (`/api/v1/`, docs/api.md): the sections, their folders and podcasts,

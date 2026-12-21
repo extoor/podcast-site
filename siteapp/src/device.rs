@@ -30,7 +30,8 @@ use serde_json::json;
 use std::collections::HashMap;
 use std::sync::{Arc, Mutex};
 
-/// The app's ids (its Android package names): the only schemes a sign-in returns to.
+/// The app's ids (its Android package names): the only schemes a sign-in returns to. The
+/// one other copy: `form-action` of the `/app/` CSP in nginx/nginx.conf (a test checks it).
 pub const APPS: &[(&str, bool)] = &[
     ("io.github.extoor.quasar", false),
     ("io.github.extoor.quasar.beta", true),
@@ -704,6 +705,30 @@ mod tests {
 
 /// The whole way of the app through a running server: sign-in in the browser, the token
 /// endpoint, the API with and without tokens, and every refusal.
+#[test]
+fn nginx_lets_the_sign_in_return_to_every_app() {
+    let conf = include_str!("../../nginx/nginx.conf");
+    let csp = conf
+        .lines()
+        .find(|l| l.trim_start().starts_with(r#""~^/app/""#))
+        .expect("nginx.conf: no CSP for /app/");
+    let form = csp
+        .split("form-action")
+        .nth(1)
+        .unwrap()
+        .split(';')
+        .next()
+        .unwrap();
+    let mut listed: Vec<&str> = form
+        .split_whitespace()
+        .filter(|w| w.ends_with(':'))
+        .collect();
+    let mut ours: Vec<String> = APPS.iter().map(|(id, _)| format!("{id}:")).collect();
+    listed.sort_unstable();
+    ours.sort_unstable();
+    assert_eq!(listed, ours);
+}
+
 #[cfg(test)]
 mod flow {
     use super::*;
