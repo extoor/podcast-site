@@ -15,7 +15,7 @@
 
   // Semantic version of this module, its only copy: the title and TextPlayer.version
   // show it. Bump it with every change and add a CHANGELOG.md entry (CI checks).
-  const VERSION = "0.59.0";
+  const VERSION = "0.59.1";
 
   const DEFAULTS = {
     links: "a[data-tp]",                 // CSS selector or an array of <a> elements
@@ -605,7 +605,6 @@ ${lookCss}
   color: var(--tp-sig-dim, #8c8c8c); }
 .tp-dark .tp-win .tp-ink[data-ink="bar"] { color: var(--tp-sig-dim-dark, #4a4a4a); }
 .tp-win .tp-sig .tp-ink.tp-lit { color: var(--tp-sig-now); }
-.tp-win .tp-sig-none { color: var(--tp-sig-1, ${SIG_COLORS[1]}); font-weight: normal; }
 .tp-win .tp-pipbtn:hover, .tp-win .tp-pipbtn.tp-on { background: var(--tp-title-bg, #fff); color: var(--tp-title, #555); }
 .tp-win { margin: 0; padding: .5lh 1ch; background: var(--tp-bg, #aaa); color: var(--tp-label, #00a);
   user-select: none; font: bold var(--tp-font-size, min(16px, calc((100vw - 2rem) / 46))) / normal
@@ -906,17 +905,16 @@ html[data-tp-mini] body { padding-bottom: var(--tp-mini-h, 0px); }
       if (el.style.transform !== t) el.style.transform = t;
     }
   }
-  // a live station's signal in the top border: [▂▃▄▆█], the bars it has lit, no sync — "no
-  // signal" after it; its columns and HTML
-  const sigCells = (level, title, none) => {
+  // a live station's signal in the top border: [▂▃▄▆█], the bars it has lit (no sync — none,
+  // and "no signal" in the codec line); its columns and HTML
+  const sigCells = (level, title) => {
     const lit = level > 0 ? `var(--tp-sig-${level}, ${SIG_COLORS[level]})` : "";
     const bars = [...SIG_BARS].map((g, i) => `<span class="tp-bcell"><span class="tp-ink${i < level ? " tp-lit" : ""}" data-ink="bar">${g}</span></span>`).join("");
-    const tail = level > 0 || !none ? "" : ` <span class="tp-sig-none">${esc(none)}</span>`;
     return {
-      cols: SIG_BARS.length + 2 + (tail ? 1 + textCols(none) : 0),
+      cols: SIG_BARS.length + 2,
       html: `<span class="tp-fr tp-sig" role="img" aria-label="${esc(title)}" title="${esc(title)}"${lit ? ` style="--tp-sig-now: ${lit}"` : ""}>`
         + `<span class="tp-bcell"><span class="tp-ink" data-ink="open">[</span></span>${bars}`
-        + `<span class="tp-bcell"><span class="tp-ink" data-ink="shut">]</span></span>${tail}</span>`,
+        + `<span class="tp-bcell"><span class="tp-ink" data-ink="shut">]</span></span></span>`,
     };
   };
   // a title button's three cells
@@ -4064,7 +4062,7 @@ html[data-tp-mini] body { padding-bottom: var(--tp-mini-h, 0px); }
         tbtn("Close", "", miniT.close, "×", "close"),
       ];
       // a live station: its signal left of the buttons
-      const sg = liveNow() && sigNow(), sigv = sg ? sigView(sg, optsText.noSignal) : { cols: 0, html: "" };
+      const sg = liveNow() && sigNow(), sigv = sg ? sigView(sg) : { cols: 0, html: "" };
       const btnCols = 3 * tbtns.length + sigv.cols;
       // the title centred when the buttons leave room for that, else moved left of them
       const title = ` ${fit(o.title, Math.max(W - 4 - 2 * btnCols, W - 6 - btnCols, 4))} `;
@@ -4088,7 +4086,10 @@ html[data-tp-mini] body { padding-bottom: var(--tp-mini-h, 0px); }
         // stream info from the page (e.g. parsed from the MPEG header); else an estimate
         // and on the right, with the engine, the rate it all leaves the browser at
         ...(() => {
-          const codec = a.format || (kbps ? `${kbps} kbps` : "");
+          // a live station the site's receiver has no sync on: "no signal" where its codec is
+          // (no sync — no sound, no codec; the owner's wish)
+          const g = liveNow() && sigNow();
+          const codec = g && !g.synced ? optsText.noSignal : a.format || (kbps ? `${kbps} kbps` : "");
           const hz = audio.tap && audio.outputRate, far = audio.tap && audio.remote;
           if (!hz && !cast && !far) return [row(L("Codec:   "), V(fit(codec, W - 11)))];
           // under "Vol:" (its label, a bar of 13, " " and 5 for the dB): the same column;
@@ -5990,7 +5991,7 @@ html[data-tp-mini] body { padding-bottom: var(--tp-mini-h, 0px); }
       miniSet("fill", "═".repeat(Math.max(1, N - 4 - textCols(ttl) - 6)));
       const ct = time(position()), dt = liveNow() ? " LIVE" : time(audio.duration);
       // a live station: its signal after LIVE, the bars alone
-      const sg = liveNow() && sigNow(), sigv = sg ? sigView(sg, "") : null;
+      const sg = liveNow() && sigNow(), sigv = sg ? sigView(sg) : null;
       const sigW = sigv ? 1 + sigv.cols : 0;
       const volW = mini.narrow ? 4 : 8;
       // the progress bar: the rest of its line
@@ -6248,7 +6249,8 @@ html[data-tp-mini] body { padding-bottom: var(--tp-mini-h, 0px); }
         : t.signalClean.replace("{w}", w);
       return t.signalOf.replace("{n}", g.level).replace("{snr}", (+g.snr_db).toFixed(1)) + (errs ? `, ${errs}` : "");
     };
-    const sigView = (g, none) => sigCells(g.synced ? g.level : 0, `${optsText.signal}: ${sigWords(g)}`, none);
+    // paused: the last answer is not fresh — all bars dim
+    const sigView = (g) => sigCells(g.synced && !audio.paused ? g.level : 0, `${optsText.signal}: ${sigWords(g)}`);
     function sigKeep() {
       if (!sigTimer && !sigAsking && sigWanted()) sigAsk();
     }
@@ -6274,6 +6276,10 @@ html[data-tp-mini] body { padding-bottom: var(--tp-mini-h, 0px); }
       a.addEventListener("play", () => { if (a === audio) wake(); });
       // (the engine's stream tells no "playing": its time going on starts it too; cheap)
       for (const ev of ["play", "playing", "timeupdate"]) a.addEventListener(ev, () => { if (a === audio) sigKeep(); });
+      // paused, the bars go dim; playing again, lit
+      for (const ev of ["play", "pause"]) {
+        a.addEventListener(ev, () => { if (a === audio && sigNow()) { if (!overlay.hidden) render(); else if (miniOn()) miniDraw(); } });
+      }
       // the snake looks at the time while it should play
       for (const ev of ["play", "playing", "waiting", "seeking", "timeupdate"]) {
         a.addEventListener(ev, () => { if (a === audio && !a.paused && !overlay.hidden) snake.watch(); });

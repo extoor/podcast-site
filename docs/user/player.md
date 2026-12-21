@@ -105,8 +105,9 @@ A station of the site's radio plays live: `LIVE` instead of its length, no seeki
 stops it, and playing again takes it from where the air is now. A break in it is picked up
 again within a second or two. The bars `[▂▃▄▆█]` beside the buttons at the top (and after
 `LIVE` in the bar at the bottom) show how the site's receiver gets it: five — clean, one — the
-sound breaks up, none and "no signal" — not received at all. Their colour goes with them, from
-olive to red. The mouse over them, or **Output › Reception** in the options, tells the details:
+sound breaks up, none — not received at all ("no signal" where the codec is); on a pause all
+are dim. Their colour goes with
+them, from olive to red. The mouse over them, or **Output › Reception** in the options, tells the details:
 the signal-to-noise ratio and the errors of the last ten seconds.
 
 ## On a phone

@@ -5,6 +5,14 @@ MAJOR for incompatible changes to options, the API or the CSS variables, MINOR f
 features, PATCH for fixes. The version lives in one place, `VERSION` in `textplayer.js`;
 CI checks that every change to the file bumps it and that this file has an entry for it.
 
+## 0.59.1
+
+- No sync: the signal bars all dim, and "no signal" in the codec line instead of after them
+  (the owner's wish: no sync — no sound and no codec); the details stay on hover and in
+  Options › Output.
+- On a pause all bars go dim (the last answer is not fresh, nothing is asked), lit again when
+  it plays.
+
 ## 0.59.0
 
 - A live station's signal, as the site's relay (radiod 0.4.0) receives it: bars `[▂▃▄▆█]` in

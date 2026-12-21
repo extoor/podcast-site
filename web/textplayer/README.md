@@ -270,7 +270,8 @@ it (the site: `lib/live/<SId>.json`, radiod's `level` 0–5, `synced`, `snr_db`,
 `errors`), asked every 3 s while it plays and the window or the bar is seen, shows as bars
 `[▂▃▄▆█]` left of the window's top buttons and after `LIVE` in the bar — the lit ones in one
 colour by the level (`--tp-sig-1` … `--tp-sig-5`), the rest dim (`--tp-sig-dim`, in the dark
-looks `--tp-sig-dim-dark`), "no signal" in the window when there is no sync; the details on
+looks `--tp-sig-dim-dark`); no sync or a pause — all dim, no sync — "no signal" in the codec
+line (0.59.1); the details on
 hover and in Options › Output › Reception. No answer — no bars.
 
 And **VGM** of the OPL chips (`.vgm`, `.vgz`): YMF262 (OPL3), YM3812 (OPL2), YM3526
