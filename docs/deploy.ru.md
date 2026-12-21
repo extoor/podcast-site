@@ -96,7 +96,12 @@
   приложению тогда нужен HTTPS наружу (сетевая политика чарта это разрешает);
 - `gopherd` получает свой адрес через Multus (`gopher.network`) и слушает порт 70
   без root (sysctl пода `net.ipv4.ip_unprivileged_port_start=0`); меню ссылаются на
-  `gopher.host` (по умолчанию `domain` — то же имя, что у веба);
+  `gopher.host` (по умолчанию `domain` — то же имя, что у веба); за прокси, который
+  пересылает порт Gopher (пограничная машина, HAProxy `send-proxy-v2` или `send-proxy`),
+  его адреса — в `gopher.proxyProtocol.trustedSources`: соединения с них обязаны
+  начинаться с заголовка протокола PROXY (v1 или v2; без него или с битым — закрываются),
+  и в журнале — адрес клиента из него; остальных обслуживают как раньше, так что прямые
+  клиенты работают, пока идёт переезд;
 - том данных: ещё один PVC ReadWriteOnce, `<release>-data` (`data.*`; класс —
   `data.storageClass`, пусто — как у сайта; локальный на ноде держал бы поды на своей ноде),
   для того, что скан не пересобирает: база приложения в корне, SoundFont'ы и MilkDrop — в
@@ -162,6 +167,8 @@ gopher:
     master: eth0.100       # интерфейс ноды (здесь VLAN 100 на eth0)
     address: 192.0.2.41/24
     gateway: 192.0.2.1
+  proxyProtocol:           # необязательно: прокси перед портом Gopher
+    trustedSources: [198.51.100.7/32]
 web:
   server: nginx            # по умолчанию (образ web-nginx)
   trustedProxies: [<traefik-pod-cidr>]   # по умолчанию private_ranges

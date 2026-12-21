@@ -614,7 +614,13 @@
    `cargo run -p gopherd -- --listen 0.0.0.0:7070` и nginx в Docker (`docs/dev.md`).
 4. [x] Gopher-сервер `gopherd` (tokio): селекторы `/`, `/podcast/<slug>/`, `/dir/<slug>/`,
        `/playlists/…`, `/media/…`, `/modules/…`; запуск: `cargo run -p gopherd -- --listen 127.0.0.1:7070`.
-       Тесты атак — `gopherd/tests/server.rs`.
+       Тесты атак — `gopherd/tests/server.rs`. Версия — `gopherd/Cargo.toml`, `gopherd/CHANGELOG.md` (CI сверяет,
+       как у milkviz и radiod). Протокол PROXY v1/v2 (0.2.0, 21.12.2026, просьба владельца: прод переезжает за
+       edge HAProxy, Gopher — через проброс без SNAT) — `gopherd/src/proxy.rs`, `--proxy-from <CIDR,…>` (в чарте
+       `gopher.proxyProtocol.trustedSources`, по умолчанию пусто; настоящий адрес edge — только в `deploy/local/`):
+       с этих адресов заголовок обязателен (нет, битый, больше 512 байт или дольше 5 с — закрыть и warn), адрес
+       клиента из него — в журнал; с остальных заголовок не ищется (прямые клиенты на время переезда); проба
+       здоровья — по настоящему адресу соединения; `--log-level` (`gopher.logLevel`).
    CI — GitHub Actions (`.github/workflows/`): `ci.yml` — fmt, clippy, тесты, cargo audit/deny,
    JS-модули, конфиг nginx, gitleaks; `images.yml` — образы amd64+arm64 в GHCR
    (`ghcr.io/<owner>/<repo>/{generator,gopherd,web-nginx}`) из main и тегов `v*`, PR — только сборка,

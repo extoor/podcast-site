@@ -2,5 +2,6 @@
 
 #![forbid(unsafe_code)]
 
+pub mod proxy;
 pub mod selector;
 pub mod server;

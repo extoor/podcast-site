@@ -91,15 +91,16 @@ jobs:
           fetch-depth: 0     # the base of a pull request, for the version check
       # Versioned modules keep a changelog: its top entry is the module's version, and a
       # pull request that changes the module raises it.
-      # milkviz: the version in Cargo.toml; its docs (*.md) are not the engine and need none.
+      # milkviz, gopherd, radiod: the version in Cargo.toml (an entry may add " — <date>");
+      # their docs (*.md) are not the program and need none.
       - name: engines' versions and changelogs
         env:
           BASE: ${{ github.event.pull_request.base.sha }}
         run: |
           ver() { sed -n 's/^version = "\([0-9]*\.[0-9]*\.[0-9]*\)"$/\1/p' | head -1; }
-          for c in milkviz; do
+          for c in milkviz gopherd radiod; do
             new=$(ver < $c/Cargo.toml)
-            top=$(sed -n 's/^## \([0-9][^ ]*\)$/\1/p' $c/CHANGELOG.md | head -1)
+            top=$(sed -n 's/^## \([0-9][^ ]*\)\( — .*\)\{0,1\}$/\1/p' $c/CHANGELOG.md | head -1)
             [ "$top" = "$new" ] || { echo "::error::$c/CHANGELOG.md starts with $top, Cargo.toml is $new"; exit 1; }
             if [ -n "$BASE" ] && git cat-file -e "$BASE:$c/Cargo.toml" 2>/dev/null \
                 && ! git diff --quiet "$BASE" HEAD -- $c ":!$c/*.md"; then

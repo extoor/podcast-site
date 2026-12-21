@@ -54,6 +54,12 @@ spec:
             {{- if .Values.gopher.logProbes }}
             - --log-probes
             {{- end }}
+            - --log-level
+            - {{ .Values.gopher.logLevel | quote }}
+            {{- with .Values.gopher.proxyProtocol.trustedSources }}
+            - --proxy-from
+            - {{ join "," . | quote }}
+            {{- end }}
           ports:
             - name: gopher
               containerPort: {{ .Values.gopher.port }}

@@ -1,16 +1,21 @@
 //! The server: accepts connections, reads one request line, sends one file.
 //!
+//! Behind a proxy that speaks the PROXY protocol (`proxy.rs`), a connection from one of
+//! [`Config::proxy`]'s sources starts with its header: the client's address from it is the
+//! one logged; a connection from there without one is closed.
+//!
 //! Read-only by construction: files are only opened for reading, nothing is executed
 //! or written. Every path is resolved (symlinks included) and must stay inside its
 //! root. Limits: request line length, read and write timeouts, concurrent connections.
 //! A library's file is sent only if the generator listed it ([`LISTED`]): a file of a
 //! section open to everyone, never one of a closed or hidden section's folders.
 
+use crate::proxy::{self, Trusted};
 use crate::selector::{self, Reject, Root, Route};
 use std::collections::HashSet;
 use std::future::Future;
 use std::io;
-use std::net::IpAddr;
+use std::net::{IpAddr, SocketAddr};
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, SystemTime};
@@ -50,6 +55,10 @@ pub struct Config {
     pub log_probes: bool,
     /// The libraries' files it may send (read from the menus' [`LISTED`]).
     pub listed: Arc<Listed>,
+    /// The proxies whose connections start with a PROXY header (empty: none).
+    pub proxy: Trusted,
+    /// Time to receive a PROXY header.
+    pub proxy_timeout: Duration,
 }
 
 /// The list of the libraries' files Gopher may send, in the menus' tree (the generator
@@ -202,20 +211,59 @@ pub async fn serve(listener: TcpListener, cfg: Arc<Config>, shutdown: impl Futur
     }
 }
 
-async fn handle(mut stream: TcpStream, cfg: &Config, peer: std::net::SocketAddr) {
-    let line = match timeout(cfg.read_timeout, read_line(&mut stream)).await {
+/// The client's address: from a PROXY header if `peer` is a trusted proxy (none: no
+/// header or a broken one — the connection is to be closed), else `peer`; and the bytes of
+/// the request read with the header.
+async fn client_of(
+    stream: &mut TcpStream,
+    cfg: &Config,
+    peer: SocketAddr,
+) -> Option<(SocketAddr, Vec<u8>)> {
+    if !cfg.proxy.contains(peer.ip()) {
+        return Some((peer, Vec::new()));
+    }
+    match timeout(cfg.proxy_timeout, proxy::read(stream)).await {
+        Ok(Ok(h)) => {
+            let client = h.client.unwrap_or(peer);
+            qlog::debug!("PROXY: peer={peer} client={client}");
+            Some((client, h.rest))
+        }
+        Ok(Err(e)) => {
+            let e = match e.kind() {
+                io::ErrorKind::UnexpectedEof => "соединение закрыто до конца заголовка".to_owned(),
+                _ => e.to_string(),
+            };
+            qlog::warn!("{peer} закрыто, PROXY: {e}");
+            None
+        }
+        Err(_) => {
+            qlog::warn!(
+                "{peer} закрыто, PROXY: заголовок не пришёл за {} с",
+                cfg.proxy_timeout.as_secs()
+            );
+            None
+        }
+    }
+}
+
+async fn handle(mut stream: TcpStream, cfg: &Config, peer: SocketAddr) {
+    let Some((client, first)) = client_of(&mut stream, cfg, peer).await else {
+        return;
+    };
+    let line = match timeout(cfg.read_timeout, read_line(&mut stream, first)).await {
         Ok(Ok(Some(line))) => line,
         Ok(Ok(None)) => return, // closed without a request
         Ok(Err(e)) => {
-            qlog::warn!("{peer} ошибка чтения: {e}");
+            qlog::warn!("{client} ошибка чтения: {e}");
             return;
         }
         Err(_) => {
-            qlog::warn!("{peer} таймаут запроса");
+            qlog::warn!("{client} таймаут запроса");
             return;
         }
     };
     let shown = String::from_utf8_lossy(selector::selector(&line).unwrap_or(&line)).into_owned();
+    // the probes come from inside the pod, never through the proxy
     let probe = is_probe(&shown, peer.ip());
 
     let route = match line.len().le(&MAX_LINE).then(|| selector::selector(&line)) {
@@ -236,23 +284,18 @@ async fn handle(mut stream: TcpStream, cfg: &Config, peer: std::net::SocketAddr)
     };
     match result {
         Ok(_) if probe && !cfg.log_probes => {}
-        Ok(bytes) => qlog::info!("{peer} {shown:?} {bytes}"),
-        Err(e) => qlog::warn!("{peer} {shown:?} прервано: {e}"),
+        Ok(bytes) => qlog::info!("{client} {shown:?} {bytes}"),
+        Err(e) => qlog::warn!("{client} {shown:?} прервано: {e}"),
     }
     let _ = timeout(cfg.io_timeout, stream.shutdown()).await;
 }
 
-/// Reads up to the first line end. `None` if the client closed the connection first.
-/// A line longer than [`MAX_LINE`] is returned cut (and then rejected as too long).
-async fn read_line(stream: &mut TcpStream) -> io::Result<Option<Vec<u8>>> {
-    let mut buf = Vec::with_capacity(256);
+/// Reads up to the first line end, after `buf` (the bytes of it read already). `None` if
+/// the client closed the connection first. A line longer than [`MAX_LINE`] is returned cut
+/// (and then rejected as too long).
+async fn read_line(stream: &mut TcpStream, mut buf: Vec<u8>) -> io::Result<Option<Vec<u8>>> {
     let mut chunk = [0u8; 512];
     loop {
-        let n = stream.read(&mut chunk).await?;
-        if n == 0 {
-            return Ok(if buf.is_empty() { None } else { Some(buf) });
-        }
-        buf.extend_from_slice(&chunk[..n]);
         if let Some(end) = buf.iter().position(|&b| b == b'\n') {
             buf.truncate(end);
             if buf.last() == Some(&b'\r') {
@@ -263,6 +306,11 @@ async fn read_line(stream: &mut TcpStream) -> io::Result<Option<Vec<u8>>> {
         if buf.len() > MAX_LINE {
             return Ok(Some(buf));
         }
+        let n = stream.read(&mut chunk).await?;
+        if n == 0 {
+            return Ok(if buf.is_empty() { None } else { Some(buf) });
+        }
+        buf.extend_from_slice(&chunk[..n]);
     }
 }
 

@@ -9,6 +9,7 @@
 static ALLOC: dlmalloc::GlobalDlmalloc = dlmalloc::GlobalDlmalloc;
 
 use anyhow::{Context, Result, bail};
+use gopherd::proxy::Trusted;
 use gopherd::server::{self, Config};
 use std::sync::Arc;
 use std::time::Duration;
@@ -29,9 +30,14 @@ const USAGE: &str = "\
   --max-conns <N>        одновременных соединений (по умолчанию 256)
   --log-probes           писать в лог и проверки (`--check`, пробы Kubernetes):
                          без него в лог попадают только их ошибки
+  --proxy-from <CIDR,…>  прокси с протоколом PROXY (v1, v2): соединение с этих адресов
+                         обязано начинаться с его заголовка, в лог идёт адрес клиента
+                         из него; можно повторять (по умолчанию — ни одного)
+  --log-level <УРОВЕНЬ>  debug, info, warn, error (по умолчанию info)
   --check <АДРЕС:ПОРТ>   проверить работающий сервер и выйти: код 0, если он отдал
                          корневое меню (для проб Kubernetes и HEALTHCHECK; селектор
                          /health — сервер отдаёт корневое меню и не пишет его в лог)
+  --version              версия
   -h, --help             эта справка";
 
 /// Health check: asks `addr` for the health selector, which the server answers with the
@@ -67,6 +73,7 @@ fn parse_args() -> Result<Option<(String, Config)>> {
     let mut ay = std::path::PathBuf::from("/media/ay");
     let mut max_conns = 256usize;
     let mut log_probes = false;
+    let mut proxy = Trusted::default();
 
     let mut it = std::env::args().skip(1);
     while let Some(arg) = it.next() {
@@ -92,6 +99,18 @@ fn parse_args() -> Result<Option<(String, Config)>> {
                     .with_context(|| format!("некорректный --max-conns: {v:?}"))?;
             }
             "--log-probes" => log_probes = true,
+            "--proxy-from" => {
+                let v = value("--proxy-from")?;
+                proxy.extend(Trusted::parse(&v).map_err(|e| anyhow::anyhow!("--proxy-from: {e}"))?);
+            }
+            "--log-level" => {
+                let v = value("--log-level")?;
+                qlog::set_level(v.parse().map_err(anyhow::Error::msg)?);
+            }
+            "--version" => {
+                println!("gopherd {}", env!("CARGO_PKG_VERSION"));
+                return Ok(None);
+            }
             "-h" | "--help" => {
                 println!("{USAGE}");
                 return Ok(None);
@@ -111,6 +130,8 @@ fn parse_args() -> Result<Option<(String, Config)>> {
         io_timeout: Duration::from_secs(60),
         log_probes,
         listed: Default::default(),
+        proxy,
+        proxy_timeout: Duration::from_secs(5),
     };
     Ok(Some((listen, cfg)))
 }
@@ -127,7 +148,8 @@ async fn main() -> Result<()> {
         .await
         .with_context(|| format!("не удалось слушать {listen}"))?;
     qlog::info!(
-        "gopherd слушает {listen}: меню {}, плейлисты {}, медиа {}, модули {}, ZX {}",
+        "gopherd {} слушает {listen}: меню {}, плейлисты {}, медиа {}, модули {}, ZX {}",
+        env!("CARGO_PKG_VERSION"),
         cfg.menus.display(),
         cfg.playlists.display(),
         cfg.media.display(),
@@ -138,6 +160,9 @@ async fn main() -> Result<()> {
             .as_deref()
             .map_or_else(|| "нет".to_owned(), |m| m.display().to_string())
     );
+    if !cfg.proxy.is_empty() {
+        qlog::info!("протокол PROXY: от {}", cfg.proxy);
+    }
     server::serve(listener, Arc::new(cfg), shutdown_signal()).await;
     qlog::info!("gopherd остановлен");
     Ok(())

@@ -94,7 +94,12 @@
   потрібен HTTPS назовні (мережева політика чарту це дозволяє);
 - `gopherd` отримує свою адресу через Multus (`gopher.network`) і слухає порт 70
   без root (sysctl пода `net.ipv4.ip_unprivileged_port_start=0`); меню посилаються на
-  `gopher.host` (типово `domain` — те саме ім'я, що й у вебу);
+  `gopher.host` (типово `domain` — те саме ім'я, що й у вебу); за проксі, що пересилає
+  порт Gopher (крайова машина, HAProxy `send-proxy-v2` або `send-proxy`), його адреси —
+  у `gopher.proxyProtocol.trustedSources`: з'єднання з них мусять починатися із заголовка
+  протоколу PROXY (v1 або v2; без нього чи з битим — закриваються), і в журналі — адреса
+  клієнта з нього; решту обслуговують як раніше, тож прямі клієнти працюють, поки триває
+  переїзд;
 - том даних: ще один PVC ReadWriteOnce, `<release>-data` (`data.*`; клас —
   `data.storageClass`, порожньо — як у сайту; локальний на вузлі тримав би поди на своєму
   вузлі), для того, що сканування не перебудовує: база застосунку в корені, SoundFont'и й
@@ -160,6 +165,8 @@ gopher:
     master: eth0.100       # інтерфейс ноди (тут VLAN 100 на eth0)
     address: 192.0.2.41/24
     gateway: 192.0.2.1
+  proxyProtocol:           # необов'язково: проксі перед портом Gopher
+    trustedSources: [198.51.100.7/32]
 web:
   server: nginx            # типово (образ web-nginx)
   trustedProxies: [<traefik-pod-cidr>]   # типово private_ranges

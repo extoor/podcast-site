@@ -182,7 +182,10 @@ GitHub Actions (`.github/workflows/`):
 - `gopherd` validates every selector before touching the disk (no `..`, hidden
   files, absolute paths, NUL or control bytes), resolves every path including symlinks
   and serves it only if it stays inside its root. Request length, read and write
-  timeouts and the number of connections are limited. It only reads files.
+  timeouts and the number of connections are limited. It only reads files. Behind a
+  proxy it takes the client's address from a PROXY protocol header (v1, v2) only from the
+  proxy's own addresses (`--proxy-from`): from them the header is required, size- and
+  time-limited; from anyone else it is never looked for.
   Attacks are covered by integration tests (`gopherd/tests/server.rs`).
 - nginx serves only audio files from the media libraries (modules always as
   `application/octet-stream`, never by their contents) and sends a Content Security Policy

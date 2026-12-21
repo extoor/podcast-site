@@ -97,7 +97,12 @@ The Helm chart `deploy/helm/podcast-site` deploys everything:
   network policy allows it);
 - `gopherd` gets its own address through Multus (`gopher.network`) and listens on
   port 70 without root (the pod sysctl `net.ipv4.ip_unprivileged_port_start=0`); menus
-  point to `gopher.host` (default: `domain`, the same name as the web);
+  point to `gopher.host` (default: `domain`, the same name as the web); behind a proxy
+  that forwards the Gopher port (an edge machine, HAProxy `send-proxy-v2` or `send-proxy`)
+  list its addresses in `gopher.proxyProtocol.trustedSources`: connections from them must
+  start with a PROXY protocol header (v1 or v2; without one, or a broken one, they are
+  closed), and the client's address from it is the one in the log; anyone else is served
+  as before, so direct clients keep working while the move goes on;
 - the data volume: one more ReadWriteOnce PVC, `<release>-data` (`data.*`; class
   `data.storageClass`, empty: the site's — a node-local one would keep the pods on its
   node), for what a scan does not rebuild: the application's database at its root, the
@@ -164,6 +169,8 @@ gopher:
     master: eth0.100       # the node interface (here VLAN 100 on eth0)
     address: 192.0.2.41/24
     gateway: 192.0.2.1
+  proxyProtocol:           # optional: the proxy in front of the Gopher port
+    trustedSources: [198.51.100.7/32]
 web:
   server: nginx            # the default (image web-nginx)
   trustedProxies: [<traefik-pod-cidr>]   # default private_ranges
