@@ -151,7 +151,13 @@ pub fn done(t: &'static Text, fonts: Option<&str>, asked: &Asked, code: &str) ->
     r.into_response()
 }
 
-fn page(t: &'static Text, fonts: Option<&str>, asked: &Asked, inner: &str, switcher: bool) -> String {
+fn page(
+    t: &'static Text,
+    fonts: Option<&str>,
+    asked: &Asked,
+    inner: &str,
+    switcher: bool,
+) -> String {
     let fonts = fonts
         .map(|href| format!(r#"<link rel="stylesheet" href="/{}">"#, esc(href)))
         .unwrap_or_default();
