@@ -41,6 +41,30 @@ sudo caddy add-package github.com/caddyserver/transform-encoder github.com/mholt
 rustup target add x86_64-unknown-linux-musl aarch64-unknown-linux-musl wasm32-unknown-unknown
 cargo install cargo-audit cargo-deny --locked
 
+# Release downloads, pinned by version and the sha256 from the release's checksums file:
+# gitleaks (run over the history before every push; the same version as the gitleaks job in
+# .github/workflows/ci.yml) and GoReleaser (every release goes through it, checked here first;
+# the same version as the release workflows of the audiocore repository).
+fetch() { # <url> <sha256> <file in the archive>
+  tmp=$(mktemp -d)
+  curl -fsSL -o "$tmp/a.tar.gz" "$1"
+  echo "$2  $tmp/a.tar.gz" | sha256sum -c -
+  tar -xzf "$tmp/a.tar.gz" -C "$tmp" "$3"
+  sudo install -m 755 "$tmp/$3" /usr/local/bin/
+  rm -rf "$tmp"
+}
+fetch https://github.com/gitleaks/gitleaks/releases/download/v8.30.1/gitleaks_8.30.1_linux_x64.tar.gz \
+  551f6fc83ea457d62a0d98237cbad105af8d557003051f41f3e7ca7b3f2470eb gitleaks
+fetch https://github.com/goreleaser/goreleaser/releases/download/v2.20.6/goreleaser_Linux_x86_64.tar.gz \
+  73322553fcadde34cb79b8f889d97f08065d9eb33d54aa99a14500fd3c3def02 goreleaser
+
+# The Android tools of the site's app (Quasar Player): JDK, SDK, emulator (android.sh).
+sh .devcontainer/android.sh
+
 # Commit signing: the public key (the secret one stays on the Mac, the agent is forwarded).
+# Never an agent of the container's own: started by any gpg while the Mac is away, it takes the
+# place of the forwarded socket, and the key is not found when the Mac is back.
+mkdir -p -m 700 ~/.gnupg
+grep -qxs no-autostart ~/.gnupg/gpg.conf || echo no-autostart >> ~/.gnupg/gpg.conf
 gpg --import .devcontainer/signing-key.asc
 echo 'E1D456A80E71B7AF640F9B5A9D5A6C199F1B5404:6:' | gpg --import-ownertrust

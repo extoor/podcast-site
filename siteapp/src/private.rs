@@ -187,22 +187,33 @@ fn library_check(app: &App, path: &str, headers: &HeaderMap) -> Result<String, R
 /// logged as theirs, with the address of whoever downloads); a link not right, past its
 /// time or of a session that ended — 403.
 fn signed_check(app: &App, path: &str, headers: &HeaderMap) -> Result<String, Response> {
+    use crate::links::Owner;
     let refused = || error_page(StatusCode::FORBIDDEN);
-    let (row, until, sig, file) = crate::links::parse(path).ok_or_else(refused)?;
+    let (owner, until, sig, file) = crate::links::parse(path).ok_or_else(refused)?;
     let rel = decode(file)
         .filter(|p| plain_file(p))
         .ok_or_else(|| error_page(StatusCode::NOT_FOUND))?;
     let auth = app.auth.as_ref().ok_or_else(refused)?;
-    let (key, session) = auth
-        .db
-        .session_by_row(row, crate::auth::now())
-        .ok()
-        .flatten()
-        .ok_or_else(refused)?;
-    if !crate::links::valid(row, &key, &rel, until, sig) {
+    let now = crate::auth::now();
+    let (key, user) = match owner {
+        Owner::Session(row) => auth
+            .db
+            .session_by_row(row, now)
+            .ok()
+            .flatten()
+            .map(|(k, s)| (k, s.user)),
+        Owner::Device(id) => auth
+            .db
+            .device_for_link(id, now)
+            .ok()
+            .flatten()
+            .map(|(k, d)| (k, d.user)),
+    }
+    .ok_or_else(refused)?;
+    if !crate::links::valid(owner, &key, &rel, until, sig) {
         return Err(refused());
     }
-    let viewer = Some((session.user.id, auth.is_admin(&session.user.email)));
+    let viewer = Some((user.id, auth.is_admin(&user.email)));
     library_allow(app, rel, viewer, headers)
 }
 
@@ -233,7 +244,7 @@ pub async fn mint(Shared(app): Shared<Arc<App>>, headers: HeaderMap, body: Strin
         return StatusCode::NOT_FOUND.into_response();
     };
     let until = crate::auth::now() + crate::links::LIFE;
-    let url = crate::links::make(session.row, &key, &rel, until);
+    let url = crate::links::make(crate::links::Owner::Session(session.row), &key, &rel, until);
     let mut r = serde_json::json!({ "url": url, "until": until })
         .to_string()
         .into_response();
@@ -249,7 +260,11 @@ pub async fn mint(Shared(app): Shared<Arc<App>>, headers: HeaderMap, body: Strin
 /// Whether `viewer` may have the file `rel` (in a section they see); its size and whether
 /// everyone may (a section open to all has it) if so, else the status of why not (401 not
 /// signed in, 404 not theirs or not there).
-fn may_have(app: &App, rel: &str, viewer: Option<(i64, bool)>) -> Result<(u64, bool), StatusCode> {
+pub(crate) fn may_have(
+    app: &App,
+    rel: &str,
+    viewer: Option<(i64, bool)>,
+) -> Result<(u64, bool), StatusCode> {
     library_root(rel).ok_or(StatusCode::NOT_FOUND)?;
     let pages = app.pages.get();
     let (sections, size) = pages
@@ -285,7 +300,7 @@ fn may_have(app: &App, rel: &str, viewer: Option<(i64, bool)>) -> Result<(u64, b
 
 /// The library a file's path (as the catalog has it, no leading `/`) is in: the added
 /// ones (`lib/`) or a built-in one; none — not a library's file.
-fn library_root(rel: &str) -> Option<&'static str> {
+pub(crate) fn library_root(rel: &str) -> Option<&'static str> {
     ["lib/", "media/", "modules/", "ay/"]
         .into_iter()
         .find(|r| rel.starts_with(r))
@@ -445,7 +460,7 @@ fn content_type(path: &str) -> &'static str {
 }
 
 /// A path's percent-encoding undone (UTF-8 only; a broken escape: none).
-fn decode(s: &str) -> Option<String> {
+pub(crate) fn decode(s: &str) -> Option<String> {
     let b = s.as_bytes();
     let mut out = Vec::with_capacity(b.len());
     let mut i = 0;
@@ -464,7 +479,7 @@ fn decode(s: &str) -> Option<String> {
 
 /// A library file's path as the catalog has it: no empty, `.`-led or `..` segment, no
 /// control characters or backslashes.
-fn plain_file(p: &str) -> bool {
+pub(crate) fn plain_file(p: &str) -> bool {
     p.split('/').all(|s| !s.is_empty() && !s.starts_with('.'))
         && !p.chars().any(|c| c.is_control() || c == '\\')
 }

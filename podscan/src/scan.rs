@@ -468,7 +468,7 @@ fn album_or_group(
 }
 
 /// The number of a disc folder: `CD1`, `CD 02`, `Disc 3`, `Disk-4` (any case).
-fn disc_number(name: &str) -> Option<u32> {
+pub(crate) fn disc_number(name: &str) -> Option<u32> {
     let n = name.trim().to_ascii_lowercase();
     let rest = ["cd", "disc", "disk"]
         .iter()
@@ -882,7 +882,8 @@ fn scan_folder(
 
 /// [`episode`], from the last scan's cache if the file is as it was then (size and time of
 /// change); what it reads goes into the new cache. A file that failed is not kept: the
-/// next scan tries it again.
+/// next scan tries it again. When the file came is asked of the file each time, not kept in
+/// the cache's episode: an older cache serves as it is.
 #[allow(clippy::too_many_arguments)]
 fn cached_episode(
     files: &mut Files,
@@ -910,7 +911,8 @@ fn cached_episode(
         if let Some(tail) = &c.tail {
             files.tails.insert(rel.to_owned(), tail.clone());
         }
-        let got = (c.episode.clone(), c.album_artist.clone());
+        let mut got = (c.episode.clone(), c.album_artist.clone());
+        got.0.added = mtime.map(|m| m.0);
         files.new.insert(rel.to_owned(), c);
         return Some(got);
     }
@@ -929,7 +931,7 @@ fn cached_episode(
         None => episode(file, name, rel, size, base_url, rules, &mut files.tails),
     };
     set_progress(|p| p.since = None);
-    let got = got?;
+    let mut got = got?;
     if let Some(mtime) = mtime {
         let c = Cached {
             size,
@@ -939,6 +941,7 @@ fn cached_episode(
             tail: files.tails.get(rel).cloned(),
         };
         files.new.insert(rel.to_owned(), c);
+        got.0.added = Some(mtime.0);
     }
     Some(got)
 }
@@ -1041,6 +1044,7 @@ fn mp3_episode(
         path: rel.to_owned(),
         tagged,
         cover: None,
+        added: None,
         lossless: None,
         stream: None,
     })
@@ -1093,6 +1097,7 @@ fn lossless_episode(
         path: rel.to_owned(),
         tagged,
         cover: None,
+        added: None,
     };
     Some((episode, p.tags.album_artist.as_deref().and_then(clean)))
 }
@@ -1156,6 +1161,7 @@ fn stream_episode(
         path: rel.to_owned(),
         tagged,
         cover: None,
+        added: None,
     };
     Some((episode, p.tags.album_artist.as_deref().and_then(clean)))
 }
@@ -1216,6 +1222,7 @@ fn module_episode(
         path: rel.to_owned(),
         tagged,
         cover: None,
+        added: None,
         lossless: None,
         stream: None,
     })
@@ -1332,6 +1339,7 @@ mod tests {
             url: String::new(),
             tagged,
             cover: None,
+            added: None,
         }
     }
 
@@ -1624,6 +1632,8 @@ mod tests {
         cache.save(&file).unwrap();
         let (second, cache, read) = run(Cache::load(&file, "s"));
         assert_eq!((read, cache.len()), (0, 2));
+        // when it came: known from the cache as from the file
+        assert!(second[0].episodes.iter().all(|e| e.added.is_some()));
         assert_eq!(
             serde_json::to_string(&first).unwrap(),
             serde_json::to_string(&second).unwrap()

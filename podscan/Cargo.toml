@@ -13,7 +13,7 @@ anyhow = "1.0.105"
 dlmalloc = { version = "0.2.14", features = ["global"] }
 # gzip copies of what the web serves (nginx sends them precompressed); pure Rust
 flate2 = { version = "1.1.11", default-features = false, features = ["rust_backend"] }
-id3 = { version = "1.17.4", default-features = false }
+id3 = { version = "1.17.4", default-features = false, features = ["decode_picture"] }
 serde = { version = "1.0.229", features = ["derive"] }
 serde_json = "1.0.154"
 # AY music (PT3): the player engine itself, for a module's length as it plays

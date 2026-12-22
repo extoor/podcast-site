@@ -121,6 +121,41 @@ CREATE TABLE settings (
 ALTER TABLE users ADD COLUMN limit_files INTEGER;
 ALTER TABLE users ADD COLUMN limit_gb INTEGER;
 ",
+    "
+-- the site's app (Quasar Player) on a user's phone: its key (DPoP, the thumbprint and the
+-- public point), its tokens' hashes; deleting the row revokes it
+CREATE TABLE devices (
+    id              INTEGER PRIMARY KEY,
+    user_id         INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    name            TEXT NOT NULL,
+    jkt             TEXT NOT NULL UNIQUE,
+    point           BLOB NOT NULL,
+    -- the key its signed links to files are made with (random, never sent)
+    link_key        TEXT NOT NULL,
+    access_hash     TEXT NOT NULL UNIQUE,
+    access_until    INTEGER NOT NULL,
+    refresh_hash    TEXT NOT NULL UNIQUE,
+    refresh_until   INTEGER NOT NULL,
+    -- the refresh token just replaced and when: used again soon (an answer lost on the way)
+    -- it gets a new pair, later it revokes the device
+    prev_hash       TEXT NOT NULL DEFAULT '',
+    rotated         INTEGER NOT NULL DEFAULT 0,
+    created         INTEGER NOT NULL,
+    last_seen       INTEGER NOT NULL,
+    ip              TEXT NOT NULL DEFAULT '',
+    agent           TEXT NOT NULL DEFAULT ''
+);
+CREATE INDEX devices_user ON devices(user_id);
+CREATE INDEX devices_prev ON devices(prev_hash) WHERE prev_hash <> '';
+-- an app's sign-in allowed in the browser: the code's hash (good once), whose, the PKCE
+-- challenge it must answer
+CREATE TABLE app_codes (
+    code_hash   TEXT PRIMARY KEY,
+    user_id     INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    challenge   TEXT NOT NULL,
+    expires     INTEGER NOT NULL
+);
+",
 ];
 
 /// `<file>.<suffix>` beside `path`.
@@ -297,6 +332,64 @@ fn session_row(r: &rusqlite::Row) -> rusqlite::Result<(String, Session)> {
     ))
 }
 
+/// The site's app on a phone (`device`): its user and where it was used from last.
+#[derive(Debug, Clone)]
+pub struct Device {
+    pub id: i64,
+    pub user: User,
+    pub name: String,
+    /// Its key's thumbprint (RFC 7638): every request's proof must be signed with it.
+    pub jkt: String,
+    pub created: i64,
+    pub last_seen: i64,
+    pub ip: String,
+    pub agent: String,
+}
+
+/// A device's new tokens' hashes and how long each lives.
+#[derive(Debug, Clone)]
+pub struct Tokens {
+    pub access_hash: String,
+    pub access_until: i64,
+    pub refresh_hash: String,
+    pub refresh_until: i64,
+}
+
+/// What a refresh token is: the device's current one, the one it just replaced (and when),
+/// or none.
+#[derive(Debug)]
+pub enum Refresh {
+    Current(Device),
+    Previous(Device, i64),
+    Unknown,
+}
+
+/// A device and its user, as `device_row` reads them (blocked users are left out by the
+/// queries).
+const DEVICE_SELECT: &str =
+    "SELECT u.id, u.email, u.name, u.created, u.last_login, u.blocked, u.nick,
+            d.id, d.name, d.jkt, d.created, d.last_seen, d.ip, d.agent, d.rotated, d.link_key
+     FROM devices d JOIN users u ON u.id = d.user_id";
+
+fn device_row(r: &rusqlite::Row) -> rusqlite::Result<Device> {
+    Ok(Device {
+        user: user_row(r)?,
+        id: r.get(7)?,
+        name: r.get(8)?,
+        jkt: r.get(9)?,
+        created: r.get(10)?,
+        last_seen: r.get(11)?,
+        ip: r.get(12)?,
+        agent: r.get(13)?,
+    })
+}
+
+/// App sign-ins allowed and not taken yet, at most (each lives a minute).
+const MAX_APP_CODES: i64 = 1_000;
+
+/// Devices a user may have.
+pub const MAX_DEVICES: i64 = 20;
+
 /// A user's file of the added libraries within an hour.
 #[derive(Debug, Clone, PartialEq)]
 pub struct FileUse {
@@ -459,6 +552,18 @@ impl Db {
                 ],
             )?;
             Ok(n == 1)
+        })
+    }
+
+    /// Where a sign-in under way is to end; it stays.
+    pub fn login_return(&self, state: &str, now: i64) -> Result<Option<String>> {
+        self.with(|c| {
+            c.query_row(
+                "SELECT return_to FROM logins WHERE state = ?1 AND expires > ?2",
+                params![state, now],
+                |r| r.get(0),
+            )
+            .optional()
         })
     }
 
@@ -904,6 +1009,11 @@ impl Db {
     ) -> Result<bool> {
         self.with(|c| {
             c.execute("DELETE FROM challenges WHERE expires <= ?1", params![now])?;
+            c.execute("DELETE FROM app_codes WHERE expires <= ?1", params![now])?;
+            c.execute(
+                "DELETE FROM devices WHERE refresh_until <= ?1",
+                params![now],
+            )?;
             let n = c.execute(
                 "INSERT INTO challenges (id, challenge, user_id, expires)
                  SELECT ?1, ?2, ?3, ?4 WHERE (SELECT count(*) FROM challenges) < ?5",
@@ -979,6 +1089,211 @@ impl Db {
                 })?
                 .collect::<rusqlite::Result<_>>()?;
             Ok((n, bytes, rows))
+        })
+    }
+
+    /// A user by id.
+    pub fn user(&self, id: i64) -> Result<Option<User>> {
+        self.with(|c| {
+            c.query_row(
+                "SELECT id, email, name, created, last_login, blocked, nick FROM users WHERE id = ?1",
+                params![id],
+                user_row,
+            )
+            .optional()
+        })
+    }
+
+    /// Stores an app sign-in the user allowed: refused (false) while too many are open.
+    pub fn add_app_code(
+        &self,
+        code_hash: &str,
+        user_id: i64,
+        challenge: &str,
+        now: i64,
+        expires: i64,
+    ) -> Result<bool> {
+        self.with(|c| {
+            c.execute("DELETE FROM app_codes WHERE expires <= ?1", params![now])?;
+            let n = c.execute(
+                "INSERT INTO app_codes (code_hash, user_id, challenge, expires)
+                 SELECT ?1, ?2, ?3, ?4 WHERE (SELECT count(*) FROM app_codes) < ?5",
+                params![code_hash, user_id, challenge, expires, MAX_APP_CODES],
+            )?;
+            Ok(n == 1)
+        })
+    }
+
+    /// Takes an app sign-in by its code's hash (once), if not expired: the user and the
+    /// PKCE challenge.
+    pub fn take_app_code(&self, code_hash: &str, now: i64) -> Result<Option<(i64, String)>> {
+        self.with(|c| {
+            c.query_row(
+                "DELETE FROM app_codes WHERE code_hash = ?1 AND expires > ?2
+                 RETURNING user_id, challenge",
+                params![code_hash, now],
+                |r| Ok((r.get(0)?, r.get(1)?)),
+            )
+            .optional()
+        })
+    }
+
+    /// A device signed in: a phone with the same key had signed in before (another account,
+    /// or again) — that one is replaced; past `MAX_DEVICES` the user's least used goes.
+    #[allow(clippy::too_many_arguments)]
+    pub fn add_device(
+        &self,
+        user_id: i64,
+        name: &str,
+        jkt: &str,
+        point: &[u8],
+        link_key: &str,
+        t: &Tokens,
+        now: i64,
+        ip: &str,
+        agent: &str,
+    ) -> Result<i64> {
+        self.with(|c| {
+            let tx = c.unchecked_transaction()?;
+            tx.execute("DELETE FROM devices WHERE jkt = ?1", params![jkt])?;
+            tx.execute(
+                "DELETE FROM devices WHERE id IN (SELECT id FROM devices WHERE user_id = ?1
+                 ORDER BY last_seen DESC LIMIT -1 OFFSET ?2)",
+                params![user_id, MAX_DEVICES - 1],
+            )?;
+            tx.execute(
+                "INSERT INTO devices (user_id, name, jkt, point, link_key, access_hash, access_until,
+                     refresh_hash, refresh_until, created, last_seen, ip, agent)
+                 VALUES (?1, ?2, ?3, ?4, ?12, ?5, ?6, ?7, ?8, ?9, ?9, ?10, ?11)",
+                params![
+                    user_id,
+                    name,
+                    jkt,
+                    point,
+                    t.access_hash,
+                    t.access_until,
+                    t.refresh_hash,
+                    t.refresh_until,
+                    now,
+                    ip,
+                    agent,
+                    link_key
+                ],
+            )?;
+            let id = tx.last_insert_rowid();
+            tx.commit()?;
+            Ok(id)
+        })
+    }
+
+    /// The device of a live access token, its user not blocked.
+    pub fn device_by_access(&self, access_hash: &str, now: i64) -> Result<Option<Device>> {
+        self.with(|c| {
+            c.query_row(
+                &format!(
+                    "{DEVICE_SELECT} WHERE d.access_hash = ?1 AND d.access_until > ?2 AND u.blocked = 0"
+                ),
+                params![access_hash, now],
+                device_row,
+            )
+            .optional()
+        })
+    }
+
+    /// A device by id with its links' key: live (its refresh token not past), its user not
+    /// blocked — what a signed link of it needs.
+    pub fn device_for_link(&self, id: i64, now: i64) -> Result<Option<(String, Device)>> {
+        self.with(|c| {
+            c.query_row(
+                &format!(
+                    "{DEVICE_SELECT} WHERE d.id = ?1 AND d.refresh_until > ?2 AND u.blocked = 0"
+                ),
+                params![id, now],
+                |r| Ok((r.get(15)?, device_row(r)?)),
+            )
+            .optional()
+        })
+    }
+
+    /// What a refresh token is (live, its user not blocked).
+    pub fn device_by_refresh(&self, hash: &str, now: i64) -> Result<Refresh> {
+        self.with(|c| {
+            let live = "AND d.refresh_until > ?2 AND u.blocked = 0";
+            if let Some(d) = c
+                .query_row(
+                    &format!("{DEVICE_SELECT} WHERE d.refresh_hash = ?1 {live}"),
+                    params![hash, now],
+                    device_row,
+                )
+                .optional()?
+            {
+                return Ok(Refresh::Current(d));
+            }
+            Ok(c.query_row(
+                &format!("{DEVICE_SELECT} WHERE d.prev_hash = ?1 {live}"),
+                params![hash, now],
+                |r| Ok((device_row(r)?, r.get::<_, i64>(14)?)),
+            )
+            .optional()?
+            .map_or(Refresh::Unknown, |(d, at)| Refresh::Previous(d, at)))
+        })
+    }
+
+    /// A device's tokens replaced: `prev` is the refresh token it was asked with.
+    pub fn rotate_device(&self, id: i64, t: &Tokens, prev: &str, now: i64) -> Result<()> {
+        self.with(|c| {
+            c.execute(
+                "UPDATE devices SET access_hash = ?2, access_until = ?3, refresh_hash = ?4,
+                     refresh_until = ?5, prev_hash = ?6, rotated = ?7, last_seen = ?7
+                 WHERE id = ?1",
+                params![
+                    id,
+                    t.access_hash,
+                    t.access_until,
+                    t.refresh_hash,
+                    t.refresh_until,
+                    prev,
+                    now
+                ],
+            )
+        })?;
+        Ok(())
+    }
+
+    /// A device used now, from this address and app.
+    pub fn touch_device(&self, id: i64, now: i64, ip: &str, agent: &str) -> Result<()> {
+        self.with(|c| {
+            c.execute(
+                "UPDATE devices SET last_seen = ?2, ip = ?3, agent = ?4 WHERE id = ?1",
+                params![id, now, ip, agent],
+            )
+        })?;
+        Ok(())
+    }
+
+    /// A user's devices, the latest used first.
+    pub fn devices(&self, user_id: i64) -> Result<Vec<Device>> {
+        self.with(|c| {
+            c.prepare(&format!(
+                "{DEVICE_SELECT} WHERE d.user_id = ?1 ORDER BY d.last_seen DESC"
+            ))?
+            .query_map(params![user_id], device_row)?
+            .collect()
+        })
+    }
+
+    /// Revokes a device (`user_id`: only if it is theirs; `None`: any, the app's own sign-out
+    /// or a theft found).
+    pub fn revoke_device(&self, id: i64, user_id: Option<i64>) -> Result<bool> {
+        self.with(|c| {
+            let n = match user_id {
+                Some(u) => c.execute(
+                    "DELETE FROM devices WHERE id = ?1 AND user_id = ?2",
+                    params![id, u],
+                )?,
+                None => c.execute("DELETE FROM devices WHERE id = ?1", params![id])?,
+            };
+            Ok(n == 1)
         })
     }
 

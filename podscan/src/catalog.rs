@@ -72,6 +72,10 @@ const RESERVED: &[&str] = &[
     "health",
     "lang",
     "docs",
+    "sig",
+    "milkdrop",
+    "api",
+    "app",
 ];
 
 /// A section of the site as an administrator defines it: where it lives, how it looks
@@ -408,6 +412,10 @@ pub struct Episode {
     /// of its own (Audius's tracks); the player shows it beside the analyzer.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub cover: Option<String>,
+    /// When its file came to the library: the file's own time (Unix seconds); none for what
+    /// is not a file of the libraries (Audius, the radio).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub added: Option<u64>,
 }
 
 /// MPEG audio stream parameters (see `podscan::mpeg`).

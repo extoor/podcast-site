@@ -20,7 +20,7 @@ use base64::engine::general_purpose::URL_SAFE_NO_PAD as B64;
 use sha2::{Digest, Sha256};
 use std::time::{SystemTime, UNIX_EPOCH};
 
-const AUTH_URL: &str = "https://accounts.google.com/o/oauth2/v2/auth";
+pub const AUTH_URL: &str = "https://accounts.google.com/o/oauth2/v2/auth";
 const TOKEN_URL: &str = "https://oauth2.googleapis.com/token";
 const ISSUERS: [&str; 2] = ["https://accounts.google.com", "accounts.google.com"];
 
@@ -153,11 +153,17 @@ impl Auth {
 
     /// Starts a sign-in: where to send the browser and the cookie binding it to the state.
     pub fn start(&self, return_to: &str) -> Result<(String, HeaderValue)> {
+        self.start_for(local_path(return_to))
+    }
+
+    /// [`start`](Self::start) for a sign-in that ends not at a page but in the site's app
+    /// (`device::Asked::after`).
+    pub fn start_for(&self, return_to: String) -> Result<(String, HeaderValue)> {
         let state = random(32)?;
         let login = Login {
             verifier: random(48)?,
             nonce: random(32)?,
-            return_to: local_path(return_to),
+            return_to,
         };
         let challenge = B64.encode(Sha256::digest(login.verifier.as_bytes()));
         let t = now();
@@ -176,18 +182,22 @@ impl Auth {
         Ok((url, self.cookie("login", &state, LOGIN_TTL)))
     }
 
-    /// Finishes a sign-in: checks the state against the browser's cookie, exchanges the
-    /// code, opens a session. Returns the session cookie, the login cookie cleared, and
-    /// where to go.
-    /// Finishes a sign-in (and logs how it went): the cookies to set and where to go.
-    /// Signs in with Google's answer: the session cookies and where to go; a blocked
-    /// account fails with `Blocked` (`e.is::<Blocked>()`).
+    /// Where a sign-in under way in this browser is to end (it stays under way).
+    pub fn returns_to(&self, headers: &HeaderMap, state: &str) -> Option<String> {
+        let own = cookie(headers, &self.cookie_name("login"))? == state;
+        own.then(|| self.db.login_return(state, now()).ok().flatten())?
+    }
+
+    /// Finishes a sign-in with Google's answer (and logs how it went): the state checked
+    /// against the browser's cookie, the code exchanged, a session opened. The session's
+    /// cookie, the login's cleared, where to go and the user; a blocked account fails with
+    /// `Blocked` (`e.is::<Blocked>()`).
     pub fn finish(
         &self,
         headers: &HeaderMap,
         code: &str,
         state: &str,
-    ) -> Result<([HeaderValue; 2], String)> {
+    ) -> Result<([HeaderValue; 2], String, User)> {
         let result = self.finish_inner(headers, code, state);
         let (event, user, detail) = match &result {
             Ok((_, _, u)) => (Event::In, Some(u), String::new()),
@@ -195,7 +205,7 @@ impl Auth {
             Err((None, e)) => (Event::Failed, None, format!("{e:#}")),
         };
         self.log(event, user, &detail, &Client::of(headers));
-        result.map(|(c, to, _)| (c, to)).map_err(|(_, e)| e)
+        result.map_err(|(_, e)| e)
     }
 
     /// Adds an entry to the sign-in log (a failure to write it is only reported).

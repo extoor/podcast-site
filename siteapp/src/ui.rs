@@ -505,6 +505,7 @@ dl.kv dd { margin: 0; color: var(--hi); overflow-wrap: anywhere; }
 .ok { color: var(--ok); } .bad { color: var(--bad); } .gold { color: var(--gold); }
 .actions { display: flex; gap: .6rem 1.2rem; flex-wrap: wrap; align-items: center; }
 .actions .push { margin-left: auto; }
+.actions.spaced { margin-top: .9rem; }
 .actions.order { margin: .6rem 0 .2rem; padding: 0 .4rem; gap: .6rem; }
 .actions.order .note { margin: 0; }
 form { display: inline; margin: 0; }
@@ -685,6 +686,8 @@ pub struct Text {
     pub s: SecText,
     /// Passkeys: the profile's list, the messages of their ceremonies.
     pub pk: PkText,
+    /// The site's app on a phone: its sign-in and the devices.
+    pub app: AppText,
 }
 
 /// The texts of passkeys.
@@ -707,6 +710,34 @@ pub struct PkText {
     pub exists: &'static str,
     pub unknown: &'static str,
     pub sign_in_failed: &'static str,
+}
+
+/// The texts of the app's sign-in and of the devices list.
+pub struct AppText {
+    pub title: &'static str,
+    pub beta: &'static str,
+    /// The sign-in page (`signin`): what it is for, its buttons.
+    pub lead: &'static str,
+    pub google: &'static str,
+    pub passkey: &'static str,
+    /// Signed in on the site already: go on as this user, or as another.
+    pub go_on: &'static str,
+    pub other: &'static str,
+    pub explain: &'static str,
+    pub cancel: &'static str,
+    pub failed: &'static str,
+    pub cancelled: &'static str,
+    pub blocked: &'static str,
+    /// Signed in: the way back to the app.
+    pub done: &'static str,
+    pub back: &'static str,
+    pub back_note: &'static str,
+    pub devices: &'static str,
+    pub devices_none: &'static str,
+    pub revoke: &'static str,
+    pub revoke_confirm: &'static str,
+    pub revoked: &'static str,
+    pub busy: &'static str,
 }
 
 /// The texts of the sections tab.
@@ -884,6 +915,29 @@ pub const TEXTS: [Text; 3] = [
             exists: "This device already has a passkey for this site.",
             unknown: "This passkey is not known here: sign in with Google and add it in the profile.",
             sign_in_failed: "Could not sign in with the passkey.",
+        },
+        app: AppText {
+            title: "Quasar Player",
+            beta: "beta",
+            lead: "Sign in to see your sections in the app.",
+            google: "Continue with Google",
+            passkey: "Sign in with a passkey",
+            go_on: "Continue",
+            other: "Another Google account",
+            explain: "The app will see the same sections and files as you do on the site. You can sign it out in your profile at any time.",
+            cancel: "Cancel",
+            failed: "Could not sign in. Try again.",
+            cancelled: "Sign-in cancelled.",
+            blocked: "This account is blocked.",
+            done: "You are signed in.",
+            back: "Back to the app",
+            back_note: "If the app has not opened by itself, tap the button.",
+            devices: "Apps",
+            devices_none: "no app signed in",
+            revoke: "revoke",
+            revoke_confirm: "Sign this app out?",
+            revoked: "The app is signed out.",
+            busy: "Too many sign-ins at once: try again in a minute.",
         },
         s: SecText {
             new: "+ new section",
@@ -1084,6 +1138,29 @@ pub const TEXTS: [Text; 3] = [
             unknown: "Цей passkey тут невідомий: увійдіть через Google і додайте його в профілі.",
             sign_in_failed: "Не вдалося увійти з passkey.",
         },
+        app: AppText {
+            title: "Quasar Player",
+            beta: "бета",
+            lead: "Увійдіть, щоб бачити у застосунку свої розділи.",
+            google: "Увійти через Google",
+            passkey: "Увійти з passkey",
+            go_on: "Продовжити",
+            other: "Інший акаунт Google",
+            explain: "Застосунок бачитиме ті самі розділи й файли, що й ви на сайті. Вийти з нього можна у профілі будь-коли.",
+            cancel: "Скасувати",
+            failed: "Увійти не вдалося. Спробуйте ще раз.",
+            cancelled: "Вхід скасовано.",
+            blocked: "Цей обліковий запис заблоковано.",
+            done: "Ви ввійшли.",
+            back: "Повернутися до застосунку",
+            back_note: "Якщо застосунок не відкрився сам, натисніть кнопку.",
+            devices: "Застосунки",
+            devices_none: "жоден застосунок не ввійшов",
+            revoke: "відкликати",
+            revoke_confirm: "Вийти з цього застосунку?",
+            revoked: "Застосунок вийшов.",
+            busy: "Забагато входів одночасно: спробуйте за хвилину.",
+        },
         s: SecText {
             new: "+ новий розділ",
             new_title: "Новий розділ",
@@ -1282,6 +1359,29 @@ pub const TEXTS: [Text; 3] = [
             exists: "На этом устройстве уже есть passkey для этого сайта.",
             unknown: "Этот passkey здесь неизвестен: войдите через Google и добавьте его в профиле.",
             sign_in_failed: "Не удалось войти с passkey.",
+        },
+        app: AppText {
+            title: "Quasar Player",
+            beta: "бета",
+            lead: "Войдите, чтобы видеть в приложении свои разделы.",
+            google: "Войти через Google",
+            passkey: "Войти с passkey",
+            go_on: "Продолжить",
+            other: "Другой аккаунт Google",
+            explain: "Приложение будет видеть те же разделы и файлы, что и вы на сайте. Выйти из него можно в профиле в любой момент.",
+            cancel: "Отмена",
+            failed: "Войти не удалось. Попробуйте ещё раз.",
+            cancelled: "Вход отменён.",
+            blocked: "Эта учётная запись заблокирована.",
+            done: "Вы вошли.",
+            back: "Вернуться в приложение",
+            back_note: "Если приложение не открылось само, нажмите кнопку.",
+            devices: "Приложения",
+            devices_none: "ни одно приложение не вошло",
+            revoke: "отозвать",
+            revoke_confirm: "Выйти из этого приложения?",
+            revoked: "Приложение вышло.",
+            busy: "Слишком много входов сразу: попробуйте через минуту.",
         },
         s: SecText {
             new: "+ новый раздел",

@@ -10,7 +10,10 @@ use std::sync::OnceLock;
 pub(crate) const TEXTPLAYER_JS: &str = include_str!("../../web/textplayer/textplayer.js");
 const KEYNAV_JS: &str = include_str!("../../web/keynav/keynav.js");
 const LOCALFILES_JS: &str = include_str!("../../web/localfiles/localfiles.js");
-const SITE_JS: &str = include_str!("site.js");
+const SITE_JS: &str = concat!(include_str!("passkey.js"), include_str!("site.js"));
+
+/// `passkeySignIn()` for the pages the site application draws itself.
+pub const PASSKEY_JS: &str = include_str!("passkey.js");
 
 /// One of the files: its URL and contents.
 pub struct Asset {

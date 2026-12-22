@@ -442,7 +442,10 @@ no volume of its own (the DAC's). MP3, FLAC, WAV, DSD, Ogg and AAC go there; the
 playback stays within each side. The extension opens the connection itself (a page on HTTPS
 may not reach into the local network) and gives the page only the names of the devices, not
 their addresses or tokens. A device that doesn't answer or refuses the token: a message, and
-the track goes on here from where it was (picking the device again retries); the DAC taken by
+the track goes on here from where it was (picking the device again retries). A connection that
+breaks (the computer slept) while the track plays on this computer is first taken up again
+there; on a pause nothing is said, playing connects again. A closed player holds no connection.
+The DAC taken by
 another player: the device's own words (`ЦАП занят: mpd`) and a pause. The codec line says
 what the DAC got: `Out: Pi 96 kHz bit-perfect` (FLAC, WAV: the file's samples), `Out: Pi
 44.1 kHz direct` (decoded: MP3, Ogg, AAC), `Out: Pi DSD64 DoP`, `Out: Pi DSD256 native`.

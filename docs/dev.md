@@ -15,13 +15,26 @@ Kubernetes ([deploy.md](deploy.md)); the host only develops.
   nginx; the log and rate-limit plugins are added with `caddy add-package` for the old
   `caddy/Caddyfile`);
 - Chromium, Node.js, GPG (commits are signed through the forwarded agent), the GitHub CLI;
+- gitleaks (the history before a push) and GoReleaser (releases are checked here before the
+  tag), pinned release downloads with their sha256;
 - for the MilkDrop visualizer: glslang (checks the shaders translated to GLSL), ImageMagick
   and unzip (the texture archive, `utils/milkviz-textures.sh`), cmake, the EGL and GL
   headers, glm and ffmpeg (the check against a reference, `utils/milkviz-ref.sh`);
 - for the audio engine's check against reference players (`utils/audiocore-results.sh`):
   ffmpeg, mpv and FluidSynth with its General MIDI SoundFont (zxtune123, the reference of the
   chip formats, is built by hand into `build/zxtune/`: without it those parts are skipped);
-- Docker of its own (docker-in-docker), for building the images with `docker buildx`.
+- Docker of its own (docker-in-docker), for building the images with `docker buildx`;
+- for the site's app (Quasar Player, its own repository): JDK 21, fonttools (the app's
+  font subsets), the Android SDK in `/opt/android-sdk` (a volume of its own, kept over a rebuild),
+  the NDK of the version the app names (from its clone beside this one), the emulator with Android 37.2
+  (Google APIs, x86_64) and its test device `quasar-test` — `.devcontainer/android.sh`. The
+  emulator runs with KVM (an ACL on `/dev/kvm` for the container's user), without a window:
+  `emulator -avd quasar-test -no-window -no-audio -no-snapshot -no-metrics -gpu swangle_indirect`,
+  then `adb` (with the default SwiftShader the app's screenshots stay black). The
+  Android CLI (`android`, behind `sdkmanager`) sends usage data unless it gets `--no-metrics`:
+  `android` in `/usr/local/bin` adds it. The tools are on `PATH` of every shell
+  (`/etc/profile.d/android-sdk.sh`, read by `/etc/zsh/zshenv` too).
+  Stop the emulator when done (`adb emu kill`): it keeps several cores busy.
 
 `.devcontainer/post-create.sh` installs all that. Ports 7070 (Gopher) and 8080 (HTTP)
 are published on the host as well, for clients in the LAN.
@@ -195,7 +208,9 @@ same setup again.
    `crypt` keys.
 2. Clone the repository, and beside it (the same parent folder) the engine's,
    `git clone https://github.com/extoor/audiocore.git` — the container mounts it as
-   `/workspaces/audiocore` and does not start without it; then reopen it in the container (VS Code over Remote-SSH, then
+   `/workspaces/audiocore` and does not start without it; the same for the site's app (a private
+   repository: a folder `quasar-player` there is enough, the container clones it with its own
+   `gh` login), mounted as `/workspaces/quasar-player`; then reopen it in the container (VS Code over Remote-SSH, then
    “Dev Containers: Reopen in Container”).
 3. Copy by hand what git does not carry: `deploy/local/`, and the container's named volumes
    if you need them: `podcast-site-claude` (Claude Code's settings and memory) —

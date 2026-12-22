@@ -15,7 +15,7 @@
 
   // Semantic version of this module, its only copy: the title and TextPlayer.version
   // show it. Bump it with every change and add a CHANGELOG.md entry (CI checks).
-  const VERSION = "0.59.1";
+  const VERSION = "0.59.2";
 
   const DEFAULTS = {
     links: "a[data-tp]",                 // CSS selector or an array of <a> elements
@@ -3542,7 +3542,20 @@ html[data-tp-mini] body { padding-bottom: var(--tp-mini-h, 0px); }
     let held = null;
     // the track playing is a live stream (no length, no seek)
     const liveNow = () => cur >= 0 && LIVE.test(pathOf(links[cur].href));
-    const position = () => (held && held.a === audio && held.i === cur && !(audio.duration > 0) ? held.at : audio.currentTime);
+    // The engine let go while nothing plays, its connection to quasar-sink with it: the
+    // player closed, the page left, the connection broken on a pause. Where the track was
+    // and how long it is (still shown, still sought in). Nobody holds the device then, no
+    // timer and no socket is left to wake up after the computer's sleep; the engine is made
+    // again by what plays next (engineBack, open).
+    let rest = null;                       // { at, length }
+    const letGo = () => {
+      if (rest) return;
+      rest = { at: position(), length: audio.duration };
+      audio.pause();
+      audio.destroy();
+    };
+    const length = () => (rest ? rest.length : audio.duration);
+    const position = () => (rest ? rest.at : held && held.a === audio && held.i === cur && !(audio.duration > 0) ? held.at : audio.currentTime);
     // closed (not folded into the bar): nothing playing to show; the links of a page the
     // site showed after the one the list played came from (adopt)
     let closed = true, shown = null;
@@ -3633,6 +3646,7 @@ html[data-tp-mini] body { padding-bottom: var(--tp-mini-h, 0px); }
     // output of the same name, when the browser names it. One that stopped answering is
     // left until picked again.
     let sinkDevices = [], sinkDown = "";
+    let sinkAgain = 0;                   // when a broken connection was last taken up again
     const sinkDevice = (id) => /^qs:/.test(id);
     const sinkOf = (id) => {
       const [dev, out] = id.slice(3).split("/");
@@ -3777,7 +3791,18 @@ html[data-tp-mini] body { padding-bottom: var(--tp-mini-h, 0px); }
       connect: () => sinkBridge.connect(id),
       alias: (a) => sinkBridge.alias(id, a),
       lost: (why) => {
-        const at = audio.currentTime, playing = !audio.paused, name = sinkLabel(`qs:${id}`);
+        const at = position(), playing = !audio.paused, name = sinkLabel(`qs:${id}`);
+        // the connection ended (the computer slept, the service was updated) while nothing
+        // plays: no news to anybody, connected again when it is played
+        if (why === "gone" && (closed || !playing)) { letGo(); return; }
+        // it played on this computer: once more before it is given up — after a sleep the
+        // service is there, its old connection is not
+        const dev = sinkDevices.find((d) => d.id === id);
+        if (why === "gone" && dev && dev.local && audio.engineVersion && Date.now() - sinkAgain > 30000) {
+          sinkAgain = Date.now();
+          engineAgain(at, true);
+          return;
+        }
         if (why === "unsupported" && cur >= 0) sinkRefused.add(links[cur].href);
         else sinkDown = `qs:${id}`;
         // the device here without the extension no longer takes the page's key (a new
@@ -4020,13 +4045,13 @@ html[data-tp-mini] body { padding-bottom: var(--tp-mini-h, 0px); }
     }
     function draw() {
       const link = links[cur], a = link.dataset;
-      const dur = audio.duration, size = Number(a.size);
+      const dur = length(), size = Number(a.size);
       const kbps = size > 0 && isFinite(dur) && dur > 0 ? Math.round((size * 8) / dur / 1000) : null;
       const db = audio.volume > 0 ? Math.round(20 * Math.log10(audio.volume)) + "dB" : "mute";
       // Buffer health: audio buffered ahead of the playhead. Browsers do not download
       // the whole file, they keep a window ahead (Chrome: about 1.5 minutes), so the
       // share of the file loaded so far would only follow the playhead.
-      const now = audio.currentTime;
+      const now = position();
       let ahead = 0;
       for (let i = 0; i < audio.buffered.length; i++) {
         if (audio.buffered.start(i) <= now + 0.5 && now <= audio.buffered.end(i)) {
@@ -4122,7 +4147,7 @@ html[data-tp-mini] body { padding-bottom: var(--tp-mini-h, 0px); }
         sep(),
         row(seg(" ", "tp-lb tp-mark", "", snake.on ? snake.html()
               : audio.paused ? '<span class="tp-pa">▌▐</span>' : '<span class="tp-pl">▶</span>'), L(" " + ct + " "),
-            seg(bar(audio.currentTime / dur, pw), "tp-lb tp-slider", 'data-act="seek"'), L(" " + dt)),
+            seg(bar(position() / dur, pw), "tp-lb tp-slider", 'data-act="seek"'), L(" " + dt)),
         // the analyzer belongs to the playback section: no separator above it
         // the analyzer: a gap line (frame only), the drawing, a gap line: the same space
         // above it as below
@@ -5289,7 +5314,7 @@ html[data-tp-mini] body { padding-bottom: var(--tp-mini-h, 0px); }
           .then((b) => b && learn(url, new Uint8Array(b))).catch(() => {});
       }
       // quasar-sink plays its files, the browser the others: the engine for this one
-      if (audio.tap && sinkWanted(links[i].href) !== !!audio.remote) engineFresh(links[i].href);
+      if (rest || (audio.tap && sinkWanted(links[i].href) !== !!audio.remote)) engineFresh(links[i].href);
       cur = i;
       closed = false;
       mark();
@@ -5882,6 +5907,7 @@ html[data-tp-mini] body { padding-bottom: var(--tp-mini-h, 0px); }
     function close() {
       away();
       audio.pause();
+      sinkRest();
       sleep();
       closed = true;
       miniHide();
@@ -5989,7 +6015,7 @@ html[data-tp-mini] body { padding-bottom: var(--tp-mini-h, 0px); }
       const ttl = ` ${fit(name, room)} `;
       miniSet("ttl", ttl);
       miniSet("fill", "═".repeat(Math.max(1, N - 4 - textCols(ttl) - 6)));
-      const ct = time(position()), dt = liveNow() ? " LIVE" : time(audio.duration);
+      const ct = time(position()), dt = liveNow() ? " LIVE" : time(length());
       // a live station: its signal after LIVE, the bars alone
       const sg = liveNow() && sigNow(), sigv = sg ? sigView(sg) : null;
       const sigW = sigv ? 1 + sigv.cols : 0;
@@ -6005,7 +6031,7 @@ html[data-tp-mini] body { padding-bottom: var(--tp-mini-h, 0px); }
         mini.parts.sig.innerHTML = sigHtml;
         inkFit(mini.parts.sig);
       }
-      miniSet("seek", bar(audio.currentTime / audio.duration, Math.max(4, pw)));
+      miniSet("seek", bar(position() / length(), Math.max(4, pw)));
       miniSet("vol", bar(audio.volume, volW));
       if (mini.narrow) miniSet("pad", " ".repeat(Math.max(0, N - 4 - 3 * Math.floor((N - 4 - 7) / 3) - 7)));
       const playing = !audio.paused;
@@ -6057,14 +6083,22 @@ html[data-tp-mini] body { padding-bottom: var(--tp-mini-h, 0px); }
     };
     global.addEventListener("resize", miniResize);
     if (doc.fonts && doc.fonts.addEventListener) doc.fonts.addEventListener("loadingdone", miniResize);
-    const seekBy = (d) => { if (isFinite(audio.duration)) audio.currentTime = Math.max(0, Math.min(audio.duration, audio.currentTime + d)); };
+    const seekTo = (at) => {
+      const end = length();
+      if (!isFinite(end)) return;
+      at = Math.max(0, Math.min(end, at));
+      if (!rest) audio.currentTime = at;
+      else { rest.at = at; if (!overlay.hidden) render(); else if (miniOn()) miniDraw(); }
+    };
+    const seekBy = (d) => seekTo(position() + d);
     const volBy = (d) => { unmuted = 0; audio.volume = Math.max(0, Math.min(1, Math.round((audio.volume + d) * 16) / 16)); };
     // M (mpv's keys): the sound off, and back to the volume it had
     let unmuted = 0;
     const muteToggle = () => {
       if (audio.volume > 0) { unmuted = audio.volume; audio.volume = 0; } else { audio.volume = unmuted || 1; unmuted = 0; }
     };
-    const toggle = () => (audio.paused ? audio.play().catch(() => {}) : audio.pause());
+    const play = () => { if (!engineBack(true)) audio.play().catch(() => {}); };
+    const toggle = () => (audio.paused ? play() : audio.pause());
 
     // a link plays its track (with a modifier key it stays a link: a new tab); a link of
     // a page shown after the one the list came from (adopt) makes its page's list the one
@@ -6367,27 +6401,28 @@ html[data-tp-mini] body { padding-bottom: var(--tp-mini-h, 0px); }
     // the engine made again (another output; quasar-sink or this browser for the track),
     // the track going on where it was
     function engineAgain(at, playing) {
+      // closed: nothing opens by itself, the new one is made when something plays
+      if (closed) { letGo(); return; }
       engineFresh(cur >= 0 ? links[cur].href : null);
       if (cur >= 0) resumeAt(cur, at, playing);
+    }
+    // the track again where it was; false: nothing was let go
+    function engineBack(playing) {
+      if (!rest || cur < 0) return false;
+      const { at } = rest;
+      closed = false;
+      engineAgain(at, playing);
+      return true;
     }
     // quasar-sink: the page left (another site, or kept frozen in the back/forward cache,
     // its connection to the device still open) — the device stops at once instead of
     // playing on (it downloads by itself) for a page nobody sees; back to the page, the
     // track waits there, paused, where it was
-    let sinkLeft = null;
-    global.addEventListener("pagehide", () => {
-      if (!audio.remote) return;
-      sinkLeft = { at: position() };
-      audio.pause();
-      audio.destroy();
-    });
-    global.addEventListener("pageshow", (e) => {
-      if (!e.persisted || !sinkLeft) return;
-      const { at } = sinkLeft;
-      sinkLeft = null;
-      engineAgain(at, false);
-    });
+    const sinkRest = () => { if (audio.remote) letGo(); };
+    global.addEventListener("pagehide", sinkRest);
+    global.addEventListener("pageshow", (e) => { if (e.persisted && !closed) engineBack(false); });
     function engineFresh(url) {
+      rest = null;
       const prev = audio;
       prev.destroy();
       audio = makeEngine(prev, url);
@@ -6510,13 +6545,13 @@ html[data-tp-mini] body { padding-bottom: var(--tp-mini-h, 0px); }
       const on = (action, fn) => { try { ms.setActionHandler(action, fn); } catch { /* not supported */ } };
       // a key of the system's while the player is closed: the window again (folded: the bar stays)
       const show = () => { if (overlay.hidden && !miniOn() && cur >= 0) { closed = false; mark(); overlay.hidden = false; render(); } };
-      on("play", () => { if (cur < 0) return; show(); audio.play().catch(() => {}); });
+      on("play", () => { if (cur < 0) return; show(); play(); });
       on("pause", () => audio.pause());
       on("nexttrack", () => { if (cur >= 0) open(cur + 1); });
       on("previoustrack", () => { if (cur >= 0) open(cur - 1); });
       on("seekbackward", (d) => seekBy(-(d.seekOffset || 10)));
       on("seekforward", (d) => seekBy(d.seekOffset || 10));
-      on("seekto", (d) => { if (isFinite(audio.duration)) audio.currentTime = d.seekTime; });
+      on("seekto", (d) => seekTo(d.seekTime));
     }
 
     // The mouse: the two sliders (progress and volume), the key hints (each does what its
@@ -6528,7 +6563,7 @@ html[data-tp-mini] body { padding-bottom: var(--tp-mini-h, 0px); }
     const applyDrag = (x) => {
       const f = Math.min(1, Math.max(0, (x - drag.left) / drag.width));
       if (drag.act === "seek") {
-        if (isFinite(audio.duration)) audio.currentTime = f * audio.duration;
+        seekTo(f * length());
       } else {
         audio.volume = Math.round(f * 16) / 16;
       }

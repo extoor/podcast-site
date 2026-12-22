@@ -196,7 +196,7 @@ GitHub Actions (`.github/workflows/`):
   is checked before it goes into the configuration (`nginx/entrypoint.sh`); the `Server`
   header says `nginx` without a version (nginx can't drop it).
 - Requests are limited per visitor's address (`limit_req`): 600 a minute
-  in all and 20 a minute to sign in (`RATE_LIMIT`, `RATE_LIMIT_SIGN_IN`; in the chart
+  in all and 20 a minute to sign in, the app's ([API](docs/api.md)) too (`RATE_LIMIT`, `RATE_LIMIT_SIGN_IN`; in the chart
   `web.rateLimit`), past them 429. It stops one client hammering the site or guessing
   sign-ins, not a flood of traffic: that is for the network in front.
 - Health checks have their own endpoints, reachable only from Kubernetes: nginx answers

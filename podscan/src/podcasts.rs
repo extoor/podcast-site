@@ -295,6 +295,7 @@ mod tests {
             url: String::new(),
             tagged: false,
             cover: None,
+            added: None,
         }
     }
 

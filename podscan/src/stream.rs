@@ -302,14 +302,37 @@ fn child<'a>(b: &'a [u8], kind: &[u8; 4]) -> Option<&'a [u8]> {
     boxes(b).find(|(k, _)| k == kind).map(|(_, body)| body)
 }
 
-/// `©nam`, `©ART`, `©alb`, `aART` of `moov`'s `udta`/`meta`/`ilst`.
-fn mp4_tags(moov: &[u8]) -> Tags {
-    let mut tags = Tags::default();
-    let Some(ilst) = child(moov, b"udta")
+/// The list of an MP4's tags.
+fn mp4_ilst(moov: &[u8]) -> Option<&[u8]> {
+    child(moov, b"udta")
         .and_then(|u| child(u, b"meta"))
         .and_then(|m| m.get(4..)) // a full box: version and flags
         .and_then(|m| child(m, b"ilst"))
-    else {
+}
+
+/// The cover (`covr`) of an MP4 file, of `max` bytes at most; an ADTS stream has none.
+pub(crate) fn mp4_cover(
+    f: &mut (impl Read + Seek),
+    size: u64,
+    max: u64,
+) -> Result<Option<Vec<u8>>> {
+    let head = read_at(f, 0, 8)?;
+    if head.get(4..8) != Some(b"ftyp") {
+        return Ok(None);
+    }
+    let moov = mp4_moov(f, size)?;
+    Ok(mp4_ilst(&moov)
+        .and_then(|l| child(l, b"covr"))
+        .and_then(|c| child(c, b"data"))
+        .and_then(|d| d.get(8..))
+        .filter(|d| d.len() as u64 <= max)
+        .map(<[u8]>::to_vec))
+}
+
+/// `©nam`, `©ART`, `©alb`, `aART` of `moov`'s `udta`/`meta`/`ilst`.
+fn mp4_tags(moov: &[u8]) -> Tags {
+    let mut tags = Tags::default();
+    let Some(ilst) = mp4_ilst(moov) else {
         return tags;
     };
     for (kind, item) in boxes(ilst) {
@@ -331,10 +354,11 @@ fn mp4_tags(moov: &[u8]) -> Tags {
     tags
 }
 
-fn mp4(f: &mut (impl Read + Seek), size: u64) -> Result<Probe> {
+/// The body of an MP4 file's `moov`.
+fn mp4_moov(f: &mut (impl Read + Seek), size: u64) -> Result<Vec<u8>> {
     // the top-level boxes, by their headers: `moov` before or after the samples
     let mut at = 0u64;
-    let moov = loop {
+    loop {
         let h = read_at(f, at, 16)?;
         let Some((kind, head, len)) = audiocore::mp4::header(&h) else {
             bail!("нет блока moov");
@@ -344,13 +368,17 @@ fn mp4(f: &mut (impl Read + Seek), size: u64) -> Result<Probe> {
             if len > MAX_MOOV {
                 bail!("блок moov больше {} МБ", MAX_MOOV >> 20);
             }
-            break read_at(f, at + head as u64, len - head as u64)?;
+            return read_at(f, at + head as u64, len - head as u64);
         }
         at = at
             .checked_add(len)
             .filter(|&a| a < size)
             .context("нет блока moov")?;
-    };
+    }
+}
+
+fn mp4(f: &mut (impl Read + Seek), size: u64) -> Result<Probe> {
+    let moov = mp4_moov(f, size)?;
     let track = audiocore::mp4::track(&moov).context("нет дорожки AAC")?;
     let cfg = audiocore::aac::Config::parse(&track.config).context("не AAC")?;
     let duration_secs = match track.edit {

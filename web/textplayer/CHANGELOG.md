@@ -5,6 +5,16 @@ MAJOR for incompatible changes to options, the API or the CSS variables, MINOR f
 features, PATCH for fixes. The version lives in one place, `VERSION` in `textplayer.js`;
 CI checks that every change to the file bumps it and that this file has an entry for it.
 
+## 0.59.2
+
+- A closed player stays closed (a Mac's sleep, the owner's report): closed, it kept its
+  connection to quasar-sink; the sleep broke it, and the player opened by itself with "is not
+  answering". The connection now ends with the player ([×], a page left), one being made too;
+  another output or a device that comes or goes no longer opens a closed player either.
+- A connection broken on a pause says nothing: the track waits where it was and is connected
+  again when it is played. Broken while it plays on this computer — taken up once more first
+  (after a sleep the service is there again); only then the message and the sound here.
+
 ## 0.59.1
 
 - No sync: the signal bars all dim, and "no signal" in the codec line instead of after them

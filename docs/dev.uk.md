@@ -15,13 +15,26 @@ Kubernetes ([deploy.uk.md](deploy.uk.md)); хост — лише для розр
   сайт працює на nginx; плагіни журналу й обмеження запитів додано `caddy add-package` для
   старого `caddy/Caddyfile`);
 - Chromium, Node.js, GPG (коміти підписуються через проброшений агент), GitHub CLI;
+- gitleaks (історія перед push) і GoReleaser (випуски перевіряються тут до тегу) —
+  завантаження випусків із закріпленою версією і sha256;
 - для візуалізатора MilkDrop: glslang (перевіряє шейдери, перекладені в GLSL), ImageMagick
   і unzip (архів картинок, `utils/milkviz-textures.sh`), cmake, заголовки EGL і GL, glm і
   ffmpeg (звірка з еталоном, `utils/milkviz-ref.sh`);
 - для звірки звукового рушія з еталонними плеєрами (`utils/audiocore-results.sh`): ffmpeg,
   mpv і FluidSynth з його SoundFont General MIDI (zxtune123, еталон форматів чипів, збирається
   вручну в `build/zxtune/`: без нього ці частини пропускаються);
-- власний Docker (docker-in-docker) для збирання образів через `docker buildx`.
+- власний Docker (docker-in-docker) для збирання образів через `docker buildx`;
+- для застосунку сайту (Quasar Player, власний репозиторій): JDK 21, fonttools (урізані шрифти
+  застосунку), Android SDK в `/opt/android-sdk` (власний том, переживає перезбирання),
+  NDK тієї версії, яку називає застосунок (з його клону поруч), емулятор з Android 37.2 (Google APIs,
+  x86_64) і тестовий пристрій `quasar-test` — `.devcontainer/android.sh`. Емулятор працює з KVM
+  (ACL на `/dev/kvm` для користувача контейнера), без вікна: `emulator -avd quasar-test -no-window
+  -no-audio -no-snapshot -no-metrics -gpu swangle_indirect`, далі `adb` (зі звичайним SwiftShader
+  знімки застосунку лишаються чорними). Android CLI (`android`, за ним `sdkmanager`)
+  надсилає дані про використання, якщо не дати йому `--no-metrics`: його додає `android` у
+  `/usr/local/bin`. Інструменти — у `PATH` кожної оболонки (`/etc/profile.d/android-sdk.sh`, його
+  читає й `/etc/zsh/zshenv`). Після роботи емулятор зупинити
+  (`adb emu kill`): він займає кілька ядер.
 
 Усе це ставить `.devcontainer/post-create.sh`. Порти 7070 (Gopher) і 8080 (HTTP)
 публікуються й на хості — для клієнтів у локальній мережі.
@@ -192,7 +205,9 @@ Container); робоча копія не втрачається.
    через `scp`, ніколи через git: у конфігурації ключі `crypt`.
 2. Клонуйте репозиторій, а поруч (у ту саму батьківську теку) — репозиторій рушія,
    `git clone https://github.com/extoor/audiocore.git`: контейнер монтує його як
-   `/workspaces/audiocore` і без нього не запуститься; потім відкрийте його в контейнері (VS Code через Remote-SSH, потім
+   `/workspaces/audiocore` і без нього не запуститься; так само для застосунку сайту (приватний
+   репозиторій: досить теки `quasar-player` там, клонують його вже в контейнері через свій вхід
+   `gh`), він монтується як `/workspaces/quasar-player`; потім відкрийте його в контейнері (VS Code через Remote-SSH, потім
    «Dev Containers: Reopen in Container»).
 3. Вручну скопіюйте те, чого немає в git: `deploy/local/` і, якщо треба, іменовані томи
    контейнера: `podcast-site-claude` (налаштування й пам’ять Claude Code) —

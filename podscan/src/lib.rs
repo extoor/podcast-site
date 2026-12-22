@@ -11,6 +11,7 @@ pub mod gz;
 pub mod lossless;
 pub mod m3u;
 pub mod mpeg;
+pub mod picture;
 pub mod podcasts;
 pub mod scan;
 pub mod stream;

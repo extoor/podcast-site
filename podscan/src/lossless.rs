@@ -49,7 +49,7 @@ fn some(v: &str) -> Option<String> {
 /// Skips `n` bytes ahead. Through rclone without a cache a seek is another request
 /// (a fifth of a second and more); a short gap (a seek table, a picture before the
 /// tags) is read through instead, on the same request.
-fn skip(f: &mut (impl Read + Seek), n: u64) -> Result<()> {
+pub(crate) fn skip(f: &mut (impl Read + Seek), n: u64) -> Result<()> {
     const READ_THROUGH: u64 = 4 << 20;
     if n <= READ_THROUGH {
         let got = std::io::copy(&mut f.by_ref().take(n), &mut std::io::sink())?;
@@ -62,8 +62,12 @@ fn skip(f: &mut (impl Read + Seek), n: u64) -> Result<()> {
     Ok(())
 }
 
-/// Reads a FLAC file's metadata blocks.
-pub fn flac(f: &mut (impl Read + Seek)) -> Result<Probe> {
+/// Goes through a FLAC file's metadata blocks: `each` gets a block's type and length, reads
+/// or skips it, and says whether to go on.
+pub(crate) fn flac_blocks<F: Read + Seek>(
+    f: &mut F,
+    mut each: impl FnMut(&mut F, u8, u64) -> Result<bool>,
+) -> Result<()> {
     let mut magic = [0u8; 10];
     f.read_exact(&mut magic[..4]).context("короткий файл")?;
     // an ID3v2 tag before the stream (some taggers put one there): skipped
@@ -79,14 +83,24 @@ pub fn flac(f: &mut (impl Read + Seek)) -> Result<Probe> {
     if &magic[..4] != b"fLaC" {
         bail!("нет подписи fLaC");
     }
-    let mut info = None;
-    let mut tags = None;
     for _ in 0..MAX_BLOCKS {
         let mut head = [0u8; 4];
         f.read_exact(&mut head).context("оборван блок метаданных")?;
         let last = head[0] & 0x80 != 0;
         let len = u64::from(head[1]) << 16 | u64::from(head[2]) << 8 | u64::from(head[3]);
-        match head[0] & 0x7f {
+        if !each(f, head[0] & 0x7f, len)? || last {
+            break;
+        }
+    }
+    Ok(())
+}
+
+/// Reads a FLAC file's metadata blocks.
+pub fn flac(f: &mut (impl Read + Seek)) -> Result<Probe> {
+    let mut info = None;
+    let mut tags = None;
+    flac_blocks(f, |f, kind, len| {
+        match kind {
             0 if len >= 18 => {
                 let mut s = [0u8; 18];
                 f.read_exact(&mut s).context("оборван STREAMINFO")?;
@@ -107,10 +121,8 @@ pub fn flac(f: &mut (impl Read + Seek)) -> Result<Probe> {
         }
         // both read: the rest (a picture of hundreds of KB, padding) is another request
         // through rclone, not needed
-        if last || (info.is_some() && tags.is_some()) {
-            break;
-        }
-    }
+        Ok(info.is_none() || tags.is_none())
+    })?;
     let tags = tags.unwrap_or_default();
     let Some((rate, channels, bits, samples)) = info else {
         bail!("нет блока STREAMINFO");
@@ -196,25 +208,38 @@ pub fn dsf(f: &mut (impl Read + Seek)) -> Result<Probe> {
         bail!("нет частоты или каналов в заголовке DSF");
     }
     let mut tags = Tags::default();
-    if meta > 0 && meta < file_size && file_size - meta <= MAX_TAG {
-        f.seek(SeekFrom::Start(meta))?;
-        // a cut file: whatever is there
-        let mut b = Vec::new();
-        f.take(file_size - meta).read_to_end(&mut b)?;
-        if let Ok(tag) =
+    if let Some(b) = dsf_tag(f, file_size, meta, MAX_TAG)?
+        && let Ok(tag) =
             id3::Tag::read_from2(std::io::Cursor::new(&b)).or_else(|e| e.partial_tag.ok_or(()))
-        {
-            tags = Tags {
-                title: tag.title().and_then(some),
-                artist: tag.artist().and_then(some),
-                album: tag.album().and_then(some),
-                album_artist: tag.album_artist().and_then(some),
-                track: tag.track().filter(|&n| n > 0),
-                disc: tag.disc().filter(|&n| n > 0),
-            };
-        }
+    {
+        tags = Tags {
+            title: tag.title().and_then(some),
+            artist: tag.artist().and_then(some),
+            album: tag.album().and_then(some),
+            album_artist: tag.album_artist().and_then(some),
+            track: tag.track().filter(|&n| n > 0),
+            disc: tag.disc().filter(|&n| n > 0),
+        };
     }
     Ok(dsd_probe(rate, channels, samples, "", tags))
+}
+
+/// The ID3 tag at the end of a DSF file, from the offsets of its header, if there is one of
+/// `max` bytes at most.
+pub(crate) fn dsf_tag(
+    f: &mut (impl Read + Seek),
+    file_size: u64,
+    at: u64,
+    max: u64,
+) -> Result<Option<Vec<u8>>> {
+    if at == 0 || at >= file_size || file_size - at > max {
+        return Ok(None);
+    }
+    f.seek(SeekFrom::Start(at))?;
+    // a cut file: whatever is there
+    let mut b = Vec::new();
+    f.take(file_size - at).read_to_end(&mut b)?;
+    Ok(Some(b))
 }
 
 /// A DSD stream's probe: `samples` bits a channel at `rate`; `suffix` after the format.
@@ -238,7 +263,7 @@ fn dsd_probe(rate: u32, channels: u32, samples: u64, suffix: &str, tags: Tags) -
 }
 
 /// Chunks of a DSDIFF form (or of `PROP`) looked at, at most.
-const MAX_CHUNKS: usize = 64;
+pub(crate) const MAX_CHUNKS: usize = 64;
 
 /// Reads a DSDIFF file's head (`FRM8` of form `DSD `: `PROP` with `FS  `, `CHNL`,
 /// `CMPR`; the samples in `DSD `, or DST frames in `DST ` with their count in `FRTE`)

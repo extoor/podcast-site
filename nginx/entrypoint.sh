@@ -86,7 +86,7 @@ export SITE_LISTEN HEALTH_LISTEN BUILD_DIR MEDIA_DIR MODULES_DIR AY_DIR SOUNDFON
 vars='$SITE_LISTEN $HEALTH_LISTEN $BUILD_DIR $MEDIA_DIR $MODULES_DIR $AY_DIR $SOUNDFONTS_DIR $MILKDROP_DIR $LIBRARIES_DIR $RATE_LIMIT $RATE_LIMIT_SIGN_IN $APP_UPSTREAM $MEDIA_SOURCES $REAL_IP $PROBE_LOG'
 
 mkdir -p "$out"
-for f in nginx security audio errors app-errors proxy milkdrop; do
+for f in nginx security audio errors app-errors upstream-headers proxy api milkdrop; do
 	envsubst "$vars" <"$here/$f.conf" >"$out/$f.conf"
 done
 envsubst "$vars" <"$here/pages-$PAGES.conf" >"$out/pages.conf"

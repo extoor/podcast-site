@@ -481,6 +481,7 @@ mod tests {
             path: path.to_owned(),
             tagged: false,
             cover: None,
+            added: None,
         }
     }
 
