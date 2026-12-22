@@ -2,10 +2,10 @@
 //! in the phone's browser, on this site, with PKCE (RFC 7636), and its tokens are bound to
 //! a key of the phone (DPoP, RFC 9449, `dpop`).
 //!
-//! 1. The app opens `/app/allow/<app id>/<challenge>/<state>` in a browser tab. The visitor
-//!    signs in as on the site (Google or a passkey) and allows the app (a form of this site,
-//!    with the session's CSRF token).
-//! 2. The site sends the browser to `<app id>:/signed-in/<code>/<state>` (a private-use
+//! 1. The app opens `/app/allow/<app id>/<challenge>/<state>` in a browser tab: a page of its
+//!    own (`signin`). The visitor signs in there with Google or a passkey, or goes on as who
+//!    the browser is signed in as (a form of this site, with the session's CSRF token).
+//! 2. The page then goes to `<app id>:/signed-in/<code>/<state>` (a private-use
 //!    scheme, RFC 8252 §7.1: the app's own id, from [`APPS`]); the code lives a minute and
 //!    is good once, and only with the PKCE verifier the app kept.
 //! 3. `POST /api/v1/auth/token` with the code, the verifier and a DPoP proof: the device is
@@ -20,8 +20,9 @@
 use crate::auth::{self, Auth, Client, sha256_hex};
 use crate::db::{Device, Event, Refresh, Tokens};
 use crate::dpop;
-use crate::routes::{App, back, message, own, see_other};
-use crate::ui::{self, Page, esc};
+use crate::routes::{App, back, message, see_other};
+use crate::signin::{self, Wrong};
+use crate::ui::{self, esc};
 use axum::extract::{Form, Path, State as Shared};
 use axum::http::{HeaderMap, HeaderValue, Method, StatusCode, Uri, header};
 use axum::response::{IntoResponse, Response};
@@ -30,8 +31,7 @@ use serde_json::json;
 use std::collections::HashMap;
 use std::sync::{Arc, Mutex};
 
-/// The app's ids (its Android package names): the only schemes a sign-in returns to. The
-/// one other copy: `form-action` of the `/app/` CSP in nginx/nginx.conf (a test checks it).
+/// The app's ids (its Android package names): the only schemes a sign-in returns to.
 pub const APPS: &[(&str, bool)] = &[
     ("io.github.extoor.quasar", false),
     ("io.github.extoor.quasar.beta", true),
@@ -263,142 +263,163 @@ fn seen(auth: &Auth, device: &Device, headers: &HeaderMap, now: i64) {
     }
 }
 
-/// `GET /app/allow/<app id>/<challenge>/<state>`: the question to the signed-in visitor.
+/// A sign-in the app asks for: its build, the PKCE challenge, its state.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Asked {
+    id: &'static str,
+    pub beta: bool,
+    challenge: String,
+    state: String,
+}
+
+/// What a sign-in at Google begun on the app's page comes back to (`auth::Login`): not a
+/// path, so no page of the site can ask for it by its own address.
+const AFTER: &str = "app:";
+
+impl Asked {
+    fn of(id: &str, challenge: &str, state: &str) -> Option<Self> {
+        let (id, beta) = app_of(id)?;
+        (challenge_shape(challenge) && state_shape(state)).then(|| Self {
+            id,
+            beta,
+            challenge: challenge.to_owned(),
+            state: state.to_owned(),
+        })
+    }
+
+    /// The sign-in a stored return names, if it is the app's.
+    pub fn after(return_to: &str) -> Option<Self> {
+        let mut parts = return_to.strip_prefix(AFTER)?.split('/');
+        let asked = Self::of(parts.next()?, parts.next()?, parts.next()?)?;
+        parts.next().is_none().then_some(asked)
+    }
+
+    /// The address of its page.
+    pub fn path(&self) -> String {
+        format!("/app/allow/{}/{}/{}", self.id, self.challenge, self.state)
+    }
+
+    /// The hidden fields of the page's forms.
+    pub fn fields(&self) -> [(&'static str, &str); 3] {
+        [
+            ("app", self.id),
+            ("challenge", &self.challenge),
+            ("state", &self.state),
+        ]
+    }
+
+    /// The way back to the app, by its own scheme: `signed-in` with a code, or `cancelled`.
+    pub fn back(&self, how: &str, code: Option<&str>) -> String {
+        let code = code.map(|c| format!("{c}/")).unwrap_or_default();
+        format!("{}:/{how}/{code}{}", self.id, self.state)
+    }
+}
+
+/// The app's sign-in page, for whoever the browser is signed in as.
+pub fn page(app: &App, headers: &HeaderMap, asked: &Asked, wrong: Option<Wrong>) -> Response {
+    let Some(auth) = app.auth.as_ref() else {
+        return crate::routes::not_found();
+    };
+    let (t, _) = ui::language(headers, None);
+    let session = auth.session(headers).map(|(s, _)| s);
+    let who = session.as_ref().map(|s| signin::Who {
+        name: s.user.shown_name(),
+        email: &s.user.email,
+        csrf: &s.csrf,
+    });
+    signin::ask(t, crate::routes::fonts(app).as_deref(), asked, who, wrong)
+}
+
+/// `GET /app/allow/<app id>/<challenge>/<state>`: the app's sign-in page.
 pub async fn ask(
     Shared(app): Shared<Arc<App>>,
     Path((id, challenge, state)): Path<(String, String, String)>,
     headers: HeaderMap,
 ) -> Response {
-    let (Some((id, beta)), true, true) = (
-        app_of(&id),
-        challenge_shape(&challenge),
-        state_shape(&state),
-    ) else {
-        return crate::routes::not_found();
-    };
-    let here = format!("/app/allow/{id}/{challenge}/{state}");
-    let (auth, s) = match crate::routes::user_session(&app, &headers, &here) {
-        Ok(v) => v,
-        Err(r) => return r,
-    };
-    let (t, _) = ui::language(&headers, None);
-    let a = &t.app;
-    let name = if beta {
-        format!("{} ({})", a.title, a.beta)
-    } else {
-        a.title.to_owned()
-    };
-    let fields: &[(&str, &str)] = &[("app", id), ("challenge", &challenge), ("state", &state)];
-    let inner = format!(
-        r#"<p>{} <b class="gold">{}</b></p><p class="note">{}</p><div class="actions spaced">{}{}</div>"#,
-        esc(a.ask),
-        esc(&name),
-        esc(a.explain),
-        ui::button("/app/allow", &s.csrf, fields, a.allow, "", "a"),
-        ui::button("/app/cancel", &s.csrf, fields, a.cancel, "link", ""),
-    );
-    let body = ui::frame("focus", &esc(a.title), &inner);
-    let admin = auth.is_admin(&s.user.email);
-    let html = Page {
-        t,
-        title: a.title,
-        fonts_css: app.pages.get().and_then(|p| p.fonts_css).as_deref(),
-        tab: None,
-        admin,
-        user: Some((&s.user.email, String::new())),
-        here: &here,
-        single: true,
-        body: &body,
-        keys: &[],
+    match Asked::of(&id, &challenge, &state) {
+        Some(asked) => page(&app, &headers, &asked, None),
+        None => crate::routes::not_found(),
     }
-    .render();
-    own(StatusCode::OK, html, None)
 }
 
 #[derive(Deserialize)]
 pub struct AllowForm {
+    #[serde(default)]
     csrf: String,
     app: String,
     challenge: String,
     state: String,
 }
 
-/// `POST /app/allow`: the visitor allowed the app; back to it with a code.
+/// `POST /app/google`: the visitor signs in with Google on the app's page, and with that
+/// lets the app in. From this site's page only: another site cannot start it.
+pub async fn google(
+    Shared(app): Shared<Arc<App>>,
+    headers: HeaderMap,
+    Form(f): Form<AllowForm>,
+) -> Response {
+    let (Some(auth), Some(asked)) = (app.auth.clone(), Asked::of(&f.app, &f.challenge, &f.state))
+    else {
+        return crate::routes::not_found();
+    };
+    if !auth.same_origin(&headers) {
+        return page(&app, &headers, &asked, Some(Wrong::Failed));
+    }
+    let to = format!("{AFTER}{}/{}/{}", asked.id, asked.challenge, asked.state);
+    match tokio::task::spawn_blocking(move || auth.start_for(to)).await {
+        Ok(Ok((url, cookie))) => see_other(&url, &[cookie]),
+        Ok(Err(e)) => {
+            qlog::error!("приложение: вход: {e:#}");
+            page(&app, &headers, &asked, Some(Wrong::Busy))
+        }
+        Err(_) => page(&app, &headers, &asked, Some(Wrong::Failed)),
+    }
+}
+
+/// `POST /app/allow`: the visitor signed in on the site lets the app in.
 pub async fn allow(
     Shared(app): Shared<Arc<App>>,
     headers: HeaderMap,
     Form(f): Form<AllowForm>,
 ) -> Response {
-    answer(app, headers, f, true)
-}
-
-/// `POST /app/cancel`: the visitor did not; back to the app with nothing.
-pub async fn cancel(
-    Shared(app): Shared<Arc<App>>,
-    headers: HeaderMap,
-    Form(f): Form<AllowForm>,
-) -> Response {
-    answer(app, headers, f, false)
-}
-
-fn answer(app: Arc<App>, headers: HeaderMap, f: AllowForm, allowed: bool) -> Response {
-    let (Some((id, _)), true, true) = (
-        app_of(&f.app),
-        challenge_shape(&f.challenge),
-        state_shape(&f.state),
-    ) else {
+    let (Some(auth), Some(asked)) = (app.auth.clone(), Asked::of(&f.app, &f.challenge, &f.state))
+    else {
         return crate::routes::not_found();
     };
-    let here = format!("/app/allow/{id}/{}/{}", f.challenge, f.state);
-    let (auth, s) = match crate::routes::user_session(&app, &headers, &here) {
-        Ok(v) => v,
-        Err(r) => return r,
-    };
-    let (t, _) = ui::language(&headers, None);
-    if !auth.form_ok(&headers, &s, &f.csrf) {
-        return message(&app, t, StatusCode::FORBIDDEN, t.app.title, t.stale_form);
-    }
-    if !allowed {
-        return see_other(&format!("{id}:/cancelled/{}", f.state), &[]);
-    }
-    let now = auth::now();
-    let code = match auth::random(32) {
-        Ok(c) => c,
-        Err(e) => {
-            qlog::error!("приложение: {e:#}");
-            return message(
-                &app,
-                t,
-                StatusCode::SERVICE_UNAVAILABLE,
-                t.app.title,
-                t.app.busy,
-            );
+    match auth.session(&headers) {
+        Some((s, _)) if auth.form_ok(&headers, &s, &f.csrf) => {
+            finished(&app, &headers, &asked, s.user.id)
         }
+        // a page left open: another session since, or none — the page again, as it is now
+        _ => page(&app, &headers, &asked, Some(Wrong::Failed)),
+    }
+}
+
+/// The user let the app in: the page that goes back to it with a code.
+pub fn finished(app: &App, headers: &HeaderMap, asked: &Asked, user: i64) -> Response {
+    let Some(auth) = app.auth.as_ref() else {
+        return crate::routes::not_found();
     };
-    match auth.db.add_app_code(
-        &sha256_hex(&code),
-        s.user.id,
-        &f.challenge,
-        now,
-        now + CODE_LIFE,
-    ) {
-        Ok(true) => see_other(&format!("{id}:/signed-in/{code}/{}", f.state), &[]),
-        Ok(false) => message(
-            &app,
-            t,
-            StatusCode::SERVICE_UNAVAILABLE,
-            t.app.title,
-            t.app.busy,
-        ),
+    let now = auth::now();
+    let made = auth::random(32).and_then(|code| {
+        let kept = auth.db.add_app_code(
+            &sha256_hex(&code),
+            user,
+            &asked.challenge,
+            now,
+            now + CODE_LIFE,
+        )?;
+        anyhow::ensure!(kept, "слишком много разрешённых входов");
+        Ok(code)
+    });
+    match made {
+        Ok(code) => {
+            let (t, _) = ui::language(headers, None);
+            signin::done(t, crate::routes::fonts(app).as_deref(), asked, &code)
+        }
         Err(e) => {
             qlog::error!("приложение: {e:#}");
-            message(
-                &app,
-                t,
-                StatusCode::SERVICE_UNAVAILABLE,
-                t.app.title,
-                t.app.busy,
-            )
+            page(app, headers, asked, Some(Wrong::Busy))
         }
     }
 }
@@ -703,32 +724,25 @@ mod tests {
     }
 }
 
-/// The whole way of the app through a running server: sign-in in the browser, the token
-/// endpoint, the API with and without tokens, and every refusal.
+/// The page's form to Google goes through a redirect, which Chrome checks as well.
+#[cfg(test)]
 #[test]
-fn nginx_lets_the_sign_in_return_to_every_app() {
+fn nginx_lets_the_sign_in_go_to_google() {
     let conf = include_str!("../../nginx/nginx.conf");
     let csp = conf
         .lines()
         .find(|l| l.trim_start().starts_with(r#""~^/app/""#))
         .expect("nginx.conf: no CSP for /app/");
-    let form = csp
-        .split("form-action")
-        .nth(1)
-        .unwrap()
-        .split(';')
-        .next()
-        .unwrap();
-    let mut listed: Vec<&str> = form
-        .split_whitespace()
-        .filter(|w| w.ends_with(':'))
-        .collect();
-    let mut ours: Vec<String> = APPS.iter().map(|(id, _)| format!("{id}:")).collect();
-    listed.sort_unstable();
-    ours.sort_unstable();
-    assert_eq!(listed, ours);
+    let form = csp.split("form-action ").nth(1).unwrap();
+    assert_eq!(
+        form.split(';').next(),
+        Some("'self' https://accounts.google.com")
+    );
+    assert!(auth::AUTH_URL.starts_with("https://accounts.google.com/"));
 }
 
+/// The whole way of the app through a running server: sign-in in the browser, the token
+/// endpoint, the API with and without tokens, and every refusal.
 #[cfg(test)]
 mod flow {
     use super::*;
@@ -913,11 +927,16 @@ mod flow {
                     &form,
                 )
                 .await;
-            assert_eq!(ok.status, 303);
-            let to = ok.headers[header::LOCATION].to_str().unwrap().to_owned();
-            let rest = to.strip_prefix(&format!("{BETA}:/signed-in/")).unwrap();
-            let (code, st) = rest.split_once('/').unwrap();
-            assert_eq!(st, state);
+            assert_eq!(ok.status, 200);
+            assert_eq!(ok.headers[header::REFERRER_POLICY], "no-referrer");
+            assert_eq!(ok.headers[header::CACHE_CONTROL], "no-store");
+            let to = ok
+                .body
+                .split(&format!(r#"href="{BETA}:/signed-in/"#))
+                .nth(1)
+                .unwrap();
+            let (code, rest) = to.split_once('/').unwrap();
+            assert!(rest.starts_with(&format!("{state}\"")));
             code.to_owned()
         }
 
@@ -947,6 +966,82 @@ mod flow {
             .iter()
             .map(|s| s["id"].as_str().unwrap().to_owned())
             .collect()
+    }
+
+    #[tokio::test(flavor = "multi_thread")]
+    async fn google_begun_on_the_apps_page_ends_there() {
+        let site = Site::start().await;
+        let (challenge, state) = (s256("v"), "abcdefghijklmnopqrst");
+        let form = format!("csrf=&app={BETA}&challenge={challenge}&state={state}");
+        let post = |origin: &str| {
+            [
+                ("origin", origin.to_owned()),
+                (
+                    "content-type",
+                    "application/x-www-form-urlencoded".to_owned(),
+                ),
+            ]
+        };
+        // from another site: not begun
+        let evil = site
+            .call("POST", "/app/google", &post("https://evil.example"), &form)
+            .await;
+        assert_eq!(evil.status, 400);
+        assert!(!evil.headers.contains_key(header::SET_COOKIE));
+
+        let go = site.call("POST", "/app/google", &post(ORIGIN), &form).await;
+        assert_eq!(go.status, 303);
+        let to = go.headers[header::LOCATION].to_str().unwrap();
+        assert!(to.starts_with(auth::AUTH_URL));
+        let login = to
+            .split("&state=")
+            .nth(1)
+            .unwrap()
+            .split('&')
+            .next()
+            .unwrap();
+        let cookie = go.headers[header::SET_COOKIE].to_str().unwrap();
+        let cookie = cookie.split(';').next().unwrap().to_owned();
+
+        // given up at Google: the app's page again, said so; not the site's message page
+        let path = format!("/auth/google/callback?error=access_denied&state={login}");
+        let no = site
+            .call("GET", &path, &[("cookie", cookie.clone())], "")
+            .await;
+        assert_eq!(no.status, 200);
+        assert!(no.body.contains(r#"action="/app/google""#));
+        assert!(no.body.contains(ui::TEXTS[0].app.cancelled));
+        // another browser (no cookie) learns nothing of it
+        let other = site.call("GET", &path, &[], "").await;
+        assert!(!other.body.contains("/app/google"));
+    }
+
+    #[test]
+    fn where_a_sign_in_ends() {
+        let (c, s) = (s256("v"), "abcdefghijklmnopqrst");
+        let asked = Asked::of(BETA, &c, s).unwrap();
+        assert_eq!(
+            Asked::after(&format!("app:{BETA}/{c}/{s}")),
+            Some(asked.clone())
+        );
+        for no in [
+            asked.path(),
+            format!("app:com.evil/{c}/{s}"),
+            format!("app:{BETA}/{c}/{s}/x"),
+            format!("app:{BETA}/{c}"),
+        ] {
+            assert_eq!(Asked::after(&no), None, "{no}");
+        }
+        // a page of the site cannot ask for it: `start` keeps paths only
+        assert_eq!(auth::local_path(&format!("app:{BETA}/{c}/{s}")), "/");
+        assert_eq!(
+            asked.back("signed-in", Some("code")),
+            format!("{BETA}:/signed-in/code/{s}")
+        );
+        assert_eq!(
+            asked.back("cancelled", None),
+            format!("{BETA}:/cancelled/{s}")
+        );
     }
 
     #[tokio::test(flavor = "multi_thread")]
@@ -1018,7 +1113,7 @@ mod flow {
                 .contains("invalid_token")
         );
 
-        // the browser: not signed in — to the sign-in first
+        // the browser: not signed in — the page offers to
         let verifier = auth::random(48).unwrap();
         let challenge = s256(&verifier);
         let state = auth::random(16).unwrap();
@@ -1030,7 +1125,25 @@ mod flow {
                 "",
             )
             .await;
-        assert_eq!(first.status, 303);
+        assert_eq!(first.status, 200);
+        assert!(first.body.contains(r#"action="/app/google""#));
+        assert!(first.body.contains(r#"id="passkey""#));
+        // on its own: no way into the site's pages or the admin pages but the languages'
+        for part in first.body.split("href=\"").skip(1) {
+            assert!(
+                [
+                    "/player/icon",
+                    "/favicon",
+                    "/icon",
+                    "/lang/",
+                    &format!("{BETA}:/cancelled/{state}\"")
+                ]
+                .iter()
+                .any(|p| part.starts_with(p)),
+                "{}",
+                part.split('"').next().unwrap()
+            );
+        }
         // a scheme that is not ours, a bad challenge: nothing
         for p in [
             format!("/app/allow/com.evil/{challenge}/{state}"),
@@ -1073,7 +1186,8 @@ mod flow {
                 &format!("csrf={csrf}&app={BETA}&challenge={challenge}&state={state}"),
             )
             .await;
-        assert_eq!(forged.status, 403);
+        assert_eq!(forged.status, 400);
+        assert!(!forged.body.contains("signed-in/"));
 
         let phone = Phone::new();
         // a code with the wrong verifier: refused, and the code is gone

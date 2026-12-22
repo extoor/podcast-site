@@ -48,10 +48,12 @@ of the phone (DPoP, RFC 9449):
 2. The app opens `/app/allow/<app id>/<challenge>/<state>` in a browser tab (Custom Tab): `app id` —
    its package name (`io.github.extoor.quasar`, `io.github.extoor.quasar.beta`; no other is taken),
    `challenge` — the S256 PKCE challenge (43 characters of base64url), `state` — 16–64 characters of
-   base64url. The visitor signs in as on the site (Google or a passkey) and allows the app (a form of
-   the site with the session's CSRF token and an `Origin` check).
-3. The site sends the browser to `<app id>:/signed-in/<code>/<state>` (a private-use scheme, RFC 8252
-   §7.1), or `<app id>:/cancelled/<state>`. The code lives 60 s, is good once and only with the PKCE
+   base64url. It is a page of its own, in the app's look, with nothing of the site around it:
+   Google, a passkey, or «continue» as who the browser is signed in as (forms of the site: an `Origin`
+   check, the session's CSRF token). A sign-in with Google begun there comes back to the app; given up
+   or failed — to that page, which says so.
+3. The page then goes to `<app id>:/signed-in/<code>/<state>` (a private-use scheme, RFC 8252 §7.1) by
+   itself and has a button for it; its «Cancel» is `<app id>:/cancelled/<state>`. The code lives 60 s, is good once and only with the PKCE
    verifier the app kept, so an app that caught it could not use it.
 4. `POST /api/v1/auth/token` `{"grant": "code", "code", "verifier", "device": "<name>"}` with a `DPoP`
    proof. The device is stored — its user, name, key (its thumbprint, RFC 7638) — and gets

@@ -1,5 +1,15 @@
 # Changelog
 
+## 0.3.0 — 2026-12-22
+
+- The site's app has a sign-in page of its own (`/app/allow/…`), in the app's look: Google or a passkey,
+  or «continue» as who the browser is signed in as; then back to the app at once (a button for a browser
+  that does not let a page open an app). It was a page inside the admin pages' frame, with their menu
+  and the way to the site: easy to leave, and the way back to the app was lost.
+- A sign-in with Google begun there ends in the app, not at a page of the site; given up or failed, it
+  comes back to the same page, which says so. Only that page can begin one.
+- «Sign in again» on the page of a failed sign-in no longer comes back to a step of the sign-in.
+
 ## 0.2.1 — 2026-12-21
 
 - The app's sign-in page could not be sent: the site's CSP (nginx) had `form-action 'none'` on

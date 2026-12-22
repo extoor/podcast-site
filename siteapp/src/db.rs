@@ -555,6 +555,18 @@ impl Db {
         })
     }
 
+    /// Where a sign-in under way is to end; it stays.
+    pub fn login_return(&self, state: &str, now: i64) -> Result<Option<String>> {
+        self.with(|c| {
+            c.query_row(
+                "SELECT return_to FROM logins WHERE state = ?1 AND expires > ?2",
+                params![state, now],
+                |r| r.get(0),
+            )
+            .optional()
+        })
+    }
+
     /// Takes a sign-in by its state (once: it is deleted), if it has not expired.
     pub fn take_login(&self, state: &str, now: i64) -> Result<Option<Login>> {
         self.with(|c| {

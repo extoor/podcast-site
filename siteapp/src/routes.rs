@@ -4,6 +4,8 @@
 use crate::State;
 use crate::auth::{self, Auth, Client};
 use crate::db::{Event, LOG_DAYS, LogEntry, NickError, Session, User};
+use crate::device::Asked;
+use crate::signin::Wrong;
 use crate::ui::{self, Page, Tab, Text, esc};
 use crate::usage::{self, Limits};
 use axum::Router;
@@ -117,7 +119,8 @@ pub fn router(app: Arc<App>) -> Router {
                 get(crate::device::ask),
             )
             .route("/app/allow", post(crate::device::allow))
-            .route("/app/cancel", post(crate::device::cancel))
+            .route("/app/google", post(crate::device::google))
+            .route(crate::signin::script_url(), get(crate::signin::script))
             .route("/account/apps/revoke", post(crate::device::revoke))
             .route("/account", get(account))
             .route("/account/nick", post(account_nick))
@@ -279,7 +282,8 @@ fn return_path(app: &App, headers: &HeaderMap) -> String {
         .get(header::REFERER)
         .and_then(|r| r.to_str().ok())
         .and_then(|r| r.strip_prefix(base))
-        .filter(|p| p.starts_with('/'))
+        // not a step of the sign-in itself («sign in again» on its page of a failure)
+        .filter(|p| p.starts_with('/') && !p.starts_with("/auth/"))
         .map(|p| p.split(['?', '#']).next().unwrap_or("/").to_owned())
         .unwrap_or_else(|| "/".to_owned())
 }
@@ -305,7 +309,7 @@ fn sign_in_first(here: &str) -> Response {
     )
 }
 
-fn fonts(app: &App) -> Option<String> {
+pub(crate) fn fonts(app: &App) -> Option<String> {
     app.pages.get().and_then(|p| p.fonts_css)
 }
 
@@ -397,17 +401,46 @@ async fn callback(
         return not_found();
     };
     let (t, _) = ui::language(&headers, None);
+    // begun on the app's page: it ends there too, or in the app
+    let asked = q
+        .state
+        .as_deref()
+        .and_then(|s| auth.returns_to(&headers, s))
+        .and_then(|to| Asked::after(&to));
     if let Some(e) = q.error {
         qlog::error!("вход: Google вернул ошибку {e:?}");
         let detail = format!("Google: {}", e.chars().take(60).collect::<String>());
         auth.log(Event::Failed, None, &detail, &Client::of(&headers));
+        if let Some(asked) = &asked {
+            return crate::device::page(&app, &headers, asked, Some(Wrong::Cancelled));
+        }
         return message(&app, t, StatusCode::BAD_REQUEST, t.sign_in, t.cancelled);
     }
     let (Some(code), Some(state)) = (q.code, q.state) else {
         return message(&app, t, StatusCode::BAD_REQUEST, t.sign_in, t.incomplete);
     };
-    match tokio::task::spawn_blocking(move || auth.finish(&headers, &code, &state)).await {
-        Ok(Ok((cookies, to))) => see_other(&to, &cookies),
+    let h = headers.clone();
+    let result = tokio::task::spawn_blocking(move || auth.finish(&h, &code, &state)).await;
+    if let Some(asked) = &asked {
+        let wrong = match result {
+            Ok(Ok((cookies, _, user))) => {
+                let mut r = crate::device::finished(&app, &headers, asked, user.id);
+                for c in cookies {
+                    r.headers_mut().append(header::SET_COOKIE, c);
+                }
+                return r;
+            }
+            Ok(Err(e)) if e.is::<auth::Blocked>() => Wrong::Blocked,
+            Ok(Err(e)) => {
+                qlog::error!("приложение: вход не удался: {e:#}");
+                Wrong::Failed
+            }
+            Err(_) => Wrong::Failed,
+        };
+        return crate::device::page(&app, &headers, asked, Some(wrong));
+    }
+    match result {
+        Ok(Ok((cookies, to, _))) => see_other(&to, &cookies),
         // blocked: the site's error page (the web server draws it, X-Error-Page), not a retry
         Ok(Err(e)) if e.is::<auth::Blocked>() => error_page(StatusCode::FORBIDDEN),
         Ok(Err(e)) => {
@@ -1009,7 +1042,12 @@ async fn admin_log(
 /// The script of the application's pages (not secret: no session needed); its name changes
 /// with it, so it is kept for a year.
 async fn admin_js() -> Response {
-    let mut r = ui::ADMIN_JS.into_response();
+    script(ui::ADMIN_JS)
+}
+
+/// A script with the hash of its contents in its name: kept for a year.
+pub(crate) fn script(text: &'static str) -> Response {
+    let mut r = text.into_response();
     let h = r.headers_mut();
     h.insert(
         header::CONTENT_TYPE,

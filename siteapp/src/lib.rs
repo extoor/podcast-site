@@ -19,6 +19,7 @@ pub mod player;
 pub mod private;
 pub mod routes;
 pub mod sections;
+pub mod signin;
 pub mod ui;
 pub mod usage;
 pub mod webauthn;
