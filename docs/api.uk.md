@@ -106,9 +106,10 @@ ZeroSSL ECC і запасними — корені Sectigo та USERTrust ECC. �
 | `GET /api/v1/` | — | `{"service": "quasar", "api": 1, "version", "rev"}` — це застосунок перевіряє першим |
 | `GET /api/v1/me` | так | `{"name", "admin"}`; без токена — 401 |
 | `GET /api/v1/sections` | за бажанням | `{"sections": [{"id", "label", "banner", "kinds", "search", "folders", "tracks"}]}` у порядку перемикача |
-| `GET /api/v1/sections/<id>` | за бажанням | `{"id", "label", "banner", "kinds", "search", "folders": [{"slug", "title", "group", "tracks", "duration"}], "podcasts": [{"slug", "title", "tracks", "duration"}]}` |
+| `GET /api/v1/sections/<id>` | за бажанням | `{"id", "label", "banner", "kinds", "search", "folders": [{"slug", "title", "group", "tracks", "duration", "cover"}], "podcasts": [{"slug", "title", "tracks", "duration", "cover"}]}` |
 | `GET /api/v1/sections/<id>/folders/<slug>` | за бажанням | `{"total", "tracks": [...], "next"}` — по 500 треків на сторінці; `next` — шлях наступної сторінки або `null` |
 | `GET /api/v1/sections/<id>/podcasts/<slug>` | за бажанням | те саме для випусків подкасту |
+| `GET /api/v1/covers/<id>` | необов'язково | обкладинка за адресою з `cover`: JPEG, PNG або WebP, як вона є в медіатеці (до 16 МБ: зберігайте зменшеною); 404 — її немає |
 | `POST /api/v1/links` | так | `{"paths": ["/lib/…", …]}` (до 32) → `{"links": [{"path", "url", "until"}]}`; у файлу, що не належить користувачеві, `url` немає |
 | `GET /api/v1/live/<станція>` | за бажанням | як приймається станція ефіру: `level` 0–5, SNR, помилки (відповідь radiod) |
 | `GET /api/v1/player` | за бажанням | налаштування буферизації плеєра (вкладка адмінки «Плеєр») |
@@ -119,11 +120,10 @@ ZeroSSL ECC і запасними — корені Sectigo та USERTrust ECC. �
 "path", "cover"}` — `id` — 64 біти SHA-256 його шляху (не змінюється, доки файл лежить на місці);
 `kind` — `mp3`, `trackers`, `zx`, `flac`, `dsd`, `wav`, `ogg`, `aac`, `vgm` або `midi`; `format` —
 `codec`, `rate`, `bits`, `channels`, `bitrate`, `detail`, як їх прочитав скан; `path` — файл на сайті
-(`/media/…`, `/lib/<медіатека>/…`), для посилання; `cover` — картинка, яка є в сайту (треки Audius),
-інакше `null`.
+(`/media/…`, `/lib/<медіатека>/…`), для посилання; `cover` — адреса його зображення, `null` там, де його не може бути (модулі, ZX, MIDI,
+радіо). Чи є воно, відомо лише після читання: 404 — відповідь, яку варто запам'ятати. У треків альбому адреса
+одна; `cover` теки або подкасту — обкладинка першого треку.
 
 ## Поки немає
 
-- Обкладинки альбомів: своїх картинок сайт не зберігає (вебплеєр бере їх із тегів файлу в браузері);
-  для полиці обкладинок скан має їх зберігати.
 - Пошук (`Section::search`, треки Audius): на сторінках сайту він є; в API — пізніше.

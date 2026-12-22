@@ -104,9 +104,10 @@ signature of `/sig/` links out.
 | `GET /api/v1/` | — | `{"service": "quasar", "api": 1, "version", "rev"}` — what the app checks first |
 | `GET /api/v1/me` | yes | `{"name", "admin"}`; 401 without a token |
 | `GET /api/v1/sections` | optional | `{"sections": [{"id", "label", "banner", "kinds", "search", "folders", "tracks"}]}` in the switcher's order |
-| `GET /api/v1/sections/<id>` | optional | `{"id", "label", "banner", "kinds", "search", "folders": [{"slug", "title", "group", "tracks", "duration"}], "podcasts": [{"slug", "title", "tracks", "duration"}]}` |
+| `GET /api/v1/sections/<id>` | optional | `{"id", "label", "banner", "kinds", "search", "folders": [{"slug", "title", "group", "tracks", "duration", "cover"}], "podcasts": [{"slug", "title", "tracks", "duration", "cover"}]}` |
 | `GET /api/v1/sections/<id>/folders/<slug>` | optional | `{"total", "tracks": [...], "next"}` — 500 tracks a page; `next` — the next page's path, or `null` |
 | `GET /api/v1/sections/<id>/podcasts/<slug>` | optional | the same for a podcast's episodes |
+| `GET /api/v1/covers/<id>` | optional | a cover, as `cover` names it: JPEG, PNG or WebP as it is in the library (up to 16 MB: keep it scaled down); 404 — it has none |
 | `POST /api/v1/links` | yes | `{"paths": ["/lib/…", …]}` (up to 32) → `{"links": [{"path", "url", "until"}]}`; a file not the user's has no `url` |
 | `GET /api/v1/live/<station>` | optional | how a live station comes in: `level` 0–5, SNR, errors (radiod's answer) |
 | `GET /api/v1/player` | optional | the player's buffering settings (the admin pages' «Player») |
@@ -117,11 +118,10 @@ A track: `{"id", "title", "artist", "album", "podcast", "date", "duration", "siz
 "path", "cover"}` — `id` is 64 bits of the SHA-256 of its path (stable while the file stays where it
 is); `kind` — `mp3`, `trackers`, `zx`, `flac`, `dsd`, `wav`, `ogg`, `aac`, `vgm` or `midi`; `format` —
 `codec`, `rate`, `bits`, `channels`, `bitrate`, `detail`, as the scan read them; `path` — the file on the
-site (`/media/…`, `/lib/<library>/…`), for a link; `cover` — a picture the site has for it (Audius's
-tracks), else `null`.
+site (`/media/…`, `/lib/<library>/…`), for a link; `cover` — the address of its picture, `null` where there can be none (modules,
+ZX, MIDI, the radio). Whether there is one is known only once read: 404 is an answer to remember. The tracks
+of an album have one address; `cover` of a folder or a podcast is its first track's.
 
 ## Not yet
 
-- Covers of the albums: the site keeps no pictures of its own (the web player takes them from the
-  file's tags in the browser); the shelf of covers needs the scan to store them.
 - Search (`Section::search`, Audius's tracks): the site has it on its pages; in the API later.

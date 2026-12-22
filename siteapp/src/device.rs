@@ -766,6 +766,22 @@ mod flow {
         body: String,
     }
 
+    /// Two libraries with a picture in the folder of each.
+    fn pictures() -> Vec<(String, std::path::PathBuf)> {
+        static AT: std::sync::LazyLock<std::path::PathBuf> = std::sync::LazyLock::new(|| {
+            let root = std::env::temp_dir().join(format!("siteapp-covers-{}", std::process::id()));
+            for lib in ["media", "ay"] {
+                std::fs::create_dir_all(root.join(lib).join("f")).unwrap();
+                let png = [b"\x89PNG", lib.as_bytes()].concat();
+                std::fs::write(root.join(lib).join("f/cover.png"), png).unwrap();
+            }
+            root
+        });
+        ["media", "ay"]
+            .map(|l| (format!("{l}/"), AT.join(l)))
+            .into()
+    }
+
     impl Site {
         async fn start() -> Self {
             let db = Db::memory().unwrap();
@@ -789,7 +805,8 @@ mod flow {
                 json!({"id": id, "label": id, "banner": ["A", "B"], "path": path,
                        "all_playlist": "", "podcasts": [],
                        "folders": [{"slug": "f", "title": "F", "dir": "f", "playlist": "",
-                                    "total_duration_secs": 60, "episodes": [track(file)]}]})
+                                    "total_duration_secs": 60,
+                                    "episodes": [track(file), track(&format!("{file}.mp3"))]}]})
             };
             let catalog: Catalog = serde_json::from_value(json!({
                 "format_version": 5, "generated_at": 0, "base_url": "",
@@ -804,6 +821,7 @@ mod flow {
                 usage: Default::default(),
                 auth: Some(auth),
                 devices: Some(Default::default()),
+                covers: crate::covers::Covers::at(pictures()),
                 audius: None,
                 live: None,
                 live_missing: Default::default(),
@@ -816,6 +834,7 @@ mod flow {
             let files: HashMap<String, (Vec<Arc<str>>, u64)> = [
                 ("media/f/a.mp3".to_owned(), (vec![Arc::from("mp3")], 1)),
                 ("ay/f/b.pt3".to_owned(), (vec![Arc::from("zx")], 1)),
+                ("ay/f/b.pt3.mp3".to_owned(), (vec![Arc::from("zx")], 1)),
             ]
             .into();
             app.pages.set(crate::Published {
@@ -1248,6 +1267,36 @@ mod flow {
             site.api(&phone, "/api/v1/me", &access).await.body,
             r#"{"admin":false,"name":"U"}"#
         );
+        // covers: the closed section's only to who sees it, the module has none to name
+        let page: serde_json::Value = serde_json::from_str(
+            &site
+                .api(&phone, "/api/v1/sections/zx/folders/f", &access)
+                .await
+                .body,
+        )
+        .unwrap();
+        assert!(page["tracks"][0]["cover"].is_null());
+        let closed = page["tracks"][1]["cover"].as_str().unwrap().to_owned();
+        let got = site.api(&phone, &closed, &access).await;
+        assert_eq!(got.status, 200);
+        assert_eq!(got.headers[header::CONTENT_TYPE], "image/png");
+        // the closed library's own, not the other's
+        assert_eq!(got.headers[header::CONTENT_LENGTH], "6");
+        assert_eq!(site.call("GET", &closed, &[], "").await.status, 404);
+        let open = site.call("GET", "/api/v1/sections/mp3", &[], "").await.body;
+        let open: serde_json::Value = serde_json::from_str(&open).unwrap();
+        let open = open["folders"][0]["cover"].as_str().unwrap().to_owned();
+        let got = site.call("GET", &open, &[], "").await;
+        assert_eq!(got.status, 200);
+        assert!(
+            got.headers[header::CACHE_CONTROL]
+                .to_str()
+                .unwrap()
+                .starts_with("private")
+        );
+        for no in ["/api/v1/covers/0000000000000000", "/api/v1/covers/..%2f"] {
+            assert_eq!(site.call("GET", no, &[], "").await.status, 404);
+        }
         // links to files: the closed section's too, signed for this device; not a file of
         // the site — no link
         let proof = phone.proof(

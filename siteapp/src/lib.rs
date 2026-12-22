@@ -9,6 +9,7 @@
 pub mod api;
 pub mod audius;
 pub mod auth;
+pub mod covers;
 pub mod db;
 pub mod device;
 pub mod dpop;

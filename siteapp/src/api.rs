@@ -69,6 +69,8 @@ pub struct Snapshot {
     sections: HashMap<String, Made>,
     /// A folder's or a podcast's pages, by section id, `folders` or `podcasts`, slug.
     pages: HashMap<(String, &'static str, String), Vec<Made>>,
+    /// The tracks whose pictures are named as covers, their paths by their ids.
+    covers: HashMap<String, String>,
     /// The MilkDrop presets the site serves (none: the site has no MilkDrop).
     milkdrop: Option<Made>,
 }
@@ -120,7 +122,15 @@ fn format(e: &Episode) -> Value {
     }
 }
 
-fn track(e: &Episode) -> Value {
+/// The address of a cover (`covers`), by the id of the track it is of.
+fn cover_url(id: &str) -> String {
+    format!("{PREFIX}/covers/{id}")
+}
+
+/// Tracks' covers: their ids by the tracks' paths.
+type CoverIds<'a> = HashMap<&'a str, String>;
+
+fn track(e: &Episode, covers: &CoverIds) -> Value {
     json!({
         "id": track_id(&e.path),
         "title": e.title,
@@ -133,12 +143,12 @@ fn track(e: &Episode) -> Value {
         "kind": podscan::catalog::kind_of(&e.path),
         "format": format(e),
         "path": format!("/{}", e.path),
-        "cover": e.cover.as_ref().map(|c| format!("/{c}")),
+        "cover": covers.get(e.path.as_str()).map(|id| cover_url(id)),
     })
 }
 
 /// A list of tracks in pages of [`PAGE`], each with the address of the next.
-fn paged(base: &str, tracks: &[&Episode]) -> Vec<Made> {
+fn paged(base: &str, tracks: &[&Episode], covers: &CoverIds) -> Vec<Made> {
     let chunks: Vec<&[&Episode]> = if tracks.is_empty() {
         vec![&[]]
     } else {
@@ -152,24 +162,36 @@ fn paged(base: &str, tracks: &[&Episode]) -> Vec<Made> {
             let next = (i + 1 < n).then(|| format!("{base}/{}", i + 1));
             Made::of(&json!({
                 "total": tracks.len(),
-                "tracks": c.iter().map(|e| track(e)).collect::<Vec<_>>(),
+                "tracks": c.iter().map(|e| track(e, covers)).collect::<Vec<_>>(),
                 "next": next,
             }))
         })
         .collect()
 }
 
-fn folder_entry(f: &Folder) -> Value {
+fn folder_entry(f: &Folder, covers: &CoverIds) -> Value {
     json!({
         "slug": f.slug,
         "title": f.title,
         "group": f.group,
         "tracks": f.episodes.len(),
         "duration": f.total_duration_secs,
+        "cover": first_cover(f.episodes.iter().map(|e| e.path.as_str()), covers),
     })
 }
 
+/// The cover of a folder or a podcast: its first track's that may have one.
+fn first_cover<'a>(paths: impl Iterator<Item = &'a str>, covers: &CoverIds) -> Option<String> {
+    let mut paths = paths;
+    paths.find_map(|p| covers.get(p)).map(|id| cover_url(id))
+}
+
 impl Snapshot {
+    /// The path of the track whose picture a cover is.
+    pub fn cover(&self, id: &str) -> Option<&str> {
+        self.covers.get(id).map(String::as_str)
+    }
+
     /// The API's view of a build; `milkdrop`: the site serves MilkDrop's presets.
     pub fn of(catalog: &Catalog, milkdrop: bool) -> Self {
         let mut s = Self {
@@ -190,6 +212,16 @@ impl Snapshot {
             .flat_map(|f| &f.episodes)
             .map(|e| (e.path.as_str(), e))
             .collect();
+        let mut covers = CoverIds::new();
+        for f in &sec.folders {
+            for e in &f.episodes {
+                if let Some(of) = crate::covers::stands_for(f, e) {
+                    let id = track_id(&of.path);
+                    covers.insert(&e.path, id.clone());
+                    self.covers.entry(id).or_insert_with(|| of.path.clone());
+                }
+            }
+        }
         let mut kinds: Vec<&'static str> = by_path
             .keys()
             .filter_map(|p| podscan::catalog::kind_of(p))
@@ -201,7 +233,7 @@ impl Snapshot {
             let tracks: Vec<&Episode> = f.episodes.iter().collect();
             self.pages.insert(
                 (sec.id.clone(), "folders", f.slug.clone()),
-                paged(&url, &tracks),
+                paged(&url, &tracks, &covers),
             );
         }
         for p in &sec.podcasts {
@@ -213,7 +245,7 @@ impl Snapshot {
                 .collect();
             self.pages.insert(
                 (sec.id.clone(), "podcasts", p.slug.clone()),
-                paged(&url, &tracks),
+                paged(&url, &tracks, &covers),
             );
         }
         let podcasts: Vec<Value> = sec
@@ -221,7 +253,8 @@ impl Snapshot {
             .iter()
             .map(|p| {
                 json!({"slug": p.slug, "title": p.name, "tracks": p.episodes.len(),
-                       "duration": p.total_duration_secs})
+                       "duration": p.total_duration_secs,
+                       "cover": first_cover(p.episodes.iter().map(String::as_str), &covers)})
             })
             .collect();
         self.sections.insert(
@@ -232,7 +265,7 @@ impl Snapshot {
                 "banner": sec.banner,
                 "kinds": kinds,
                 "search": sec.search,
-                "folders": sec.folders.iter().map(folder_entry).collect::<Vec<_>>(),
+                "folders": sec.folders.iter().map(|f| folder_entry(f, &covers)).collect::<Vec<_>>(),
                 "podcasts": podcasts,
             })),
         );
@@ -261,6 +294,7 @@ pub fn router() -> Router<Arc<App>> {
             &format!("{PREFIX}/auth/logout"),
             post(crate::device::logout),
         )
+        .route(&format!("{PREFIX}/covers/{{id}}"), get(crate::covers::get))
         .route(&format!("{PREFIX}/me"), get(me))
         .route(&format!("{PREFIX}/links"), post(links))
         .route(&format!("{PREFIX}/sections"), get(sections))
@@ -331,7 +365,7 @@ fn send(made: &Made, headers: &HeaderMap) -> Response {
 }
 
 /// The build's snapshot, or 503 before the first build.
-fn snapshot(app: &App) -> Result<Arc<Snapshot>, Response> {
+pub(crate) fn snapshot(app: &App) -> Result<Arc<Snapshot>, Response> {
     app.pages
         .get()
         .and_then(|p| p.api)
@@ -651,7 +685,7 @@ mod tests {
             cover: None,
         };
         let many: Vec<&Episode> = std::iter::repeat_n(&e, PAGE * 2 + 1).collect();
-        let pages = paged("/api/v1/sections/mp3/folders/x", &many);
+        let pages = paged("/api/v1/sections/mp3/folders/x", &many, &CoverIds::new());
         assert_eq!(pages.len(), 3);
         let first: Value = serde_json::from_slice(&pages[0].body).unwrap();
         assert_eq!(first["next"], "/api/v1/sections/mp3/folders/x/1");
@@ -662,6 +696,6 @@ mod tests {
         assert_eq!(last["tracks"][0]["path"], "/media/x/a.mp3");
         assert_eq!(last["tracks"][0]["kind"], "mp3");
         // one empty page for an empty list
-        assert_eq!(paged("/x", &[]).len(), 1);
+        assert_eq!(paged("/x", &[], &CoverIds::new()).len(), 1);
     }
 }

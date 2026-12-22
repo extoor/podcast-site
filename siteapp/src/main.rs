@@ -194,6 +194,7 @@ async fn main() -> Result<()> {
         usage: Default::default(),
         devices: auth.is_some().then(Default::default),
         auth,
+        covers: siteapp::covers::Covers::of(settings.scan.as_ref()),
         audius: audius.clone(),
         live: live.clone(),
         rescan: rebuild.clone(),

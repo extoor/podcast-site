@@ -106,9 +106,10 @@ MilkDrop, ссылки на файлы.
 | `GET /api/v1/` | — | `{"service": "quasar", "api": 1, "version", "rev"}` — это приложение проверяет первым |
 | `GET /api/v1/me` | да | `{"name", "admin"}`; без токена — 401 |
 | `GET /api/v1/sections` | по желанию | `{"sections": [{"id", "label", "banner", "kinds", "search", "folders", "tracks"}]}` в порядке переключателя |
-| `GET /api/v1/sections/<id>` | по желанию | `{"id", "label", "banner", "kinds", "search", "folders": [{"slug", "title", "group", "tracks", "duration"}], "podcasts": [{"slug", "title", "tracks", "duration"}]}` |
+| `GET /api/v1/sections/<id>` | по желанию | `{"id", "label", "banner", "kinds", "search", "folders": [{"slug", "title", "group", "tracks", "duration", "cover"}], "podcasts": [{"slug", "title", "tracks", "duration", "cover"}]}` |
 | `GET /api/v1/sections/<id>/folders/<slug>` | по желанию | `{"total", "tracks": [...], "next"}` — по 500 треков на странице; `next` — путь следующей страницы или `null` |
 | `GET /api/v1/sections/<id>/podcasts/<slug>` | по желанию | то же для выпусков подкаста |
+| `GET /api/v1/covers/<id>` | необязательно | обложка по адресу из `cover`: JPEG, PNG или WebP, как она есть в медиатеке (до 16 МБ: хранить уменьшенной); 404 — её нет |
 | `POST /api/v1/links` | да | `{"paths": ["/lib/…", …]}` (до 32) → `{"links": [{"path", "url", "until"}]}`; у файла, который пользователю не положен, `url` нет |
 | `GET /api/v1/live/<станция>` | по желанию | как принимается станция эфира: `level` 0–5, SNR, ошибки (ответ radiod) |
 | `GET /api/v1/player` | по желанию | настройки буферизации плеера (вкладка админки «Плеер») |
@@ -119,11 +120,10 @@ MilkDrop, ссылки на файлы.
 "path", "cover"}` — `id` — 64 бита SHA-256 его пути (не меняется, пока файл лежит на месте); `kind` —
 `mp3`, `trackers`, `zx`, `flac`, `dsd`, `wav`, `ogg`, `aac`, `vgm` или `midi`; `format` — `codec`,
 `rate`, `bits`, `channels`, `bitrate`, `detail`, как их прочитал скан; `path` — файл на сайте
-(`/media/…`, `/lib/<медиатека>/…`), для ссылки; `cover` — картинка, которая есть у сайта (треки
-Audius), иначе `null`.
+(`/media/…`, `/lib/<медиатека>/…`), для ссылки; `cover` — адрес его картинки, `null` там, где её не может быть (модули, ZX, MIDI,
+радио). Есть ли она, известно только после чтения: 404 — ответ, который стоит запомнить. У треков альбома адрес
+один; `cover` папки или подкаста — обложка первого трека.
 
 ## Пока нет
 
-- Обложки альбомов: своих картинок сайт не хранит (веб-плеер берёт их из тегов файла в браузере); для
-  полки обложек скан должен их сохранять.
 - Поиск (`Section::search`, треки Audius): на страницах сайта он есть; в API — позже.

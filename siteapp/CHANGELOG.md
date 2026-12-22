@@ -1,5 +1,14 @@
 # Changelog
 
+## 0.4.0 — 2026-12-22
+
+- Covers in the API: `cover` of every folder, podcast and track that may have one, and
+  `GET /api/v1/covers/<id>` — the album's picture file next to the tracks (`cover`, `front`, `folder`, …,
+  or the only picture there; for a disc's folder also in the album's), else the one inside the file (ID3 of
+  MP3, DSF and DSDIFF, FLAC's PICTURE, MP4's `covr`). Read when asked for, three at once, 16 MB at most;
+  nothing changes in the scan. An album of an added library has one cover for all its tracks. To whoever may
+  have the track; not counted in the limits.
+
 ## 0.3.0 — 2026-12-22
 
 - The site's app has a sign-in page of its own (`/app/allow/…`), in the app's look: Google or a passkey,

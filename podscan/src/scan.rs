@@ -468,7 +468,7 @@ fn album_or_group(
 }
 
 /// The number of a disc folder: `CD1`, `CD 02`, `Disc 3`, `Disk-4` (any case).
-fn disc_number(name: &str) -> Option<u32> {
+pub(crate) fn disc_number(name: &str) -> Option<u32> {
     let n = name.trim().to_ascii_lowercase();
     let rest = ["cd", "disc", "disk"]
         .iter()

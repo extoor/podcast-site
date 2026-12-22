@@ -29,6 +29,8 @@ pub struct App {
     pub auth: Option<Arc<Auth>>,
     /// The site's app on phones (with sign-in): proofs seen, requests per device.
     pub devices: Option<Arc<crate::device::Devices>>,
+    /// The libraries on the disk, for the pictures of their albums and tracks.
+    pub covers: crate::covers::Covers,
     /// Audius as a library (`--audius`): its charts in the scan, its tracks streamed on.
     pub audius: Option<Arc<crate::audius::Audius>>,
     /// The DAB+ radio as a library (`--live`): its stations in the scan, streamed on.
