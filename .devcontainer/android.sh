@@ -60,6 +60,16 @@ yes | "$sdk/sdkmanager" --licenses >/dev/null
 # sdkmanager checks each package against the checksum in Google's repository list (over TLS).
 "$sdk/sdkmanager" --install platform-tools emulator "$IMAGE" >/dev/null
 
+# The NDK links the app's native library (the engine, Rust); its version is the app's. Without the
+# app's clone beside this one yet: run this script again after cloning.
+versions=$(dirname "$0")/../../quasar-player/gradle/libs.versions.toml
+ndk=$(sed -n 's/^ndk = "\([0-9.]*\)"$/\1/p' "$versions" 2>/dev/null || true)
+if [ -n "$ndk" ]; then
+	"$sdk/sdkmanager" --install "ndk;$ndk" >/dev/null
+else
+	echo "android.sh: нет клона quasar-player рядом — NDK не поставлен" >&2
+fi
+
 # The emulator needs /dev/kvm; in this container it belongs to a group of the host's with no
 # name here: an ACL for this user alone (not the device open to everyone).
 if [ -e /dev/kvm ]; then

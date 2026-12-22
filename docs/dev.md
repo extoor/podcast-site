@@ -25,7 +25,8 @@ Kubernetes ([deploy.md](deploy.md)); the host only develops.
   chip formats, is built by hand into `build/zxtune/`: without it those parts are skipped);
 - Docker of its own (docker-in-docker), for building the images with `docker buildx`;
 - for the site's app (Quasar Player, its own repository): JDK 21, fonttools (the app's
-  font subsets), the Android SDK in `/opt/android-sdk` (a volume of its own, kept over a rebuild), the emulator with Android 37.2
+  font subsets), the Android SDK in `/opt/android-sdk` (a volume of its own, kept over a rebuild),
+  the NDK of the version the app names (from its clone beside this one), the emulator with Android 37.2
   (Google APIs, x86_64) and its test device `quasar-test` — `.devcontainer/android.sh`. The
   emulator runs with KVM (an ACL on `/dev/kvm` for the container's user), without a window:
   `emulator -avd quasar-test -no-window -no-audio -no-snapshot -no-metrics -gpu swangle_indirect`,

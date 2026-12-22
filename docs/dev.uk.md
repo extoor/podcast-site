@@ -25,7 +25,8 @@ Kubernetes ([deploy.uk.md](deploy.uk.md)); хост — лише для розр
   вручну в `build/zxtune/`: без нього ці частини пропускаються);
 - власний Docker (docker-in-docker) для збирання образів через `docker buildx`;
 - для застосунку сайту (Quasar Player, власний репозиторій): JDK 21, fonttools (урізані шрифти
-  застосунку), Android SDK в `/opt/android-sdk` (власний том, переживає перезбирання), емулятор з Android 37.2 (Google APIs,
+  застосунку), Android SDK в `/opt/android-sdk` (власний том, переживає перезбирання),
+  NDK тієї версії, яку називає застосунок (з його клону поруч), емулятор з Android 37.2 (Google APIs,
   x86_64) і тестовий пристрій `quasar-test` — `.devcontainer/android.sh`. Емулятор працює з KVM
   (ACL на `/dev/kvm` для користувача контейнера), без вікна: `emulator -avd quasar-test -no-window
   -no-audio -no-snapshot -no-metrics -gpu swangle_indirect`, далі `adb` (зі звичайним SwiftShader
