@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.6.0 — 2026-12-22
+
+- `GET /api/v1/soundfonts`: the SoundFonts the site's player offers for MIDI (`id`, `name`, `url`), for the app
+  to play MIDI too.
+
 ## 0.5.0 — 2026-12-22
 
 - `added` of every folder and podcast in the API: when its newest file came to the library (the file's own

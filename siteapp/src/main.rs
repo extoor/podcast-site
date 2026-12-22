@@ -396,6 +396,7 @@ fn publish(settings: &Settings, app: &AppState, catalog: Catalog) -> Result<usiz
         api: Some(Arc::new(siteapp::api::Snapshot::of(
             &built.catalog,
             settings.engine.is_some() && settings.milkdrop.is_some(),
+            &settings.soundfonts,
         ))),
     });
     *app.last.lock().unwrap_or_else(|e| e.into_inner()) = Some((defs, built.catalog));

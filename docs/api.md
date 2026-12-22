@@ -111,6 +111,7 @@ signature of `/sig/` links out.
 | `POST /api/v1/links` | yes | `{"paths": ["/lib/…", …]}` (up to 32) → `{"links": [{"path", "url", "until"}]}`; a file not the user's has no `url` |
 | `GET /api/v1/live/<station>` | optional | how a live station comes in: `level` 0–5, SNR, errors (radiod's answer) |
 | `GET /api/v1/player` | optional | the player's buffering settings (the admin pages' «Player») |
+| `GET /api/v1/soundfonts` | optional | `{"list": [{"id", "name", "url"}]}`: what MIDI may play on, the first by itself; `url` — a file open to everyone, read by ranges (tens of MB: take the parts a piece needs); 404 if the site has none |
 | `GET /api/v1/milkdrop` | optional | `{"first", "presets", "textures", "list": [{"path", "version", "flash"}]}`; 404 if the site has no MilkDrop |
 | `POST /api/v1/auth/token`, `/api/v1/auth/logout` | | sign-in, above |
 

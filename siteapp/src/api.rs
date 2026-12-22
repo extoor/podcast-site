@@ -16,6 +16,8 @@ use bytes::Bytes;
 use podscan::catalog::{Catalog, Episode, Folder, Section};
 use serde_json::{Value, json};
 use sha2::{Digest, Sha256};
+use sitegen::engine::Soundfont;
+use sitegen::html::soundfonts_option;
 use std::collections::HashMap;
 use std::sync::Arc;
 
@@ -73,6 +75,8 @@ pub struct Snapshot {
     covers: HashMap<String, String>,
     /// The MilkDrop presets the site serves (none: the site has no MilkDrop).
     milkdrop: Option<Made>,
+    /// The SoundFonts MIDI may play on (none: it does not play).
+    soundfonts: Option<Made>,
 }
 
 /// The MilkDrop presets: the one to start with, where the presets and the textures are,
@@ -198,10 +202,13 @@ impl Snapshot {
         self.covers.get(id).map(String::as_str)
     }
 
-    /// The API's view of a build; `milkdrop`: the site serves MilkDrop's presets.
-    pub fn of(catalog: &Catalog, milkdrop: bool) -> Self {
+    /// The API's view of a build; `milkdrop`: the site serves MilkDrop's presets; `soundfonts`:
+    /// those its player offers.
+    pub fn of(catalog: &Catalog, milkdrop: bool, soundfonts: &[Soundfont]) -> Self {
         let mut s = Self {
             milkdrop: milkdrop.then(self::milkdrop),
+            soundfonts: (!soundfonts.is_empty())
+                .then(|| Made::of(&json!({ "list": soundfonts_option(soundfonts) }))),
             ..Self::default()
         };
         for sec in catalog.sections.iter().filter(|s| !s.local) {
@@ -307,6 +314,7 @@ pub fn router() -> Router<Arc<App>> {
         .route(&format!("{PREFIX}/sections"), get(sections))
         .route(&format!("{PREFIX}/milkdrop"), get(milkdrop_list))
         .route(&format!("{PREFIX}/player"), get(player))
+        .route(&format!("{PREFIX}/soundfonts"), get(soundfonts))
         .route(&format!("{PREFIX}/live/{{id}}"), get(live))
         .route(&format!("{PREFIX}/sections/{{id}}"), get(section))
         .route(
@@ -505,6 +513,24 @@ async fn milkdrop_list(
         return r;
     }
     match snapshot(&app).map(|s| s.milkdrop.clone()) {
+        Ok(Some(made)) => send(&made, &headers),
+        Ok(None) => error(StatusCode::NOT_FOUND, "not_found"),
+        Err(r) => r,
+    }
+}
+
+/// `GET /api/v1/soundfonts`: what MIDI may play on, the first by itself; 404 when the site
+/// has none (MIDI does not play). The files are open to everyone, like the site's own.
+async fn soundfonts(
+    Shared(app): Shared<Arc<App>>,
+    method: Method,
+    uri: Uri,
+    headers: HeaderMap,
+) -> Response {
+    if let Err(r) = crate::device::viewer(&app, &headers, &method, &uri) {
+        return r;
+    }
+    match snapshot(&app).map(|s| s.soundfonts.clone()) {
         Ok(Some(made)) => send(&made, &headers),
         Ok(None) => error(StatusCode::NOT_FOUND, "not_found"),
         Err(r) => r,

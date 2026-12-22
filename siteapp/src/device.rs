@@ -840,7 +840,11 @@ mod flow {
             app.pages.set(crate::Published {
                 sections: vec!["mp3".into(), "zx".into()],
                 files: Arc::new(files),
-                api: Some(Arc::new(crate::api::Snapshot::of(&catalog, true))),
+                api: Some(Arc::new(crate::api::Snapshot::of(
+                    &catalog,
+                    true,
+                    &sitegen::engine::Soundfont::parse_list("A.sf2=Font A").unwrap(),
+                ))),
                 ..Default::default()
             });
             let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
@@ -1082,6 +1086,11 @@ mod flow {
         assert_eq!(
             site.call("GET", "/api/v1/player", &[], "").await.status,
             200
+        );
+        let fonts = site.call("GET", "/api/v1/soundfonts", &[], "").await;
+        assert_eq!(
+            fonts.body,
+            r#"{"list":[{"id":"A","name":"Font A","url":"/soundfonts/A.sf2"}]}"#
         );
         assert_eq!(
             site.call("GET", "/api/v1/live/1234", &[], "").await.status,
