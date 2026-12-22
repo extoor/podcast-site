@@ -62,5 +62,9 @@ fetch https://github.com/goreleaser/goreleaser/releases/download/v2.20.6/gorelea
 sh .devcontainer/android.sh
 
 # Commit signing: the public key (the secret one stays on the Mac, the agent is forwarded).
+# Never an agent of the container's own: started by any gpg while the Mac is away, it takes the
+# place of the forwarded socket, and the key is not found when the Mac is back.
+mkdir -p -m 700 ~/.gnupg
+grep -qxs no-autostart ~/.gnupg/gpg.conf || echo no-autostart >> ~/.gnupg/gpg.conf
 gpg --import .devcontainer/signing-key.asc
 echo 'E1D456A80E71B7AF640F9B5A9D5A6C199F1B5404:6:' | gpg --import-ownertrust
