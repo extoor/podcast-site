@@ -6,6 +6,12 @@ to the exported WebAssembly functions (`web/milkviz` depends on them), MINOR for
 features, PATCH for fixes. The version is the one in `Cargo.toml`; CI checks that this file
 starts with it and that a change to the crate raises it.
 
+## 0.5.1
+
+- In a picture taller than wide (a phone upright) the shapes and the dark centre keep their proportions: MilkDrop
+  corrects them for a wide window only, and they came out tall (more than twice on a 9:20 screen). A wide or a square
+  picture is the same as before.
+
 ## 0.5.0
 
 - `stage::Stage`: a preset playing and changing into another, for whoever draws it — the site's app too, by its own
