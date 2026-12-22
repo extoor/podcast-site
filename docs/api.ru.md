@@ -106,7 +106,7 @@ MilkDrop, ссылки на файлы.
 | `GET /api/v1/` | — | `{"service": "quasar", "api": 1, "version", "rev"}` — это приложение проверяет первым |
 | `GET /api/v1/me` | да | `{"name", "admin"}`; без токена — 401 |
 | `GET /api/v1/sections` | по желанию | `{"sections": [{"id", "label", "banner", "kinds", "search", "folders", "tracks"}]}` в порядке переключателя |
-| `GET /api/v1/sections/<id>` | по желанию | `{"id", "label", "banner", "kinds", "search", "folders": [{"slug", "title", "group", "tracks", "duration", "cover"}], "podcasts": [{"slug", "title", "tracks", "duration", "cover"}]}` |
+| `GET /api/v1/sections/<id>` | по желанию | `{"id", "label", "banner", "kinds", "search", "folders": [{"slug", "title", "group", "tracks", "duration", "cover", "added"}], "podcasts": [{"slug", "title", "tracks", "duration", "cover", "added"}]}` |
 | `GET /api/v1/sections/<id>/folders/<slug>` | по желанию | `{"total", "tracks": [...], "next"}` — по 500 треков на странице; `next` — путь следующей страницы или `null` |
 | `GET /api/v1/sections/<id>/podcasts/<slug>` | по желанию | то же для выпусков подкаста |
 | `GET /api/v1/covers/<id>` | необязательно | обложка по адресу из `cover`: JPEG, PNG или WebP, как она есть в медиатеке (до 16 МБ: хранить уменьшенной); 404 — её нет |
@@ -123,6 +123,7 @@ MilkDrop, ссылки на файлы.
 (`/media/…`, `/lib/<медиатека>/…`), для ссылки; `cover` — адрес его картинки, `null` там, где её не может быть (модули, ZX, MIDI,
 радио). Есть ли она, известно только после чтения: 404 — ответ, который стоит запомнить. У треков альбома адрес
 один; `cover` папки или подкаста — обложка первого трека.
+`added` папки или подкаста — когда её самый новый файл появился в медиатеке (время файла, секунды Unix), или `null`.
 
 ## Пока нет
 

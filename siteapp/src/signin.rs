@@ -1,7 +1,7 @@
 //! The sign-in page of the site's app, in the phone's browser over it: on its own, nothing
 //! of the site's pages or the admin pages around it, so there is nowhere to go but in or
-//! back. Signed out — Google or a passkey; signed in already — «continue as». What its
-//! buttons do: `device`.
+//! back. Signed out — Google or a passkey; signed in already — «continue as», or either of
+//! them for another account. What its buttons do: `device`.
 
 use crate::device::Asked;
 use crate::routes::own;
@@ -75,9 +75,14 @@ pub fn ask(
             ),
         )
     };
+    // shown by the script where the browser has passkeys
+    let passkey = format!(
+        r#"<button id="passkey" type="button" hidden>{KEY}<span>{}</span></button>"#,
+        esc(a.passkey)
+    );
     let buttons = match &who {
         Some(w) => format!(
-            r#"<p class="who"><b>{}</b><br>{}</p>{}{}"#,
+            r#"<p class="who"><b>{}</b><br>{}</p>{}{passkey}{}"#,
             esc(w.name),
             esc(w.email),
             form(
@@ -92,9 +97,8 @@ pub fn ask(
             google("", a.other),
         ),
         None => format!(
-            r#"{}<button id="passkey" type="button" hidden>{KEY}<span>{}</span></button>{}"#,
+            "{}{passkey}{}",
             google("main", a.google),
-            esc(a.passkey),
             // sent by the script after a passkey, with the token of the session it opened
             form("allow", "/app/allow", "", ""),
         ),

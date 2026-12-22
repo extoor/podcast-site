@@ -106,7 +106,7 @@ ZeroSSL ECC і запасними — корені Sectigo та USERTrust ECC. �
 | `GET /api/v1/` | — | `{"service": "quasar", "api": 1, "version", "rev"}` — це застосунок перевіряє першим |
 | `GET /api/v1/me` | так | `{"name", "admin"}`; без токена — 401 |
 | `GET /api/v1/sections` | за бажанням | `{"sections": [{"id", "label", "banner", "kinds", "search", "folders", "tracks"}]}` у порядку перемикача |
-| `GET /api/v1/sections/<id>` | за бажанням | `{"id", "label", "banner", "kinds", "search", "folders": [{"slug", "title", "group", "tracks", "duration", "cover"}], "podcasts": [{"slug", "title", "tracks", "duration", "cover"}]}` |
+| `GET /api/v1/sections/<id>` | за бажанням | `{"id", "label", "banner", "kinds", "search", "folders": [{"slug", "title", "group", "tracks", "duration", "cover", "added"}], "podcasts": [{"slug", "title", "tracks", "duration", "cover", "added"}]}` |
 | `GET /api/v1/sections/<id>/folders/<slug>` | за бажанням | `{"total", "tracks": [...], "next"}` — по 500 треків на сторінці; `next` — шлях наступної сторінки або `null` |
 | `GET /api/v1/sections/<id>/podcasts/<slug>` | за бажанням | те саме для випусків подкасту |
 | `GET /api/v1/covers/<id>` | необов'язково | обкладинка за адресою з `cover`: JPEG, PNG або WebP, як вона є в медіатеці (до 16 МБ: зберігайте зменшеною); 404 — її немає |
@@ -123,6 +123,7 @@ ZeroSSL ECC і запасними — корені Sectigo та USERTrust ECC. �
 (`/media/…`, `/lib/<медіатека>/…`), для посилання; `cover` — адреса його зображення, `null` там, де його не може бути (модулі, ZX, MIDI,
 радіо). Чи є воно, відомо лише після читання: 404 — відповідь, яку варто запам'ятати. У треків альбому адреса
 одна; `cover` теки або подкасту — обкладинка першого треку.
+`added` теки чи подкасту — коли її найновіший файл з'явився в медіатеці (час файлу, секунди Unix), або `null`.
 
 ## Поки немає
 

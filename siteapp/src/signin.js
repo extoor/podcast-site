@@ -1,5 +1,6 @@
-// The sign-in page of the site's app (signin.rs). Signed out: the passkey button, where the
-// browser has passkeys; after it the page's own form lets the app in. Done: back to the app
+// The sign-in page of the site's app (signin.rs). The passkey button, where the browser has
+// passkeys, signed in already or not; after it the page's own form lets the app in, with the
+// token of the session the passkey opened. Done: back to the app
 // at once — the button of the page is for a browser that does not let a page open an app.
 (function () {
 "use strict";

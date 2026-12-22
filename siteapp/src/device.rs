@@ -1185,6 +1185,8 @@ mod flow {
                 "",
             )
             .await;
+        // signed in to the site already: «continue as», and a passkey as well
+        assert!(page.body.contains(r#"class="who""#) && page.body.contains(r#"id="passkey""#));
         let csrf = page
             .body
             .split(r#"name="csrf" value=""#)

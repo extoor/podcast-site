@@ -1895,6 +1895,7 @@ mod tests {
             path: format!("lib/audius/{id}.mp3"),
             tagged: true,
             cover: Some(format!("lib/audius/{id}.jpg")),
+            added: None,
         };
         let folder = |slug: &str, group: Option<&str>| podscan::catalog::Folder {
             slug: slug.into(),

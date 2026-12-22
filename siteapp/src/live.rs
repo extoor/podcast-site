@@ -363,6 +363,7 @@ fn folder(list: &Stations, base_url: &str) -> Option<Folder> {
                 path,
                 tagged: true,
                 cover: None,
+                added: None,
             }
         })
         .collect();

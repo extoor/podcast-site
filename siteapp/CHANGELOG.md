@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.5.0 — 2026-12-22
+
+- `added` of every folder and podcast in the API: when its newest file came to the library (the file's own
+  time, Unix seconds; `null` — not files of the libraries), to sort the albums by.
+- The app's sign-in page has the passkey button also when the browser is signed in to the site already: it had
+  only "continue as" and Google there.
+
 ## 0.4.0 — 2026-12-22
 
 - Covers in the API: `cover` of every folder, podcast and track that may have one, and

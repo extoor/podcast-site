@@ -914,6 +914,7 @@ fn folder(slug: &str, title: &str, tracks: &[Track], base_url: &str) -> Folder {
                 // its picture, from this site (`cover`)
                 cover: artwork_of(t)
                     .map(|_| format!("{}/{LIBRARY}/{}.jpg", podscan::catalog::ADDED, t.id)),
+                added: None,
             }
         })
         .collect();

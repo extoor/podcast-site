@@ -177,7 +177,13 @@ fn folder_entry(f: &Folder, covers: &CoverIds) -> Value {
         "tracks": f.episodes.len(),
         "duration": f.total_duration_secs,
         "cover": first_cover(f.episodes.iter().map(|e| e.path.as_str()), covers),
+        "added": last_added(f.episodes.iter()),
     })
+}
+
+/// When the newest file of a folder or a podcast came (Unix seconds).
+fn last_added<'a>(tracks: impl Iterator<Item = &'a Episode>) -> Option<u64> {
+    tracks.filter_map(|e| e.added).max()
 }
 
 /// The cover of a folder or a podcast: its first track's that may have one.
@@ -254,7 +260,8 @@ impl Snapshot {
             .map(|p| {
                 json!({"slug": p.slug, "title": p.name, "tracks": p.episodes.len(),
                        "duration": p.total_duration_secs,
-                       "cover": first_cover(p.episodes.iter().map(String::as_str), &covers)})
+                       "cover": first_cover(p.episodes.iter().map(String::as_str), &covers),
+                       "added": last_added(p.episodes.iter().filter_map(|e| by_path.get(e.as_str()).copied()))})
             })
             .collect();
         self.sections.insert(
@@ -683,6 +690,7 @@ mod tests {
             url: String::new(),
             tagged: false,
             cover: None,
+            added: None,
         };
         let many: Vec<&Episode> = std::iter::repeat_n(&e, PAGE * 2 + 1).collect();
         let pages = paged("/api/v1/sections/mp3/folders/x", &many, &CoverIds::new());
@@ -695,6 +703,13 @@ mod tests {
         assert!(last["next"].is_null());
         assert_eq!(last["tracks"][0]["path"], "/media/x/a.mp3");
         assert_eq!(last["tracks"][0]["kind"], "mp3");
+        // when a folder came: its newest file, whatever the others know
+        let at = |added| Episode { added, ..e.clone() };
+        assert_eq!(
+            last_added([at(Some(5)), at(None), at(Some(9))].iter()),
+            Some(9)
+        );
+        assert_eq!(last_added([at(None)].iter()), None);
         // one empty page for an empty list
         assert_eq!(paged("/x", &[], &CoverIds::new()).len(), 1);
     }

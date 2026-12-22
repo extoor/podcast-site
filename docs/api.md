@@ -104,7 +104,7 @@ signature of `/sig/` links out.
 | `GET /api/v1/` | — | `{"service": "quasar", "api": 1, "version", "rev"}` — what the app checks first |
 | `GET /api/v1/me` | yes | `{"name", "admin"}`; 401 without a token |
 | `GET /api/v1/sections` | optional | `{"sections": [{"id", "label", "banner", "kinds", "search", "folders", "tracks"}]}` in the switcher's order |
-| `GET /api/v1/sections/<id>` | optional | `{"id", "label", "banner", "kinds", "search", "folders": [{"slug", "title", "group", "tracks", "duration", "cover"}], "podcasts": [{"slug", "title", "tracks", "duration", "cover"}]}` |
+| `GET /api/v1/sections/<id>` | optional | `{"id", "label", "banner", "kinds", "search", "folders": [{"slug", "title", "group", "tracks", "duration", "cover", "added"}], "podcasts": [{"slug", "title", "tracks", "duration", "cover", "added"}]}` |
 | `GET /api/v1/sections/<id>/folders/<slug>` | optional | `{"total", "tracks": [...], "next"}` — 500 tracks a page; `next` — the next page's path, or `null` |
 | `GET /api/v1/sections/<id>/podcasts/<slug>` | optional | the same for a podcast's episodes |
 | `GET /api/v1/covers/<id>` | optional | a cover, as `cover` names it: JPEG, PNG or WebP as it is in the library (up to 16 MB: keep it scaled down); 404 — it has none |
@@ -121,6 +121,7 @@ is); `kind` — `mp3`, `trackers`, `zx`, `flac`, `dsd`, `wav`, `ogg`, `aac`, `vg
 site (`/media/…`, `/lib/<library>/…`), for a link; `cover` — the address of its picture, `null` where there can be none (modules,
 ZX, MIDI, the radio). Whether there is one is known only once read: 404 is an answer to remember. The tracks
 of an album have one address; `cover` of a folder or a podcast is its first track's.
+`added` of a folder or a podcast — when its newest file came to the library (the file's time, Unix seconds), or `null`.
 
 ## Not yet
 
