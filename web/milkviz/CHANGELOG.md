@@ -5,6 +5,11 @@ All notable changes to milkviz.js, which draws MilkDrop presets with WebGL2 (the
 The version lives in one place, `VERSION` in `milkviz.js`; CI checks that every change to
 the file raises it and that this file starts with it.
 
+## 0.8.0
+
+- The shaders of our own passes and the blur's numbers come from the module (milkviz 0.5.0: `mv_pass`, `mv_blur`),
+  where the site's app takes them too. The pictures are the same, bit for bit (24 presets, 200 frames).
+
 ## 0.7.0
 
 - The menu's mark of the picked row is a drawn solid equilateral triangle, as the player's
