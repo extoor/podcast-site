@@ -15,7 +15,7 @@
 
   // Semantic version of this module, its only copy: the title and TextPlayer.version
   // show it. Bump it with every change and add a CHANGELOG.md entry (CI checks).
-  const VERSION = "0.60.0";
+  const VERSION = "0.60.1";
 
   const DEFAULTS = {
     links: "a[data-tp]",                 // CSS selector or an array of <a> elements
@@ -3322,7 +3322,15 @@ html[data-tp-mini] body { padding-bottom: var(--tp-mini-h, 0px); }
             // PCM resampled there (quasar-sink 0.18.0+): the stream's rate, and how well
             from: Number(m.from) || 0, resample: RESAMPLES.includes(m.resample) ? m.resample : "" };
           fire("timeupdate");
+          // it may be another output than before (a DAC plugged in, or out)
+          if (remote) remote.opened();
           break;
+        // quasar-sink: something to know, the sound goes on (its DAC does not answer)
+        case "notice":
+          if (remote && m.message) remote.notice(String(m.message));
+          break;
+        // quasar-sink (0.19.0): another page plays there now
+        case "taken":
         case "denied":
         case "gone":
           for (const end of [...gets.values()]) end({ cancelled: true });
@@ -3801,6 +3809,9 @@ html[data-tp-mini] body { padding-bottom: var(--tp-mini-h, 0px); }
         // the connection ended (the computer slept, the service was updated) while nothing
         // plays: no news to anybody, connected again when it is played
         if (why === "gone" && (closed || !playing)) { letGo(); return; }
+        // another page (a tab, another computer) plays on it now: quiet here, or the two
+        // would take it from each other; played again, it is taken back
+        if (why === "taken") { letGo(); render(); return; }
         // it played on this computer: once more before it is given up — after a sleep the
         // service is there, its old connection is not
         const dev = sinkDevices.find((d) => d.id === id);
@@ -3820,6 +3831,7 @@ html[data-tp-mini] body { padding-bottom: var(--tp-mini-h, 0px); }
         message({ title: "quasar-sink", text: text.replace("{name}", name), lookCookie: o.lookCookie });
         engineAgain(at, playing);
       },
+      opened: () => { if (sinkOutsSeen()) sinkOutsAsk(); },
       notice: (text) => message({ title: sinkLabel(`qs:${id}`), text: text.replace("{name}", sinkLabel(`qs:${id}`)), lookCookie: o.lookCookie }),
       link: sinkLink,
     });

@@ -5,6 +5,13 @@ MAJOR for incompatible changes to options, the API or the CSS variables, MINOR f
 features, PATCH for fixes. The version lives in one place, `VERSION` in `textplayer.js`;
 CI checks that every change to the file bumps it and that this file has an entry for it.
 
+## 0.60.1
+
+- quasar-sink 0.19.0: another page that starts to play there quiets this one (it took the
+  device back, once, and then played on in the browser: two sounds at a time); a DAC that
+  does not answer is said, and the sound goes on where the device says; the Output page
+  names the output it plays on as soon as that changes (a DAC plugged in or out).
+
 ## 0.60.0
 
 - A live station's text and picture (DAB+: its dynamic label and slideshow, radiod 0.5.0): what
