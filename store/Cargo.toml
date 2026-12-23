@@ -9,7 +9,7 @@ description = "Where a library's files are: a folder, or an S3 bucket read direc
 [dependencies]
 aes = "0.9.4"
 anyhow = "1.0.105"
-base64 = "0.22"
+base64 = "0.23"
 crypto_secretbox = { version = "0.1.1", default-features = false, features = ["alloc", "salsa20"] }
 hmac = "0.13.0"
 quick-xml = "0.43.0"
