@@ -27,7 +27,17 @@
   свой Docker внутри — фича docker-in-docker (контейнер привилегированный); инструменты Android
   для приложения (п. 20) — `.devcontainer/android.sh` (JDK 21, SDK в томе `/opt/android-sdk`,
   эмулятор `quasar-test` на KVM, без окна; Android CLI — только с `--no-metrics`).
-- Аудио: три rclone-монтирования (`<remote>:<путь>`, настоящие имена — только в `deploy/local/`)
+- Медиатеки в кластере — из S3 напрямую (23.12.2026, решение владельца: «Реклонные схемы убираем»): крейт `store/`
+  (`Store`: папка или `<remote>:<бакет>/<путь>` из rclone.conf; подпись AWS v4, ListObjectsV2, GET с Range, чтение
+  rclone crypt — имена EME/base32, блоки XSalsa20-Poly1305; своё, без SDK; сверка с самим rclone —
+  `utils/store-check.sh`, `store/tests/remote.rs`), читает только siteapp: скан, обложки и сами файлы
+  (`private::send_library`, Range, поток по 64 КБ: 20 слушателей DSD512 — 92 МБ; обрыв — с того же байта и той же
+  версии по ETag). gopherd берёт файлы открытых разделов у siteapp через Unix-сокет в томе сайта
+  (`--files-socket` / `--files`, `siteapp/src/files.rs`): у его пода свой адрес и маршруты, до S3 и DNS кластера он не
+  достаёт, и ключей ему не нужно. В чарте 0.2.0 — `at` у `media`, `modules`, `ay`, `libraries[]`, `storage.secrets`
+  (Secret'ы с `configData`, только у пода app), `storage.inCluster` (политика к S3 внутри кластера); `csi` чарт отвергает;
+  папка — `type: existingClaim`. Где ниже сказано «том rclone» о кластере — это до 23.12.2026.
+- Аудио в разработке: три rclone-монтирования (`<remote>:<путь>`, настоящие имена — только в `deploy/local/`)
   → `/media/podcasts` (подкасты), `/media/trackers` (трекерные модули), `/media/ay` (музыка ZX
   Spectrum); на хосте — user-юниты systemd (см. `docs/dev.md`), все проброшены в контейнер
   **только на чтение**. Писать туда нельзя и не нужно.
@@ -669,7 +679,7 @@
          kustomize поверх чарта (`deploy/kustomize/`, `--enable-helm`); образы — GHCR;
        - домен — только `domain` в values (+ `extraDomains`): из него Certificate, IngressRoute,
          base URL плейлистов и `gopher.host` по умолчанию; нигде не дублируется;
-       - аудио — rclone CSI-драйвер veloxpack (`rclone.csi.veloxpack.io`, проверен в кластере):
+       - аудио — с 23.12.2026 из S3 напрямую, без томов (`store/`, см. «Окружение»); до того — rclone CSI-драйвер veloxpack (`rclone.csi.veloxpack.io`, проверен в кластере):
          PV `<remote>:<путь>` (в values), ReadOnlyMany, конфиг — Secret с ключом `configData` (именно
          так, не `rclone.conf`): секции `[crypt]` и S3 под ней; fsGroup read-only тома kubelet
          драйверу не передаёт — чарт сам добавляет `allow-other`, `uid`/`gid` из podSecurityContext;

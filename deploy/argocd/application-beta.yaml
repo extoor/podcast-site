@@ -24,9 +24,13 @@ spec:
           enabled: false
           # the pages' Gopher link: production's server (beta has none)
           host: podcasts.example.org
+        # the libraries in S3, read by the application (docs/deploy.md)
+        app:
+          enabled: true
+        storage:
+          secrets: [podcast-site-rclone]
         media:
-          csi:
-            volumeHandle: podcast-site-media-beta   # unique per volume of the driver
+          at: <remote>:<bucket>/<path/to/podcasts>
         site:
           storageClass: openebs-hostpath
   destination:

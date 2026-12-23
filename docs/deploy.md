@@ -48,37 +48,28 @@ The Helm chart `deploy/helm/podcast-site` deploys everything:
   running pods by itself: the new ones follow the old through `podAffinity`. To move them,
   cordon the node, delete the old ReplicaSets and uncordon it. The site is down until the
   new node has pulled the images (a few minutes);
-- the audio is a read-only PV of the rclone CSI driver
-  ([veloxpack/csi-driver-rclone](https://github.com/veloxpack/csi-driver-rclone),
-  `<remote>:<path>`, both set in your values); its configuration (key `configData`, the whole `rclone.conf`) is
-  a Secret made outside the chart (`media.csi.nodePublishSecretRef`), or use your own
-  claim with `media.type: existingClaim`. `helm install`/`upgrade` stops if the Secret or its
-  `configData` key is missing. The chart pins rclone's `read-only` (not left to the
-  driver) and nothing is cached on the node's disk: `vfs-cache-mode=off`, so rclone keeps
-  only directory listings and read buffers in memory;
-  the read buffer is cut to `buffer-size=1M` per open file (rclone's default is 16M; all
-  mounts of a node share one rclone process in the driver, so large buffers add up —
-  override it in `mountOptions`);
-  `volumeAttributes` go to the driver as they are: besides `remote` and `remotePath` its own,
-  e.g. `mount_type: mount2` (the driver's mount method; its node pod's log then says
-  `Using mount method: mount2`). A PersistentVolume's attributes can't be changed: to
-  change them delete the claim and the volume (the files stay where they are) and sync
-  again, with Argo CD's automated sync off meanwhile (or selfHeal puts the old ones back)
-  and on again afterwards. A claim goes only once no pod uses it, a finished Job's pod
-  too: first scale the Deployments to 0, pause the generator's CronJob
-  (`suspend: true`) and delete its Jobs; the sync brings them back (the chart writes
-  `replicas` and `suspend: false` out);
+- the libraries are read from S3 directly, by the site application only (`app.enabled`): no
+  volumes and no rclone in the cluster. A library's place, `at`, is written as rclone writes it,
+  `<remote>:<bucket>/<path>`; the remotes — the server's address, the keys and, for an encrypted
+  one, the passwords of rclone's crypt — are in `rclone.conf`, the key `configData` of the Secrets
+  listed in `storage.secrets` (made outside the chart; `helm install`/`upgrade` stops without
+  them). Only the application's pod has them, read-only, and reads them at its start: restart it
+  after changing one. It sends the files itself, as they come (a listener costs it a few
+  hundred kilobytes, whatever the file), and only reads: S3's keys may be read-only too. Its way
+  out is opened by the network policy: HTTPS to public addresses (`storage.public`) and the S3
+  servers inside the cluster that `storage.inCluster` names. gopherd gets the open sections' files
+  from the application by a socket in the site volume, so the Gopher pod has neither the keys nor
+  a way to the store. While the store is away the pages stay up, a scan stops and is
+  tried again, and the last build stays. Or a library is a folder: your own claim with
+  `type: existingClaim` (NFS, SMB, …) — the only way for a static site, without `app.enabled`;
 - the tracker modules (MOD, XM, S3M, IT) can come from a second library, laid out the same
-  way (a folder each, e.g. by artist): `modules.enabled: true` mounts it read-only at
-  `/modules` in every pod (`<remote>:<path>` of its own, the same Secret as `media`); the
-  site serves it under `/modules/…` and its files make the "trackers" section; the same
-  way `ay.enabled: true` mounts the ZX Spectrum (AY) music at `/ay` (its own
-  `<remote>:<path>`), served under `/ay/…`, its PT3 files making the "zx" section;
+  way (a folder each, e.g. by artist): `modules.enabled: true` and its own `at`; the site
+  serves it under `/modules/…` and its files make the "trackers" section; the same way
+  `ay.enabled: true` adds the ZX Spectrum (AY) music, served under `/ay/…`, its PT3 files making
+  the "zx" section;
 - album libraries (FLAC, DSD; a folder of files is an album, a folder of folders an
-  artist) are added as a list, `libraries` (needs `app.enabled`): each entry has an `id`
-  and the keys of `media`, its own `<remote>:<path>` and, if it has to, its own Secret
-  (`csi.nodePublishSecretRef`); each is mounted read-only at `/libraries/<id>` in the
-  application and in web only, and its files are served at `/lib/<id>/…` through the
+  artist) are added as a list, `libraries` (needs `app.enabled`): each entry has an `id` and its
+  `at`; its files are served at `/lib/<id>/…` through the
   application, which checks who may have them; a new library gets a section of its own
   after its first scan, closed (nobody sees it until users are ticked in the admin pages);
 - Audius (audius.co, an open music platform) is one more library, `audius`, with
@@ -145,7 +136,8 @@ The Helm chart `deploy/helm/podcast-site` deploys everything:
   `redirect-scheme` middleware in namespace `traefik` (`ingressRoute.*` in the values);
 - cert-manager and an issuer (`certificate.issuerRef`, default ClusterIssuer
   `zerossl-production`);
-- the rclone CSI driver [veloxpack/csi-driver-rclone](https://github.com/veloxpack/csi-driver-rclone);
+- the libraries in S3 (any server that speaks its API), reachable from the pods, or as
+  volumes of your own;
 - a StorageClass for the built site (`site.storageClass`, default `openebs-hostpath`; the
   data volume takes it unless `data.storageClass` is set);
 - for Gopher: Multus with the macvlan and static CNI plugins (the chart makes the
@@ -174,36 +166,36 @@ gopher:
 web:
   server: nginx            # the default (image web-nginx)
   trustedProxies: [<traefik-pod-cidr>]   # default private_ranges
-media:
-  csi:
-    volumeAttributes:      # required: the rclone remote and the path in it
-      remote: <remote>
-      remotePath: <path/to/podcasts>
+storage:
+  secrets: [podcast-site-rclone]   # the Secrets with rclone.conf (step 2)
+  inCluster:               # optional: an S3 server inside the cluster
+    - { namespace: <namespace>, podLabels: { app: <s3> }, port: 9000 }
+media:                     # required: the libraries' place in S3
+  at: <remote>:<bucket>/<path/to/podcasts>
 modules:                   # optional: the tracker modules
   enabled: true
-  csi:
-    volumeAttributes: { remote: <remote>, remotePath: <path/to/trackers> }
+  at: <remote>:<bucket>/<path/to/trackers>
 ay:                        # optional: ZX Spectrum (AY) music
   enabled: true
-  csi:
-    volumeAttributes: { remote: <remote>, remotePath: <path/to/ay> }
-libraries:                 # optional: album libraries (needs app.enabled)
-  - id: albums
-    csi:
-      volumeAttributes: { remote: <remote>, remotePath: <path/to/albums> }
-      nodePublishSecretRef: { name: <secret> }   # optional: media's by default
+  at: <remote>:<bucket>/<path/to/ay>
+libraries:                 # optional: album libraries
+  - { id: albums, at: "<remote>:<bucket>/<path/to/albums>" }
 app:
+  enabled: true            # the libraries in S3 need the application
   audius:
     appName: <app-name>    # optional: Audius as the library "audius"
 ```
 
 All settings with comments are in `deploy/helm/podcast-site/values.yaml`.
 
-## 2. The rclone Secret
+## 2. The Secret with rclone.conf
 
-The driver reads only the key `configData`: the whole `rclone.conf` with the `crypt`
-section and the remote under it (only these two, not your other remotes). If the
-configuration is password-protected, export an unencrypted copy with `rclone config show`.
+The application reads the key `configData`: a whole `rclone.conf` with the libraries' remotes (S3
+ones, and `crypt` over them; only these, not your other remotes). Of crypt it reads the standard
+name encryption with the names in base32, and names not encrypted; what it cannot read right it
+refuses at its start. If the configuration is password-protected, export an unencrypted copy with
+`rclone config show`. The passwords in it are only obscured, not encrypted: the whole file is a
+secret. Several Secrets are read together (`storage.secrets`), a remote's name in one of them only.
 
 ```sh
 kubectl create namespace podcasts
@@ -213,8 +205,8 @@ kubectl -n podcasts create secret generic podcast-site-rclone --from-file=config
 ### A read-only S3 user for the site
 
 Don't give the Secret your own (or the storage's admin) key: the site only reads, so give it
-a user of its own that can read just the libraries it mounts. The read-only mount guards the
-pod; the policy also guards against a leaked Secret. Keep the policy and the config with that
+a user of its own that can read just the site's libraries: then a leaked Secret gives no more
+than that. Keep the policy and the config with that
 user's key in `deploy/local/` (ignored by git), for example `deploy/local/s3-read-policy.json`
 and `deploy/local/rclone.conf`.
 
@@ -233,8 +225,8 @@ The S3 keys are these prefixes under the `crypt` section's `remote`
 put `<dir>/` in front). Without `crypt`, take the plain paths.
 
 **2. The policy** (`deploy/local/s3-read-policy.json`): list and read only under these
-prefixes, nothing else. One pair per library (the prefix itself — rclone checks it with
-HEAD — and everything under it):
+prefixes, nothing else. One pair per library (the prefix itself, which rclone checks with
+HEAD, and everything under it):
 
 ```json
 {
@@ -308,16 +300,13 @@ $R lsf <s3-remote>:                                     # AccessDenied (no bucke
 (In zsh a command in a variable isn't split into words: use an array, `R=(rclone --config …)`
 and `"${R[@]}"`.)
 
-**6. Replace the Secret and remount.** The driver reads the Secret only when it mounts, so
-restart the pods that use the volumes (in beta — the same with `-n podcasts-beta`, without
-gopherd):
+**6. Replace the Secret and restart the application** (in beta — the same with `-n podcasts-beta`):
 
 ```sh
 kubectl -n podcasts create secret generic podcast-site-rclone \
   --from-file=configData=deploy/local/rclone.conf --dry-run=client -o yaml | kubectl apply -f -
-kubectl -n podcasts rollout restart deploy/podcast-site-web deploy/podcast-site-gopherd
-kubectl -n podcasts create job --from=cronjob/podcast-site-generator podcast-site-build-now
-kubectl -n podcasts logs -f job/podcast-site-build-now
+kubectl -n podcasts rollout restart deploy/podcast-site-app
+kubectl -n podcasts logs -f deploy/podcast-site-app
 ```
 
 The scan must find as many files as before. If the site used an admin key until now, rotate
@@ -477,7 +466,7 @@ argocd app history podcast-site
 - The `generator-init` Job runs as a Sync hook (not PostSync, which would wait for pods that
   only get healthy once the site is built): every sync rebuilds the site.
 - The Secret check (`templates/checks.yaml`) needs the live cluster and is skipped in ArgoCD.
-- The pods roll by themselves when the media mount changes (`checksum/storage`), not when the
+- The pods roll by themselves when the libraries or their places change (`checksum/storage`), not when the
   catalog is rebuilt.
 - With `selfHeal` on, a manual change or `argocd app rollback` is reverted to what `main` says.
 
@@ -533,8 +522,8 @@ CI builds the images with the tag `beta` from every push to it → the Argo CD a
 pages link to production's Gopher), its own domain, certificate and site volume.
 
 `deploy/argocd/application-beta.yaml` is the example; your copy with the real domain goes
-to `deploy/local/`. Beta needs its own rclone Secret, a DNS record for its domain (to the
-same Traefik as production) and its own `media.csi.volumeHandle`:
+to `deploy/local/`. Beta needs its own copy of the Secret with rclone.conf and a DNS record for its
+domain (to the same Traefik as production):
 
 ```sh
 kubectl create namespace podcasts-beta
@@ -550,5 +539,5 @@ into it.
 
 ## When something goes wrong
 
-See [troubleshooting.md](troubleshooting.md): Helm, the generator, rclone, the web and the
+See [troubleshooting.md](troubleshooting.md): Helm, the generator, the libraries in S3, the web and the
 Gopher network, step by step.

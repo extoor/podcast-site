@@ -140,10 +140,11 @@ musl-файли через `cargo-zigbuild` (Zig компілює й лінку�
 ## Kubernetes
 
 Усе розгортає Helm-чарт `deploy/helm/podcast-site`: генератор (CronJob), nginx за Traefik із
-сертифікатом cert-manager, gopherd на своїй адресі (Multus) і аудіо через rclone CSI-драйвер —
+сертифікатом cert-manager, gopherd на своїй адресі (Multus) і медіатеки, які застосунок
+сайту читає прямо з S3 (і з-під rclone crypt), —
 усе без root, Pod Security «restricted». Ставиться через Helm або ArgoCD.
 
-- Покроково (значення поза git, Secret для rclone, встановлення, мережа, оновлення, ArgoCD):
+- Покроково (значення поза git, Secret із rclone.conf, встановлення, мережа, оновлення, ArgoCD):
   [docs/deploy.uk.md](docs/deploy.uk.md).
 - Адмінка (користувачі, журнал входів, розділи, плеєр, клавіші): [docs/admin.uk.md](docs/admin.uk.md).
 - Як плеєр завантажує і буферизує, зі схемами за форматами і для quasar-sink: [docs/buffering.uk.md](docs/buffering.uk.md).

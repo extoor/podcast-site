@@ -20,7 +20,7 @@
   ],
 
   "mounts": [
-    // the audio libraries: rclone mounts on the host under /media (podcasts, trackers, ay,
+    // the audio libraries for development: rclone mounts on the host under /media (podcasts, trackers, ay,
     // see docs/dev.md), read-only; rslave: a mount made or remade later shows up here too
     "source=/media,target=/media,type=bind,readonly,bind-propagation=rslave",
     // the engine's repository (github.com/extoor/audiocore): its clone beside this one on the

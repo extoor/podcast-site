@@ -1,8 +1,8 @@
 apiVersion: v2
 name: podcast-site
 description: >-
-  A podcast catalog over Gopher and HTTPS: a CronJob builds the site from the media
-  library, gopherd serves Gopher, nginx serves the web behind Traefik with a
+  A podcast catalog over Gopher and HTTPS: the application builds the site from the
+  libraries in S3, gopherd serves Gopher, nginx serves the web behind Traefik with a
   cert-manager certificate.
 type: application
 version: 0.2.0

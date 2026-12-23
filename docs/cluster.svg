@@ -1,6 +1,6 @@
 <svg xmlns="http://www.w3.org/2000/svg" width="1600" height="1130" viewBox="0 0 1600 1130" role="img" aria-labelledby="t d">
 <title id="t">Quasar Radio in Kubernetes</title>
-<desc id="d">The Helm chart in the cluster: Traefik and cert-manager in front of the web pod, the siteapp pod that builds the site onto its volume, gopherd on its own macvlan address, read-only rclone volumes for the libraries, a Job that fetches SoundFonts, NetworkPolicy deny by default; Argo CD with Image Updater deploys new images from GHCR.</desc>
+<desc id="d">The Helm chart in the cluster: Traefik and cert-manager in front of the web pod, the siteapp pod that builds the site onto its volume, gopherd on its own macvlan address, the libraries read by siteapp straight from S3, a Job that fetches SoundFonts, NetworkPolicy deny by default; Argo CD with Image Updater deploys new images from GHCR.</desc>
 <defs>
   <linearGradient id="bg" x1="0" y1="0" x2="1" y2="1">
     <stop offset="0" stop-color="#090d1c"/><stop offset="1" stop-color="#101833"/>
@@ -138,8 +138,8 @@
 <text x="680" y="406" class="h">web</text>
 <text x="720" y="406" class="s">Deployment · nginx</text>
 <text x="680" y="432" class="b">:8080 from Traefik only</text>
-<text x="680" y="452" class="b">site, libraries, SoundFonts</text>
-<text x="680" y="472" class="b">all mounted read-only</text>
+<text x="680" y="452" class="b">site, SoundFonts, read-only;</text>
+<text x="680" y="472" class="b">music: passed on from app</text>
 <text x="680" y="496" class="s">probe: :8081/health, not in Service</text>
 <rect x="680" y="512" width="80" height="22" rx="11" fill="#4dc8ff" fill-opacity=".16"/>
 <text x="720" y="527" text-anchor="middle" class="tag" fill="#9fdcff">PAGES=app</text>
@@ -147,8 +147,8 @@
 <text x="985" y="406" class="h">app</text>
 <text x="1023" y="406" class="s">Deployment · siteapp · Recreate</text>
 <text x="985" y="432" class="b">:8082 from web only</text>
-<text x="985" y="452" class="b">scans, renders, the only writer</text>
-<text x="985" y="472" class="b">egress: DNS and 443 outside</text>
+<text x="985" y="452" class="b">scans, renders, sends the music</text>
+<text x="985" y="472" class="b">egress: DNS, 443 outside, S3</text>
 <text x="985" y="496" class="s">probe: :8083/health</text>
 <rect x="985" y="512" width="104" height="22" rx="11" fill="#5cf08a" fill-opacity=".14"/>
 <text x="1037" y="527" text-anchor="middle" class="tag" fill="#9ff5b9">app.enabled</text>
@@ -156,11 +156,7 @@
 <!-- volumes -->
 <text x="345" y="590" class="k">VOLUMES</text>
 <g filter="url(#shadow)">
-  <g fill="#1a2445" stroke="#ffa53d" stroke-opacity=".55">
-    <path d="M355 624 a38 9 0 0 1 76 0 v54 a38 9 0 0 1 -76 0z"/><ellipse cx="393" cy="624" rx="38" ry="9" fill="#22305a"/>
-    <path d="M447 624 a38 9 0 0 1 76 0 v54 a38 9 0 0 1 -76 0z"/><ellipse cx="485" cy="624" rx="38" ry="9" fill="#22305a"/>
-    <path d="M539 624 a38 9 0 0 1 76 0 v54 a38 9 0 0 1 -76 0z"/><ellipse cx="577" cy="624" rx="38" ry="9" fill="#22305a"/>
-  </g>
+  <rect x="355" y="612" width="260" height="92" rx="14" fill="#1a2445" stroke="#ffa53d" stroke-opacity=".55" stroke-dasharray="6 5"/>
   <g fill="#1a2445" stroke="#5cf08a" stroke-opacity=".55">
     <path d="M700 624 a95 14 0 0 1 190 0 v54 a95 14 0 0 1 -190 0z"/><ellipse cx="795" cy="624" rx="95" ry="14" fill="#1f3550"/>
   </g>
@@ -168,11 +164,9 @@
     <path d="M1010 624 a95 14 0 0 1 190 0 v54 a95 14 0 0 1 -190 0z"/><ellipse cx="1105" cy="624" rx="95" ry="14" fill="#1d3152"/>
   </g>
 </g>
-<text x="393" y="660" text-anchor="middle" font-size="12" font-weight="700">media</text>
-<text x="485" y="660" text-anchor="middle" font-size="12" font-weight="700">modules</text>
-<text x="577" y="660" text-anchor="middle" font-size="12" font-weight="700">ay</text>
-<text x="485" y="712" text-anchor="middle" class="lbl">PV rclone CSI · ReadOnlyMany</text>
-<text x="485" y="728" text-anchor="middle" class="lbl">cache in memory only</text>
+<text x="485" y="640" text-anchor="middle" font-size="14" font-weight="700">run/files.sock</text>
+<text x="485" y="662" text-anchor="middle" class="b">the open sections' files</text>
+<text x="485" y="684" text-anchor="middle" class="lbl">app → gopherd, in the site volume: no keys there</text>
 <text x="795" y="660" text-anchor="middle" font-size="14" font-weight="700">site</text>
 <text x="795" y="676" text-anchor="middle" class="s mono">www/ gopher/ playlists/</text>
 <text x="795" y="712" text-anchor="middle" class="lbl">PVC · RWO → the pods share one node</text>
@@ -192,7 +186,7 @@
 <text x="365" y="852" class="s">same volumes, same pages</text>
 
 <text x="680" y="786" font-size="15" font-weight="700">Secrets</text>
-<text x="680" y="810" class="b">rclone: configData</text>
+<text x="680" y="810" class="b">rclone.conf: app only</text>
 <text x="680" y="830" class="b">auth: Google client</text>
 <text x="680" y="852" class="s">made by hand, never in git</text>
 
@@ -237,7 +231,7 @@
 <text x="1352" y="456" class="b">sign-in (OpenID)</text>
 <text x="1352" y="478" class="s">token over TLS</text>
 <text x="1352" y="622" class="h">Object storage</text>
-<text x="1352" y="646" class="b">S3 behind rclone crypt</text>
+<text x="1352" y="646" class="b">S3, rclone crypt too</text>
 <text x="1352" y="668" class="s">podcasts · trackers · AY</text>
 <text x="1352" y="686" class="s">read-only for the site</text>
 
@@ -265,10 +259,10 @@
 <path class="flow" stroke="#5cf08a" d="M1040 550 C1040 600 900 590 872 612" marker-end="url(#aG)"/>
 <path class="ro" stroke="#5cf08a" d="M760 610 C760 580 760 570 760 552" marker-end="url(#aG)"/>
 <path class="ro" stroke="#5cf08a" d="M708 640 C640 640 600 560 560 552" marker-end="url(#aG)"/>
-<!-- libraries -->
-<path class="ro" stroke="#ffa53d" d="M485 612 V552" marker-end="url(#aO)"/>
-<path class="ro" stroke="#ffa53d" d="M1328 645 C1290 645 1290 740 1240 740 H630 C610 740 600 720 600 700" marker-end="url(#aO)"/>
-<text x="960" y="734" text-anchor="middle" class="lbl">rclone mount, read-only</text>
+<!-- libraries: the application reads the store, gopherd its socket -->
+<path class="ro" stroke="#ffa53d" d="M485 610 V552" marker-end="url(#aO)"/>
+<path class="ro" stroke="#ffa53d" d="M1328 640 C1290 640 1225 620 1222 556" marker-end="url(#aO)"/>
+<text x="1240" y="598" class="lbl">read</text>
 
 <!-- legend -->
 <g transform="translate(40 1000)">
