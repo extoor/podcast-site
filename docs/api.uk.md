@@ -23,7 +23,7 @@ MilkDrop, посилання на файли.
 - Cookie до API не доходять (nginx їх прибирає): користувача API знає лише за своїми токенами, тож
   сторінка іншого сайту не може діяти сесією відвідувача (немає CSRF); заголовків CORS немає.
 - Помилки: статус і `{"error": "<код>"}` — `not_found`, `invalid_token`, `invalid_dpop_proof`,
-  `invalid_request`, `invalid_grant`, `too_large`, `slow_down` (із `Retry-After`), `unavailable`,
+  `invalid_request`, `invalid_grant`, `invalid_nick`, `nick_taken`, `too_large`, `slow_down` (із `Retry-After`), `unavailable`,
   `not_ready` (до першої збірки); подробиць зсередини — ніколи.
 - Кеш: у кожного `GET` каталогу — `ETag` і `Cache-Control: private, no-cache`; на `If-None-Match` —
   304.
@@ -105,6 +105,8 @@ ZeroSSL ECC і запасними — корені Sectigo та USERTrust ECC. �
 | --- | --- | --- |
 | `GET /api/v1/` | — | `{"service": "quasar", "api": 1, "version", "rev"}` — це застосунок перевіряє першим |
 | `GET /api/v1/me` | так | `{"name", "admin"}`; без токена — 401 |
+| `GET /api/v1/profile` | так | `{"name", "nick", "google_name", "email", "admin", "created", "passkeys": [{"id", "name", "created", "used"}], "sessions": [{"id", "name", "ip", "created", "used"}], "devices": [{"id", "name", "ip", "created", "used", "current"}]}` — власний профіль користувача, як його показує сторінка сайту: `nick` може бути порожнім, `used` у passkey — `null` (ще не використовувався), `sessions` — браузери, у яких виконано вхід, `current` — застосунок, що запитує |
+| `POST /api/v1/profile/nick`, `…/passkeys/delete`, `…/sessions/end`, `…/sessions/end-all`, `…/devices/revoke` | так | його зміни: `{"nick"}` (порожньо — без ніка; 400 `invalid_nick`, 409 `nick_taken`), `{"id"}` passkey, браузера, іншого застосунку; `end-all` — без тіла: вихід у всіх браузерах, застосунки лишаються. Кожна відповідає профілем після неї; чужий `id` нічого не змінює; сам застосунок виходить через `/auth/logout` |
 | `GET /api/v1/sections` | за бажанням | `{"sections": [{"id", "label", "banner", "kinds", "search", "folders", "tracks"}]}` у порядку перемикача |
 | `GET /api/v1/sections/<id>` | за бажанням | `{"id", "label", "banner", "kinds", "search", "folders": [{"slug", "title", "group", "tracks", "duration", "cover", "added"}], "podcasts": [{"slug", "title", "tracks", "duration", "cover", "added"}]}` |
 | `GET /api/v1/sections/<id>/folders/<slug>` | за бажанням | `{"total", "tracks": [...], "next"}` — по 500 треків на сторінці; `next` — шлях наступної сторінки або `null` |

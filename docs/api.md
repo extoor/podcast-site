@@ -23,7 +23,7 @@ site first, to production on the owner's decision.
 - Cookies never reach the API (nginx drops them): it knows a user by its own tokens only, so no page of
   another site can act with a visitor's session (no CSRF); no CORS header is ever sent.
 - Errors: the status and `{"error": "<code>"}` — `not_found`, `invalid_token`, `invalid_dpop_proof`,
-  `invalid_request`, `invalid_grant`, `too_large`, `slow_down` (with `Retry-After`), `unavailable`,
+  `invalid_request`, `invalid_grant`, `invalid_nick`, `nick_taken`, `too_large`, `slow_down` (with `Retry-After`), `unavailable`,
   `not_ready` (before the first build); never details from inside.
 - Caching: every `GET` of the catalog has an `ETag` and `Cache-Control: private, no-cache`;
   `If-None-Match` answers 304.
@@ -103,6 +103,8 @@ signature of `/sig/` links out.
 | --- | --- | --- |
 | `GET /api/v1/` | — | `{"service": "quasar", "api": 1, "version", "rev"}` — what the app checks first |
 | `GET /api/v1/me` | yes | `{"name", "admin"}`; 401 without a token |
+| `GET /api/v1/profile` | yes | `{"name", "nick", "google_name", "email", "admin", "created", "passkeys": [{"id", "name", "created", "used"}], "sessions": [{"id", "name", "ip", "created", "used"}], "devices": [{"id", "name", "ip", "created", "used", "current"}]}` — the user's own profile, as the site's page shows it: `nick` may be empty, `used` of a passkey `null` (never), `sessions` — the browsers signed in, `current` — the app that asks |
+| `POST /api/v1/profile/nick`, `…/passkeys/delete`, `…/sessions/end`, `…/sessions/end-all`, `…/devices/revoke` | yes | changes of it: `{"nick"}` (empty: none; 400 `invalid_nick`, 409 `nick_taken`), `{"id"}` of a passkey, a browser, another app; `end-all` has no body: every browser is signed out, the apps stay. Each answers with the profile after it; an `id` not the user's changes nothing; the app itself signs out by `/auth/logout` |
 | `GET /api/v1/sections` | optional | `{"sections": [{"id", "label", "banner", "kinds", "search", "folders", "tracks"}]}` in the switcher's order |
 | `GET /api/v1/sections/<id>` | optional | `{"id", "label", "banner", "kinds", "search", "folders": [{"slug", "title", "group", "tracks", "duration", "cover", "added"}], "podcasts": [{"slug", "title", "tracks", "duration", "cover", "added"}]}` |
 | `GET /api/v1/sections/<id>/folders/<slug>` | optional | `{"total", "tracks": [...], "next"}` — 500 tracks a page; `next` — the next page's path, or `null` |

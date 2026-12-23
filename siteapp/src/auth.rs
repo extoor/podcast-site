@@ -225,6 +225,34 @@ impl Auth {
         }
     }
 
+    /// Ends a user's sessions but the one of `keep` (a token's hash; empty: all of them), and
+    /// notes it in the sign-in log.
+    pub fn end_sessions(&self, user: &User, keep: &str, client: &Client) -> Result<()> {
+        let n = self.db.end_sessions(user.id, keep)?;
+        if n > 0 {
+            self.log(
+                Event::Out,
+                Some(user),
+                &format!("другие сессии: {n}"),
+                client,
+            );
+        }
+        Ok(())
+    }
+
+    /// Revokes an app of the user's (another's: nothing), noted in the sign-in log.
+    pub fn revoke_device(&self, user: &User, id: i64, client: &Client) -> Result<()> {
+        if self.db.revoke_device(id, Some(user.id))? {
+            self.log(
+                Event::Out,
+                Some(user),
+                "приложение отозвано в профиле",
+                client,
+            );
+        }
+        Ok(())
+    }
+
     /// The sign-in itself; on failure, the user if it was a blocked one.
     #[allow(clippy::type_complexity)]
     fn finish_inner(

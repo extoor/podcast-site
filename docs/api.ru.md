@@ -23,7 +23,7 @@ MilkDrop, ссылки на файлы.
 - Cookie до API не доходят (nginx их убирает): пользователя API знает только по своим токенам, поэтому
   страница другого сайта не может действовать сессией посетителя (нет CSRF); заголовков CORS нет.
 - Ошибки: статус и `{"error": "<код>"}` — `not_found`, `invalid_token`, `invalid_dpop_proof`,
-  `invalid_request`, `invalid_grant`, `too_large`, `slow_down` (с `Retry-After`), `unavailable`,
+  `invalid_request`, `invalid_grant`, `invalid_nick`, `nick_taken`, `too_large`, `slow_down` (с `Retry-After`), `unavailable`,
   `not_ready` (до первой сборки); подробностей изнутри — никогда.
 - Кэш: у каждого `GET` каталога — `ETag` и `Cache-Control: private, no-cache`; на `If-None-Match` —
   304.
@@ -105,6 +105,8 @@ MilkDrop, ссылки на файлы.
 | --- | --- | --- |
 | `GET /api/v1/` | — | `{"service": "quasar", "api": 1, "version", "rev"}` — это приложение проверяет первым |
 | `GET /api/v1/me` | да | `{"name", "admin"}`; без токена — 401 |
+| `GET /api/v1/profile` | да | `{"name", "nick", "google_name", "email", "admin", "created", "passkeys": [{"id", "name", "created", "used"}], "sessions": [{"id", "name", "ip", "created", "used"}], "devices": [{"id", "name", "ip", "created", "used", "current"}]}` — собственный профиль пользователя, как его показывает страница сайта: `nick` может быть пустым, `used` у passkey — `null` (ещё не использовался), `sessions` — браузеры, где выполнен вход, `current` — приложение, которое спрашивает |
+| `POST /api/v1/profile/nick`, `…/passkeys/delete`, `…/sessions/end`, `…/sessions/end-all`, `…/devices/revoke` | да | его изменения: `{"nick"}` (пусто — без ника; 400 `invalid_nick`, 409 `nick_taken`), `{"id"}` passkey, браузера, другого приложения; `end-all` — без тела: выход во всех браузерах, приложения остаются. Каждое отвечает профилем после него; чужой `id` ничего не меняет; само приложение выходит через `/auth/logout` |
 | `GET /api/v1/sections` | по желанию | `{"sections": [{"id", "label", "banner", "kinds", "search", "folders", "tracks"}]}` в порядке переключателя |
 | `GET /api/v1/sections/<id>` | по желанию | `{"id", "label", "banner", "kinds", "search", "folders": [{"slug", "title", "group", "tracks", "duration", "cover", "added"}], "podcasts": [{"slug", "title", "tracks", "duration", "cover", "added"}]}` |
 | `GET /api/v1/sections/<id>/folders/<slug>` | по желанию | `{"total", "tracks": [...], "next"}` — по 500 треков на странице; `next` — путь следующей страницы или `null` |

@@ -39,7 +39,7 @@ pub struct Made {
 }
 
 impl Made {
-    fn of(v: &Value) -> Self {
+    pub(crate) fn of(v: &Value) -> Self {
         let body = Bytes::from(serde_json::to_vec(v).unwrap_or_default());
         Self {
             etag: etag(&body),
@@ -310,6 +310,7 @@ pub fn router() -> Router<Arc<App>> {
         )
         .route(&format!("{PREFIX}/covers/{{id}}"), get(crate::covers::get))
         .route(&format!("{PREFIX}/me"), get(me))
+        .merge(crate::profile::router())
         .route(&format!("{PREFIX}/links"), post(links))
         .route(&format!("{PREFIX}/sections"), get(sections))
         .route(&format!("{PREFIX}/milkdrop"), get(milkdrop_list))
@@ -345,7 +346,7 @@ pub fn error(status: StatusCode, code: &'static str) -> Response {
 }
 
 /// Bytes sent as JSON.
-struct Json(Bytes);
+pub(crate) struct Json(pub(crate) Bytes);
 
 impl IntoResponse for Json {
     fn into_response(self) -> Response {

@@ -18,6 +18,7 @@ pub mod live;
 pub mod passkey;
 pub mod player;
 pub mod private;
+pub mod profile;
 pub mod routes;
 pub mod sections;
 pub mod signin;

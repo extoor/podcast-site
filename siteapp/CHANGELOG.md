@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.7.0 — 2026-12-23
+
+- The user's own profile in the API, for the site's app: `GET /api/v1/profile` — what `/account` shows (the
+  nickname, the passkeys, the browsers and the apps signed in) — and its changes: the nickname, a passkey deleted,
+  a browser or every browser signed out, another app revoked. A new passkey is still made on the site's page.
+
 ## 0.6.0 — 2026-12-22
 
 - `GET /api/v1/soundfonts`: the SoundFonts the site's player offers for MIDI (`id`, `name`, `url`), for the app

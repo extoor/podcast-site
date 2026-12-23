@@ -1411,15 +1411,8 @@ async fn end_others(
         return message(&app, t, StatusCode::FORBIDDEN, t.profile, t.stale_form);
     }
     let keep = auth.session(&headers).map(|(_, h)| h).unwrap_or_default();
-    match auth.db.end_sessions(s.user.id, &keep) {
-        Ok(n) if n > 0 => auth.log(
-            Event::Out,
-            Some(&s.user),
-            &format!("другие сессии: {n}"),
-            &Client::of(&headers),
-        ),
-        Ok(_) => {}
-        Err(e) => qlog::error!("сессии: {e:#}"),
+    if let Err(e) = auth.end_sessions(&s.user, &keep, &Client::of(&headers)) {
+        qlog::error!("сессии: {e:#}");
     }
     back("/account", "ended")
 }
