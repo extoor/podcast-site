@@ -31,9 +31,31 @@ async fn start(name: &str, max_conns: usize) -> Fixture {
     start_behind(name, max_conns, "").await
 }
 
+/// The site application's socket: `Show/ep 1.mp3` whole, `Artist/song.mod` cut, no other.
+async fn application(path: &Path) {
+    let socket = tokio::net::UnixListener::bind(path).unwrap();
+    tokio::spawn(async move {
+        while let Ok((mut s, _)) = socket.accept().await {
+            let mut b = [0u8; 200];
+            let n = s.read(&mut b).await.unwrap();
+            let out: &[u8] = match &b[..n] {
+                b"media/Show/ep 1.mp3\n" => b"6\nFROMS3",
+                b"modules/Artist/song.mod\n" => b"100\nCUT",
+                _ => b"-\n",
+            };
+            s.write_all(out).await.unwrap();
+        }
+    });
+}
+
 /// A server whose PROXY sources are `proxy` (CIDR blocks; the tests connect from
 /// 127.0.0.1).
 async fn start_behind(name: &str, max_conns: usize, proxy: &str) -> Fixture {
+    start_with(name, max_conns, proxy, false).await
+}
+
+/// `asked`: the libraries' files from the application's socket.
+async fn start_with(name: &str, max_conns: usize, proxy: &str, asked: bool) -> Fixture {
     let dir = std::env::temp_dir().join(format!("gopherd-{}-{name}", std::process::id()));
     let _ = std::fs::remove_dir_all(&dir);
     let (menus, playlists, media) = (dir.join("gopher"), dir.join("playlists"), dir.join("media"));
@@ -65,9 +87,14 @@ async fn start_behind(name: &str, max_conns: usize, proxy: &str) -> Fixture {
         symlink(dir.join("secret.txt"), menus.join("podcast/y/gophermap")).unwrap();
     }
 
+    let files = asked.then(|| dir.join("files.sock"));
+    if let Some(path) = &files {
+        application(path).await;
+    }
     let cfg = Config {
         menus,
         playlists,
+        files,
         media,
         modules: Some(modules),
         ay: None,
@@ -135,6 +162,22 @@ async fn serves_menus_playlists_media() {
     // Gopher+ marker after a tab is ignored
     assert_eq!(get(&f, b"/media/Show/ep 1.mp3\t+\r\n").await, "MP3DATA");
     assert_eq!(get(&f, b"/modules/Artist/song.mod\r\n").await, "MODDATA");
+}
+
+#[tokio::test]
+async fn library_files_from_the_application() {
+    let f = start_with("asked", 8, "", true).await;
+    assert_eq!(get(&f, b"/media/Show/ep 1.mp3\r\n").await, "FROMS3");
+    // ends where it broke
+    assert_eq!(get(&f, b"/modules/Artist/song.mod\r\n").await, "CUT");
+    // on the list, but the application has none; not on it: not even asked
+    assert_eq!(get(&f, b"/media/Show/link.mp3\r\n").await, NOT_FOUND);
+    assert_eq!(get(&f, b"/media/Closed/x.mp3\r\n").await, NOT_FOUND);
+    // the menus are the disk's
+    assert_eq!(get(&f, b"/\r\n").await, "iroot\t\th\t1\r\n.\r\n");
+    // the application away
+    std::fs::remove_file(f.dir.join("files.sock")).unwrap();
+    assert_eq!(get(&f, b"/media/Show/ep 1.mp3\r\n").await, NOT_FOUND);
 }
 
 #[tokio::test]

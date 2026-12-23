@@ -13,16 +13,16 @@ use axum::http::{HeaderMap, HeaderValue, Method, StatusCode, Uri, header};
 use axum::response::{IntoResponse, Response};
 use podscan::catalog::{Episode, Folder};
 use podscan::picture::{self, Picture};
-use std::path::PathBuf;
 use std::sync::Arc;
+use store::Store;
 use tokio::sync::Semaphore;
 
 /// Pictures read at once: each is in memory whole, `picture::MAX` at most.
 const AT_ONCE: usize = 3;
 
-/// The libraries on the disk, by the path they have on the site, and who reads them now.
+/// The libraries, by the path they have on the site, and who reads their pictures now.
 pub struct Covers {
-    roots: Vec<(String, PathBuf)>,
+    roots: Vec<(String, Store)>,
     reading: Semaphore,
 }
 
@@ -47,18 +47,18 @@ impl Covers {
         Self::at(roots)
     }
 
-    /// The libraries' paths on the site (`media/`) and on the disk.
-    pub fn at(roots: Vec<(String, PathBuf)>) -> Self {
+    /// The libraries by their paths on the site (`media/`).
+    pub fn at(roots: Vec<(String, Store)>) -> Self {
         Self {
             roots,
             reading: Semaphore::new(AT_ONCE),
         }
     }
 
-    /// The library a file of the catalog is in, and the file.
-    fn place(&self, rel: &str) -> Option<(PathBuf, PathBuf)> {
+    /// The library a file of the catalog is in, and its path there.
+    pub fn place(&self, rel: &str) -> Option<(Store, String)> {
         let (prefix, root) = self.roots.iter().find(|(p, _)| rel.starts_with(p))?;
-        Some((root.clone(), root.join(&rel[prefix.len()..])))
+        Some((root.clone(), rel[prefix.len()..].to_owned()))
     }
 
     async fn read(&self, rel: &str) -> Option<Picture> {

@@ -15,21 +15,7 @@ generator:
     name = "Zebra"
 networkPolicy:
   enabled: true
-media:
-  csi:
-    mountOptions: [dir-cache-time=1h]
-    volumeAttributes:
-      remote: remote
-      remotePath: audio/podcasts
-modules:
-  enabled: true
-  csi:
-    volumeAttributes:
-      remote: remote
-      remotePath: audio/trackers
-ay:
-  enabled: true
-  csi:
-    volumeAttributes:
-      remote: remote
-      remotePath: audio/ay
+# a static site: its libraries are folders (claims made elsewhere)
+media: { type: existingClaim, existingClaim: podcasts }
+modules: { enabled: true, type: existingClaim, existingClaim: modules }
+ay: { enabled: true, type: existingClaim, existingClaim: ay }

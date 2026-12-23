@@ -51,6 +51,8 @@ const APP_HELP: &str = "\
   --audius <ИМЯ>        Audius медиатекой audius: его подборки (тренды) — папки при
                         каждом скане, треки — через приложение; ИМЯ — имя приложения
                         для API Audius (по умолчанию $AUDIUS_APP_NAME; пусто — выкл.)
+  --files-socket <ФАЙЛ> сокет, у которого gopherd (--files) берёт файлы медиатек
+                        открытых разделов: ему не нужны ни медиатеки, ни ключи S3
   --live <URL>          радио DAB+ медиатекой live: станции radiod (http://<хост>:<порт>)
                         — папка при каждом скане, поток — через приложение
                         (по умолчанию $LIVE_URL; пусто — выкл.)
@@ -67,6 +69,7 @@ struct App {
     db: Option<PathBuf>,
     audius: Option<String>,
     live: Option<String>,
+    files: Option<PathBuf>,
 }
 
 fn parse() -> Result<Option<(Settings, App)>> {
@@ -75,7 +78,7 @@ fn parse() -> Result<Option<(Settings, App)>> {
          Сайт как приложение: разделы из базы и админки, медиатека пересканируется\n\
          фоном (при запуске, по расписанию, по SIGHUP и из админки). Файлы сборки — как у sitegen.\n\n\
          Параметры:\n{APP_HELP}\n\nПараметры сборки (как у sitegen):\n{}\n  -h, --help            эта справка",
-        site::OPTIONS_HELP
+        site::options_help()
     );
     let mut listen = "127.0.0.1:8082".to_owned();
     let mut health = "127.0.0.1:8083".to_owned();
@@ -89,6 +92,7 @@ fn parse() -> Result<Option<(Settings, App)>> {
     let mut audius = std::env::var("AUDIUS_APP_NAME")
         .ok()
         .filter(|v| !v.is_empty());
+    let mut files = None;
     let mut live = std::env::var("LIVE_URL").ok().filter(|v| !v.is_empty());
     let settings = Settings::parse(std::env::args().skip(1), &usage, &mut |arg, value| {
         match arg {
@@ -96,6 +100,7 @@ fn parse() -> Result<Option<(Settings, App)>> {
             "--health" => health = value()?,
             "--rescan" => rescan = value()?,
             "--public-url" => public_url = Some(value()?),
+            "--files-socket" => files = Some(PathBuf::from(value()?)),
             "--db" => db = Some(PathBuf::from(value()?)),
             "--limit-files" => limit_files = value()?,
             "--limit-gb" => limit_gb = value()?,
@@ -137,6 +142,7 @@ fn parse() -> Result<Option<(Settings, App)>> {
         db,
         audius,
         live,
+        files,
     };
     if app.listen == app.health {
         bail!("--listen и --health должны различаться");
@@ -239,6 +245,12 @@ async fn main() -> Result<()> {
     tokio::spawn(scan_watch());
     if let Some(auth) = shared.auth.clone() {
         tokio::spawn(sweep(auth, shared.clone()));
+    }
+
+    if let Some(path) = &app.files {
+        let socket = siteapp::files::listen(path)?;
+        qlog::info!("файлы для gopherd: {}", path.display());
+        tokio::spawn(siteapp::files::serve(socket, shared.clone()));
     }
 
     let site = routes::router(shared.clone());
@@ -424,13 +436,10 @@ fn library_files(
 }
 
 /// The added libraries and the kinds of files a scan found in each ([`KINDS`] order).
-fn library_kinds(
-    libraries: &[(String, std::path::PathBuf)],
-    folders: &[Folder],
-) -> Vec<(String, Vec<String>)> {
+fn library_kinds(libraries: &[String], folders: &[Folder]) -> Vec<(String, Vec<String>)> {
     libraries
         .iter()
-        .map(|(id, _)| {
+        .map(|id| {
             let kinds = KINDS
                 .iter()
                 .filter(|k| {
@@ -572,12 +581,12 @@ async fn builder(
             };
             // a new added library: a section of its own, closed, once
             if full && let Some(auth) = &a.auth {
-                let mut ids = o.libraries.clone();
+                let mut ids: Vec<_> = o.libraries.iter().map(|(id, _)| id.clone()).collect();
                 if a.audius.is_some() {
-                    ids.push((siteapp::audius::LIBRARY.to_owned(), PathBuf::new()));
+                    ids.push(siteapp::audius::LIBRARY.to_owned());
                 }
                 if a.live.is_some() {
-                    ids.push((siteapp::live::LIBRARY.to_owned(), PathBuf::new()));
+                    ids.push(siteapp::live::LIBRARY.to_owned());
                 }
                 let found = library_kinds(&ids, &scanned);
                 o.sections = siteapp::sections::add_library_sections(auth, o.sections, &found);

@@ -6,25 +6,21 @@ use crate::engine::{Engine, Soundfont};
 use crate::gopher::{self, Server};
 use crate::html;
 use anyhow::{Context, Result, bail};
-use podscan::build::{self, Options};
+use podscan::build::{self, Options, Sources};
 use podscan::catalog::{Catalog, FORMAT_VERSION};
 use std::fs;
 use std::path::{Path, PathBuf};
 
 /// The options both programs take, for their `--help`.
-pub const OPTIONS_HELP: &str = "\
+pub fn options_help() -> String {
+    OPTIONS_HELP.replace("{SOURCES}", build::SOURCES_HELP)
+}
+
+const OPTIONS_HELP: &str = "\
   --build <ПАПКА>       каталог сборки с catalog.json (по умолчанию build)
   --scan                сначала просканировать медиатеку (как podscan): плейлисты
                         и catalog.json пишутся в каталог сборки
-  --media <ПАПКА>       с --scan: корень медиа (по умолчанию /media/podcasts)
-  --ay <ПАПКА>          с --scan: медиатека музыки ZX Spectrum (AY), ссылки /ay/…
-                        (по умолчанию /media/ay; нет папки — пропускается)
-  --modules <ПАПКА>     с --scan: медиатека трекерных модулей, ссылки /modules/…
-                        (по умолчанию /media/trackers; нет папки — пропускается)
-  --library <ID>=<ПАПКА>
-                        с --scan: ещё медиатека альбомов, ссылки /lib/<ID>/… (можно
-                        несколько раз; по умолчанию — строки ID=ПАПКА из $LIBRARIES);
-                        её файлы только в разделах, где она указана
+{SOURCES}
   --rules <ФАЙЛ>        с --scan: правила подкастов (по умолчанию podcasts.toml)
   --allow-empty         с --scan: медиатека без файлов (или почти все не читаются) —
                         как есть; без него такой скан останавливается (похоже на
@@ -87,10 +83,7 @@ impl Settings {
         let mut port = std::env::var("GOPHER_PORT").unwrap_or_else(|_| "7070".into());
         let mut scan = false;
         let mut allow_empty = false;
-        let mut media = PathBuf::from("/media/podcasts");
-        let mut modules = PathBuf::from("/media/trackers");
-        let mut ay = PathBuf::from("/media/ay");
-        let mut libraries = Vec::new();
+        let mut sources = Sources::default();
         let mut rules = PathBuf::from("podcasts.toml");
         let mut base_url = std::env::var("PODCAST_BASE_URL").ok();
         let mut engine = std::env::var_os("AUDIOCORE_WASM").map(PathBuf::from);
@@ -102,16 +95,15 @@ impl Settings {
         let mut it = args.into_iter();
         while let Some(arg) = it.next() {
             let mut value = || it.next().with_context(|| format!("{arg}: нужно значение"));
+            if sources.option(&arg, &mut value)? {
+                continue;
+            }
             match arg.as_str() {
                 "--build" => build = value()?.into(),
                 "--gopher-host" => host = value()?,
                 "--gopher-port" => port = value()?,
                 "--scan" => scan = true,
                 "--allow-empty" => allow_empty = true,
-                "--media" => media = value()?.into(),
-                "--modules" => modules = value()?.into(),
-                "--ay" => ay = value()?.into(),
-                "--library" => libraries.push(build::parse_library(&value()?)?),
                 "--rules" => rules = value()?.into(),
                 "--base-url" => base_url = Some(value()?),
                 "--engine" => engine = Some(value()?.into()),
@@ -149,11 +141,8 @@ impl Settings {
             .ok()
             .filter(|&p| p > 0)
             .with_context(|| format!("некорректный --gopher-port: {port:?}"))?;
-        if libraries.is_empty() {
-            libraries = build::libraries_from_env()?;
-        }
-        build::check_libraries(&libraries)?;
         let scan = if scan {
+            let (media, modules, ay, libraries) = sources.open()?;
             let base_url = base_url.unwrap_or_else(|| {
                 qlog::warn!("--base-url не задан, используется http://localhost:8080");
                 "http://localhost:8080".to_owned()

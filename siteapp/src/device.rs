@@ -760,7 +760,7 @@ mod flow {
     }
 
     /// Two libraries with a picture in the folder of each.
-    fn pictures() -> Vec<(String, std::path::PathBuf)> {
+    fn pictures() -> Vec<(String, store::Store)> {
         static AT: std::sync::LazyLock<std::path::PathBuf> = std::sync::LazyLock::new(|| {
             let root = std::env::temp_dir().join(format!("siteapp-covers-{}", std::process::id()));
             for lib in ["media", "ay"] {
@@ -771,7 +771,7 @@ mod flow {
             root
         });
         ["media", "ay"]
-            .map(|l| (format!("{l}/"), AT.join(l)))
+            .map(|l| (format!("{l}/"), store::Store::folder(AT.join(l))))
             .into()
     }
 

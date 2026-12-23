@@ -46,19 +46,9 @@ fn some(v: &str) -> Option<String> {
     (!v.is_empty()).then(|| v.to_owned())
 }
 
-/// Skips `n` bytes ahead. Through rclone without a cache a seek is another request
-/// (a fifth of a second and more); a short gap (a seek table, a picture before the
-/// tags) is read through instead, on the same request.
+/// Skips `n` bytes ahead: a place past the end is only found by the read after it.
 pub(crate) fn skip(f: &mut (impl Read + Seek), n: u64) -> Result<()> {
-    const READ_THROUGH: u64 = 4 << 20;
-    if n <= READ_THROUGH {
-        let got = std::io::copy(&mut f.by_ref().take(n), &mut std::io::sink())?;
-        if got < n {
-            bail!("короткий файл");
-        }
-    } else {
-        f.seek(SeekFrom::Current(i64::try_from(n)?))?;
-    }
+    f.seek(SeekFrom::Current(i64::try_from(n)?))?;
     Ok(())
 }
 

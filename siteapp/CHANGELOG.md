@@ -1,5 +1,17 @@
 # Changelog
 
+## 0.8.0 — 2026-12-23
+
+- The libraries are read from S3 directly (the crate `store`): `--media`, `--modules`, `--ay` and `--library` take
+  `<remote>:<bucket>/<path>` of rclone's configuration file (`--rclone-conf`, `$RCLONE_CONF`: a file, or a folder of
+  them) as well as a folder. rclone's crypt over it is read too: names and bytes, every block checked by its seal.
+- Their files are sent by the application itself (whole or a range), as they come: twenty listeners of DSD512 at once
+  take the same 92 MB as none. A connection to the store that breaks is made again from the same byte, to the same
+  version of the file. Files of folders still go through the web server (X-Accel-Redirect).
+- `--files-socket`: the open sections' files for gopherd by a Unix socket in the volume both have; the Gopher server
+  needs neither the libraries nor the store's keys.
+- `$LIBRARIES`: a library a line (a path may have spaces).
+
 ## 0.7.0 — 2026-12-23
 
 - The user's own profile in the API, for the site's app: `GET /api/v1/profile` — what `/account` shows (the

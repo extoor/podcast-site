@@ -16,9 +16,9 @@ use id3::TagLike;
 use serde::{Deserialize, Serialize};
 use std::collections::{HashMap, HashSet};
 use std::fs;
-use std::path::{Path, PathBuf};
+use std::path::Path;
 use std::sync::Mutex;
-use std::time::UNIX_EPOCH;
+use store::Store;
 
 /// What a scan learned of each file it read, for the next one: a file of the same size
 /// and time of change is not read again (through rclone, reading is the scan's cost).
@@ -123,8 +123,29 @@ struct Files {
     ahead: HashMap<String, Ahead>,
 }
 
-/// A file of a folder: its path, name, site path, size, time of change.
-type ListedFile = (PathBuf, String, String, u64, Option<(u64, u32)>);
+/// A file of a library, wherever the library is.
+#[derive(Clone)]
+struct Place {
+    store: Store,
+    path: String,
+}
+
+impl Place {
+    fn open(&self) -> std::io::Result<store::File> {
+        self.store.open(&self.path)
+    }
+
+    /// The whole of a file read whole (modules, VGM, MIDI: their size is checked before).
+    fn read(&self) -> std::io::Result<Vec<u8>> {
+        self.store.read(&self.path, WHOLE_MAX)
+    }
+}
+
+/// No file read whole is larger, whatever its folder said of it.
+const WHOLE_MAX: u64 = 64 << 20;
+
+/// A file of a folder: where it is, name, site path, size, time of change.
+type ListedFile = (Place, String, String, u64, Option<(u64, u32)>);
 
 /// A file read ahead of its turn: what [`episode`] gave, the tails it parsed, how many
 /// reads failed (counted on its own thread).
@@ -134,8 +155,24 @@ struct Ahead {
     failed: usize,
 }
 
-/// How many files a folder reads at once. Through rclone a file is a few requests of a
-/// fifth of a second each, mostly waiting: a library's first scan (thousands of albums)
+/// The files of a directory in their order; `rel`: the directory's path on the site.
+fn listed(store: &Store, path: &str, rel: &str, mut files: Vec<store::Entry>) -> Vec<ListedFile> {
+    files.sort_by(|a, b| a.name.cmp(&b.name));
+    files
+        .into_iter()
+        .map(|e| {
+            let place = Place {
+                store: store.clone(),
+                path: format!("{path}/{}", e.name),
+            };
+            let rel = format!("{rel}/{}", e.name);
+            (place, e.name, rel, e.size, e.modified)
+        })
+        .collect()
+}
+
+/// How many files a folder reads at once. From S3 a file is a request or two, mostly
+/// waiting: a library's first scan (thousands of albums)
 /// took an hour one by one.
 const READ_AHEAD: usize = 8;
 
@@ -209,17 +246,11 @@ struct Count {
 /// Characters of a path that a link encodes (`%23` …) and a strict Ingress rejects.
 const REJECTED: [char; 5] = ['#', '?', '%', ';', '\\'];
 
-/// A file's time of change, if the file system has one.
-fn mtime(m: &fs::Metadata) -> Option<(u64, u32)> {
-    let d = m.modified().ok()?.duration_since(UNIX_EPOCH).ok()?;
-    Some((d.as_secs(), d.subsec_nanos()))
-}
-
-/// A media library: the site path it is served under (`media`, `modules`) and its
-/// directory.
+/// A media library: the site path it is served under (`media`, `modules`) and where
+/// its files are.
 pub struct Root<'a> {
     pub prefix: &'a str,
-    pub dir: &'a Path,
+    pub dir: &'a Store,
     /// Its folders are artists (`HOFFMAN/`): an episode without an artist gets the
     /// folder's name.
     pub artist_folders: bool,
@@ -265,7 +296,7 @@ pub fn scan_cached(
     };
     for (root, &had) in roots.iter().zip(&had) {
         let started = std::time::Instant::now();
-        qlog::info!("скан {}: {}", root.prefix, root.dir.display());
+        qlog::info!("скан {}: {}", root.prefix, root.dir);
         set_progress(|p| {
             *p = Progress {
                 library: root.prefix.to_owned(),
@@ -319,28 +350,11 @@ fn scan_root(
     if root.albums {
         return scan_albums(root, base_url, rules, used_slugs, folders, scanned);
     }
-    let mut dirs = Vec::new();
-    for entry in fs::read_dir(root.dir)
-        .with_context(|| format!("не удалось прочитать {}", root.dir.display()))?
-    {
-        let entry = entry?;
-        // file_type() does not follow symlinks.
-        if !entry.file_type()?.is_dir() {
-            continue;
-        }
-        match entry.file_name().into_string() {
-            Ok(name) if !name.starts_with('.') => dirs.push(name),
-            Ok(_) => {}
-            Err(name) => warn(&format!("пропущена папка с не-UTF-8 именем: {name:?}")),
-        }
-    }
-    dirs.sort();
-
+    let (_, dirs) = entries(root.dir, "")?;
     for dir in dirs {
-        let path = root.dir.join(&dir);
         // A folder of folders and no files (a collection of disks, say): each of its
         // folders is a folder of the site, under its own name; not an artist.
-        let (files, subdirs) = entries(&path)?;
+        let (files, subdirs) = entries(root.dir, &dir)?;
         if !files && !subdirs.is_empty() {
             for sub in subdirs {
                 let rel_dir = format!("{dir}/{sub}");
@@ -363,28 +377,27 @@ fn scan_root(
 }
 
 /// Whether a directory holds files (not hidden), and its folders (sorted).
-fn entries(path: &Path) -> Result<(bool, Vec<String>)> {
+fn entries(store: &Store, dir: &str) -> Result<(bool, Vec<String>)> {
     let mut files = false;
     let mut dirs = Vec::new();
-    for entry in
-        fs::read_dir(path).with_context(|| format!("не удалось прочитать {}", path.display()))?
-    {
-        let entry = entry?;
-        let Ok(name) = entry.file_name().into_string() else {
-            continue;
-        };
-        if name.starts_with('.') {
-            continue;
-        }
-        let ft = entry.file_type()?;
-        if ft.is_dir() {
-            dirs.push(name);
-        } else if ft.is_file() {
+    for e in list(store, dir)? {
+        if e.folder {
+            dirs.push(e.name);
+        } else {
             files = true;
         }
     }
     dirs.sort();
     Ok((files, dirs))
+}
+
+/// What is in a directory, but the hidden.
+fn list(store: &Store, dir: &str) -> Result<Vec<store::Entry>> {
+    let mut all = store
+        .entries(dir)
+        .with_context(|| format!("не удалось прочитать {store}/{dir}"))?;
+    all.retain(|e| !e.name.starts_with('.'));
+    Ok(all)
 }
 
 /// Folders nested at most this deep under a library of albums.
@@ -403,7 +416,7 @@ fn scan_albums(
     folders: &mut Vec<Folder>,
     files: &mut Files,
 ) -> Result<()> {
-    let (_, dirs) = entries(root.dir)?;
+    let (_, dirs) = entries(root.dir, "")?;
     for dir in dirs {
         album_or_group(
             root, &dir, None, 1, base_url, rules, used_slugs, folders, files,
@@ -424,7 +437,7 @@ fn album_or_group(
     folders: &mut Vec<Folder>,
     scanned: &mut Files,
 ) -> Result<()> {
-    let (files, subdirs) = entries(&root.dir.join(dir))?;
+    let (files, subdirs) = entries(root.dir, dir)?;
     let mut discs: Vec<&String> = subdirs
         .iter()
         .filter(|d| disc_number(d).is_some())
@@ -499,28 +512,11 @@ fn add_album(
     let parts = std::iter::once(String::new()).chain(discs.iter().map(|d| format!("/{d}")));
     for part in parts {
         let sub = format!("{dir}{part}");
-        let path = root.dir.join(&sub);
-        let mut files = Vec::new();
-        for entry in fs::read_dir(&path)
-            .with_context(|| format!("не удалось прочитать {}", path.display()))?
-        {
-            let entry = entry?;
-            let Ok(name) = entry.file_name().into_string() else {
-                continue;
-            };
-            if !name.starts_with('.') && entry.file_type()?.is_file() && is_audio(&name) {
-                let m = entry.metadata()?;
-                files.push((name, m.len(), mtime(&m)));
-            }
-        }
-        files.sort();
-        let list: Vec<_> = files
+        let files = list(root.dir, &sub)?
             .into_iter()
-            .map(|(name, size, mtime)| {
-                let rel = format!("{}/{sub}/{name}", root.prefix);
-                (path.join(&name), name, rel, size, mtime)
-            })
+            .filter(|e| !e.folder && is_audio(&e.name))
             .collect();
+        let list = listed(root.dir, &sub, &format!("{}/{sub}", root.prefix), files);
         read_ahead(scanned, &list, base_url, rules);
         for (file, name, rel, size, mtime) in list {
             if let Some((mut ep, album_artist)) =
@@ -588,7 +584,7 @@ fn add_folder(
     files: &mut Files,
 ) -> Result<()> {
     let rel = format!("{}/{dir}", root.prefix);
-    let mut episodes = scan_folder(&root.dir.join(dir), &rel, base_url, rules, files)?;
+    let mut episodes = scan_folder(root.dir, dir, &rel, base_url, rules, files)?;
     if let Some(artist) = artist {
         for ep in episodes.iter_mut().filter(|e| e.artist.is_none()) {
             ep.artist = Some(artist.clone());
@@ -820,7 +816,8 @@ fn most_common<T: PartialEq>(items: impl Iterator<Item = T>) -> Option<(T, usize
 }
 
 fn scan_folder(
-    path: &Path,
+    store: &Store,
+    path: &str,
     dir: &str,
     base_url: &str,
     rules: &PodcastRules,
@@ -828,46 +825,22 @@ fn scan_folder(
 ) -> Result<Vec<Episode>> {
     let mut files = Vec::new();
     let mut skipped = 0usize;
-    for entry in
-        fs::read_dir(path).with_context(|| format!("не удалось прочитать {}", path.display()))?
-    {
-        let entry = entry?;
-        let ft = entry.file_type()?;
-        let name = match entry.file_name().into_string() {
-            Ok(n) => n,
-            Err(n) => {
-                warn(&format!("{dir}: пропущен файл с не-UTF-8 именем: {n:?}"));
-                continue;
-            }
-        };
-        if name.starts_with('.') {
-            continue;
-        }
-        if ft.is_dir() {
+    for e in list(store, path)? {
+        if e.folder {
             warn(&format!(
-                "{dir}/{name}: вложенные папки не поддерживаются, пропущено"
+                "{dir}/{}: вложенные папки не поддерживаются, пропущено",
+                e.name
             ));
-            continue;
-        }
-        if !ft.is_file() || !is_audio(&name) {
+        } else if is_audio(&e.name) {
+            files.push(e);
+        } else {
             skipped += 1;
-            continue;
         }
-        let m = entry.metadata()?;
-        files.push((name, m.len(), mtime(&m)));
     }
     if skipped > 0 {
         warn(&format!("{dir}: пропущено не-аудио: {skipped}"));
     }
-    files.sort();
-
-    let list: Vec<_> = files
-        .into_iter()
-        .map(|(name, size, mtime)| {
-            let rel = format!("{dir}/{name}");
-            (path.join(&name), name, rel, size, mtime)
-        })
-        .collect();
+    let list = listed(store, path, dir, files);
     read_ahead(scanned, &list, base_url, rules);
     let mut episodes = Vec::with_capacity(list.len());
     for (file, name, rel, size, mtime) in list {
@@ -887,7 +860,7 @@ fn scan_folder(
 #[allow(clippy::too_many_arguments)]
 fn cached_episode(
     files: &mut Files,
-    file: &Path,
+    file: &Place,
     name: &str,
     rel: &str,
     size: u64,
@@ -949,7 +922,7 @@ fn cached_episode(
 /// A file as an episode, by its kind: a tracker module, FLAC or DSF, MP3. With it, the
 /// album artist its tags name (FLAC, DSF). `None`: it could not be read (said why).
 fn episode(
-    file: &Path,
+    file: &Place,
     name: &str,
     rel: &str,
     size: u64,
@@ -971,7 +944,7 @@ fn episode(
 
 /// An MP3 file as an episode: its ID3 tag, its first MPEG frame.
 fn mp3_episode(
-    file: &Path,
+    file: &Place,
     name: &str,
     rel: &str,
     size: u64,
@@ -979,7 +952,7 @@ fn mp3_episode(
     rules: &PodcastRules,
     tails: &mut HashMap<String, String>,
 ) -> Option<Episode> {
-    let head = match mpeg::Head::read(file) {
+    let head = match file.open().and_then(mpeg::Head::read) {
         Ok(h) => h,
         Err(e) => {
             failed_read(rel, &e);
@@ -1053,25 +1026,23 @@ fn mp3_episode(
 /// A FLAC or DSF file as an episode: title, artist and album from its tags (else the
 /// file name is the title); no podcast. With it, the album artist of the tags.
 fn lossless_episode(
-    file: &Path,
+    file: &Place,
     kind: &str,
     name: &str,
     rel: &str,
     size: u64,
     base_url: &str,
 ) -> Option<(Episode, Option<String>)> {
-    let probe = fs::File::open(file)
-        .map_err(anyhow::Error::from)
-        .and_then(|f| {
-            let mut f = std::io::BufReader::with_capacity(16 << 10, f);
-            if kind == "flac" {
-                lossless::flac(&mut f)
-            } else if name.to_ascii_lowercase().ends_with(".dff") {
-                lossless::dff(&mut f)
-            } else {
-                lossless::dsf(&mut f)
-            }
-        });
+    let probe = file.open().map_err(anyhow::Error::from).and_then(|f| {
+        let mut f = std::io::BufReader::with_capacity(16 << 10, f);
+        if kind == "flac" {
+            lossless::flac(&mut f)
+        } else if name.to_ascii_lowercase().ends_with(".dff") {
+            lossless::dff(&mut f)
+        } else {
+            lossless::dsf(&mut f)
+        }
+    });
     let p = match probe {
         Ok(p) => p,
         Err(e) => {
@@ -1105,7 +1076,7 @@ fn lossless_episode(
 /// A WAV, Ogg, AAC, VGM or MIDI file as an episode (see [`stream`]): as a FLAC file,
 /// title, artist and album from its tags, else the file name is the title.
 fn stream_episode(
-    file: &Path,
+    file: &Place,
     kind: &str,
     name: &str,
     rel: &str,
@@ -1122,14 +1093,14 @@ fn stream_episode(
     }
     let probe = (|| -> anyhow::Result<stream::Probe> {
         if synth {
-            let bytes = fs::read(file)?;
+            let bytes = file.read()?;
             return match kind {
                 "midi" => stream::midi(&bytes),
                 _ if bytes.starts_with(&[0x1f, 0x8b]) => stream::vgm(&stream::gunzip(&bytes)?),
                 _ => stream::vgm(&bytes),
             };
         }
-        let mut f = std::io::BufReader::with_capacity(16 << 10, fs::File::open(file)?);
+        let mut f = std::io::BufReader::with_capacity(16 << 10, file.open()?);
         match kind {
             "wav" => stream::wav(&mut f, size),
             "ogg" => stream::ogg(&mut f, size),
@@ -1171,7 +1142,7 @@ fn stream_episode(
 /// come from the file name as for an untagged MP3. The podcast: from the file name
 /// rules only (a module has no album).
 fn module_episode(
-    file: &Path,
+    file: &Place,
     name: &str,
     rel: &str,
     size: u64,
@@ -1185,7 +1156,7 @@ fn module_episode(
         ));
         return None;
     }
-    let bytes = match fs::read(file) {
+    let bytes = match file.read() {
         Ok(b) => b,
         Err(e) => {
             failed_read(rel, &e);
@@ -1282,8 +1253,8 @@ fn failed_read(rel: &str, e: &dyn std::fmt::Display) {
 const FAILED_FEW: usize = 3;
 
 /// A library after its scan, against the last one: none of its files found though the
-/// last scan had some, or most of those read failing, is a volume that is not there (an
-/// rclone mount whose remote is down lists nothing or fails every read), not a library
+/// last scan had some, or most of those read failing, is a volume that is not there (a
+/// mount broken, a bucket that lists nothing or fails every read), not a library
 /// emptied. The scan stops then: the last build and its cache stay as they are (a build
 /// from it would take the library's pages off the site). `allow_empty`: an administrator
 /// asked for this scan and means it.
@@ -1293,14 +1264,14 @@ fn check_root(prefix: &str, p: &Count, had: usize, allow_empty: bool) -> Result<
     }
     if p.files == 0 && had > 0 {
         anyhow::bail!(
-            "медиатека {prefix}: файлов нет, а в прошлый раз было {had} — том не смонтирован \
-             или недоступен? Сайт остаётся прежним; если медиатеку опустошили намеренно — \
+            "медиатека {prefix}: файлов нет, а в прошлый раз было {had} — папка не смонтирована \
+             или в S3 её уже нет? Сайт остаётся прежним; если медиатеку опустошили намеренно — \
              «Пересканировать» в админке (или --allow-empty)"
         );
     }
     if p.failed >= FAILED_FEW && p.failed * 2 > p.read {
         anyhow::bail!(
-            "медиатека {prefix}: не прочитано {} файлов из {} — том недоступен? Сайт \
+            "медиатека {prefix}: не прочитано {} файлов из {} — хранилище недоступно? Сайт \
              остаётся прежним",
             p.failed,
             p.read
@@ -1505,7 +1476,7 @@ mod tests {
         }
         let root = Root {
             prefix: "ay",
-            dir: &dir,
+            dir: &Store::folder(&dir),
             artist_folders: true,
             albums: false,
         };
@@ -1567,7 +1538,7 @@ mod tests {
         fs::write(dir.join("Mix/cover.jpg"), b"x").unwrap();
         let root = Root {
             prefix: "lib/x",
-            dir: &dir,
+            dir: &Store::folder(&dir),
             artist_folders: false,
             albums: true,
         };
@@ -1618,9 +1589,10 @@ mod tests {
             fs::create_dir_all(p.parent().unwrap()).unwrap();
             fs::write(p, flac_file(10, &[t, "ARTIST=A", "ALBUM=B"])).unwrap();
         }
+        let library = Store::folder(&dir);
         let root = || Root {
             prefix: "lib/x",
-            dir: &dir,
+            dir: &library,
             artist_folders: false,
             albums: true,
         };
@@ -1661,9 +1633,10 @@ mod tests {
         let p = dir.join("A/B/1.flac");
         fs::create_dir_all(p.parent().unwrap()).unwrap();
         fs::write(&p, flac_file(10, &["TITLE=One", "ARTIST=A", "ALBUM=B"])).unwrap();
+        let library = Store::folder(&dir);
         let root = || Root {
             prefix: "lib/x",
-            dir: &dir,
+            dir: &library,
             artist_folders: false,
             albums: true,
         };

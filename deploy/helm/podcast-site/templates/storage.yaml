@@ -39,13 +39,3 @@ spec:
     requests:
       storage: {{ .Values.data.size }}
 {{- end }}
-{{- include "ps.library" (list . "media" .Values.media) }}
-{{- if .Values.modules.enabled }}
-{{- include "ps.library" (list . "modules" .Values.modules) }}
-{{- end }}
-{{- if .Values.ay.enabled }}
-{{- include "ps.library" (list . "ay" .Values.ay) }}
-{{- end }}
-{{- range fromJsonArray (include "ps.libraries" .) }}
-{{- include "ps.library" (list $ .name .values) }}
-{{- end }}

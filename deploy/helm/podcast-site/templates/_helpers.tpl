@@ -61,107 +61,18 @@ app.kubernetes.io/component: {{ index . 1 }}
 {{- end -}}
 {{- end -}}
 
-{{/* The claim of an audio library: (list $ "media"|"modules"|"ay" values). */}}
-{{- define "ps.libraryClaim" -}}
-{{- $ := index . 0 }}{{ $name := index . 1 }}{{ $v := index . 2 -}}
-{{- if eq $v.type "existingClaim" -}}
-{{- required (printf "values.%s.existingClaim is required with %s.type=existingClaim" $name $name) $v.existingClaim -}}
-{{- else -}}
-{{- printf "%s-%s" (include "ps.fullname" $) $name -}}
-{{- end -}}
-{{- end -}}
-
 {{/*
-An audio library volume, read-only: (list $ "media"|"modules"|"ay" values). With type csi a
-PersistentVolume of a CSI driver (veloxpack csi-driver-rclone by default) and its claim;
-the rclone configuration with the crypt keys is in a Secret made outside this chart (the
-other libraries use media's unless they name their own).
-*/}}
-{{- define "ps.library" -}}
-{{- $ := index . 0 }}{{ $name := index . 1 }}{{ $v := index . 2 }}
-{{- if eq $v.type "csi" }}
-{{- $secret := $v.csi.nodePublishSecretRef | default $.Values.media.csi.nodePublishSecretRef }}
-{{- $attrs := $v.csi.volumeAttributes | default dict }}
-{{- $_ := required (printf "values.%s.csi.volumeAttributes.remote is required (the rclone remote)" $name) (get $attrs "remote") }}
-{{- $_ := required (printf "values.%s.csi.volumeAttributes.remotePath is required (the path in the remote)" $name) (get $attrs "remotePath") }}
----
-# The {{ $name }} library through a CSI driver, read-only.
-apiVersion: v1
-kind: PersistentVolume
-metadata:
-  name: {{ include "ps.fullname" $ }}-{{ $name }}-{{ $.Release.Namespace }}
-  labels:
-    {{- include "ps.labels" $ | nindent 4 }}
-spec:
-  accessModes: [ReadOnlyMany]
-  capacity:
-    storage: {{ $v.size }}
-  persistentVolumeReclaimPolicy: Retain
-  storageClassName: ""
-  claimRef:
-    namespace: {{ $.Release.Namespace }}
-    name: {{ include "ps.fullname" $ }}-{{ $name }}
-  # FUSE is visible only to the mounting user (root on the node) without allow-other; the
-  # kubelet does not hand the fsGroup of a read-only volume to the driver, so set the
-  # owner here from the pods' security context.
-  {{- $psc := $.Values.podSecurityContext }}
-  mountOptions:
-    - allow-other
-    - uid={{ $psc.runAsUser }}
-    - gid={{ default $psc.runAsGroup $psc.fsGroup }}
-    # read-ahead per open file (rclone default 16M): every mount of a node lives in the
-    # driver's single rclone process, and the buffers of concurrent streams and of the
-    # generator's scan once got it OOM-killed. The player fetches ahead itself and the
-    # scan reads only the file headers, so a small buffer is enough (mountOptions can
-    # override it: they come later)
-    - buffer-size=1M
-    {{- with $v.csi.mountOptions }}
-    {{- toYaml . | nindent 4 }}
-    {{- end }}
-    # last, so mountOptions can't override them:
-    # the driver adds read-only only when the kubelet passes the readonly flag; pin it
-    # so nothing can be written to the libraries whatever the volume's spec says
-    - read-only
-    # no file data on the node's disk: reads stream through RAM buffers only
-    - vfs-cache-mode=off
-  csi:
-    driver: {{ $v.csi.driver }}
-    volumeHandle: {{ $v.csi.volumeHandle }}
-    readOnly: true
-    {{- with $v.csi.volumeAttributes }}
-    volumeAttributes:
-      {{- toYaml . | nindent 6 }}
-    {{- end }}
-    {{- with $secret }}
-    nodePublishSecretRef:
-      name: {{ required (printf "values.%s.csi.nodePublishSecretRef.name is required" $name) .name }}
-      namespace: {{ default $.Release.Namespace .namespace }}
-    {{- end }}
----
-apiVersion: v1
-kind: PersistentVolumeClaim
-metadata:
-  name: {{ include "ps.fullname" $ }}-{{ $name }}
-  labels:
-    {{- include "ps.labels" $ | nindent 4 }}
-spec:
-  accessModes: [ReadOnlyMany]
-  storageClassName: ""
-  volumeName: {{ include "ps.fullname" $ }}-{{ $name }}-{{ $.Release.Namespace }}
-  resources:
-    requests:
-      storage: {{ $v.size }}
-{{- else if ne $v.type "existingClaim" }}
-{{- fail (printf "values.%s.type: %q, expected csi or existingClaim" $name $v.type) }}
-{{- end }}
-{{- end -}}
-
-{{/*
-The added album libraries (values.libraries), checked and with media's defaults: a JSON
-list of {id, name, values}; name is the volume's ("lib-<id>").
+The site's libraries, checked: a JSON list of {id, name, type, at, claim, mount} — media,
+modules and ay (those enabled), then the added ones (values.libraries). type s3: `at` is
+the place in the store, <remote>:<bucket>/<path>; existingClaim: `claim` is mounted at `mount`.
 */}}
 {{- define "ps.libraries" -}}
 {{- $out := list }}{{ $seen := dict }}
+{{- $all := list (dict "id" "media" "v" .Values.media) }}
+{{- range $id := list "modules" "ay" }}
+{{- $v := get $.Values $id }}
+{{- if $v.enabled }}{{ $all = append $all (dict "id" $id "v" $v) }}{{ end }}
+{{- end }}
 {{- if and .Values.libraries (not .Values.app.enabled) }}
 {{- fail "values.libraries needs app.enabled: their files are served through the application only" }}
 {{- end }}
@@ -174,12 +85,47 @@ list of {id, name, values}; name is the volume's ("lib-<id>").
 {{- fail (printf "values.libraries[%d].id %q: taken" $i $id) }}
 {{- end }}
 {{- $_ := set $seen $id true }}
-{{- $csi := mergeOverwrite (dict "driver" $.Values.media.csi.driver "volumeHandle" (printf "%s-lib-%s" (include "ps.fullname" $) $id) "mountOptions" list "nodePublishSecretRef" dict) (deepCopy ($l.csi | default dict)) }}
-{{- $v := dict "type" ($l.type | default "csi") "size" ($l.size | default $.Values.media.size) "csi" $csi "existingClaim" ($l.existingClaim | default "") }}
-{{- $out = append $out (dict "id" $id "name" (printf "lib-%s" $id) "values" $v) }}
+{{- $all = append $all (dict "id" $id "added" true "v" $l) }}
+{{- end }}
+{{- range $all }}
+{{- $v := .v }}{{ $id := .id }}
+{{- $what := ternary (printf "values.libraries (%s)" $id) (printf "values.%s" $id) (hasKey . "added") }}
+{{- if or (hasKey $v "csi") (eq (toString $v.type) "csi") }}
+{{- fail (printf "%s: csi (тома rclone) больше нет — медиатеки читаются из S3 напрямую: type: s3 и at: <remote>:<бакет>/<путь>, Secret с rclone.conf — в storage.secrets (docs/deploy.md)" $what) }}
+{{- end }}
+{{- $type := $v.type | default "s3" }}
+{{- $mount := ternary (printf "/libraries/%s" $id) (printf "/%s" $id) (hasKey . "added") }}
+{{- $one := dict "id" $id "added" (hasKey . "added") "name" (ternary (printf "lib-%s" $id) $id (hasKey . "added")) "type" $type "mount" $mount }}
+{{- if eq $type "s3" }}
+{{- if not $.Values.app.enabled }}
+{{- fail (printf "%s: type s3 needs app.enabled: the application reads S3 and sends the files" $what) }}
+{{- end }}
+{{- $at := toString (required (printf "%s.at is required: <remote>:<bucket>/<path>" $what) $v.at) }}
+{{- if not (regexMatch "^[^/:]+:[^/]" $at) }}
+{{- fail (printf "%s.at: %q, expected <remote>:<bucket>/<path>" $what $at) }}
+{{- end }}
+{{- $_ := set $one "at" $at }}
+{{- else if eq $type "existingClaim" }}
+{{- $_ := set $one "claim" (required (printf "%s.existingClaim is required with type existingClaim" $what) $v.existingClaim) }}
+{{- $_ := set $one "at" $mount }}
+{{- else }}
+{{- fail (printf "%s.type: %q, expected s3 or existingClaim" $what $type) }}
+{{- end }}
+{{- $out = append $out $one }}
 {{- end }}
 {{- toJson $out }}
 {{- end -}}
+
+{{/* Whether any library is in S3 (non-empty: yes). */}}
+{{- define "ps.s3" -}}
+{{- range fromJsonArray (include "ps.libraries" .) }}{{ if eq .type "s3" }}yes{{ end }}{{ end -}}
+{{- end -}}
+
+{{/* Where the Secrets with the rclone.conf files are mounted, a file each. */}}
+{{- define "ps.rcloneConf" -}}/etc/rclone{{- end -}}
+
+{{/* The socket the application gives gopherd the libraries' files by, in the site volume. */}}
+{{- define "ps.filesSocket" -}}/site/run/files.sock{{- end -}}
 
 {{/* Pod-level settings shared by all pods. */}}
 {{- define "ps.podSpec" -}}
@@ -220,36 +166,21 @@ affinity:
 {{- end }}
 {{- end -}}
 
-{{/* The data volumes: the site (read-only unless "rw" is given), the audio library
-and, when enabled, the module and ZX (AY) libraries; with "libs" (ps.volumes: the second
-item, ps.mounts: the third) the added album libraries too, at /libraries/<id>. */}}
+{{/* A pod's volumes: the site, and with "libs" (the second item) the libraries that are
+claims (those in S3 have none). ps.mounts: the mode of the site's ("rw" or "ro"), then "libs". */}}
 {{- define "ps.volumes" -}}
 {{- $ := index . 0 -}}
 - name: site
   persistentVolumeClaim:
     claimName: {{ include "ps.fullname" $ }}-site
-- name: media
-  persistentVolumeClaim:
-    claimName: {{ include "ps.libraryClaim" (list $ "media" $.Values.media) }}
-    readOnly: true
-{{- if $.Values.modules.enabled }}
-- name: modules
-  persistentVolumeClaim:
-    claimName: {{ include "ps.libraryClaim" (list $ "modules" $.Values.modules) }}
-    readOnly: true
-{{- end }}
-{{- if $.Values.ay.enabled }}
-- name: ay
-  persistentVolumeClaim:
-    claimName: {{ include "ps.libraryClaim" (list $ "ay" $.Values.ay) }}
-    readOnly: true
-{{- end }}
 {{- if and (gt (len .) 1) (eq (index . 1) "libs") }}
 {{- range fromJsonArray (include "ps.libraries" $) }}
+{{- if .claim }}
 - name: {{ .name }}
   persistentVolumeClaim:
-    claimName: {{ include "ps.libraryClaim" (list $ .name .values) }}
+    claimName: {{ .claim }}
     readOnly: true
+{{- end }}
 {{- end }}
 {{- end }}
 {{- end -}}
@@ -258,24 +189,13 @@ item, ps.mounts: the third) the added album libraries too, at /libraries/<id>. *
 - name: site
   mountPath: /site
   readOnly: {{ ne (index . 1) "rw" }}
-- name: media
-  mountPath: /media
-  readOnly: true
-{{- if (index . 0).Values.modules.enabled }}
-- name: modules
-  mountPath: /modules
-  readOnly: true
-{{- end }}
-{{- if (index . 0).Values.ay.enabled }}
-- name: ay
-  mountPath: /ay
-  readOnly: true
-{{- end }}
 {{- if and (gt (len .) 2) (eq (index . 2) "libs") }}
 {{- range fromJsonArray (include "ps.libraries" (index . 0)) }}
+{{- if .claim }}
 - name: {{ .name }}
-  mountPath: /libraries/{{ .id }}
+  mountPath: {{ .mount }}
   readOnly: true
+{{- end }}
 {{- end }}
 {{- end }}
 {{- end -}}
@@ -335,21 +255,18 @@ containers:
     resources:
       {{- toYaml .Values.generator.resources | nindent 6 }}
     volumeMounts:
-      {{- include "ps.mounts" (list . "rw") | nindent 6 }}
+      {{- include "ps.mounts" (list . "rw" "libs") | nindent 6 }}
       {{- include "ps.rulesMount" . | nindent 6 }}
 volumes:
-  {{- include "ps.volumes" (list .) | nindent 2 }}
+  {{- include "ps.volumes" (list . "libs") | nindent 2 }}
   {{- include "ps.rulesVolume" . | nindent 2 }}
 {{- end -}}
 
-{{/*
-Pod annotation that changes with the volumes (the rendered storage.yaml: the media PV's
-mount options, attributes and secret ref): a mount option only applies on a new mount, so
-the long-running pods roll when it changes, with Helm and ArgoCD alike.
-*/}}
+{{/* Pod annotation that changes with the libraries and where they are read from: the pods
+roll then. (Not with what a Secret holds: restart the application after changing one.) */}}
 {{- define "ps.storageChecksum" -}}
-checksum/storage: {{ include (print .Template.BasePath "/storage.yaml") . | sha256sum }}
-{{- end }}
+checksum/storage: {{ printf "%s %s" (include "ps.libraries" .) (toJson .Values.storage) | sha256sum }}
+{{- end -}}
 
 {{/* Checks soundfonts.list (renders nothing): every entry becomes a file name on the
 volume, a line of the download script's list and an entry in the pages. */}}

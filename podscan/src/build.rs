@@ -12,20 +12,21 @@ use std::collections::{HashMap, HashSet};
 use std::fs;
 use std::path::{Path, PathBuf};
 use std::time::{SystemTime, UNIX_EPOCH};
+use store::Store;
 
 /// What to scan and where to write.
 #[derive(Debug, Clone)]
 pub struct Options {
     /// Media root (one folder per top-level directory), served under `/media/`.
-    pub media: PathBuf,
+    pub media: Store,
     /// The tracker module library, laid out the same way, served under `/modules/`;
     /// left out if the directory is not there (not mounted).
-    pub modules: Option<PathBuf>,
+    pub modules: Option<Store>,
     /// The ZX Spectrum (AY) music library, the same way, served under `/ay/`.
-    pub ay: Option<PathBuf>,
+    pub ay: Option<Store>,
     /// Added libraries of albums (`--library <id>=<dir>`), under `lib/<id>/`: only in the
     /// sections that name them.
-    pub libraries: Vec<(String, PathBuf)>,
+    pub libraries: Vec<(String, Store)>,
     /// Build directory: `catalog.json` and `playlists/` go there.
     pub out: PathBuf,
     /// Podcast rules (`podcasts.toml`); a missing file is not an error.
@@ -80,7 +81,7 @@ pub fn scan_folders(o: &Options) -> Result<Vec<Folder>> {
                 albums: false,
             });
         } else {
-            qlog::warn!("медиатеки {what} {} нет, пропущено", dir.display());
+            qlog::warn!("медиатеки {what} {dir} нет, пропущено");
         }
     }
     let prefixes: Vec<String> = o
@@ -97,7 +98,7 @@ pub fn scan_folders(o: &Options) -> Result<Vec<Folder>> {
                 albums: true,
             });
         } else {
-            qlog::warn!("медиатеки {id} {} нет, пропущено", dir.display());
+            qlog::warn!("медиатеки {id} {dir} нет, пропущено");
         }
     }
     // the files read last time, as they were: only new and changed ones are read now
@@ -128,16 +129,19 @@ pub fn scan_folders(o: &Options) -> Result<Vec<Folder>> {
 
 /// Whether a library's folder is there: not there (no such path: the library is not
 /// mounted, it is left out) is not an error, but a path that cannot be looked at is (a
-/// broken FUSE mount answers "transport endpoint is not connected"): the scan stops,
-/// rather than build the site without that library.
-fn present(dir: &Path) -> Result<bool> {
+/// broken mount answers "transport endpoint is not connected"): the scan stops, rather
+/// than build the site without that library. One in S3 is there: the scan itself finds
+/// what is in it.
+fn present(library: &Store) -> Result<bool> {
+    let Some(dir) = library.on_disk() else {
+        return Ok(true);
+    };
     match fs::metadata(dir) {
         Ok(m) if m.is_dir() => Ok(true),
         Ok(_) => Ok(false),
         Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(false),
         Err(e) => Err(anyhow::Error::from(e).context(format!(
-            "медиатека {} недоступна (том не смонтирован?): сайт остаётся прежним",
-            dir.display()
+            "медиатека {library} недоступна (том не смонтирован?): сайт остаётся прежним"
         ))),
     }
 }
@@ -153,7 +157,7 @@ fn fnv1a(b: &[u8]) -> u64 {
 }
 
 /// Checks the added libraries: ids `[a-z0-9-]`, unique, none a built-in one's.
-pub fn check_libraries(libraries: &[(String, PathBuf)]) -> Result<()> {
+pub fn check_libraries(libraries: &[(String, Store)]) -> Result<()> {
     for (i, (id, _)) in libraries.iter().enumerate() {
         if !library_id(id) || LIBRARIES.contains(&id.as_str()) {
             bail!("некорректный id медиатеки: {id:?} (a–z, 0–9, -; не media, modules, ay)");
@@ -165,22 +169,98 @@ pub fn check_libraries(libraries: &[(String, PathBuf)]) -> Result<()> {
     Ok(())
 }
 
-/// The added libraries of `$LIBRARIES`: `<id>=<dir>` by line (or space); none if unset.
-pub fn libraries_from_env() -> Result<Vec<(String, PathBuf)>> {
-    std::env::var("LIBRARIES")
-        .unwrap_or_default()
-        .split_whitespace()
-        .map(parse_library)
-        .collect()
+/// Where the libraries are, as the command line and the environment say it: a folder, or
+/// `<remote>:<bucket>/<path>` of rclone's configuration file — S3, read directly.
+pub struct Sources {
+    media: String,
+    modules: String,
+    ay: String,
+    added: Vec<String>,
+    conf: Option<PathBuf>,
 }
 
-/// `<id>=<dir>` of `--library`.
-pub fn parse_library(v: &str) -> Result<(String, PathBuf)> {
-    let (id, dir) = v
-        .split_once('=')
+/// The parameters of [`Sources`], for the programs' help.
+pub const SOURCES_HELP: &str = "\
+  --media <МЕСТО>       медиатека подкастов (по умолчанию /media/podcasts); МЕСТО —
+                        папка или <remote>:<бакет>/<путь> из rclone.conf: S3 напрямую,
+                        и зашифрованный rclone crypt
+  --modules <МЕСТО>     медиатека трекерных модулей, ссылки /modules/… (по умолчанию
+                        /media/trackers; папки нет — пропускается)
+  --ay <МЕСТО>          медиатека музыки ZX Spectrum (AY), ссылки /ay/… (по
+                        умолчанию /media/ay; папки нет — пропускается)
+  --library <ID>=<МЕСТО>
+                        ещё медиатека альбомов, ссылки /lib/<ID>/… (можно несколько
+                        раз; по умолчанию — строки ID=МЕСТО из $LIBRARIES); её файлы
+                        только в разделах, где она указана
+  --rclone-conf <ФАЙЛ>  rclone.conf с remote'ами медиатек в S3 (по умолчанию
+                        $RCLONE_CONF): только чтение, в нём ключи";
+
+impl Default for Sources {
+    fn default() -> Self {
+        Self {
+            media: "/media/podcasts".into(),
+            modules: "/media/trackers".into(),
+            ay: "/media/ay".into(),
+            added: Vec::new(),
+            conf: std::env::var_os("RCLONE_CONF")
+                .filter(|v| !v.is_empty())
+                .map(PathBuf::from),
+        }
+    }
+}
+
+/// The libraries opened: `media`, `modules`, `ay`, the added ones by their ids.
+pub type Libraries = (Store, Store, Store, Vec<(String, Store)>);
+
+impl Sources {
+    /// Takes a parameter if it is one of these.
+    pub fn option(&mut self, name: &str, value: impl FnOnce() -> Result<String>) -> Result<bool> {
+        match name {
+            "--media" => self.media = value()?,
+            "--modules" => self.modules = value()?,
+            "--ay" => self.ay = value()?,
+            "--library" => self.added.push(value()?),
+            "--rclone-conf" => self.conf = Some(value()?.into()),
+            _ => return Ok(false),
+        }
+        Ok(true)
+    }
+
+    pub fn open(self) -> Result<Libraries> {
+        let conf = store::Conf::load(self.conf.as_deref())?;
+        let open = |at: &str| Store::parse(at, conf.as_ref());
+        let mut added = self.added;
+        if added.is_empty() {
+            // a line each: a path may have spaces
+            let env = std::env::var("LIBRARIES").unwrap_or_default();
+            added = env
+                .lines()
+                .map(|l| l.trim().to_owned())
+                .filter(|l| !l.is_empty())
+                .collect();
+        }
+        let added = added
+            .iter()
+            .map(|v| {
+                let (id, at) = parse_library(v)?;
+                Ok((id.to_owned(), open(at)?))
+            })
+            .collect::<Result<Vec<_>>>()?;
+        check_libraries(&added)?;
+        Ok((
+            open(&self.media)?,
+            open(&self.modules)?,
+            open(&self.ay)?,
+            added,
+        ))
+    }
+}
+
+/// `<id>=<place>` of `--library`.
+fn parse_library(v: &str) -> Result<(&str, &str)> {
+    v.split_once('=')
         .filter(|(id, d)| library_id(id) && !d.is_empty())
-        .with_context(|| format!("медиатека — <id>=<папка> (id: a–z, 0–9, -), не {v:?}"))?;
-    Ok((id.to_owned(), PathBuf::from(dir)))
+        .with_context(|| format!("медиатека — <id>=<место> (id: a–z, 0–9, -), не {v:?}"))
 }
 
 /// The catalog from scanned folders and the sections (`o.sections`): writes the playlists
@@ -631,7 +711,7 @@ mod tests {
         defs[1].access = crate::catalog::Access::Users;
         defs[2].visible = false;
         let o = Options {
-            media: out.join("none"),
+            media: Store::folder(out.join("none")),
             modules: None,
             ay: None,
             libraries: Vec::new(),
@@ -672,14 +752,11 @@ mod tests {
 
     #[test]
     fn library_options() {
-        assert_eq!(
-            parse_library("hi=/x/y").unwrap(),
-            ("hi".to_owned(), PathBuf::from("/x/y"))
-        );
+        assert_eq!(parse_library("hi=/x/y").unwrap(), ("hi", "/x/y"));
         for bad in ["hi", "=/x", "Hi=/x", "hi="] {
             assert!(parse_library(bad).is_err(), "{bad}");
         }
-        let l = |id: &str| (id.to_owned(), PathBuf::from("/x"));
+        let l = |id: &str| (id.to_owned(), Store::folder("/x"));
         assert!(check_libraries(&[l("a"), l("b")]).is_ok());
         assert!(check_libraries(&[l("a"), l("a")]).is_err());
         assert!(check_libraries(&[l("media")]).is_err());
@@ -733,13 +810,13 @@ mod tests {
         let dir = std::env::temp_dir().join(format!("podscan-present-{}", std::process::id()));
         let _ = fs::remove_dir_all(&dir);
         fs::create_dir_all(dir.join("locked/lib")).unwrap();
-        assert!(present(&dir).unwrap());
-        assert!(!present(&dir.join("none")).unwrap());
+        assert!(present(&Store::folder(&dir)).unwrap());
+        assert!(!present(&Store::folder(dir.join("none"))).unwrap());
         fs::set_permissions(dir.join("locked"), fs::Permissions::from_mode(0o000)).unwrap();
         // root reads it anyway: the check means nothing then
         let as_root = fs::metadata(dir.join("locked/lib")).is_ok();
         if !as_root {
-            assert!(present(&dir.join("locked/lib")).is_err());
+            assert!(present(&Store::folder(dir.join("locked/lib"))).is_err());
         }
         fs::set_permissions(dir.join("locked"), fs::Permissions::from_mode(0o755)).unwrap();
         let _ = fs::remove_dir_all(&dir);

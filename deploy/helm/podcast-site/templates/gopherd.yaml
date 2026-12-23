@@ -43,12 +43,18 @@ spec:
             - {{ printf "0.0.0.0:%v" .Values.gopher.port | quote }}
             - --build
             - /site
+            {{- if .Values.app.enabled }}
+            # the libraries' files: from the application (neither the libraries here nor their keys)
+            - --files
+            - {{ include "ps.filesSocket" . }}
+            {{- else }}
             - --media
             - /media
             - --modules
             - /modules
             - --ay
             - /ay
+            {{- end }}
             - --max-conns
             - {{ .Values.gopher.maxConns | quote }}
             {{- if .Values.gopher.logProbes }}
@@ -78,9 +84,9 @@ spec:
             periodSeconds: 30
             failureThreshold: 3
           volumeMounts:
-            {{- include "ps.mounts" (list . "ro") | nindent 12 }}
+            {{- include "ps.mounts" (list . "ro" (ternary "" "libs" .Values.app.enabled)) | nindent 12 }}
       volumes:
-        {{- include "ps.volumes" (list .) | nindent 8 }}
+        {{- include "ps.volumes" (list . (ternary "" "libs" .Values.app.enabled)) | nindent 8 }}
 {{- if .Values.gopher.network.enabled }}
 ---
 # gopherd's own network (see gopher.network in values.yaml)

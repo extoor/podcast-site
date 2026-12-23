@@ -16,7 +16,7 @@ use sitegen::site::{self, Settings};
 fn main() -> Result<()> {
     let usage = format!(
         "Использование: sitegen [ПАРАМЕТРЫ]\n\nПараметры:\n{}\n  -h, --help            эта справка",
-        site::OPTIONS_HELP
+        site::options_help()
     );
     let Some(s) = Settings::parse(std::env::args().skip(1), &usage, &mut |_, _| Ok(false))? else {
         return Ok(());

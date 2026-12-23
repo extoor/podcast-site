@@ -8,9 +8,9 @@ Gopher: gopher://{{ include "ps.gopherHost" . }}{{ if ne (int .Values.gopher.por
 The site is built by the CronJob {{ include "ps.fullname" . }}-generator ({{ .Values.generator.schedule }}).
 Build it now:
   kubectl -n {{ .Release.Namespace }} create job --from=cronjob/{{ include "ps.fullname" . }}-generator {{ include "ps.fullname" . }}-build-now
-{{- if eq .Values.media.type "csi" }}
+{{- if include "ps.s3" . }}
 
-The media volume needs the Secret {{ .Values.media.csi.nodePublishSecretRef.name }}, key configData = the whole rclone.conf
+The libraries in S3 need the Secrets {{ join ", " .Values.storage.secrets }}, key configData = the whole rclone.conf
 (made outside this chart, never in git):
-  kubectl -n {{ .Release.Namespace }} create secret generic {{ .Values.media.csi.nodePublishSecretRef.name }} --from-file=configData=rclone.conf
+  kubectl -n {{ .Release.Namespace }} create secret generic {{ first .Values.storage.secrets }} --from-file=configData=rclone.conf
 {{- end }}
