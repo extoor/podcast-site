@@ -78,6 +78,18 @@ pub fn valid_id(id: &str) -> bool {
     matches!(id.len(), 4 | 8) && id.bytes().all(|b| b.is_ascii_hexdigit())
 }
 
+/// A picture's name as radiod gives it, 16 hexadecimal digits and `.jpg` or `.png`: its
+/// type and the bytes such a file begins with.
+fn picture_kind(name: &str) -> Option<(&'static str, &'static [u8])> {
+    let (hash, kind) = name.split_once('.')?;
+    let ok = hash.len() == 16 && hash.bytes().all(|b| b.is_ascii_hexdigit());
+    match kind {
+        "jpg" if ok => Some(("image/jpeg", b"\xff\xd8\xff")),
+        "png" if ok => Some(("image/png", b"\x89PNG\r\n\x1a\n")),
+        _ => None,
+    }
+}
+
 impl Live {
     /// `url`: `http://<host>:<port>` (or just `<host>:<port>`), no path.
     pub fn new(url: &str) -> Result<Self> {
@@ -182,7 +194,7 @@ impl Live {
 
     /// How station `id` comes in now (`lib/live/<id>.json`): radiod's `<id>.json` — the
     /// bars of the player's signal indicator, sync, SNR, the errors of the last seconds —
-    /// read again here (only a JSON object passes) and never cached.
+    /// and what it says (its text, its picture's address beside this one), read again here (only a JSON object passes) and never cached.
     pub async fn reception(self: std::sync::Arc<Self>, id: String) -> Response {
         if !valid_id(&id) {
             return crate::routes::error_page(StatusCode::NOT_FOUND);
@@ -218,6 +230,41 @@ impl Live {
             HeaderValue::from_static("application/json"),
         );
         h.insert(header::CACHE_CONTROL, HeaderValue::from_static("no-store"));
+        r
+    }
+
+    /// The picture station `id` shows now, by the name `<id>.json` gave it: radiod's,
+    /// passed only as what it is — a JPEG or PNG of its extension. Its name is of its
+    /// bytes: kept by the browser for good.
+    pub async fn picture(self: std::sync::Arc<Self>, id: String, name: String) -> Response {
+        let Some((mime, magic)) = valid_id(&id).then(|| picture_kind(&name)).flatten() else {
+            return crate::routes::error_page(StatusCode::NOT_FOUND);
+        };
+        let asked =
+            tokio::task::spawn_blocking(move || self.ask(&format!("/stations/{id}/{name}")));
+        let body = match asked.await {
+            Ok(Ok((200, b))) if b.starts_with(magic) => b,
+            Ok(Ok((404, _))) => return crate::routes::error_page(StatusCode::NOT_FOUND),
+            Ok(Ok((status, _))) => {
+                qlog::warn!("radiod: картинка: ответ {status}, не картинка");
+                return crate::routes::error_page(StatusCode::BAD_GATEWAY);
+            }
+            Ok(Err(e)) => {
+                qlog::warn!("radiod: картинка: {e:#}");
+                return crate::routes::error_page(StatusCode::BAD_GATEWAY);
+            }
+            Err(e) => {
+                qlog::error!("radiod: картинка: {e}");
+                return crate::routes::error_page(StatusCode::BAD_GATEWAY);
+            }
+        };
+        let mut r = (StatusCode::OK, body).into_response();
+        let h = r.headers_mut();
+        h.insert(header::CONTENT_TYPE, HeaderValue::from_static(mime));
+        h.insert(
+            header::CACHE_CONTROL,
+            HeaderValue::from_static("private, max-age=86400, immutable"),
+        );
         r
     }
 
@@ -406,6 +453,24 @@ mod tests {
         }
         assert!(valid_id("6007") && valid_id("E0D26007"));
         assert!(!valid_id("600") && !valid_id("../x") && !valid_id("60G7"));
+    }
+
+    #[test]
+    fn pictures_by_their_names() {
+        assert_eq!(picture_kind("0123456789abcdef.png").unwrap().0, "image/png");
+        assert_eq!(
+            picture_kind("0123456789abcdef.jpg").unwrap().0,
+            "image/jpeg"
+        );
+        for no in [
+            "0123456789abcdef.svg",
+            "0123.png",
+            "0123456789abcde/.png",
+            "x",
+            "",
+        ] {
+            assert!(picture_kind(no).is_none(), "{no}");
+        }
     }
 
     #[test]

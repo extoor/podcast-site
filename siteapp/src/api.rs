@@ -317,6 +317,7 @@ pub fn router() -> Router<Arc<App>> {
         .route(&format!("{PREFIX}/player"), get(player))
         .route(&format!("{PREFIX}/soundfonts"), get(soundfonts))
         .route(&format!("{PREFIX}/live/{{id}}"), get(live))
+        .route(&format!("{PREFIX}/live/{{id}}/{{name}}"), get(live_picture))
         .route(&format!("{PREFIX}/sections/{{id}}"), get(section))
         .route(
             &format!("{PREFIX}/sections/{{id}}/{{what}}/{{slug}}"),
@@ -551,8 +552,9 @@ async fn player(
     send(&Made::of(&json!(crate::player::load(&app))), &headers)
 }
 
-/// `GET /api/v1/live/<station>`: how a live station comes in (level 0–5, SNR, errors) — to
-/// whoever may have its stream; asked every few seconds while it plays.
+/// `GET /api/v1/live/<station>`: how a live station comes in (level 0–5, SNR, errors) and
+/// what it says (its text; its picture's address, beside this one) — to whoever may have
+/// its stream; asked every few seconds while it plays.
 async fn live(
     Shared(app): Shared<Arc<App>>,
     Path(id): Path<String>,
@@ -560,19 +562,50 @@ async fn live(
     uri: Uri,
     headers: HeaderMap,
 ) -> Response {
-    let viewer = match crate::device::viewer(&app, &headers, &method, &uri) {
-        Ok(v) => v,
-        Err(r) => return r,
-    };
-    let Some(live) = app.live.clone().filter(|_| crate::live::valid_id(&id)) else {
-        return error(StatusCode::NOT_FOUND, "not_found");
-    };
-    match crate::private::may_have(&app, &format!("lib/live/{id}.loas"), viewer) {
-        Ok(_) => {}
-        Err(StatusCode::UNAUTHORIZED) => return error(StatusCode::UNAUTHORIZED, "invalid_token"),
-        Err(_) => return error(StatusCode::NOT_FOUND, "not_found"),
+    match station(&app, &id, &method, &uri, &headers) {
+        Ok(live) => said(live.reception(id).await),
+        Err(r) => r,
     }
-    let r = live.reception(id).await;
+}
+
+/// `GET /api/v1/live/<station>/<picture>`: the picture the station shows now, as `live`
+/// names it; one gone by — 404.
+async fn live_picture(
+    Shared(app): Shared<Arc<App>>,
+    Path((id, name)): Path<(String, String)>,
+    method: Method,
+    uri: Uri,
+    headers: HeaderMap,
+) -> Response {
+    match station(&app, &id, &method, &uri, &headers) {
+        Ok(live) => said(live.picture(id, name).await),
+        Err(r) => r,
+    }
+}
+
+/// The radio, for whoever may have station `id`.
+fn station(
+    app: &App,
+    id: &str,
+    method: &Method,
+    uri: &Uri,
+    headers: &HeaderMap,
+) -> Result<Arc<crate::live::Live>, Response> {
+    let viewer = crate::device::viewer(app, headers, method, uri)?;
+    let live = app
+        .live
+        .clone()
+        .filter(|_| crate::live::valid_id(id))
+        .ok_or_else(|| error(StatusCode::NOT_FOUND, "not_found"))?;
+    match crate::private::may_have(app, &format!("lib/live/{id}.loas"), viewer) {
+        Ok(_) => Ok(live),
+        Err(StatusCode::UNAUTHORIZED) => Err(error(StatusCode::UNAUTHORIZED, "invalid_token")),
+        Err(_) => Err(error(StatusCode::NOT_FOUND, "not_found")),
+    }
+}
+
+/// radiod's answer; its errors are the API's own.
+fn said(r: Response) -> Response {
     match r.status() {
         StatusCode::OK => r,
         StatusCode::NOT_FOUND => error(StatusCode::NOT_FOUND, "not_found"),

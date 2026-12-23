@@ -5,6 +5,9 @@
 - The user's own profile in the API, for the site's app: `GET /api/v1/profile` — what `/account` shows (the
   nickname, the passkeys, the browsers and the apps signed in) — and its changes: the nickname, a passkey deleted,
   a browser or every browser signed out, another app revoked. A new passkey is still made on the site's page.
+- A live station's text and picture (radiod 0.5.0): with how it comes in, `lib/live/<SId>.json`, and at
+  `lib/live/<SId>/<name>`; the same in the API, `GET /api/v1/live/<SId>` and `…/<name>`. To whoever may have the
+  station.
 
 ## 0.6.0 — 2026-12-22
 

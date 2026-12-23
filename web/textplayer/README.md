@@ -272,7 +272,11 @@ it (the site: `lib/live/<SId>.json`, radiod's `level` 0–5, `synced`, `snr_db`,
 colour by the level (`--tp-sig-1` … `--tp-sig-5`), the rest dim (`--tp-sig-dim`, in the dark
 looks `--tp-sig-dim-dark`); no sync or a pause — all dim, no sync — "no signal" in the codec
 line (0.59.1); the details on
-hover and in Options › Output › Reception. No answer — no bars.
+hover and in Options › Output › Reception. No answer — no bars. The same answer may say what is
+on the air (0.60.0): `text` (`text`, and `title`, `artist`, `album` where the station names them) —
+the line `On air:`, the bar's title, the system's "now playing" — and `picture`, an address beside
+it (`<SId>/<16 hex digits>.png` or `.jpg`): the cover, whole, not its middle square. While neither
+the window nor the bar is seen it is asked every 15 s, for the system's "now playing".
 
 And **VGM** of the OPL chips (`.vgm`, `.vgz`): YMF262 (OPL3), YM3812 (OPL2), YM3526
 (OPL), on audiocore's port of ymfm, played as it downloads, in chunks like FLAC (a `.vgz`

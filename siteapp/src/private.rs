@@ -84,21 +84,28 @@ pub async fn handout(
         }
         return au.cover(id.to_owned()).await;
     }
-    // how a radio station comes in (the player's signal indicator, asked every few seconds
-    // while it plays): to whoever may have the station's stream (not a file: no limits,
+    // how a radio station comes in and what it says (the player's signal indicator, asked
+    // every few seconds while it plays), `<SId>.json`, and the picture it shows now,
+    // `<SId>/<name>`: to whoever may have the station's stream (not a file: no limits,
     // no log)
     if let Some(live) = app.live.clone()
-        && let Some(id) = uri
+        && let Some((id, picture)) = uri
             .path()
             .strip_prefix("/lib/live/")
-            .and_then(|f| f.strip_suffix(".json"))
-            .filter(|id| crate::live::valid_id(id))
+            .and_then(|f| match f.strip_suffix(".json") {
+                Some(id) => Some((id, None)),
+                None => f.split_once('/').map(|(id, name)| (id, Some(name))),
+            })
+            .filter(|(id, _)| crate::live::valid_id(id))
     {
         let viewer = viewer(&app, &headers);
         if let Err(code) = may_have(&app, &format!("lib/live/{id}.loas"), viewer) {
             return error_page(code);
         }
-        return live.reception(id.to_owned()).await;
+        return match picture {
+            Some(name) => live.picture(id.to_owned(), name.to_owned()).await,
+            None => live.reception(id.to_owned()).await,
+        };
     }
     let signed = uri.path().starts_with(crate::links::PREFIX);
     if signed || library_root(uri.path().trim_start_matches('/')).is_some() {

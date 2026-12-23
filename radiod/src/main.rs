@@ -17,6 +17,7 @@ use radiod::dabplus::Assembler;
 use radiod::fic::{Ensemble, Fic};
 use radiod::msc::SubchannelDecoder;
 use radiod::ofdm::Demod;
+use radiod::pad::Pad;
 use radiod::tables::CIF_BITS;
 use std::collections::BTreeMap;
 use std::io::Read;
@@ -180,6 +181,8 @@ fn dump(path: &str, dir: &str) -> Result<()> {
         corrected: u64,
         uncorrectable: u64,
         format: Option<radiod::dabplus::Format>,
+        pad: Pad,
+        pictures: u32,
     }
     let mut outs: BTreeMap<u32, Out> = BTreeMap::new();
     let mut chunk = vec![0u8; 1 << 20];
@@ -216,6 +219,8 @@ fn dump(path: &str, dir: &str) -> Result<()> {
                                 corrected: 0,
                                 uncorrectable: 0,
                                 format: None,
+                                pad: Pad::new(),
+                                pictures: 0,
                             },
                         );
                     }
@@ -223,7 +228,7 @@ fn dump(path: &str, dir: &str) -> Result<()> {
                 }
             }
             for cif in frame.msc.as_chunks::<CIF_BITS>().0 {
-                for o in outs.values_mut() {
+                for (id, o) in &mut outs {
                     let Some(bytes) = o.dec.cif(cif) else {
                         continue;
                     };
@@ -239,6 +244,20 @@ fn dump(path: &str, dir: &str) -> Result<()> {
                         if let Err(e) = o.file.write_all(&radiod::latm::frame(&sf.format, u)) {
                             error = Some(e.into());
                         }
+                        // every picture as it comes, whatever its time
+                        let said = o.pad.unit(u, i64::MAX);
+                        if said.text {
+                            println!("{id:04X} текст: {:?}", o.pad.text());
+                        }
+                        if let Some(p) = o.pad.slide().filter(|_| said.slide) {
+                            let file =
+                                format!("{dir}/{id:04X}.{}.{}", o.pictures, p.kind.extension());
+                            println!("{id:04X} картинка: {file}, {} Б", p.data.len());
+                            o.pictures += 1;
+                            if let Err(e) = std::fs::write(file, &p.data) {
+                                error = Some(e.into());
+                            }
+                        }
                     }
                 }
             }
@@ -252,7 +271,7 @@ fn dump(path: &str, dir: &str) -> Result<()> {
             o.label = l;
         }
         println!(
-            "{id:04X} {:16} суперкадров {} (пропущено кадров {}), AU {} (плохих {}), RS исправил {} байт, не смог {} слов, {:?}",
+            "{id:04X} {:16} суперкадров {} (пропущено кадров {}), AU {} (плохих {}), RS исправил {} байт, не смог {} слов, {:?}; данных: AU {}, текста {}, картинок {}, плохих {}",
             o.label,
             o.asm.superframes,
             o.asm.skipped,
@@ -260,7 +279,11 @@ fn dump(path: &str, dir: &str) -> Result<()> {
             o.bad,
             o.corrected,
             o.uncorrectable,
-            o.format
+            o.format,
+            o.pad.stats.units,
+            o.pad.stats.labels,
+            o.pad.stats.objects,
+            o.pad.stats.bad
         );
     }
     Ok(())

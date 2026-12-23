@@ -15,12 +15,13 @@ use crate::fic::{Ensemble, Fic, Subchannel};
 use crate::latm;
 use crate::msc::SubchannelDecoder;
 use crate::ofdm::Demod;
+use crate::pad::{Changed, Pad, Slide, Text};
 use crate::rtl::{Gain, Rtl};
 use crate::tables::{CIF_BITS, RATE};
 use bytes::Bytes;
 use std::collections::{BTreeMap, HashMap, VecDeque};
 use std::sync::{Arc, Condvar, Mutex, MutexGuard, PoisonError};
-use std::time::{Duration, Instant};
+use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 use tokio::sync::broadcast;
 
 /// Superframes a listener may fall behind (~3.8 s).
@@ -93,6 +94,43 @@ pub struct Reception {
     /// Access units with a bad CRC, RS codewords not corrected.
     pub errors: Option<(u64, u64)>,
     pub level: u8,
+    /// What it says of itself while it is decoded: its text, its picture's name.
+    pub text: Option<Text>,
+    pub picture: Option<String>,
+}
+
+/// A station's text and picture now, while it is decoded; after that only the picture, for
+/// [`KEEP_PICTURE`]: it takes a station up to a minute to send it again, and it is mostly
+/// the same.
+#[derive(Clone, Default)]
+struct Said {
+    text: Option<Text>,
+    picture: Option<Picture>,
+    /// Since when it is not decoded.
+    left: Option<Instant>,
+}
+
+/// How long the picture of a station no longer decoded is kept for its next listener.
+const KEEP_PICTURE: Duration = Duration::from_secs(3600);
+
+/// A picture under a name of its own: what it holds, so that it may be kept for good.
+#[derive(Clone)]
+pub struct Picture {
+    pub name: String,
+    pub slide: Slide,
+}
+
+impl Picture {
+    fn of(slide: &Slide) -> Picture {
+        // FNV-1a, 64 bits
+        let hash = slide.data.iter().fold(0xcbf2_9ce4_8422_2325u64, |h, &b| {
+            (h ^ u64::from(b)).wrapping_mul(0x100_0000_01b3)
+        });
+        Picture {
+            name: format!("{hash:016x}.{}", slide.kind.extension()),
+            slide: slide.clone(),
+        }
+    }
 }
 
 /// Seconds the errors of [`Reception`] are counted over.
@@ -131,6 +169,8 @@ struct Inner {
     senders: HashMap<u32, Channel>,
     /// The errors of the stations being decoded over the last [`WINDOW`] seconds.
     errors: HashMap<u32, (u64, u64)>,
+    /// What the stations being decoded say.
+    said: HashMap<u32, Said>,
 }
 
 /// A station's listeners, and its air of the last [`RECENT`].
@@ -156,6 +196,18 @@ impl Channel {
 }
 
 impl Inner {
+    /// The stations not decoded now say nothing; their pictures stay a while.
+    fn hush(&mut self, decoded: impl Fn(&u32) -> bool) {
+        self.said.retain(|id, s| {
+            if decoded(id) {
+                return true;
+            }
+            s.text = None;
+            let left = *s.left.get_or_insert_with(Instant::now);
+            s.picture.is_some() && left.elapsed() < KEEP_PICTURE
+        });
+    }
+
     fn listeners(&self) -> usize {
         self.senders.values().map(Channel::listeners).sum()
     }
@@ -265,13 +317,53 @@ impl Hub {
         }
         let r = &g.receiver;
         let errors = g.errors.get(&id).copied();
+        let said = g.said.get(&id).cloned().unwrap_or_default();
         Some(Reception {
             synced: r.synced,
             snr_db: r.snr_db,
             synced_for: r.synced_since.map(|t| t.elapsed()),
             errors,
             level: level(r.synced, r.snr_db, errors),
+            text: said.text,
+            picture: said.picture.map(|p| p.name),
         })
+    }
+
+    /// The picture station `id` shows now, if this is its name.
+    pub fn picture(&self, id: u32, name: &str) -> Option<Slide> {
+        let g = self.lock();
+        let p = g.said.get(&id)?.picture.as_ref()?;
+        (p.name == name).then(|| p.slide.clone())
+    }
+
+    /// What station `id` says has changed.
+    fn say(&self, id: u32, pad: &Pad, changed: Changed) {
+        let picture = changed
+            .slide
+            .then(|| pad.slide().map(Picture::of))
+            .flatten();
+        if changed.text {
+            qlog::debug!(
+                "станция {id:04X}: текст «{}»",
+                pad.text().map_or("", |t| &t.text)
+            );
+        }
+        if let Some(p) = &picture {
+            qlog::debug!(
+                "станция {id:04X}: картинка {}, {} Б",
+                p.name,
+                p.slide.data.len()
+            );
+        }
+        let mut g = self.lock();
+        let said = g.said.entry(id).or_default();
+        said.left = None;
+        if changed.text {
+            said.text = pad.text().cloned();
+        }
+        if picture.is_some() {
+            said.picture = picture;
+        }
     }
 
     /// Whether the receiver should be connected now; if not, how long until it should be.
@@ -319,6 +411,7 @@ pub fn run(hub: Arc<Hub>) {
                     ..Receiver::default()
                 };
                 g.errors.clear();
+                g.hush(|_| false);
                 drop(g);
                 std::thread::sleep(backoff);
                 backoff = (backoff * 2).min(Duration::from_secs(30));
@@ -339,6 +432,7 @@ struct Decoding {
     uncorrectable: u64,
     /// The errors of the last [`WINDOW`] seconds.
     window: Window,
+    pad: Pad,
 }
 
 /// `bad` and `uncorrectable` at each of the last ticks: the errors of the window.
@@ -403,6 +497,7 @@ fn session(hub: &Hub) -> std::io::Result<()> {
             if decoding.is_empty() {
                 return;
             }
+            let now = unix_now();
             for cif in frame.msc.as_chunks::<CIF_BITS>().0 {
                 for (id, d) in decoding.iter_mut() {
                     let Some(bits) = d.dec.cif(cif) else { continue };
@@ -417,8 +512,14 @@ fn session(hub: &Hub) -> std::io::Result<()> {
                         d.format = Some(sf.format);
                     }
                     let mut out = Vec::with_capacity(sf.units.iter().map(|u| u.len() + 16).sum());
+                    let mut changed = Changed::default();
                     for u in &sf.units {
                         out.extend_from_slice(&latm::frame(&sf.format, u));
+                        changed |= d.pad.unit(u, now);
+                    }
+                    changed |= d.pad.tick(now);
+                    if changed != Changed::default() {
+                        hub.say(*id, &d.pad, changed);
                     }
                     hub.send(*id, Bytes::from(out));
                 }
@@ -534,9 +635,12 @@ fn session(hub: &Hub) -> std::io::Result<()> {
                     bad: 0,
                     uncorrectable: 0,
                     window: Window::default(),
+                    pad: Pad::new(),
                 },
             );
         }
+        // what a station said is of its air: gone with it
+        g.hush(|id| decoding.contains_key(id));
         // a station no one listens to: its air goes with it (a listener later gets none
         // that old)
         g.senders.retain(|_, c| c.listeners() > 0);
@@ -563,6 +667,7 @@ fn session(hub: &Hub) -> std::io::Result<()> {
             let mut g = hub.lock();
             g.receiver = Receiver::default();
             g.errors.clear();
+            g.hush(|_| false);
             return Ok(());
         }
     }
@@ -611,6 +716,13 @@ fn publish(
     g.receiver.offset_hz = st.offset_hz;
 }
 
+/// The clock, for the pictures that come before their time.
+fn unix_now() -> i64 {
+    SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .map_or(0, |d| d.as_secs().cast_signed())
+}
+
 fn subchannel_of(e: &Ensemble, id: u32) -> Option<Subchannel> {
     let s = e.services.get(&id).filter(|s| s.dab_plus)?;
     e.subchannels.get(&s.subchannel?).copied()
@@ -648,6 +760,29 @@ mod tests {
         assert_eq!(level(true, 20.0, Some((0, 2))), 3);
         assert_eq!(level(true, 9.0, Some((0, 2))), 2);
         assert_eq!(level(true, 20.0, Some((1, 0))), 1);
+    }
+
+    #[test]
+    fn a_picture_outlives_its_text() {
+        let mut g = Inner::default();
+        let slide = Slide {
+            kind: crate::pad::Kind::Png,
+            data: Bytes::from_static(b"\x89PNG"),
+        };
+        let said = |picture| Said {
+            text: Some(Text::default()),
+            picture,
+            left: None,
+        };
+        g.said.insert(1, said(Some(Picture::of(&slide))));
+        g.said.insert(2, said(None));
+        g.said.insert(3, said(None));
+        g.hush(|&id| id == 3);
+        assert!(g.said[&1].text.is_none() && g.said[&1].picture.is_some());
+        assert!(!g.said.contains_key(&2) && g.said[&3].text.is_some());
+        g.said.get_mut(&1).unwrap().left = Instant::now().checked_sub(KEEP_PICTURE);
+        g.hush(|&id| id == 3);
+        assert!(!g.said.contains_key(&1));
     }
 
     #[test]

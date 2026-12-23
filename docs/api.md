@@ -111,7 +111,8 @@ signature of `/sig/` links out.
 | `GET /api/v1/sections/<id>/podcasts/<slug>` | optional | the same for a podcast's episodes |
 | `GET /api/v1/covers/<id>` | optional | a cover, as `cover` names it: JPEG, PNG or WebP as it is in the library (up to 16 MB: keep it scaled down); 404 — it has none |
 | `POST /api/v1/links` | yes | `{"paths": ["/lib/…", …]}` (up to 32) → `{"links": [{"path", "url", "until"}]}`; a file not the user's has no `url` |
-| `GET /api/v1/live/<station>` | optional | how a live station comes in: `level` 0–5, SNR, errors (radiod's answer) |
+| `GET /api/v1/live/<station>` | optional | how a live station comes in — `level` 0–5, SNR, `errors` — and what it says: `text` (`text`, `title`, `artist`, `album`, `running`) or `null`, `picture` — its address beside this one, or `null` (radiod's answer) |
+| `GET /api/v1/live/<station>/<name>` | optional | the picture `picture` names: JPEG or PNG, up to 512 KB; its name is of its bytes, so it may be kept; 404 — the station shows another one now |
 | `GET /api/v1/player` | optional | the player's buffering settings (the admin pages' «Player») |
 | `GET /api/v1/soundfonts` | optional | `{"list": [{"id", "name", "url"}]}`: what MIDI may play on, the first by itself; `url` — a file open to everyone, read by ranges (tens of MB: take the parts a piece needs); 404 if the site has none |
 | `GET /api/v1/milkdrop` | optional | `{"first", "presets", "textures", "list": [{"path", "version", "flash"}]}`; 404 if the site has no MilkDrop |

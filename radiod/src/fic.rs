@@ -2,6 +2,7 @@
 //! dispersal, CRC), and the FIGs that describe the ensemble: its name, the services and
 //! their labels, the subchannels and their protection.
 
+use crate::charset;
 use crate::tables::{self, FIC_BLOCKS, FIC_SYMBOLS, SYMBOL_BITS};
 use crate::viterbi::Viterbi;
 use std::collections::BTreeMap;
@@ -253,67 +254,17 @@ fn fig1(body: &[u8], e: &mut Ensemble) {
     }
 }
 
-/// A 16-character label: EBU Latin (charset 0, ASCII in its lower half) or UTF-8 (15);
-/// control bytes (stations pad with NULs) dropped.
+/// A 16-character label; control bytes (stations pad with NULs) dropped.
 fn label(bytes: &[u8], charset: u8) -> String {
-    let text: String = if charset == 15 {
-        String::from_utf8_lossy(bytes)
-            .chars()
-            .filter(|c| !c.is_control())
-            .collect()
+    // only the printable: a byte below 0x20 is padding here, not a letter of the set's
+    let bytes: Vec<u8> = if charset == 0 {
+        bytes.iter().copied().filter(|&b| b >= 0x20).collect()
     } else {
-        bytes
-            .iter()
-            .filter(|&&b| b >= 0x20)
-            .map(|&b| {
-                if b.is_ascii() {
-                    b as char
-                } else {
-                    ebu_latin(b)
-                }
-            })
-            .collect()
+        bytes.to_vec()
     };
+    let text = charset::text(&bytes, charset);
+    let text: String = text.chars().filter(|c| !c.is_control()).collect();
     text.trim_end().to_string()
-}
-
-/// The upper half of the EBU Latin set (ETSI TS 101 756, table 1): the commonest letters.
-fn ebu_latin(b: u8) -> char {
-    match b {
-        0x80 => 'á',
-        0x81 => 'à',
-        0x82 => 'é',
-        0x83 => 'è',
-        0x84 => 'í',
-        0x85 => 'ì',
-        0x86 => 'ó',
-        0x87 => 'ò',
-        0x88 => 'ú',
-        0x89 => 'ù',
-        0x8a => 'Ñ',
-        0x8b => 'Ç',
-        0x8c => 'Ş',
-        0x8d => 'β',
-        0x8e => '¡',
-        0x8f => 'Ĳ',
-        0x90 => 'â',
-        0x91 => 'ä',
-        0x92 => 'ê',
-        0x93 => 'ë',
-        0x94 => 'î',
-        0x95 => 'ï',
-        0x96 => 'ô',
-        0x97 => 'ö',
-        0x98 => 'û',
-        0x99 => 'ü',
-        0x9a => 'ñ',
-        0x9b => 'ç',
-        0x9c => 'ş',
-        0x9d => 'ğ',
-        0x9e => 'ı',
-        0x9f => 'ĳ',
-        _ => '?',
-    }
 }
 
 /// Sizes (CUs) of the UEP table's 64 entries (table 8).

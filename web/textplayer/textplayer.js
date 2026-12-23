@@ -15,7 +15,7 @@
 
   // Semantic version of this module, its only copy: the title and TextPlayer.version
   // show it. Bump it with every change and add a CHANGELOG.md entry (CI checks).
-  const VERSION = "0.59.2";
+  const VERSION = "0.60.0";
 
   const DEFAULTS = {
     links: "a[data-tp]",                 // CSS selector or an array of <a> elements
@@ -558,6 +558,8 @@
   const SIG_COLORS = ["", "#954B3A", "#A96534", "#B0853A", "#8F8C3A", "#6F8F45"];
   // how often it is asked while the station plays and is seen
   const SIG_EVERY = 3000;
+  // … and while neither the window nor the bar is seen: only its text, for the system
+  const SAID_EVERY = 15000;
 
   // Look of the window. Every color and the font can be changed with CSS variables
   // (--tp-*) on :root or on .tp-overlay, without touching this file.
@@ -1151,17 +1153,21 @@ html[data-tp-mini] body { padding-bottom: var(--tp-mini-h, 0px); }
   // at, in the screen's own pixels, by coverDraw.
   const COVER_SRC = 1024;
   const COVER_DECODE = 4096;            // a picture bigger than this: halved by the browser first
-  async function coverSource(pic) {
+  // `all`: a picture not square (a station's slide, its words to the edge) whole, on black
+  // — not its middle square
+  async function coverSource(pic, all = false) {
     const whole = await global.createImageBitmap(new Blob([pic.data], { type: pic.mime }));
-    const side = Math.min(whole.width, whole.height);
+    const side = Math[all ? "max" : "min"](whole.width, whole.height);
     if (!side) return null;
     const d = Math.min(side, COVER_DECODE);
+    // (what is asked for past the picture's edge comes transparent)
     const bmp = await global.createImageBitmap(whole, (whole.width - side) >> 1, (whole.height - side) >> 1, side, side,
       d < side ? { resizeWidth: d, resizeHeight: d, resizeQuality: "high" } : {});
     if (whole.close) whole.close();
     const c = global.OffscreenCanvas ? new global.OffscreenCanvas(d, d)
       : Object.assign(global.document.createElement("canvas"), { width: d, height: d });
     const g = c.getContext("2d");
+    if (all) g.fillRect(0, 0, d, d);
     g.drawImage(bmp, 0, 0);
     if (bmp.close) bmp.close();
     const px = g.getImageData(0, 0, d, d).data;
@@ -3931,23 +3937,29 @@ html[data-tp-mini] body { padding-bottom: var(--tp-mini-h, 0px); }
     // file's own (then not looked for).
     const coverLink = (url) => {
       const a = links.find((l) => l.href === url);
-      return a && a.dataset.cover ? a.dataset.cover : "";
+      // a live station's: the picture it shows now
+      return (saidNow()?.href === url && said.pic) || (a && a.dataset.cover) || "";
     };
+    let coverOf = "";          // the address of the last one asked for
     function coverFetch() {
       if (!coverOn() || !spec.on || cur < 0 || !global.createImageBitmap) return;
       const url = links[cur].href, src = coverLink(url);
-      if (!src || covers.has(url)) return;
-      covers.set(url, null);
+      // a station's picture changes while it plays: the one before stays until the next is here
+      if (!src || (covers.has(url) && src === coverOf)) return;
+      if (covers.has(url) && src !== said?.pic) return;
+      if (!covers.has(url)) covers.set(url, null);
+      coverOf = src;
       while (covers.size > COVERS) covers.delete(covers.keys().next().value);
       let target;
       try { target = new URL(src, global.location.href); } catch { return; }
       if (target.origin !== global.location.origin) return;     // the page's own site only
       global.fetch(target.href, { credentials: "same-origin" })
         .then((r) => (r.ok && /^image\//.test(r.headers.get("Content-Type") || "") ? r.arrayBuffer().then((b) => [r.headers.get("Content-Type"), b]) : null))
-        .then((got) => got && coverSource({ mime: got[0].split(";")[0], data: new Uint8Array(got[1]) }))
-        .then((src) => {
-          if (!src || !covers.has(url)) return;
-          covers.set(url, src);
+        .then((got) => got && coverSource({ mime: got[0].split(";")[0], data: new Uint8Array(got[1]) }, src === said?.pic))
+        .then((got) => {
+          // (a station may show another by now)
+          if (!got || !covers.has(url) || coverLink(url) !== src) return;
+          covers.set(url, got);
           if (cur >= 0 && links[cur].href === url) render();
         })
         .catch(() => { /* no picture */ });
@@ -4102,8 +4114,14 @@ html[data-tp-mini] body { padding-bottom: var(--tp-mini-h, 0px); }
         row(L("File:    "), V(fit(a.file || fileName(link.href), W - 11))),
         sep(),
         row(L("Title:   "), V(fit(a.title || link.textContent.trim(), W - 11))),
-        row(L("Artist:  "), V(fit(a.artist, W - 11))),
-        row(L("Podcast: "), V(fit(a.podcast, W - 11))),
+        // a live station that says what is on the air: that, on one line or two
+        ...(() => {
+          const air = airNow();
+          if (!air) return [row(L("Artist:  "), V(fit(a.artist, W - 11))), row(L("Podcast: "), V(fit(a.podcast, W - 11)))];
+          const [one, two] = inTwo(air.text, W - 11);
+          return two ? [row(L("On air:  "), V(one)), row(L("         "), V(fit(two, W - 11)))]
+            : [row(L("Artist:  "), V(fit(a.artist, W - 11))), row(L("On air:  "), V(one))];
+        })(),
         row(L("Date:    "), V((a.date || "").padEnd(14)), L("Track: "), V(`${cur + 1}/${links.length}`.padEnd(10)),
             // no size told (a stream's track): no label either
             ...(size > 0 ? [L("Size: "), V(size >= 1e6 ? `${Math.round(size / 1e6)} MB` : `${Math.max(1, Math.round(size / 1e3))} KB`)] : [])),
@@ -6010,7 +6028,8 @@ html[data-tp-mini] body { padding-bottom: var(--tp-mini-h, 0px); }
     function miniDraw() {
       if (!mini || cur < 0) return;
       const N = mini.cols, a = links[cur].dataset;
-      const name = [a.title || links[cur].textContent.trim(), a.artist].filter(Boolean).join(" — ");
+      const air = airNow();
+      const name = [a.title || links[cur].textContent.trim(), air ? air.text : a.artist].filter(Boolean).join(" — ");
       const room = N - 2 - 2 - 6 - 2 - 1;   // ╔═ " title " … [▲][×] ═╗, one ═ at least
       const ttl = ` ${fit(name, room)} `;
       miniSet("ttl", ttl);
@@ -6269,10 +6288,37 @@ html[data-tp-mini] body { padding-bottom: var(--tp-mini-h, 0px); }
     }
     // --- a live station's signal ----------------------------------------------------------
     // radiod's level for the station playing (lib/live/<SId>.json beside its stream, the
-    // same access), asked every SIG_EVERY only while it plays and the window or the bar is
-    // seen; none (not answered, not a station) — no bars
+    // same access) and what the station says — its text, its picture; asked every SIG_EVERY
+    // while it plays and the window or the bar is seen, every SAID_EVERY while neither is
+    // (the system's "now playing" shows the text then); none (not answered, not a station)
+    // — no bars
     let sig = null, sigTimer = 0, sigAsking = false;
-    const sigWanted = () => liveNow() && !audio.paused && doc.visibilityState === "visible" && (!overlay.hidden || miniOn());
+    const sigSeen = () => doc.visibilityState === "visible" && (!overlay.hidden || miniOn());
+    const sigWanted = () => liveNow() && !audio.paused && (sigSeen() || !!ms);
+    // what the station playing said last (its text or none, its picture's address): an
+    // answer missed changes nothing
+    let said = null;
+    const saidNow = () => (said && cur >= 0 && said.href === links[cur].href ? said : null);
+    const airNow = () => saidNow()?.air || null;
+    // the player's text in two lines of `n` columns, broken at a space
+    const inTwo = (text, n) => {
+      if (text.length <= n) return [text, ""];
+      const at = text.lastIndexOf(" ", n);
+      return at > 0 ? [text.slice(0, at), text.slice(at + 1)] : [text.slice(0, n), text.slice(n)];
+    };
+    function saidTake(href, j) {
+      const words = (v) => (typeof v === "string" ? v.trim().slice(0, 256) : "");
+      const text = words(j.text && j.text.text);
+      const air = text ? { text, title: words(j.text.title), artist: words(j.text.artist), album: words(j.text.album) } : null;
+      // beside the station's own address, on the same site
+      const pic = typeof j.picture === "string" && /^[0-9A-F]{4,8}\/[0-9a-f]{16}\.(png|jpg)$/.test(j.picture)
+        ? new URL(j.picture, new URL(href, global.location.href)).href : "";
+      const was = saidNow();
+      said = { href, air, pic: pic || (was && was.pic) || "" };
+      if (JSON.stringify(said) === JSON.stringify(was)) return;
+      nowPlaying();
+      if (!overlay.hidden) render(); else if (miniOn()) miniDraw();
+    }
     // the one of the station playing now
     const sigNow = () => (sig && cur >= 0 && sig.href === links[cur].href ? sig : null);
     const sigWords = (g) => {
@@ -6297,15 +6343,22 @@ html[data-tp-mini] body { padding-bottom: var(--tp-mini-h, 0px); }
       try {
         const res = await global.fetch(u.href, { credentials: "same-origin", cache: "no-store" });
         const j = res.ok ? await res.json() : null;
-        if (j && Number.isInteger(j.level) && j.level >= 0 && j.level <= 5) got = { ...j, href };
+        if (j && Number.isInteger(j.level) && j.level >= 0 && j.level <= 5) {
+          got = { ...j, href };
+          if (cur >= 0 && links[cur].href === href) saidTake(href, j);
+        }
       } catch { /* none: no bars */ }
       sigAsking = false;
       const was = JSON.stringify(sig);
       sig = got;
       if (JSON.stringify(sig) !== was) { if (!overlay.hidden) render(); else if (miniOn()) miniDraw(); }
-      if (sigWanted()) sigTimer = global.setTimeout(() => { sigTimer = 0; sigKeep(); }, SIG_EVERY);
+      if (sigWanted()) sigTimer = global.setTimeout(() => { sigTimer = 0; sigKeep(); }, sigSeen() ? SIG_EVERY : SAID_EVERY);
     }
-    doc.addEventListener("visibilitychange", sigKeep);
+    doc.addEventListener("visibilitychange", () => {
+      // seen again: not after the long wait
+      if (sigTimer && sigSeen()) { global.clearTimeout(sigTimer); sigTimer = 0; }
+      sigKeep();
+    });
     function bind(a) {
       a.addEventListener("play", () => { if (a === audio) wake(); });
       // (the engine's stream tells no "playing": its time going on starts it too; cheap)
@@ -6524,11 +6577,13 @@ html[data-tp-mini] body { padding-bottom: var(--tp-mini-h, 0px); }
     function nowPlaying() {
       coverFetch();
       if (!ms || cur < 0 || !global.MediaMetadata) return;
-      const a = links[cur].dataset;
+      const a = links[cur].dataset, name = a.title || links[cur].textContent.trim();
+      // a live station: what is on the air first, then whose air it is
+      const air = airNow(), art = saidNow()?.pic || o.artwork;
       try {
         ms.metadata = new global.MediaMetadata({
-          title: a.title || links[cur].textContent.trim(), artist: a.artist || "", album: a.podcast || "",
-          artwork: o.artwork ? [{ src: o.artwork }] : [],
+          title: air ? air.title || air.text : name, artist: air ? air.artist || name : a.artist || "", album: air ? name : a.podcast || "",
+          artwork: art ? [{ src: art }] : [],
         });
       } catch { /* metadata is optional */ }
     }

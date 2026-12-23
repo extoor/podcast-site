@@ -1,5 +1,17 @@
 # Changelog
 
+## 0.5.0 — 2026-12-23
+
+- What a station says beside its sound (PAD): its text (the dynamic label, in every character set of
+  the standard), the piece it names (DL Plus), its pictures (the MOT slideshow: JPEG and PNG up to
+  512 KB, one with a time of its own at that time). `GET /stations/<SId>.json` has `text` and
+  `picture`, the picture is at `GET /stations/<SId>/<hash>.png` (`.jpg`), named by its bytes. Only of a
+  station being decoded; its last picture is kept an hour for the next listener. No more CPU than
+  before (one station: 16% of a core).
+- `radiod dump` prints the texts and saves the pictures.
+- Labels of the ensemble and the stations: the whole EBU Latin set (TS 101 756), not the commonest
+  letters of it.
+
 ## 0.4.1 — 2026-12-21
 
 - A sync lost right after a false start (a dip in the signal taken for the null symbol, no
