@@ -421,7 +421,7 @@ async fn search(app: &Arc<App>, path: &str, headers: &HeaderMap) -> Option<Respo
 /// piece on its way. Whole or a range of it (a seek; several at once are not known to the
 /// players: the whole file then), never into a cache.
 async fn send_library(app: &App, rel: &str, headers: &HeaderMap) -> Response {
-    let (store, file) = match app.covers.place(rel) {
+    let (store, file) = match app.covers.place(rel, store::stats::Purpose::Play) {
         Some((s, f)) if s.on_disk().is_none() => (s, f),
         _ => return library_file(rel),
     };

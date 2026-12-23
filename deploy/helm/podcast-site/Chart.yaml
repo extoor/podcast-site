@@ -5,7 +5,7 @@ description: >-
   libraries in S3, gopherd serves Gopher, nginx serves the web behind Traefik with a
   cert-manager certificate.
 type: application
-version: 0.2.0
+version: 0.3.0
 appVersion: "latest"
 home: https://github.com/extoor/podcast-site
 sources:

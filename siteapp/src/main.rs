@@ -56,6 +56,12 @@ const APP_HELP: &str = "\
   --live <URL>          радио DAB+ медиатекой live: станции radiod (http://<хост>:<порт>)
                         — папка при каждом скане, поток — через приложение
                         (по умолчанию $LIVE_URL; пусто — выкл.)
+  --prometheus <URL>    Prometheus, который собирает /metrics этого сайта (адрес проверок):
+                        по нему — графики страницы «Хранилища» в админке
+                        (по умолчанию $PROMETHEUS_URL; пусто — без графиков)
+  --metrics-namespace <ИМЯ>
+                        пространство имён, в котором Prometheus видит этот сайт
+                        (по умолчанию $METRICS_NAMESPACE; пусто — все ряды — его)
 
 Вход через Google включается, когда заданы --public-url, $GOOGLE_CLIENT_ID и
 $GOOGLE_CLIENT_SECRET; $SITE_ADMINS — e-mail администраторов через запятую.";
@@ -69,6 +75,9 @@ struct App {
     db: Option<PathBuf>,
     audius: Option<String>,
     live: Option<String>,
+    /// Prometheus' address, and the namespace its series of this site are of.
+    prometheus: Option<String>,
+    namespace: String,
     files: Option<PathBuf>,
 }
 
@@ -94,6 +103,10 @@ fn parse() -> Result<Option<(Settings, App)>> {
         .filter(|v| !v.is_empty());
     let mut files = None;
     let mut live = std::env::var("LIVE_URL").ok().filter(|v| !v.is_empty());
+    let mut prometheus = std::env::var("PROMETHEUS_URL")
+        .ok()
+        .filter(|v| !v.is_empty());
+    let mut namespace = std::env::var("METRICS_NAMESPACE").unwrap_or_default();
     let settings = Settings::parse(std::env::args().skip(1), &usage, &mut |arg, value| {
         match arg {
             "--listen" => listen = value()?,
@@ -106,6 +119,8 @@ fn parse() -> Result<Option<(Settings, App)>> {
             "--limit-gb" => limit_gb = value()?,
             "--audius" => audius = Some(value()?).filter(|v| !v.is_empty()),
             "--live" => live = Some(value()?).filter(|v| !v.is_empty()),
+            "--prometheus" => prometheus = Some(value()?).filter(|v| !v.is_empty()),
+            "--metrics-namespace" => namespace = value()?,
             _ => return Ok(false),
         }
         Ok(true)
@@ -142,6 +157,8 @@ fn parse() -> Result<Option<(Settings, App)>> {
         db,
         audius,
         live,
+        prometheus,
+        namespace,
         files,
     };
     if app.listen == app.health {
@@ -188,6 +205,14 @@ async fn main() -> Result<()> {
         }
         None => None,
     };
+    let prometheus = match &app.prometheus {
+        Some(url) => {
+            let p = siteapp::storage::Prometheus::new(url, &app.namespace)?;
+            qlog::info!("история хранилищ: Prometheus {url}");
+            Some(Arc::new(p))
+        }
+        None => None,
+    };
     // every page and playlist handed out by this application (it checks who sees what)
     let mut settings = settings;
     settings.app = true;
@@ -205,6 +230,7 @@ async fn main() -> Result<()> {
         live: live.clone(),
         rescan: rebuild.clone(),
         rescan_as_is: Default::default(),
+        prometheus,
         live_missing: Default::default(),
         resplit: Arc::new(Notify::new()),
         library: std::sync::RwLock::new(siteapp::routes::Library {
@@ -256,6 +282,7 @@ async fn main() -> Result<()> {
     let site = routes::router(shared.clone());
     let checks = Router::new()
         .route("/health", axum::routing::get(ready))
+        .route("/metrics", axum::routing::get(siteapp::storage::metrics))
         .with_state(shared);
     let checks = axum::serve(health, checks).with_graceful_shutdown(stop());
     let site = axum::serve(pages, site).with_graceful_shutdown(stop());

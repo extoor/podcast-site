@@ -241,7 +241,7 @@ fn render(
             ("N", t.key_new, "press:n"),
             ("Del", t.key_delete, "press:del"),
             ("R", t.key_rescan, "press:r"),
-            ("1-5", t.key_menu, ""),
+            (ui::MENU, t.key_menu, ""),
             ("Q", t.to_site.trim_start_matches("◄ "), "/"),
         ],
         cookie: None,

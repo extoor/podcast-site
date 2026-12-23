@@ -13,6 +13,8 @@ pub struct Conf(BTreeMap<String, BTreeMap<String, String>>);
 
 /// How an S3 server is reached.
 pub struct S3Conf {
+    /// The remote's name.
+    pub name: String,
     /// `https://host[:port]` or `http://…`, no path.
     pub endpoint: String,
     pub region: String,
@@ -162,6 +164,7 @@ impl Conf {
         }
         Ok(Place {
             s3: S3Conf {
+                name: name.to_owned(),
                 endpoint,
                 region: get("region").cloned().unwrap_or("us-east-1".into()),
                 key: need("access_key_id")?,

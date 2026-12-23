@@ -2,14 +2,15 @@
 //! (GET), signed by AWS Signature Version 4. The keys never get into an error or the log.
 
 use crate::conf::S3Conf;
+use crate::stats::{self, End, Meter, Meters, Op, Purpose};
 use anyhow::{Context, Result, bail};
 use hmac::{Hmac, KeyInit, Mac};
 use quick_xml::events::Event;
 use sha2::{Digest, Sha256};
 use std::fmt::Write;
 use std::io;
-use std::sync::Mutex;
-use std::time::{Duration, SystemTime, UNIX_EPOCH};
+use std::sync::{Arc, Mutex};
+use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 use ureq::http::{Response, StatusCode};
 
 /// Tries of a request that failed for a reason that may pass, and the wait before the next.
@@ -29,6 +30,7 @@ pub struct S3 {
     bucket: String,
     /// The signing key of a day.
     day: Mutex<Option<(String, [u8; 32])>>,
+    meters: Arc<Meters>,
 }
 
 /// An object of a listing.
@@ -49,6 +51,7 @@ pub struct Piece {
 
 impl S3 {
     pub fn new(conf: S3Conf, bucket: String) -> Self {
+        let meters = stats::remote(&conf.name);
         let agent = ureq::Agent::config_builder()
             .http_status_as_error(false)
             .max_redirects(0)
@@ -77,12 +80,18 @@ impl S3 {
             conf,
             bucket,
             day: Mutex::new(None),
+            meters,
         }
+    }
+
+    pub fn meter(&self, purpose: Purpose, op: Op) -> &Meter {
+        self.meters.of(purpose, op)
     }
 
     /// What is right under `prefix` (it ends with `/`, or is empty): the objects, then the
     /// folders (their whole prefixes, with the `/`).
-    pub fn list(&self, prefix: &str) -> Result<(Vec<Object>, Vec<String>)> {
+    pub fn list(&self, prefix: &str, purpose: Purpose) -> Result<(Vec<Object>, Vec<String>)> {
+        let meter = self.meter(purpose, Op::List);
         let (mut objects, mut folders) = (Vec::new(), Vec::new());
         let mut next: Option<String> = None;
         for _ in 0..PAGES {
@@ -96,16 +105,18 @@ impl S3 {
                 "delimiter=%2F&encoding-type=url&list-type=2&prefix={}",
                 encode(prefix, false)
             );
-            let mut res = self.ask("", &query, &[])?;
+            let mut res = self.ask("", &query, &[], meter)?;
             if res.status() != StatusCode::OK {
                 bail!("S3: список папки: {}", why(&mut res));
             }
+            let started = Instant::now();
             let xml = res
                 .body_mut()
                 .with_config()
                 .limit(PAGE_MAX)
                 .read_to_vec()
                 .context("S3: список папки")?;
+            meter.read(xml.len(), started.elapsed());
             next = page(&xml, &mut objects, &mut folders)?;
             if next.is_none() {
                 return Ok((objects, folders));
@@ -116,13 +127,21 @@ impl S3 {
 
     /// The object's bytes from `from` on, `len` of them at most; of the version `etag`
     /// only, if it is given (`InvalidData`: there is another one now).
-    pub fn get(&self, key: &str, from: u64, len: u64, etag: Option<&str>) -> io::Result<Piece> {
+    pub fn get(
+        &self,
+        key: &str,
+        from: u64,
+        len: u64,
+        etag: Option<&str>,
+        purpose: Purpose,
+    ) -> io::Result<Piece> {
+        let meter = self.meter(purpose, Op::Get);
         let range = format!("bytes={from}-{}", from.saturating_add(len.max(1)) - 1);
         let mut more = vec![("range", range.as_str())];
         if let Some(t) = etag {
             more.push(("if-match", t));
         }
-        let mut res = self.ask(key, "", &more).map_err(io::Error::other)?;
+        let mut res = self.ask(key, "", &more, meter).map_err(io::Error::other)?;
         let head = |k: &str| res.headers().get(k).and_then(|v| v.to_str().ok());
         // `bytes 0-31/4096`; of an empty object — `bytes */0`
         let said = head("content-range")
@@ -159,7 +178,13 @@ impl S3 {
 
     /// A signed GET of the bucket (`key` empty) or of an object, tried again when the server
     /// is not there or not well.
-    fn ask(&self, key: &str, query: &str, more: &[(&str, &str)]) -> Result<Response<ureq::Body>> {
+    fn ask(
+        &self,
+        key: &str,
+        query: &str,
+        more: &[(&str, &str)],
+        meter: &Meter,
+    ) -> Result<Response<ureq::Body>> {
         let mut path = String::new();
         if self.conf.path_style {
             let _ = write!(path, "/{}", encode(&self.bucket, true));
@@ -188,14 +213,27 @@ impl S3 {
             for (k, v) in more {
                 req = req.header(*k, *v);
             }
-            match req.call() {
-                Ok(r) if left > 0 && (r.status().is_server_error() || r.status() == 429) => {
+            // to the answer's head: its first byte
+            let started = Instant::now();
+            let answer = req.call();
+            meter.asked(
+                started.elapsed(),
+                match &answer {
+                    Ok(r) if ill(r.status()) => End::Failed,
+                    Ok(r) if r.status().is_success() => End::Ok,
+                    Ok(_) => End::Refused,
+                    Err(_) => End::Failed,
+                },
+            );
+            match answer {
+                Ok(r) if left > 0 && ill(r.status()) => {
                     qlog::debug!("S3: ответ {}, ещё раз", r.status());
                 }
                 Ok(r) => return Ok(r),
                 Err(e) if left > 0 => qlog::debug!("S3: {e}, ещё раз"),
                 Err(e) => bail!("S3 не отвечает: {e}"),
             }
+            meter.again();
             std::thread::sleep(wait);
             wait *= 4;
         }
@@ -241,6 +279,11 @@ impl S3 {
         );
         (time, auth)
     }
+}
+
+/// The server is not well, or asked too much: worth another try.
+fn ill(status: StatusCode) -> bool {
+    status.is_server_error() || status == StatusCode::TOO_MANY_REQUESTS
 }
 
 /// SHA-256 of no body.
@@ -430,6 +473,7 @@ mod tests {
     fn a_known_signature() {
         let s3 = S3::new(
             S3Conf {
+                name: "test".into(),
                 endpoint: "https://s3.amazonaws.com".into(),
                 region: "us-east-1".into(),
                 key: "AKIAIOSFODNN7EXAMPLE".into(),

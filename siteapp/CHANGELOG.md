@@ -1,5 +1,15 @@
 # Changelog
 
+## 0.9.0 — 2026-12-23
+
+- How the S3 servers do, measured where the site asks them (`store::stats`): the wait of every request for the first
+  byte of its answer, how it ended, bytes, requests made again — by server, by purpose (listening, the scan,
+  covers) and operation, never by file or user. `GET /metrics` on the checks' address gives it to Prometheus.
+- The admin page "Storage" (5; the profile is 6 now): the median, p95 and the longest wait, the speed, failures and
+  retries of each server, for an hour, a day or a week, with charts by uPlot 1.6.32 (`vendor/`, served by the site
+  itself). The history is Prometheus' (`--prometheus`, `--metrics-namespace`): the application asks it, by queries of
+  its own; no browser reaches it.
+
 ## 0.8.0 — 2026-12-23
 
 - The libraries are read from S3 directly (the crate `store`): `--media`, `--modules`, `--ay` and `--library` take

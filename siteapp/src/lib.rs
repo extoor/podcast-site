@@ -23,6 +23,7 @@ pub mod profile;
 pub mod routes;
 pub mod sections;
 pub mod signin;
+pub mod storage;
 pub mod ui;
 pub mod usage;
 pub mod webauthn;

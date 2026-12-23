@@ -817,6 +817,7 @@ mod flow {
                 covers: crate::covers::Covers::at(pictures()),
                 audius: None,
                 live: None,
+                prometheus: None,
                 live_missing: Default::default(),
                 rescan: Default::default(),
                 rescan_as_is: Default::default(),

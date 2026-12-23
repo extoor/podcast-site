@@ -175,6 +175,22 @@ app:
     namespace: ""
     podLabels:
       app.kubernetes.io/name: radiod
+  # How the S3 servers do: the application counts its requests to them (the wait for the first
+  # byte, failures, retries, bytes; by server and purpose, never by file or user) and gives the
+  # counters to Prometheus at /metrics on its checks' port. enabled: a PodMonitor (the
+  # Prometheus Operator's CRD must be there) and the network policy that lets Prometheus in.
+  # labels: what its podMonitorSelector asks for, e.g. { release: kube-prometheus-stack }.
+  # prometheus: where it runs; with url (its Service, http://<service>.<namespace>:9090) the
+  # admin page "Storage" draws its charts from the history there: the application asks it, no
+  # browser does. The history is Prometheus' own, for as long as it keeps it.
+  metrics:
+    enabled: false
+    labels: {}
+    prometheus:
+      url: ""
+      namespace: ""
+      podLabels:
+        app.kubernetes.io/name: prometheus
   # The application's database (SQLite, /data/siteapp.db) is on the data volume (data
   # below). Before a schema change and once a day the application copies it beside it
   # (siteapp.db.v<N>.bak, siteapp.db.daily.bak). A database of the site volume's

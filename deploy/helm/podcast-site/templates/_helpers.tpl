@@ -417,19 +417,58 @@ write there. The only container that sees the whole volume besides the applicati
       mountPath: /data
 {{- end }}
 
-{{/* app.live: radiod's address, checked: (dict "url" … "port" …); empty when off. */}}
-{{- define "ps.live" -}}
-{{- $v := .Values.app.live | default dict -}}
+{{/* A service of the cluster the application asks: (list . <the values' name> <its values: url,
+namespace> <what it is>) → (dict "url" … "port" …), checked; empty when off. */}}
+{{- define "ps.peer" -}}
+{{- $root := index . 0 }}{{ $name := index . 1 }}{{ $v := index . 2 | default dict }}{{ $what := index . 3 -}}
 {{- with $v.url -}}
 {{- if not (regexMatch "^http://[A-Za-z0-9.-]+(:[0-9]{1,5})?/?$" .) -}}
-{{- fail (printf "app.live.url: http://<host>[:<port>] of radiod, not %q" .) -}}
+{{- fail (printf "%s.url: http://<host>[:<port>] of %s, not %q" $name $what .) -}}
 {{- end -}}
-{{- if and $.Values.networkPolicy.enabled (not $v.namespace) -}}
-{{- fail "app.live.namespace: radiod's namespace is required for the network policy" -}}
+{{- if and $root.Values.networkPolicy.enabled (not $v.namespace) -}}
+{{- fail (printf "%s.namespace: %s's namespace is required for the network policy" $name $what) -}}
 {{- end -}}
 {{- $port := regexFind ":[0-9]+" (trimPrefix "http://" .) | trimPrefix ":" | default "80" | int -}}
 {{- toJson (dict "url" (trimSuffix "/" .) "port" $port) -}}
 {{- else -}}
 {}
 {{- end -}}
+{{- end -}}
+
+{{/* The network policy that lets the application reach it: (list . <values' name> <values>
+<what it is> <the policy's name>). */}}
+{{- define "ps.peerPolicy" -}}
+{{- $root := index . 0 }}{{ $name := index . 1 }}{{ $v := index . 2 }}{{ $what := index . 3 -}}
+{{- $peer := fromJson (include "ps.peer" (list $root $name $v $what)) }}
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: {{ include "ps.fullname" $root }}-{{ index . 4 }}
+  labels:
+    {{- include "ps.labels" $root | nindent 4 }}
+spec:
+  podSelector:
+    matchLabels:
+      {{- include "ps.selector" (list $root "app") | nindent 6 }}
+  policyTypes: [Egress]
+  egress:
+    - to:
+        - namespaceSelector:
+            matchLabels:
+              kubernetes.io/metadata.name: {{ $v.namespace | quote }}
+          podSelector:
+            matchLabels:
+              {{- required (printf "%s.podLabels: the labels of %s's pods are required" $name $what) $v.podLabels | toYaml | nindent 14 }}
+      ports:
+        - port: {{ $peer.port }}
+          protocol: TCP
+    {{- include "ps.dnsEgress" $root | nindent 4 }}
+{{- end -}}
+
+{{/* app.live: radiod; app.metrics.prometheus: where the storage page's history is. */}}
+{{- define "ps.live" -}}
+{{- include "ps.peer" (list . "app.live" .Values.app.live "radiod") -}}
+{{- end -}}
+{{- define "ps.prometheus" -}}
+{{- include "ps.peer" (list . "app.metrics.prometheus" .Values.app.metrics.prometheus "Prometheus") -}}
 {{- end -}}

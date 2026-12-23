@@ -125,6 +125,13 @@ The Helm chart `deploy/helm/podcast-site` deploys everything:
   the new URLs and sums in the values first (the scripts `utils/milkviz-presets.sh` and
   `utils/milkviz-textures.sh` give the same archives in the dev container), then push the
   tag, then deploy: the Job fails, and the sync with it, while the release isn't there;
+- how the S3 servers do is counted by the application (the wait for the first byte, failures, bytes; by
+  server and purpose) and shown on the admin page "Storage" ([admin.md](admin.md#5-storage)); the
+  history is Prometheus'. `app.metrics.enabled` makes a PodMonitor (the Prometheus Operator's CRD must
+  be in the cluster; `labels` — what its `podMonitorSelector` asks for) and lets Prometheus in to
+  `/metrics` on the checks' port, which is in no Service; `app.metrics.prometheus` — its Service's
+  `url`, its `namespace` and `podLabels` (for the network policy). One Prometheus may have several sites:
+  each asks only for the series of its own namespace;
 - every pod passes Pod Security "restricted"; NetworkPolicy is deny by default
   (`networkPolicy.enabled`, on): no pod takes or opens a connection, except web from
   Traefik (port 8080), gopherd from anyone on its port, and the SoundFont and MilkDrop Jobs

@@ -79,6 +79,15 @@ spec:
             - name: LIVE_URL
               value: {{ . | quote }}
             {{- end }}
+            {{- if .Values.app.metrics.enabled }}
+            {{- with (fromJson (include "ps.prometheus" .)).url }}
+            # the history of the counters: the page "Storage" (app.metrics)
+            - name: PROMETHEUS_URL
+              value: {{ . | quote }}
+            - name: METRICS_NAMESPACE
+              value: {{ $.Release.Namespace | quote }}
+            {{- end }}
+            {{- end }}
             {{- if .Values.app.auth.enabled }}
             - name: SITE_PUBLIC_URL
               value: {{ printf "https://%s" (include "ps.domain" .) | quote }}
@@ -93,7 +102,8 @@ spec:
           ports:
             - name: http
               containerPort: 8082
-            # health checks only: not in the Service, so only the kubelet reaches it
+            # health checks and /metrics: not in the Service, so only the kubelet reaches it (and
+            # Prometheus, with app.metrics)
             - name: health
               containerPort: 8083
           securityContext:

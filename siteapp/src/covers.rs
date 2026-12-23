@@ -15,6 +15,7 @@ use podscan::catalog::{Episode, Folder};
 use podscan::picture::{self, Picture};
 use std::sync::Arc;
 use store::Store;
+use store::stats::Purpose;
 use tokio::sync::Semaphore;
 
 /// Pictures read at once: each is in memory whole, `picture::MAX` at most.
@@ -55,14 +56,14 @@ impl Covers {
         }
     }
 
-    /// The library a file of the catalog is in, and its path there.
-    pub fn place(&self, rel: &str) -> Option<(Store, String)> {
+    /// The library a file of the catalog is in, to be read for `purpose`, and its path there.
+    pub fn place(&self, rel: &str, purpose: Purpose) -> Option<(Store, String)> {
         let (prefix, root) = self.roots.iter().find(|(p, _)| rel.starts_with(p))?;
-        Some((root.clone(), rel[prefix.len()..].to_owned()))
+        Some((root.for_(purpose), rel[prefix.len()..].to_owned()))
     }
 
     async fn read(&self, rel: &str) -> Option<Picture> {
-        let (root, file) = self.place(rel)?;
+        let (root, file) = self.place(rel, Purpose::Cover)?;
         let _turn = self.reading.acquire().await.ok()?;
         let got = tokio::task::spawn_blocking(move || picture::of(&root, &file)).await;
         match got {

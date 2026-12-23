@@ -120,6 +120,13 @@
   адреси й суми у values (скрипти `utils/milkviz-presets.sh` і `utils/milkviz-textures.sh`
   дають у dev-контейнері ті самі архіви), потім push тегу, потім деплой: доки релізу немає,
   Job падає, а з ним і синхронізація;
+- як працюють сервери S3, рахує застосунок (чекання першого байта, збої, байти; за сервером і
+  призначенням), а показує сторінка адмінки «Сховища» ([admin.uk.md](admin.uk.md#5-сховища)); історію
+  зберігає Prometheus. `app.metrics.enabled` створює PodMonitor (у кластері має бути CRD Prometheus
+  Operator; `labels` — те, що вимагає його `podMonitorSelector`) і пускає Prometheus до `/metrics` на
+  порту перевірок, якого немає в жодному Service; `app.metrics.prometheus` — `url` його Service, його
+  `namespace` і `podLabels` (для мережевої політики). Один Prometheus може мати кілька сайтів: кожен
+  питає лише ряди свого простору імен;
 - усі поди проходять Pod Security «restricted»; NetworkPolicy — заборона за замовчуванням
   (`networkPolicy.enabled`, увімкнено): жоден под не приймає й не відкриває з'єднань, окрім
   веб-пода від Traefik (порт 8080), gopherd від будь-кого на його порт і Job'ів SoundFont'ів

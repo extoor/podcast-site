@@ -10,19 +10,23 @@
 mod conf;
 mod crypt;
 mod s3;
+pub mod stats;
 
 use crypt::{BLOCK, Cipher, HEAD, Opened, SEALED};
 use s3::S3;
+use stats::{Op, Purpose};
 use std::collections::HashMap;
 use std::io::{self, Read, Seek, SeekFrom};
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
+use std::time::Instant;
 
 pub use conf::Conf;
 
-/// A library's files.
+/// A library's files, and what they are read for (the scan, unless it is said:
+/// [`Store::for_`]).
 #[derive(Clone)]
-pub struct Store(Arc<Kind>);
+pub struct Store(Arc<Kind>, Purpose);
 
 enum Kind {
     Folder(PathBuf),
@@ -79,7 +83,12 @@ impl std::fmt::Debug for Store {
 
 impl Store {
     pub fn folder(path: impl Into<PathBuf>) -> Self {
-        Self(Arc::new(Kind::Folder(path.into())))
+        Self(Arc::new(Kind::Folder(path.into())), Purpose::default())
+    }
+
+    /// The same library read for `purpose`: its requests are counted apart ([`stats`]).
+    pub fn for_(&self, purpose: Purpose) -> Self {
+        Self(self.0.clone(), purpose)
     }
 
     /// `at`: a folder's path, or `<remote>:<bucket>/<path>` of `conf`.
@@ -102,13 +111,17 @@ impl Store {
                 ""
             }
         );
-        Ok(Self(Arc::new(Kind::Remote(Box::new(Remote {
+        let remote = Remote {
             name: at.to_owned(),
             s3: S3::new(p.s3, p.bucket),
             prefix: p.prefix,
             cipher: p.cipher.map(Arc::new),
             known: Mutex::default(),
-        })))))
+        };
+        Ok(Self(
+            Arc::new(Kind::Remote(Box::new(remote))),
+            Purpose::default(),
+        ))
     }
 
     /// The folder on the disk; `None`: a remote.
@@ -156,7 +169,7 @@ impl Store {
                 }
                 Ok(out)
             }
-            Kind::Remote(r) => r.entries(dir),
+            Kind::Remote(r) => r.entries(dir, self.1),
         }
     }
 
@@ -203,7 +216,7 @@ impl Store {
                     Err(io::ErrorKind::NotFound.into())
                 }
             }
-            Kind::Remote(r) => Ok(r.meta(file)?.len),
+            Kind::Remote(r) => Ok(r.meta(file, self.1)?.len),
         }
     }
 
@@ -219,7 +232,7 @@ impl Store {
             }
             Kind::Remote(r) => {
                 for again in [true, false] {
-                    let meta = r.meta(file)?;
+                    let meta = r.meta(file, self.1)?;
                     match self.pull(file, &meta, from, len) {
                         // another version since it was read last: as it is now
                         Err(e) if again && e.kind() == io::ErrorKind::InvalidData => {
@@ -327,7 +340,7 @@ impl Remote {
         }
     }
 
-    fn entries(&self, dir: &str) -> io::Result<Vec<Entry>> {
+    fn entries(&self, dir: &str, purpose: Purpose) -> io::Result<Vec<Entry>> {
         let inner = self.cipher.as_ref().map_or(dir.to_owned(), |c| c.path(dir));
         let mut prefix = self.under(&inner);
         if !prefix.is_empty() {
@@ -335,7 +348,7 @@ impl Remote {
         }
         let (objects, folders) = self
             .s3
-            .list(&prefix)
+            .list(&prefix, purpose)
             .map_err(|e| io::Error::other(format!("{}: {e:#}", self.name)))?;
         let mut out = Vec::with_capacity(objects.len() + folders.len());
         let name = |key: &str, folder: bool| -> Option<String> {
@@ -389,11 +402,15 @@ impl Remote {
 
     /// The first bytes of a file as they are in the store (`n` of them at most), and what
     /// they and the answer tell of it.
-    fn first(&self, file: &str, n: u64) -> io::Result<(Meta, Vec<u8>)> {
-        let p = self.s3.get(&self.key(file), 0, n.max(HEAD as u64), None)?;
+    fn first(&self, file: &str, n: u64, purpose: Purpose) -> io::Result<(Meta, Vec<u8>)> {
+        let most = n.max(HEAD as u64);
+        let p = self.s3.get(&self.key(file), 0, most, None, purpose)?;
         let mut head = Vec::with_capacity(n.min(p.total) as usize);
-        let want = n.max(HEAD as u64).min(p.total);
+        let want = most.min(p.total);
+        let started = Instant::now();
         p.body.take(want).read_to_end(&mut head)?;
+        let meter = self.s3.meter(purpose, Op::Get);
+        meter.read(head.len(), started.elapsed());
         if (head.len() as u64) < want {
             return Err(io::ErrorKind::UnexpectedEof.into());
         }
@@ -419,13 +436,13 @@ impl Remote {
         Ok((meta, head))
     }
 
-    fn meta(&self, file: &str) -> io::Result<Meta> {
+    fn meta(&self, file: &str, purpose: Purpose) -> io::Result<Meta> {
         let known = self.known.lock().unwrap_or_else(|e| e.into_inner());
         if let Some(m) = known.get(file) {
             return Ok(m.clone());
         }
         drop(known);
-        Ok(self.first(file, HEAD as u64)?.0)
+        Ok(self.first(file, HEAD as u64, purpose)?.0)
     }
 
     fn forget(&self, file: &str) {
@@ -472,7 +489,8 @@ impl Pull {
             return Err(io::ErrorKind::Unsupported.into());
         };
         let etag = Some(self.etag.as_str()).filter(|t| !t.is_empty());
-        let p = r.s3.get(&self.key, self.at, self.end - self.at, etag)?;
+        let len = self.end - self.at;
+        let p = r.s3.get(&self.key, self.at, len, etag, self.store.1)?;
         self.body = Some(p.body);
         Ok(())
     }
@@ -492,7 +510,14 @@ impl Read for Pull {
             let Some(body) = &mut self.body else {
                 return Err(io::ErrorKind::NotConnected.into());
             };
-            match body.read(&mut out[..most]) {
+            let started = Instant::now();
+            let got = body.read(&mut out[..most]);
+            let Kind::Remote(r) = &*self.store.0 else {
+                return Err(io::ErrorKind::Unsupported.into());
+            };
+            let meter = r.s3.meter(self.store.1, Op::Get);
+            meter.read(got.as_ref().map_or(0, |n| *n), started.elapsed());
+            match got {
                 Ok(n) if n > 0 => {
                     self.at += n as u64;
                     self.broken = 0;
@@ -509,6 +534,7 @@ impl Read for Pull {
                     if self.broken > BROKEN {
                         return got.and(Err(io::ErrorKind::UnexpectedEof.into()));
                     }
+                    meter.again();
                     qlog::debug!("S3: чтение прервано на {}, продолжаю", self.at);
                 }
             }
@@ -574,9 +600,9 @@ impl Far {
             return Err(io::ErrorKind::Unsupported.into());
         };
         let (meta, window) = match &r.cipher {
-            None => r.first(file, WINDOW)?,
+            None => r.first(file, WINDOW, store.1)?,
             Some(c) => {
-                let (meta, raw) = r.first(file, (HEAD + SEALED) as u64)?;
+                let (meta, raw) = r.first(file, (HEAD + SEALED) as u64, store.1)?;
                 let mut text = Vec::with_capacity(BLOCK);
                 Opened::new(&raw[HEAD..], c.clone(), meta.nonce, 0).read_to_end(&mut text)?;
                 (meta, text)

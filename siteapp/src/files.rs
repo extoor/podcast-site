@@ -12,6 +12,7 @@ use anyhow::{Context, Result};
 use std::path::Path;
 use std::sync::Arc;
 use std::time::Duration;
+use store::stats::Purpose;
 use tokio::io::{AsyncBufReadExt, AsyncReadExt, AsyncWriteExt, BufReader};
 use tokio::net::{UnixListener, UnixStream};
 use tokio::sync::Semaphore;
@@ -70,7 +71,7 @@ async fn answer(mut stream: UnixStream, app: &App) -> Result<()> {
     let theirs = library_root(&rel).is_some_and(|r| r != "lib/") && plain_file(&rel);
     let place = Some(&rel)
         .filter(|r| theirs && may_have(app, r, None).is_ok())
-        .and_then(|r| app.covers.place(r));
+        .and_then(|r| app.covers.place(r, Purpose::Play));
     let opened = match place {
         Some((store, file)) => {
             let open = move || Ok((store.len(&file)?, store.stream(&file, 0, u64::MAX)?));

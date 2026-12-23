@@ -35,6 +35,8 @@ pub struct App {
     pub audius: Option<Arc<crate::audius::Audius>>,
     /// The DAB+ radio as a library (`--live`): its stations in the scan, streamed on.
     pub live: Option<Arc<crate::live::Live>>,
+    /// Where the history of the S3 servers' work is, for the administrators' page.
+    pub prometheus: Option<Arc<crate::storage::Prometheus>>,
     /// The last full scan had no stations from radiod: the next one comes soon.
     pub live_missing: std::sync::atomic::AtomicBool,
     /// Asks the builder to scan the libraries again (the admin pages' button).
@@ -131,6 +133,14 @@ pub fn router(app: Arc<App>) -> Router {
             .route("/admin/users/sessions", post(admin_end_sessions))
             .route("/admin/users/limits", post(user_limits))
             .route("/admin/limits", post(site_limits))
+            .route("/admin/storage", get(crate::storage::page))
+            .route("/admin/storage/{span}/{purpose}", get(crate::storage::page))
+            .route(
+                "/admin/storage/data/{span}/{purpose}",
+                get(crate::storage::data),
+            )
+            .route(&crate::storage::assets()[0].0, get(crate::storage::js))
+            .route(&crate::storage::assets()[1].0, get(crate::storage::css))
             .route("/admin/player", get(crate::player::page))
             .route("/admin/player/{kind}", get(crate::player::page))
             .route("/admin/player/save", post(crate::player::save));
@@ -893,7 +903,7 @@ async fn admin(
             ("Enter", t.key_fields, "press:enter"),
             ("Esc", t.key_back, "press:escape"),
             ("B", t.key_block, "press:b"),
-            ("1-5", t.key_menu, ""),
+            (ui::MENU, t.key_menu, ""),
             ("Q", t.to_site.trim_start_matches("◄ "), "/"),
         ],
         cookie: None,
@@ -1033,7 +1043,7 @@ async fn admin_log(
             ("↑↓", t.key_select, ""),
             ("Enter", t.key_fields, "press:enter"),
             ("Esc", t.key_back, "press:escape"),
-            ("1-5", t.key_menu, ""),
+            (ui::MENU, t.key_menu, ""),
             ("Q", t.to_site.trim_start_matches("◄ "), "/"),
         ],
         cookie: None,
@@ -1577,7 +1587,7 @@ async fn account(Shared(app): Shared<Arc<App>>, headers: HeaderMap) -> Response 
     let keys: &[ui::Key] = &[
         ("↑↓", t.key_fields, ""),
         ("P", "passkey", "press:p"),
-        ("1-5", t.key_menu, ""),
+        (ui::MENU, t.key_menu, ""),
         ("Q", t.to_site.trim_start_matches("◄ "), "/"),
     ];
     let out = ui::button("/auth/logout", &s.csrf, &[], t.sign_out, "link", "");
