@@ -140,10 +140,11 @@ TLS в siteapp — для обеих целей; Zig и cargo-zigbuild закр�
 ## Kubernetes
 
 Всё разворачивает Helm-чарт `deploy/helm/podcast-site`: генератор (CronJob), nginx за Traefik с
-сертификатом cert-manager, gopherd на своём адресе (Multus) и аудио через rclone CSI-драйвер —
+сертификатом cert-manager, gopherd на своём адресе (Multus) и медиатеки, которые приложение
+сайта читает прямо из S3 (и из-под rclone crypt), —
 всё без root, Pod Security «restricted». Ставится через Helm или ArgoCD.
 
-- По шагам (значения вне git, Secret для rclone, установка, сеть, обновление, ArgoCD):
+- По шагам (значения вне git, Secret с rclone.conf, установка, сеть, обновление, ArgoCD):
   [docs/deploy.ru.md](docs/deploy.ru.md).
 - Админка (пользователи, журнал входов, разделы, плеер, клавиши): [docs/admin.ru.md](docs/admin.ru.md).
 - Как плеер качает и буферизует, со схемами по форматам и для quasar-sink: [docs/buffering.ru.md](docs/buffering.ru.md).

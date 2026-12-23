@@ -159,6 +159,21 @@ Notes:
 - Without lingering (`loginctl show-user "$USER" -p Linger`) the user's units stop when
   the last session ends: the mounts vanish when you log out.
 
+### Or straight from S3
+
+As in the cluster, the programs read a library from S3 themselves, without a mount: give its
+place as rclone writes it, and the configuration with its remote:
+
+```sh
+cargo run --release -p siteapp -- --scan --rclone-conf deploy/local/rclone.conf \
+  --media "<remote>:<bucket>/<path>" --library "albums=<remote>:<bucket>/<path>" …
+```
+
+(podscan and `sitegen --scan` take the same.) The files of such a library are sent by siteapp, so
+it needs `PAGES=app`; gopherd takes them from siteapp too: `--files-socket build/run/files.sock`
+there, `--files build/run/files.sock` here. `utils/store-check.sh` checks that reading against
+rclone itself, on S3 servers of this machine.
+
 ### More libraries
 
 Album libraries (`--library`, under “Running the site”) are mounted the same way: one more

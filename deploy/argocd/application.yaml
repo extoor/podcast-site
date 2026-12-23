@@ -20,6 +20,13 @@ spec:
           storageClass: openebs-hostpath
         gopher:
           podAnnotations: {}
+        # the libraries in S3, read by the application (docs/deploy.md)
+        app:
+          enabled: true
+        storage:
+          secrets: [podcast-site-rclone]
+        media:
+          at: <remote>:<bucket>/<path/to/podcasts>
   destination:
     server: https://kubernetes.default.svc
     namespace: podcasts

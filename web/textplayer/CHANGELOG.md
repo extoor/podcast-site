@@ -5,6 +5,15 @@ MAJOR for incompatible changes to options, the API or the CSS variables, MINOR f
 features, PATCH for fixes. The version lives in one place, `VERSION` in `textplayer.js`;
 CI checks that every change to the file bumps it and that this file has an entry for it.
 
+## 0.60.0
+
+- A live station's text and picture (DAB+: its dynamic label and slideshow, radiod 0.5.0): what
+  is on the air in the window — `On air:`, on two lines when it is long — and after the
+  station's name in the bar, its picture as the cover, changing with it; both in the system's
+  "now playing" too (the piece and its artist where the station names them, else the whole
+  text). They come with the signal (`lib/live/<SId>.json`): every 3 s while the player is
+  seen, every 15 s while only the system shows it.
+
 ## 0.59.2
 
 - A closed player stays closed (a Mac's sleep, the owner's report): closed, it kept its

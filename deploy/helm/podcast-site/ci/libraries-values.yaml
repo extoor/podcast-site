@@ -1,10 +1,15 @@
-# An added album library (rendered with app.enabled in CI): its volume, the mounts in the
-# application and in web, $LIBRARIES. Placeholders only.
+# Every library in S3, an added one too (rendered with app.enabled in CI): their places in the
+# application's parameters, the Secrets with rclone.conf, the policy to a server inside the
+# cluster. Placeholders only.
+storage:
+  secrets: [podcast-site-rclone, podcast-site-rclone-albums]
+  inCluster:
+    - { namespace: storage, podLabels: { app: s3 }, port: 9000 }
+media: { type: s3, at: "example:bucket/podcasts" }
+modules: { enabled: true, at: "example:bucket/modules" }
+ay: { enabled: true, at: "example:bucket/ay" }
 libraries:
-  - id: albums
-    csi:
-      volumeAttributes: { remote: example, remotePath: music/albums }
-      nodePublishSecretRef: { name: podcast-site-rclone-albums }
+  - { id: albums, at: "example-albums:music/albums with spaces" }
 # Audius as a library: its app name in the application's environment, HTTPS out
 app:
   audius:

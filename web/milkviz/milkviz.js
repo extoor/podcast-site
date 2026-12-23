@@ -26,7 +26,7 @@
   "use strict";
 
   // the module's version (semver); every change raises it, see CHANGELOG.md
-  const VERSION = "0.7.0";
+  const VERSION = "0.8.0";
 
   // the frame drawn into is this many pixels a side (the canvas shows it scaled), and the
   // cells of the warp mesh across and down, unless the options say otherwise
@@ -37,181 +37,10 @@
   // draw flags (milkviz::engine)
   const ADDITIVE = 1, TEXTURED = 2, BEFORE_WARP = 4, SMOOTH = 8;
 
-  const WARP_VS = `#version 300 es
-in vec2 pos; in vec2 uv; in float alpha;
-out vec2 vUv; out float vA;
-void main() { vUv = uv; vA = alpha; gl_Position = vec4(pos, 0.0, 1.0); }`;
-
-  // the previous frame where the mesh says, darkened by decay
-  // a triangle projectM's warp leaves NaN (marked by the engine with a huge u, NAN_UV): Mesa
-  // reads a NaN coordinate at the frame's corner — the four corners blended when the frame
-  // wraps, the bottom right one when it is clamped
-  const WARP_FS = `#version 300 es
-precision highp float;
-uniform sampler2D prev; uniform float decay; uniform bool keepAlpha;
-in vec2 vUv; in float vA; out vec4 color;
-void main() {
-  vec2 t = abs(vUv.x) > 1.0e20 ? vec2(1.0, 0.0) : vUv;
-  vec4 c = texture(prev, t);
-  // projectM's warp: (decay, decay, decay, 1) times the frame, so its alpha stays
-  color = vec4(c.rgb * decay, keepAlpha ? vA * c.a : vA);
-}`;
-
-  const DRAW_VS = `#version 300 es
-in vec2 pos; in vec4 rgba; in vec2 uv;
-uniform float pointSize;
-out vec4 vColor; out vec2 vUv;
-void main() { vColor = rgba; vUv = uv; gl_PointSize = pointSize; gl_Position = vec4(pos, 0.0, 1.0); }`;
-
-  // shapes, waves, borders: their color, times the previous frame for textured shapes
-  const DRAW_FS = `#version 300 es
-precision mediump float;
-uniform sampler2D prev; uniform bool textured, texAlpha, smoothLine;
-in vec4 vColor; in vec2 vUv; out vec4 color;
-void main() {
-  // projectM's smooth lines (the engine's SMOOTH): u across in pixels, v the reach
-  if (smoothLine) { color = vec4(vColor.rgb, vColor.a * clamp(vUv.y - abs(vUv.x), 0.0, 1.0)); return; }
-  // MilkDrop: the alpha the vertex's only; projectM: times the frame's (texAlpha)
-  vec4 t = texture(prev, vUv);
-  color = textured ? vec4(t.rgb * vColor.rgb, vColor.a * (texAlpha ? t.a : 1.0)) : vColor;
-}`;
-
-  // MilkDrop 1 shows the frame on a quad a pixel larger than the window all round, its uv 0
-  // to 1 (ShowToUser_NoShaders), so with Direct3D 9's pixel centres pixel x of a width w
-  // reads the frame at (x + 0.5) / (w + 1) from the left, y the same from the top: the
-  // picture a little smaller, read between texels. squeeze: that uv as a scale and offset
-  // of the window's own.
-  const COMP_VS = `#version 300 es
-in vec2 pos;
-uniform vec4 squeeze;
-out vec2 vUv;
-void main() { vUv = (pos * 0.5 + 0.5) * squeeze.xy + squeeze.zw; gl_Position = vec4(pos, 0.0, 1.0); }`;
-
-  // the frame shown: echo, hue of the corners, gamma, then brighten, darken, solarize, invert
-  const COMP_FS = `#version 300 es
-precision mediump float;
-uniform sampler2D frame;
-uniform float gamma, echoZoom, echoAlpha; uniform int echoOrient;
-uniform bvec4 effects;
-uniform vec3 shade[4];
-in vec2 vUv; out vec4 color;
-void main() {
-  vec3 c = texture(frame, vUv).rgb;
-  if (echoAlpha > 0.001) {
-    vec2 e = (vUv - 0.5) / echoZoom;
-    if (echoOrient % 2 == 1) e.x = -e.x;
-    if (echoOrient >= 2) e.y = -e.y;
-    c = mix(c, texture(frame, e + 0.5).rgb, echoAlpha);
-  }
-  vec3 top = mix(shade[0], shade[1], vUv.x), bottom = mix(shade[2], shade[3], vUv.x);
-  c = clamp(c * mix(bottom, top, vUv.y) * gamma, 0.0, 1.0);
-  if (effects.x) c = 1.0 - (1.0 - c) * (1.0 - c);
-  if (effects.y) c = c * c;
-  if (effects.z) c = 2.0 * c * (1.0 - c);
-  if (effects.w) c = 1.0 - c;
-  color = vec4(c, 1.0);
-}`;
-
-  // MilkDrop 2: the vertex shaders of the preset's own warp and composite shaders. Their
-  // fragment shaders (from the engine) take v_diffuse, v_uv, v_rad_ang with uv counted
-  // from the top, as in Direct3D; pictures are kept bottom row first, as GL keeps them.
-  const SH_WARP_VS = `#version 300 es
-in vec2 pos; in vec2 uv; in float alpha;
-uniform vec2 u_aspect; uniform float u_seam;
-out vec4 v_diffuse; out vec4 v_uv; out vec2 v_rad_ang;
-void main() {
-  vec2 p = pos * u_aspect;
-  float ang = pos == vec2(0.0) ? 0.0 : atan(p.y, p.x);
-  // the left half of the middle row: -pi for the bottom half, pi for the top
-  if (pos.y == 0.0 && pos.x < 0.0) ang = u_seam;
-  // its alpha: the new preset's share in a soft change (MilkDrop: _vDiffuse.w)
-  v_diffuse = vec4(1.0, 1.0, 1.0, alpha);
-  v_uv = vec4(uv.x, 1.0 - uv.y, pos.x * 0.5 + 0.5, 0.5 - pos.y * 0.5);
-  v_rad_ang = vec2(length(p), ang);
-  gl_Position = vec4(pos, 0.0, 1.0);
-}`;
-
-  // the hue of the corners, mixed for each vertex of the composite grid
-  const SH_COMP_VS = `#version 300 es
-in vec2 pos; in vec2 uv; in vec2 ra; in float alpha;
-uniform vec3 u_shade[4];
-out vec4 v_diffuse; out vec2 v_uv; out vec2 v_rad_ang;
-void main() {
-  float x = pos.x * 0.5 + 0.5, y = pos.y * 0.5 + 0.5;
-  v_diffuse = vec4(u_shade[0] * x * y + u_shade[1] * (1.0 - x) * y
-    + u_shade[2] * x * (1.0 - y) + u_shade[3] * (1.0 - x) * (1.0 - y), alpha);
-  v_uv = uv; v_rad_ang = ra;
-  gl_Position = vec4(pos, 0.0, 1.0);
-}`;
-
-  const BLUR_VS = `#version 300 es
-in vec2 pos;
-void main() { gl_Position = vec4(pos, 0.0, 1.0); }`;
-
-  // MilkDrop 2's blur passes (data/blur1_ps.fx, blur2_ps.fx: Nullsoft, BSD-3-Clause):
-  // a long horizontal pass, then a short vertical one. uv as Direct3D 9 gave it: a
-  // pixel's corner, v up the screen (MilkDrop draws the quad upside down, so each pass
-  // turns the picture over, and two passes put it back). pm 1 and 2: as projectM's
-  // (Blur1/Blur2FragmentShaderGlsl330): uv in GL, a pixel's centre, the vertical pass not
-  // moved a texel to the right; its first pass turns the picture over and the rest work on
-  // it upside down (its composite reads the levels so), so in our frame the horizontal
-  // passes move a texel up (1, the first) or down (2, the rest).
-  const BLUR_HEAD = `#version 300 es
-precision highp float;
-uniform sampler2D src; uniform vec4 srctexsize; uniform vec2 dst; uniform int pm;
-out vec4 color;
-vec3 at(vec2 uv) { return texture(src, pm == 0 ? vec2(uv.x, 1.0 - uv.y) : uv).rgb; }
-vec2 corner() {
-  if (pm == 0) return vec2((gl_FragCoord.x - 0.5) / dst.x, (gl_FragCoord.y + 0.5) / dst.y);
-  return gl_FragCoord.xy / dst;
-}
-`;
-  const BLUR1_FS = BLUR_HEAD + `
-uniform vec4 w; uniform vec4 d; uniform vec3 sbw;
-void main() {
-  vec2 uv2 = corner() + srctexsize.zw * vec2(1.0, pm == 2 ? -1.0 : 1.0);
-  vec2 s = vec2(srctexsize.z, 0.0);
-  vec3 b = (at(uv2 + d.x * s) + at(uv2 - d.x * s)) * w.x
-    + (at(uv2 + d.y * s) + at(uv2 - d.y * s)) * w.y
-    + (at(uv2 + d.z * s) + at(uv2 - d.z * s)) * w.z
-    + (at(uv2 + d.w * s) + at(uv2 - d.w * s)) * w.w;
-  color = vec4(b * sbw.z * sbw.x + sbw.y, 1.0);
-}`;
-  const BLUR2_FS = BLUR_HEAD + `
-uniform vec4 c5; uniform vec4 c6;
-void main() {
-  vec2 uv = corner();
-  vec2 uv2 = uv + srctexsize.zw * vec2(pm == 0 ? 1.0 : 0.0, 0.0);
-  vec2 s = vec2(0.0, srctexsize.w);
-  vec3 b = (at(uv2 + c5.z * s) + at(uv2 - c5.z * s)) * c5.x
-    + (at(uv2 + c5.w * s) + at(uv2 - c5.w * s)) * c5.y;
-  b *= c6.x;
-  // darker at the edges (the first vertical pass only)
-  float t = sqrt(min(min(uv.x, uv.y), 1.0 - max(uv.x, uv.y)));
-  color = vec4(b * (c6.y + c6.z * clamp(t * c6.w, 0.0, 1.0)), 1.0);
-}`;
-
-  // the blur weights (BlurPasses)
-  const BW = [4.0, 3.8, 3.5, 2.9, 1.9, 1.2, 0.7, 0.3];
-  const B1 = [BW[0] + BW[1], BW[2] + BW[3], BW[4] + BW[5], BW[6] + BW[7]];
-  const B1D = [2 * BW[1] / B1[0], 2 + 2 * BW[3] / B1[1], 4 + 2 * BW[5] / B1[2], 6 + 2 * BW[7] / B1[3]];
-  const B1DIV = 0.5 / (B1[0] + B1[1] + B1[2] + B1[3]);
-  const B2 = [B1[0] + B1[1], B1[2] + B1[3]];
-  const B2D = [2 * (B1[1] / B2[0]), 2 + 2 * (B1[3] / B2[1])];
-  const B2DIV = 1 / ((B2[0] + B2[1]) * 2);
-
-  // the sizes of the six blur textures (AllocateDX9Stuff): halving, two passes a level
-  function blurSizes(w, h) {
-    const out = [];
-    for (let i = 0; i < 6; i++) {
-      if (i % 2 === 0 || i < 2) {
-        w = Math.max(16, w >> 1);
-        h = Math.max(16, h >> 1);
-      }
-      out.push([((w + 3) >> 4) << 4, ((h + 3) >> 2) << 2]);
-    }
-    return out;
-  }
+  // The shaders of our own passes come from the module (`mv_pass`, milkviz/src/passes.rs: the
+  // site's app draws by the same): their names here, in its order.
+  const PASSES = ["WARP_VS", "WARP_FS", "DRAW_VS", "DRAW_FS", "COMP_VS", "COMP_FS", "SH_WARP_VS", "SH_COMP_VS",
+    "BLUR_VS", "BLUR1_FS", "BLUR2_FS"];
 
   // the noise textures, in the engine's order (milkviz::md2::NOISE): name, size, 3D
   const NOISE = [["noise_lq", 256, false], ["noise_lq_lite", 32, false], ["noise_mq", 256, false],
@@ -295,6 +124,19 @@ void main() {
     const f32 = (ptr, len) => new Float32Array(x.memory.buffer, ptr, len);
     const u32 = (ptr, len) => new Uint32Array(x.memory.buffer, ptr, len);
 
+    const passes = PASSES.map((_, i) => {
+      const len = x.mv_pass(i);
+      return new TextDecoder().decode(new Uint8Array(x.memory.buffer, x.mv_out(), len));
+    });
+    const [WARP_VS, WARP_FS, DRAW_VS, DRAW_FS, COMP_VS, COMP_FS, SH_WARP_VS, SH_COMP_VS, BLUR_VS, BLUR1_FS, BLUR2_FS] = passes;
+    // the blur's weights, offsets and scales of its two kinds of passes, the sizes of its levels
+    const blurOf = (w, h) => {
+      const n = x.mv_blur(w, h), b = f32(x.mv_out(), n).slice();
+      const sizes = [];
+      for (let i = 14; i < n; i += 2) sizes.push([b[i], b[i + 1]]);
+      return { w1: b.subarray(0, 4), d1: b.subarray(4, 8), scale1: b[8], w2: b.subarray(9, 11), d2: b.subarray(11, 13), scale2: b[13], sizes };
+    };
+    const blurBy = blurOf(16, 16);
     const warp = compile(gl, WARP_VS, WARP_FS);
     const draw = compile(gl, DRAW_VS, DRAW_FS);
     const comp = compile(gl, COMP_VS, COMP_FS);
@@ -591,13 +433,13 @@ void main() {
         gl.uniform2f(pr.u.dst, dst.w, dst.h);
         gl.uniform1i(pr.u.pm, o.profile !== "projectm" ? 0 : i === 0 ? 1 : 2);
         if (i % 2 === 0) {
-          gl.uniform4fv(pr.u.w, B1);
-          gl.uniform4fv(pr.u.d, B1D);
-          gl.uniform3f(pr.u.sbw, u[U_BLUR + level * 2], u[U_BLUR + level * 2 + 1], B1DIV);
+          gl.uniform4fv(pr.u.w, blurBy.w1);
+          gl.uniform4fv(pr.u.d, blurBy.d1);
+          gl.uniform3f(pr.u.sbw, u[U_BLUR + level * 2], u[U_BLUR + level * 2 + 1], blurBy.scale1);
         } else {
-          gl.uniform4f(pr.u.c5, B2[0], B2[1], B2D[0], B2D[1]);
+          gl.uniform4f(pr.u.c5, blurBy.w2[0], blurBy.w2[1], blurBy.d2[0], blurBy.d2[1]);
           const ed = i === 1 ? u[U_BLUR + 6] : 0;
-          gl.uniform4f(pr.u.c6, B2DIV, 1 - ed, ed, 5);
+          gl.uniform4f(pr.u.c6, blurBy.scale2, 1 - ed, ed, 5);
         }
         gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4);
       }
@@ -622,7 +464,7 @@ void main() {
         // projectM's frame starts as a new texture: all 0, its alpha too (textured shapes
         // multiply by it)
         if (o.profile === "projectm") clearFrames(0);
-        blurs = blurSizes(fw, fh).map(([bw, bh]) => target(gl, bw, bh));
+        blurs = blurOf(fw, fh).sizes.map(([bw, bh]) => target(gl, bw, bh));
         const n = x.mv_comp_grid(fw, fh);
         gridVerts = new Float32Array(x.memory.buffer, x.mv_out(), n).slice();
         // projectM keeps the Direct3D 9 half texel in its composite grid's u/v (in GL it

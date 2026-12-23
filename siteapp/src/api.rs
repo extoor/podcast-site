@@ -16,6 +16,8 @@ use bytes::Bytes;
 use podscan::catalog::{Catalog, Episode, Folder, Section};
 use serde_json::{Value, json};
 use sha2::{Digest, Sha256};
+use sitegen::engine::Soundfont;
+use sitegen::html::soundfonts_option;
 use std::collections::HashMap;
 use std::sync::Arc;
 
@@ -37,7 +39,7 @@ pub struct Made {
 }
 
 impl Made {
-    fn of(v: &Value) -> Self {
+    pub(crate) fn of(v: &Value) -> Self {
         let body = Bytes::from(serde_json::to_vec(v).unwrap_or_default());
         Self {
             etag: etag(&body),
@@ -73,6 +75,8 @@ pub struct Snapshot {
     covers: HashMap<String, String>,
     /// The MilkDrop presets the site serves (none: the site has no MilkDrop).
     milkdrop: Option<Made>,
+    /// The SoundFonts MIDI may play on (none: it does not play).
+    soundfonts: Option<Made>,
 }
 
 /// The MilkDrop presets: the one to start with, where the presets and the textures are,
@@ -198,10 +202,13 @@ impl Snapshot {
         self.covers.get(id).map(String::as_str)
     }
 
-    /// The API's view of a build; `milkdrop`: the site serves MilkDrop's presets.
-    pub fn of(catalog: &Catalog, milkdrop: bool) -> Self {
+    /// The API's view of a build; `milkdrop`: the site serves MilkDrop's presets; `soundfonts`:
+    /// those its player offers.
+    pub fn of(catalog: &Catalog, milkdrop: bool, soundfonts: &[Soundfont]) -> Self {
         let mut s = Self {
             milkdrop: milkdrop.then(self::milkdrop),
+            soundfonts: (!soundfonts.is_empty())
+                .then(|| Made::of(&json!({ "list": soundfonts_option(soundfonts) }))),
             ..Self::default()
         };
         for sec in catalog.sections.iter().filter(|s| !s.local) {
@@ -303,11 +310,14 @@ pub fn router() -> Router<Arc<App>> {
         )
         .route(&format!("{PREFIX}/covers/{{id}}"), get(crate::covers::get))
         .route(&format!("{PREFIX}/me"), get(me))
+        .merge(crate::profile::router())
         .route(&format!("{PREFIX}/links"), post(links))
         .route(&format!("{PREFIX}/sections"), get(sections))
         .route(&format!("{PREFIX}/milkdrop"), get(milkdrop_list))
         .route(&format!("{PREFIX}/player"), get(player))
+        .route(&format!("{PREFIX}/soundfonts"), get(soundfonts))
         .route(&format!("{PREFIX}/live/{{id}}"), get(live))
+        .route(&format!("{PREFIX}/live/{{id}}/{{name}}"), get(live_picture))
         .route(&format!("{PREFIX}/sections/{{id}}"), get(section))
         .route(
             &format!("{PREFIX}/sections/{{id}}/{{what}}/{{slug}}"),
@@ -337,7 +347,7 @@ pub fn error(status: StatusCode, code: &'static str) -> Response {
 }
 
 /// Bytes sent as JSON.
-struct Json(Bytes);
+pub(crate) struct Json(pub(crate) Bytes);
 
 impl IntoResponse for Json {
     fn into_response(self) -> Response {
@@ -511,6 +521,24 @@ async fn milkdrop_list(
     }
 }
 
+/// `GET /api/v1/soundfonts`: what MIDI may play on, the first by itself; 404 when the site
+/// has none (MIDI does not play). The files are open to everyone, like the site's own.
+async fn soundfonts(
+    Shared(app): Shared<Arc<App>>,
+    method: Method,
+    uri: Uri,
+    headers: HeaderMap,
+) -> Response {
+    if let Err(r) = crate::device::viewer(&app, &headers, &method, &uri) {
+        return r;
+    }
+    match snapshot(&app).map(|s| s.soundfonts.clone()) {
+        Ok(Some(made)) => send(&made, &headers),
+        Ok(None) => error(StatusCode::NOT_FOUND, "not_found"),
+        Err(r) => r,
+    }
+}
+
 /// `GET /api/v1/player`: how the player buffers, by kind of file (the admin pages').
 async fn player(
     Shared(app): Shared<Arc<App>>,
@@ -524,8 +552,9 @@ async fn player(
     send(&Made::of(&json!(crate::player::load(&app))), &headers)
 }
 
-/// `GET /api/v1/live/<station>`: how a live station comes in (level 0–5, SNR, errors) — to
-/// whoever may have its stream; asked every few seconds while it plays.
+/// `GET /api/v1/live/<station>`: how a live station comes in (level 0–5, SNR, errors) and
+/// what it says (its text; its picture's address, beside this one) — to whoever may have
+/// its stream; asked every few seconds while it plays.
 async fn live(
     Shared(app): Shared<Arc<App>>,
     Path(id): Path<String>,
@@ -533,19 +562,50 @@ async fn live(
     uri: Uri,
     headers: HeaderMap,
 ) -> Response {
-    let viewer = match crate::device::viewer(&app, &headers, &method, &uri) {
-        Ok(v) => v,
-        Err(r) => return r,
-    };
-    let Some(live) = app.live.clone().filter(|_| crate::live::valid_id(&id)) else {
-        return error(StatusCode::NOT_FOUND, "not_found");
-    };
-    match crate::private::may_have(&app, &format!("lib/live/{id}.loas"), viewer) {
-        Ok(_) => {}
-        Err(StatusCode::UNAUTHORIZED) => return error(StatusCode::UNAUTHORIZED, "invalid_token"),
-        Err(_) => return error(StatusCode::NOT_FOUND, "not_found"),
+    match station(&app, &id, &method, &uri, &headers) {
+        Ok(live) => said(live.reception(id).await),
+        Err(r) => r,
     }
-    let r = live.reception(id).await;
+}
+
+/// `GET /api/v1/live/<station>/<picture>`: the picture the station shows now, as `live`
+/// names it; one gone by — 404.
+async fn live_picture(
+    Shared(app): Shared<Arc<App>>,
+    Path((id, name)): Path<(String, String)>,
+    method: Method,
+    uri: Uri,
+    headers: HeaderMap,
+) -> Response {
+    match station(&app, &id, &method, &uri, &headers) {
+        Ok(live) => said(live.picture(id, name).await),
+        Err(r) => r,
+    }
+}
+
+/// The radio, for whoever may have station `id`.
+fn station(
+    app: &App,
+    id: &str,
+    method: &Method,
+    uri: &Uri,
+    headers: &HeaderMap,
+) -> Result<Arc<crate::live::Live>, Response> {
+    let viewer = crate::device::viewer(app, headers, method, uri)?;
+    let live = app
+        .live
+        .clone()
+        .filter(|_| crate::live::valid_id(id))
+        .ok_or_else(|| error(StatusCode::NOT_FOUND, "not_found"))?;
+    match crate::private::may_have(app, &format!("lib/live/{id}.loas"), viewer) {
+        Ok(_) => Ok(live),
+        Err(StatusCode::UNAUTHORIZED) => Err(error(StatusCode::UNAUTHORIZED, "invalid_token")),
+        Err(_) => Err(error(StatusCode::NOT_FOUND, "not_found")),
+    }
+}
+
+/// radiod's answer; its errors are the API's own.
+fn said(r: Response) -> Response {
     match r.status() {
         StatusCode::OK => r,
         StatusCode::NOT_FOUND => error(StatusCode::NOT_FOUND, "not_found"),

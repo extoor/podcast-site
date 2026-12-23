@@ -4,6 +4,7 @@
 #![forbid(unsafe_code)]
 
 pub mod channels;
+pub mod charset;
 pub mod dabplus;
 pub mod fft;
 pub mod fic;
@@ -11,6 +12,7 @@ pub mod hub;
 pub mod latm;
 pub mod msc;
 pub mod ofdm;
+pub mod pad;
 pub mod rs;
 pub mod rtl;
 pub mod sweep;

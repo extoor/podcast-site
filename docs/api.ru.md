@@ -23,7 +23,7 @@ MilkDrop, ссылки на файлы.
 - Cookie до API не доходят (nginx их убирает): пользователя API знает только по своим токенам, поэтому
   страница другого сайта не может действовать сессией посетителя (нет CSRF); заголовков CORS нет.
 - Ошибки: статус и `{"error": "<код>"}` — `not_found`, `invalid_token`, `invalid_dpop_proof`,
-  `invalid_request`, `invalid_grant`, `too_large`, `slow_down` (с `Retry-After`), `unavailable`,
+  `invalid_request`, `invalid_grant`, `invalid_nick`, `nick_taken`, `too_large`, `slow_down` (с `Retry-After`), `unavailable`,
   `not_ready` (до первой сборки); подробностей изнутри — никогда.
 - Кэш: у каждого `GET` каталога — `ETag` и `Cache-Control: private, no-cache`; на `If-None-Match` —
   304.
@@ -105,14 +105,18 @@ MilkDrop, ссылки на файлы.
 | --- | --- | --- |
 | `GET /api/v1/` | — | `{"service": "quasar", "api": 1, "version", "rev"}` — это приложение проверяет первым |
 | `GET /api/v1/me` | да | `{"name", "admin"}`; без токена — 401 |
+| `GET /api/v1/profile` | да | `{"name", "nick", "google_name", "email", "admin", "created", "passkeys": [{"id", "name", "created", "used"}], "sessions": [{"id", "name", "ip", "created", "used"}], "devices": [{"id", "name", "ip", "created", "used", "current"}]}` — собственный профиль пользователя, как его показывает страница сайта: `nick` может быть пустым, `used` у passkey — `null` (ещё не использовался), `sessions` — браузеры, где выполнен вход, `current` — приложение, которое спрашивает |
+| `POST /api/v1/profile/nick`, `…/passkeys/delete`, `…/sessions/end`, `…/sessions/end-all`, `…/devices/revoke` | да | его изменения: `{"nick"}` (пусто — без ника; 400 `invalid_nick`, 409 `nick_taken`), `{"id"}` passkey, браузера, другого приложения; `end-all` — без тела: выход во всех браузерах, приложения остаются. Каждое отвечает профилем после него; чужой `id` ничего не меняет; само приложение выходит через `/auth/logout` |
 | `GET /api/v1/sections` | по желанию | `{"sections": [{"id", "label", "banner", "kinds", "search", "folders", "tracks"}]}` в порядке переключателя |
 | `GET /api/v1/sections/<id>` | по желанию | `{"id", "label", "banner", "kinds", "search", "folders": [{"slug", "title", "group", "tracks", "duration", "cover", "added"}], "podcasts": [{"slug", "title", "tracks", "duration", "cover", "added"}]}` |
 | `GET /api/v1/sections/<id>/folders/<slug>` | по желанию | `{"total", "tracks": [...], "next"}` — по 500 треков на странице; `next` — путь следующей страницы или `null` |
 | `GET /api/v1/sections/<id>/podcasts/<slug>` | по желанию | то же для выпусков подкаста |
 | `GET /api/v1/covers/<id>` | необязательно | обложка по адресу из `cover`: JPEG, PNG или WebP, как она есть в медиатеке (до 16 МБ: хранить уменьшенной); 404 — её нет |
 | `POST /api/v1/links` | да | `{"paths": ["/lib/…", …]}` (до 32) → `{"links": [{"path", "url", "until"}]}`; у файла, который пользователю не положен, `url` нет |
-| `GET /api/v1/live/<станция>` | по желанию | как принимается станция эфира: `level` 0–5, SNR, ошибки (ответ radiod) |
+| `GET /api/v1/live/<станция>` | по желанию | как принимается станция эфира — `level` 0–5, SNR, `errors` — и что она говорит: `text` (`text`, `title`, `artist`, `album`, `running`) или `null`, `picture` — адрес картинки рядом с этим, или `null` (ответ radiod) |
+| `GET /api/v1/live/<станция>/<имя>` | по желанию | картинка, которую называет `picture`: JPEG или PNG, до 512 КБ; имя — по её байтам, так что её можно хранить; 404 — станция уже показывает другую |
 | `GET /api/v1/player` | по желанию | настройки буферизации плеера (вкладка админки «Плеер») |
+| `GET /api/v1/soundfonts` | по желанию | `{"list": [{"id", "name", "url"}]}`: на чём может играть MIDI, первый — по умолчанию; `url` — файл, открытый всем, читается диапазонами (десятки МБ: брать части, нужные пьесе); 404 — на сайте их нет |
 | `GET /api/v1/milkdrop` | по желанию | `{"first", "presets", "textures", "list": [{"path", "version", "flash"}]}`; 404, если на сайте нет MilkDrop |
 | `POST /api/v1/auth/token`, `/api/v1/auth/logout` | | вход, см. выше |
 

@@ -7,9 +7,7 @@
 //! from the file size.
 
 use crate::catalog::AudioInfo;
-use std::fs::File;
 use std::io::{self, Read, Seek, SeekFrom};
-use std::path::Path;
 
 /// How many bytes after the ID3v2 tag are read to find the first frame.
 const PROBE: u64 = 16 * 1024;
@@ -27,7 +25,7 @@ pub struct Probe {
 }
 
 /// The beginning of a file: the whole ID3v2 tag (if any) and [`PROBE`] bytes after it.
-/// Read in one go, since every open and read over rclone is a network round trip.
+/// Read in one go: a read from S3 is a network round trip.
 pub struct Head {
     pub bytes: Vec<u8>,
     /// Where the tag ends and the audio starts within `bytes`.
@@ -39,8 +37,7 @@ pub struct Head {
 }
 
 impl Head {
-    pub fn read(path: &Path) -> io::Result<Self> {
-        let mut f = File::open(path)?;
+    pub fn read(mut f: impl Read + Seek) -> io::Result<Self> {
         let mut bytes = Vec::new();
         (&mut f).take(10).read_to_end(&mut bytes)?;
         let tag = bytes
@@ -375,7 +372,7 @@ mod tests {
     fn head_of(name: &str, bytes: &[u8]) -> Head {
         let path = std::env::temp_dir().join(format!("podscan-{}-{name}", std::process::id()));
         std::fs::write(&path, bytes).unwrap();
-        let head = Head::read(&path).unwrap();
+        let head = Head::read(std::fs::File::open(&path).unwrap()).unwrap();
         std::fs::remove_file(&path).unwrap();
         head
     }

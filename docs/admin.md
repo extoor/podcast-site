@@ -113,7 +113,20 @@ waits (by default it does, a second, whatever all types do: the air has no seek;
 once anyway when the receiver gives the last seconds of the air). A change is seen when the
 player starts again (the page opened or reloaded).
 
-## 5 Profile
+## 5 Storage
+
+How the S3 servers with the libraries do, as the site itself sees them: for each of them the wait
+of a request for the first byte of its answer — the median, p95 (95 requests of a hundred are
+faster) and the longest —, the speed of reading, how much was read, failures and requests made
+again, for an hour, a day or a week. Apart: what was read for the listeners, by the scan (its
+requests are many and unhurried) and for the covers. The time is the browser's; the numbers are asked for again
+every minute, only while the page is seen.
+
+The site only counts; the history is kept by Prometheus, and the page is there when the deployment
+says where it is ([deploy.md](deploy.md), `app.metrics`). Neither the names of files nor users are in
+those counters. The charts are drawn by uPlot, which the site serves itself.
+
+## 6 Profile
 
 Everyone's own page (`/account`), not only an administrator's: the nickname, the passkeys
 (up to ten; add one after signing in with Google) and the sessions — where you are signed in,
@@ -136,7 +149,7 @@ apps' sign-ins and a refresh token used by another key (a stolen one: the app is
 | R | rescan the libraries |
 | B | block or unblock the user |
 | P | add a passkey (profile) |
-| 1–5 | the menu |
+| 1–6 | the menu |
 | Q | back to the site |
 
 ## Security

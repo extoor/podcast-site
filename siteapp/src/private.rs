@@ -22,6 +22,7 @@ use crate::db::Event;
 use crate::routes::{App, error_page};
 use crate::sections::can_see;
 use crate::usage::{Exceeded, requested};
+use axum::body::Body;
 use axum::extract::State as Shared;
 use axum::http::{HeaderMap, HeaderValue, Method, StatusCode, Uri, header};
 use axum::response::{IntoResponse, Response};
@@ -84,21 +85,28 @@ pub async fn handout(
         }
         return au.cover(id.to_owned()).await;
     }
-    // how a radio station comes in (the player's signal indicator, asked every few seconds
-    // while it plays): to whoever may have the station's stream (not a file: no limits,
+    // how a radio station comes in and what it says (the player's signal indicator, asked
+    // every few seconds while it plays), `<SId>.json`, and the picture it shows now,
+    // `<SId>/<name>`: to whoever may have the station's stream (not a file: no limits,
     // no log)
     if let Some(live) = app.live.clone()
-        && let Some(id) = uri
+        && let Some((id, picture)) = uri
             .path()
             .strip_prefix("/lib/live/")
-            .and_then(|f| f.strip_suffix(".json"))
-            .filter(|id| crate::live::valid_id(id))
+            .and_then(|f| match f.strip_suffix(".json") {
+                Some(id) => Some((id, None)),
+                None => f.split_once('/').map(|(id, name)| (id, Some(name))),
+            })
+            .filter(|(id, _)| crate::live::valid_id(id))
     {
         let viewer = viewer(&app, &headers);
         if let Err(code) = may_have(&app, &format!("lib/live/{id}.loas"), viewer) {
             return error_page(code);
         }
-        return live.reception(id.to_owned()).await;
+        return match picture {
+            Some(name) => live.picture(id.to_owned(), name.to_owned()).await,
+            None => live.reception(id.to_owned()).await,
+        };
     }
     let signed = uri.path().starts_with(crate::links::PREFIX);
     if signed || library_root(uri.path().trim_start_matches('/')).is_some() {
@@ -137,7 +145,7 @@ pub async fn handout(
         {
             return live.stream(id.to_owned(), method == Method::HEAD).await;
         }
-        return library_file(&rel);
+        return send_library(&app, &rel, &headers).await;
     }
     if let Some(r) = search(&app, uri.path(), &headers).await {
         return r;
@@ -408,6 +416,138 @@ async fn search(app: &Arc<App>, path: &str, headers: &HeaderMap) -> Option<Respo
     Some(r)
 }
 
+/// A library's file the visitor may have. One on the disk is sent by the web server
+/// ([`library_file`]); one in S3 from here, as it comes: nothing of it is kept but the
+/// piece on its way. Whole or a range of it (a seek; several at once are not known to the
+/// players: the whole file then), never into a cache.
+async fn send_library(app: &App, rel: &str, headers: &HeaderMap) -> Response {
+    let (store, file) = match app.covers.place(rel, store::stats::Purpose::Play) {
+        Some((s, f)) if s.on_disk().is_none() => (s, f),
+        _ => return library_file(rel),
+    };
+    let ask = headers
+        .get(header::RANGE)
+        .and_then(|v| v.to_str().ok())
+        .map(str::to_owned);
+    let head = method_head(headers);
+    let opened = tokio::task::spawn_blocking(move || {
+        let len = store.len(&file)?;
+        let part = part_of(ask.as_deref(), len);
+        let (from, n) = match part {
+            Part::Whole => (0, len),
+            Part::Range(a, b) => (a, b - a + 1),
+            Part::Past => (0, 0),
+        };
+        let body = if head || n == 0 {
+            None
+        } else {
+            Some(store.stream(&file, from, n)?)
+        };
+        Ok::<_, std::io::Error>((len, part, n, body))
+    });
+    let (len, part, n, body) = match opened.await {
+        Ok(Ok(o)) => o,
+        Ok(Err(e)) => {
+            use std::io::ErrorKind::{NotFound, PermissionDenied};
+            // (a bucket whose listing is closed to the key answers 403 for a file not there)
+            let gone = matches!(e.kind(), NotFound | PermissionDenied);
+            qlog::warn!("{rel}: {e}");
+            return error_page(if gone {
+                StatusCode::NOT_FOUND
+            } else {
+                StatusCode::BAD_GATEWAY
+            });
+        }
+        Err(e) => {
+            qlog::error!("{rel}: {e}");
+            return error_page(StatusCode::BAD_GATEWAY);
+        }
+    };
+    let body = match body {
+        Some(from) => {
+            let (tx, rx) = tokio::sync::mpsc::channel(4);
+            tokio::task::spawn_blocking(move || {
+                store::pump(from, |p| tx.blocking_send(p.map(Into::into)).is_ok());
+            });
+            Body::from_stream(crate::audius::Pieces(rx))
+        }
+        None => Body::empty(),
+    };
+    let mut r = body.into_response();
+    let (status, range) = match part {
+        Part::Whole => (StatusCode::OK, None),
+        Part::Range(a, b) => (
+            StatusCode::PARTIAL_CONTENT,
+            Some(format!("bytes {a}-{b}/{len}")),
+        ),
+        Part::Past => (
+            StatusCode::RANGE_NOT_SATISFIABLE,
+            Some(format!("bytes */{len}")),
+        ),
+    };
+    *r.status_mut() = status;
+    let h = r.headers_mut();
+    if let Some(v) = range.and_then(|v| HeaderValue::from_str(&v).ok()) {
+        h.insert(header::CONTENT_RANGE, v);
+    }
+    h.insert(header::CONTENT_LENGTH, HeaderValue::from(n));
+    h.insert(header::ACCEPT_RANGES, HeaderValue::from_static("bytes"));
+    h.insert(
+        header::CONTENT_TYPE,
+        HeaderValue::from_static(content_type(rel)),
+    );
+    h.insert(header::CACHE_CONTROL, HeaderValue::from_static("no-store"));
+    r
+}
+
+/// What of a file of `len` bytes a request's `Range` asks for.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Part {
+    Whole,
+    /// The first byte and the last.
+    Range(u64, u64),
+    /// Nothing of it is in the file.
+    Past,
+}
+
+fn part_of(range: Option<&str>, len: u64) -> Part {
+    let one = range
+        .and_then(|r| r.trim().strip_prefix("bytes="))
+        .filter(|r| !r.contains(','))
+        .and_then(|r| r.split_once('-'));
+    let Some((a, b)) = one else {
+        return Part::Whole;
+    };
+    // digits only: `parse` would take a `+` too
+    let number = |s: &str| {
+        s.bytes()
+            .all(|b| b.is_ascii_digit())
+            .then(|| s.parse::<u64>().ok())
+            .flatten()
+    };
+    match (a.trim(), b.trim()) {
+        ("", n) => match number(n) {
+            Some(0) => Part::Past,
+            Some(_) if len == 0 => Part::Past,
+            Some(n) => Part::Range(len.saturating_sub(n), len - 1),
+            None => Part::Whole,
+        },
+        (a, b) => {
+            let last = if b.is_empty() {
+                Some(u64::MAX)
+            } else {
+                number(b)
+            };
+            match (number(a), last) {
+                (Some(a), Some(b)) if a > b => Part::Whole,
+                (Some(a), Some(_)) if a >= len => Part::Past,
+                (Some(a), Some(b)) => Part::Range(a, b.min(len - 1)),
+                _ => Part::Whole,
+            }
+        }
+    }
+}
+
 /// An added library's file the visitor may have: `X-Accel-Redirect` (`/_lib/<id>/<path>`:
 /// under its library's internal prefix: `/_lib/`, `/_media/`, `/_modules/`, `/_ay/`) and its
 /// type (`Content-Type`, nginx keeps it; `X-Content-Type` for Caddy). The web server sends
@@ -566,6 +706,29 @@ fn section_of<'a>(defs: &'a [SectionDef], kind: &str, rel: &str) -> Option<&'a S
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn ranges() {
+        use Part::{Past, Range, Whole};
+        for (ask, want) in [
+            (None, Whole),
+            (Some("bytes=0-99"), Range(0, 9)),
+            (Some("bytes=3-"), Range(3, 9)),
+            (Some("bytes=3-3"), Range(3, 3)),
+            (Some("bytes=-4"), Range(6, 9)),
+            (Some("bytes=-40"), Range(0, 9)),
+            (Some("bytes=10-"), Past),
+            (Some("bytes=-0"), Past),
+            (Some("bytes=5-3"), Whole),
+            (Some("bytes=+1-3"), Whole),
+            (Some("bytes=0-1,3-4"), Whole),
+            (Some("items=0-1"), Whole),
+        ] {
+            assert_eq!(part_of(ask, 10), want, "{ask:?}");
+        }
+        assert_eq!(part_of(Some("bytes=0-"), 0), Past);
+        assert_eq!(part_of(Some("bytes=-5"), 0), Past);
+    }
 
     #[test]
     fn plain_paths_only() {

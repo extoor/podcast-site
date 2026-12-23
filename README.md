@@ -144,10 +144,10 @@ is its health check.
 
 The Helm chart `deploy/helm/podcast-site` deploys everything: the generator (a CronJob), nginx
 behind Traefik with a cert-manager certificate, gopherd on its own address (Multus) and the
-audio through the rclone CSI driver, all rootless under Pod Security "restricted". It installs
+libraries read straight from S3 (rclone's crypt too) by the site application, all rootless under Pod Security "restricted". It installs
 with Helm or ArgoCD.
 
-- Step by step (values outside git, the rclone Secret, install, network, updates, ArgoCD):
+- Step by step (values outside git, the Secret with rclone.conf, install, network, updates, ArgoCD):
   [docs/deploy.md](docs/deploy.md).
 - The admin pages (users, sign-in log, sections, player, keys): [docs/admin.md](docs/admin.md).
 - How the player downloads and buffers, with diagrams per format and for quasar-sink: [docs/buffering.md](docs/buffering.md).

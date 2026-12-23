@@ -80,6 +80,7 @@ ARG TARGETARCH
 ARG GIT_COMMIT=""
 COPY Cargo.toml Cargo.lock ./
 COPY qlog qlog
+COPY store store
 COPY podscan podscan
 COPY sitegen sitegen
 COPY siteapp siteapp
@@ -133,6 +134,7 @@ FROM toolchain AS radiod-build
 ARG TARGETARCH
 COPY Cargo.toml Cargo.lock ./
 COPY qlog qlog
+COPY store store
 COPY podscan podscan
 COPY sitegen sitegen
 COPY siteapp siteapp

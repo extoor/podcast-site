@@ -27,6 +27,8 @@ const USAGE: &str = "\
                          (по умолчанию /media/ay; нет папки — не отдаётся)
   --modules <ПАПКА>      медиатека трекерных модулей, селекторы /modules/…
                          (по умолчанию /media/trackers; нет папки — не отдаётся)
+  --files <СОКЕТ>        файлы медиатек — у приложения сайта (siteapp --files-socket),
+                         а не из папок: медиатеки и ключи S3 ему не нужны
   --max-conns <N>        одновременных соединений (по умолчанию 256)
   --log-probes           писать в лог и проверки (`--check`, пробы Kubernetes):
                          без него в лог попадают только их ошибки
@@ -71,6 +73,7 @@ fn parse_args() -> Result<Option<(String, Config)>> {
     let mut media = std::path::PathBuf::from("/media/podcasts");
     let mut modules = std::path::PathBuf::from("/media/trackers");
     let mut ay = std::path::PathBuf::from("/media/ay");
+    let mut files = None;
     let mut max_conns = 256usize;
     let mut log_probes = false;
     let mut proxy = Trusted::default();
@@ -84,6 +87,7 @@ fn parse_args() -> Result<Option<(String, Config)>> {
             "--media" => media = value("--media")?.into(),
             "--modules" => modules = value("--modules")?.into(),
             "--ay" => ay = value("--ay")?.into(),
+            "--files" => files = Some(value("--files")?.into()),
             "--check" => {
                 let addr = value("--check")?;
                 check(&addr)?;
@@ -122,6 +126,7 @@ fn parse_args() -> Result<Option<(String, Config)>> {
         menus: build.join("gopher"),
         // Gopher's own: only the open sections' (the web's tree has every section's)
         playlists: build.join("gopher").join("playlists"),
+        files,
         media,
         modules: Some(modules),
         ay: Some(ay),
@@ -147,18 +152,22 @@ async fn main() -> Result<()> {
     let listener = TcpListener::bind(&listen)
         .await
         .with_context(|| format!("не удалось слушать {listen}"))?;
+    let dir =
+        |p: Option<&std::path::Path>| p.map_or("нет".to_owned(), |p| p.display().to_string());
+    let from = match &cfg.files {
+        Some(s) => format!("файлы медиатек — у приложения сайта ({})", s.display()),
+        None => format!(
+            "медиа {}, модули {}, ZX {}",
+            cfg.media.display(),
+            dir(cfg.modules.as_deref()),
+            dir(cfg.ay.as_deref())
+        ),
+    };
     qlog::info!(
-        "gopherd {} слушает {listen}: меню {}, плейлисты {}, медиа {}, модули {}, ZX {}",
+        "gopherd {} слушает {listen}: меню {}, плейлисты {}, {from}",
         env!("CARGO_PKG_VERSION"),
         cfg.menus.display(),
         cfg.playlists.display(),
-        cfg.media.display(),
-        cfg.modules
-            .as_deref()
-            .map_or_else(|| "нет".to_owned(), |m| m.display().to_string()),
-        cfg.ay
-            .as_deref()
-            .map_or_else(|| "нет".to_owned(), |m| m.display().to_string())
     );
     if !cfg.proxy.is_empty() {
         qlog::info!("протокол PROXY: от {}", cfg.proxy);

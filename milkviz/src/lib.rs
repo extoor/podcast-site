@@ -10,6 +10,8 @@
 //! - [`engine`]: a preset run frame by frame into what to draw;
 //! - [`hlsl`]: MilkDrop 2's pixel shaders translated into GLSL ES 3.00;
 //! - [`md2`]: what the shaders read each frame, the composite grid, the noise textures;
+//! - [`stage`]: a preset playing and changing into another, whoever draws it;
+//! - [`passes`]: the shaders of our own passes, the same for every preset;
 //! - `wasm` (only on wasm32): the interface for the page. Nothing else is unsafe.
 
 #![deny(unsafe_code)]
@@ -19,7 +21,9 @@ pub mod eel;
 pub mod engine;
 pub mod hlsl;
 pub mod md2;
+pub mod passes;
 pub mod preset;
 pub mod sound;
+pub mod stage;
 #[cfg(target_arch = "wasm32")]
 mod wasm;

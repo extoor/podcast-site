@@ -91,8 +91,8 @@
 <text x="72" y="560" class="b">ASC · TurboSound · TFC · SAA</text>
 <g>
   <rect x="48" y="611" width="300" height="80" rx="14" fill="none" stroke="#ffa53d" stroke-opacity=".45" stroke-dasharray="5 5"/>
-  <text x="66" y="640" class="lbl">rclone CSI · S3 behind crypt</text>
-  <text x="66" y="660" class="lbl">read-only, cache in memory only,</text>
+  <text x="66" y="640" class="lbl">S3, read directly · rclone crypt</text>
+  <text x="66" y="660" class="lbl">read-only, nothing kept on disk,</text>
   <text x="66" y="680" class="lbl">never a whole file read to scan</text>
 </g>
 

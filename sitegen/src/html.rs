@@ -838,9 +838,9 @@ fn plugins_option(m: &crate::engine::Milkdrop) -> serde_json::Value {
     })
 }
 
-/// The player's SoundFont list: `[{ id, name, url }]`. File names are checked by
+/// The player's SoundFont list, the site's and the app's: `[{ id, name, url }]`. File names are checked by
 /// `Soundfont::parse`; the page's data block escapes every `<` (`page_data`).
-fn soundfonts_option(list: &[crate::engine::Soundfont]) -> serde_json::Value {
+pub fn soundfonts_option(list: &[crate::engine::Soundfont]) -> serde_json::Value {
     list.iter()
         .map(|f| {
             serde_json::json!({

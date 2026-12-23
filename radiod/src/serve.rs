@@ -4,6 +4,8 @@
 //!   once decoded, listeners) and the receiver's state, JSON;
 //! - `GET /stations/<SId>.loas` — a station live: LOAS frames of HE-AAC as they come off the
 //!   air (no length, no seeking), until the listener goes or no audio comes for `IDLE`;
+//! - `GET /stations/<SId>.json` — how it comes in and what it says now (its text, its
+//!   picture's address), `GET /stations/<SId>/<name>` — the picture;
 //! - `GET /health` on its own address — 200 while the service runs (whether the dongle is
 //!   there or not: its absence is in `/stations`, not a reason to restart the pod).
 //!
@@ -58,6 +60,7 @@ async fn serve(hub: Arc<Hub>, args: Args) -> anyhow::Result<()> {
     let app = Router::new()
         .route("/stations", get(stations))
         .route("/stations/{file}", get(station))
+        .route("/stations/{id}/{name}", get(picture))
         .with_state(hub);
     let health = Router::new().route("/health", get(|| async { "ok" }));
     let listener = tokio::net::TcpListener::bind(&args.listen)
@@ -148,7 +151,7 @@ fn station_id(file: &str, ext: &str) -> Option<u32> {
 
 /// `<SId>.json`: how the station comes in now — the bars of a signal indicator (`level`, 0
 /// to 5), the sync, the SNR and the station's errors over the last seconds (`errors`: none
-/// when it is not being decoded).
+/// when it is not being decoded) — and what it says: its text, its picture's address.
 fn reception(hub: &Hub, id: u32) -> Response {
     let Some(r) = hub.reception(id) else {
         return StatusCode::NOT_FOUND.into_response();
@@ -160,10 +163,34 @@ fn reception(hub: &Hub, id: u32) -> Response {
         "snr_db": (f64::from(r.snr_db) * 10.0).round() / 10.0,
         "window_s": hub::WINDOW,
         "errors": r.errors.map(|(au, rs)| json!({ "au": au, "rs": rs })),
+        "text": r.text.map(|t| json!({
+            "text": t.text,
+            "title": t.title,
+            "artist": t.artist,
+            "album": t.album,
+            "running": t.running,
+        })),
+        // beside this address
+        "picture": r.picture.map(|p| format!("{id:04X}/{p}")),
     });
     let mut res = axum::Json(body).into_response();
     res.headers_mut()
         .insert(header::CACHE_CONTROL, HeaderValue::from_static("no-store"));
+    res
+}
+
+/// `<SId>/<name>`: the picture the station shows now, by the name its `.json` gave; of any
+/// other name (gone by, or never there) — 404.
+async fn picture(
+    State(hub): State<Arc<Hub>>,
+    Path((id, name)): Path<(String, String)>,
+) -> Response {
+    let Some(slide) = station_id(&id, "").and_then(|id| hub.picture(id, &name)) else {
+        return StatusCode::NOT_FOUND.into_response();
+    };
+    let mime = HeaderValue::from_static(slide.kind.mime());
+    let mut res = slide.data.into_response();
+    res.headers_mut().insert(header::CONTENT_TYPE, mime);
     res
 }
 

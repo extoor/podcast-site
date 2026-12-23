@@ -110,6 +110,10 @@ are dim. Their colour goes with
 them, from olive to red. The mouse over them, or **Output › Reception** in the options, tells the details:
 the signal-to-noise ratio and the errors of the last ten seconds.
 
+A station that sends its text with the air (DAB+) has it at `On air:` — mostly the piece and its
+artist — and after its name in the bar; its picture stands where a cover does and changes with
+the air. The system's own "now playing" shows both. Not every station sends them.
+
 ## On a phone
 
 The window fits the screen and the first track opens it full screen, sideways; the key

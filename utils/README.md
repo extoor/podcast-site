@@ -4,6 +4,17 @@
 
 Small helper scripts for the project. They are not part of the site build.
 
+## store-check.sh: the reading of S3 against rclone
+
+Copies files made for it (sizes around a crypt block, names that are hard in a URL, a folder of
+1203) and, if given, a folder of music into two S3 servers of this machine by rclone — plain and
+under `crypt` made in three ways — and compares every name and byte that `store/` reads with the
+folder: whole files, ranges, seeks. Needs Docker; everything is made for the run and removed.
+
+```sh
+utils/store-check.sh [folder]
+```
+
 ## player-test.mjs: a test page of the player
 
 For development only. Serves a page with every file of a folder: the ones the player

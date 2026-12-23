@@ -23,7 +23,7 @@ kubectl -n podcasts describe pod -l app.kubernetes.io/component=gopherd | tail -
 ## Helm
 
 - `helm upgrade --install` падає з повідомленням про Secret або `configData` — це перевірка
-  `templates/checks.yaml`; у тексті помилки є готова команда для виправлення (див. rclone нижче).
+  `templates/checks.yaml`; у тексті помилки є готова команда для виправлення (див. «Медіатеки в S3» нижче).
 - Перевірити, що чарт рендериться з вашими значеннями, не чіпаючи кластер:
 
 ```sh
@@ -58,90 +58,33 @@ kubectl -n podcasts logs -f job/podcast-site-build-now
 Завершений Job генератора видаляється через `generator.ttlSecondsAfterFinished` (типово
 доба): журнал невдалого запуску треба встигнути подивитися за цей час.
 
-## rclone (аудіо)
+## Медіатеки в S3
 
-**1. Ключ Secret.** Драйвер читає лише `configData`:
+У журналі застосунку видно, звідки читається кожна медіатека (remote, сервер, бакет, чи зашифрована;
+ключів там немає), і чому якась не читається:
+
+```sh
+kubectl -n podcasts logs deploy/podcast-site-app | grep -E 'S3|скан|медиатека'
+```
+
+| У журналі | Що робити |
+|---|---|
+| `rclone.conf: нет remote "…"` | `at` називає remote, якого немає в жодному Secret'і зі `storage.secrets`. |
+| `remote …: … не поддерживается` | Налаштування crypt, якого сайт не читає: крок 2 у [deploy.uk.md](deploy.uk.md). |
+| `S3 не отвечает: …` | Сервер недоступний із пода: `storage.public`, `storage.inCluster` (неймспейс, мітки, порт), endpoint. |
+| `S3: список папки: 403 …` | Ключу не можна дивитися цей префікс: політика в кроці 2 [deploy.uk.md](deploy.uk.md). `SignatureDoesNotMatch` — секретний ключ або регіон. |
+| `пропущено чужое имя` | Ім'я не з цього crypt: інший пароль або файл, покладений повз rclone. |
+| `блок не расшифрован` | Файл пошкоджено або записано з іншим паролем. |
+| `файлов нет, а в прошлый раз было …` | Шлях в `at` неправильний (на теку, якої немає, S3 відповідає порожнім списком): лишається попередня збірка. |
+
+Ключ Secret'а має бути рівно `configData` (лише імена, без значень):
 
 ```sh
 kubectl -n podcasts get secret podcast-site-rclone -o go-template='{{range $k,$v := .data}}{{$k}}{{"\n"}}{{end}}'
-```
-
-Має бути рівно `configData`. Якщо там `rclone.conf` — перестворити:
-
-```sh
-kubectl -n podcasts delete secret podcast-site-rclone
-kubectl -n podcasts create secret generic podcast-site-rclone --from-file=configData=rclone.conf
-kubectl -n podcasts delete pod -l app.kubernetes.io/instance=podcast-site
-```
-
-**2. Секції конфігурації** (без ключів — лише імена й типи):
-
-```sh
 kubectl -n podcasts get secret podcast-site-rclone -o jsonpath='{.data.configData}' | base64 -d | grep -E '^\[|^type|^remote'
 ```
 
-Потрібні секція `[crypt]` з `remote = <s3-remote>:<bucket>` і сама секція S3-remote. Якщо
-конфігурацію зашифровано паролем, вивантажте відкриту копію: `rclone config show crypt` і
-`rclone config show <s3-remote>`.
-
-**3. Журнал драйвера на ноді пода** — тут видно помилки монтування й розшифрування:
-
-```sh
-NODE=$(kubectl -n podcasts get pod -l app.kubernetes.io/component=web -o jsonpath='{.items[0].spec.nodeName}')
-POD=$(kubectl get pods -A -l app=csi-rclone-node --field-selector spec.nodeName=$NODE -o jsonpath='{.items[0].metadata.namespace} {.items[0].metadata.name}')
-kubectl -n ${POD% *} logs ${POD#* } -c rclone --since 15m | grep -iE 'error|fail|crypt|NodePublish' | tail -40
-```
-
-**4. Той самий конфіг вручну** — разовий под із rclone, щоб побачити, що лежить за шляхом
-(`remotePath` у values має збігатися, з точністю до регістру й літери `s`):
-
-```sh
-kubectl -n podcasts apply -f - <<'EOF'
-apiVersion: v1
-kind: Pod
-metadata: { name: rclone-cli }
-spec:
-  restartPolicy: Never
-  securityContext:
-    runAsNonRoot: true
-    runAsUser: 65532
-    seccompProfile: { type: RuntimeDefault }
-  containers:
-    - name: rclone
-      image: rclone/rclone:latest
-      command: [sleep, "3600"]
-      env:
-        - { name: RCLONE_CONFIG, value: /cfg/rclone.conf }
-        - { name: HOME, value: /tmp }
-      securityContext:
-        allowPrivilegeEscalation: false
-        capabilities: { drop: [ALL] }
-      volumeMounts:
-        - { name: cfg, mountPath: /cfg/rclone.conf, subPath: configData, readOnly: true }
-  volumes:
-    - name: cfg
-      secret: { secretName: podcast-site-rclone }
-EOF
-kubectl -n podcasts wait --for=condition=Ready pod/rclone-cli
-kubectl -n podcasts exec rclone-cli -- rclone lsd <remote>:
-kubectl -n podcasts exec rclone-cli -- rclone lsd <remote>:<dir>
-kubectl -n podcasts exec rclone-cli -- rclone lsf <remote>:<dir>/<podcasts>
-kubectl -n podcasts delete pod rclone-cli --now
-```
-
-Порожньо в `<remote>:`, хоча в бакеті є дані, — неправильні паролі crypt або `remote` вказує
-не туди. Помилка доступу — проблема в S3-секції.
-
-**5. Типові симптоми:**
-
-| Ознака | Що робити |
-|---|---|
-| `FailedMount … either configData or remoteType must be provided` | Ключ Secret не `configData` — крок 1. |
-| `/media` порожній | Неправильний `media.csi.volumeAttributes.remotePath` або ключі crypt — кроки 2 і 4. |
-| `/media`: `Permission denied` | Том без `allow-other`/`uid`/`gid` (чарт додає їх сам) — перевірте `podSecurityContext` і `media.csi.mountOptions`. |
-| PVC `Pending`, `volume … already bound to a different claim` | PV залишився `Released` після видалення PVC: `kubectl patch pv <pv> --type json -p '[{"op":"remove","path":"/spec/claimRef/uid"}]'` |
-
-Зміни Secret підхоплюються лише під час нового монтування — після зміни видаліть поди.
+Змінений Secret читається лише під час запуску: `kubectl -n podcasts rollout restart deploy/podcast-site-app`.
 
 ## Веб (HTTPS)
 

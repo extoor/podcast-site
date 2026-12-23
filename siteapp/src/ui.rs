@@ -279,9 +279,14 @@ pub enum Tab {
     Sections,
     /// The player's download settings.
     Player,
+    /// How the S3 servers do.
+    Storage,
     /// The signed-in user's own page (everyone signed in).
     Profile,
 }
+
+/// The keys of the administrators' menu, for the bottom line.
+pub const MENU: &str = "1-6";
 
 /// A key of the bottom line: the key, what it does, and what a click does: a link (`/…`),
 /// the same as the key (`press:<k>`, see `ADMIN_JS`), or nothing (`""`).
@@ -378,7 +383,7 @@ impl Page<'_> {
         );
         let menu = match self.tab {
             Some(_) if self.admin => format!(
-                r#"<nav class="menu">{}{}{}{}{}{back}</nav>"#,
+                r#"<nav class="menu">{}{}{}{}{}{}{back}</nav>"#,
                 tab("1", Tab::Users, "/admin", t.users),
                 tab("2", Tab::Log, "/admin/log", t.log),
                 tab("3", Tab::Sections, "/admin/sections", t.sections),
@@ -388,7 +393,13 @@ impl Page<'_> {
                     "/admin/player",
                     crate::player::texts(t).tab
                 ),
-                tab("5", Tab::Profile, "/account", t.profile),
+                tab(
+                    "5",
+                    Tab::Storage,
+                    "/admin/storage",
+                    crate::storage::tab_name(t)
+                ),
+                tab("6", Tab::Profile, "/account", t.profile),
             ),
             Some(_) => format!(
                 r#"<nav class="menu">{}{back}</nav>"#,
@@ -567,7 +578,26 @@ dl.kv { grid-template-columns: minmax(0, max-content) minmax(0, 1fr); }
 /* a row: time, event, address; the event gives way first, the address keeps its width */
 .entries { grid-template-columns: max-content minmax(0, 1fr) minmax(9ch, max-content); }
 .row > span { overflow: hidden; text-overflow: ellipsis; }
+/* a page of one wide pane: the storage's charts */
+main:has(> .wide) { grid-template-columns: minmax(0, 1fr); align-content: start; }
+.picks { display: flex; flex-wrap: wrap; gap: .3rem 2rem; margin: .2rem 0 .8rem; }
+.picks nav { display: flex; flex-wrap: wrap; gap: .2rem; }
+.picks a { padding: .05rem .6rem; border-radius: 4px; }
+.picks a.cur { background: var(--sel); color: var(--hi); }
+.store { margin: 0 0 1.6rem; }
+.store h3 { margin: 0 0 .3rem; font-size: 1rem; color: var(--gold); }
+.store .cap { margin: .5rem 0 0; color: var(--dim); font-size: 13px; }
+.store [hidden] { display: none; }
+.cards { display: flex; flex-wrap: wrap; gap: .4rem 2rem; margin: 0; }
+.cards dt { color: var(--dim); font-size: 13px; }
+.cards dd { margin: 0; color: var(--hi); }
+.cards .p50 dd { color: var(--cyan); } .cards .p95 dd { color: var(--gold); } .cards .worst dd { color: #a994e6; }
+.cards .bad dd { color: var(--bad); } .cards .gold dd { color: var(--gold); }
+.store .uplot, .store .u-legend { font: inherit; }
+.store .u-legend { font-size: 13px; text-align: left; margin: 0 0 0 64px; color: var(--dim); }
+.store .u-legend .u-value { color: var(--fg); min-width: 8ch; text-align: left; }
 @media (max-width: 44rem) {
+  .store .u-legend { margin-left: 0; }
   main, main.split2 { grid-template-columns: minmax(0, 1fr); }
   .split { display: none; }
   .keys { display: none; }

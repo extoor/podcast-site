@@ -20,6 +20,7 @@ on:
       - Cargo.toml
       - Cargo.lock
       - qlog/**
+      - store/**
       - podscan/**
       - sitegen/**
       - siteapp/**
@@ -63,7 +64,7 @@ jobs:
       - name: Site version
         id: rev
         run: |
-          code=$(git log -1 --format=%H -- Cargo.toml Cargo.lock qlog podscan sitegen siteapp gopherd milkviz web \
+          code=$(git log -1 --format=%H -- Cargo.toml Cargo.lock qlog store podscan sitegen siteapp gopherd milkviz web \
             podcasts.toml nginx docker .github/workflows/images.yml ':(glob,exclude)**/*.md')
           # the documentation's Markdown is built into sitegen too: the later of the two
           docs=$(git log -1 --format=%H -- docs/user)

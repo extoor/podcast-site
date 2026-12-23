@@ -1499,7 +1499,10 @@ impl Engine {
     }
 
     fn custom_shapes(&mut self) {
-        let ay = self.aspect_y;
+        // MilkDrop has only `m_fAspectY` here: a window taller than wide it never had in
+        // mind, and there its round shapes were tall. The other way as for its waves
+        // (1 in a wide or a square window: the same as MilkDrop's)
+        let (ax, ay) = (self.aspect_x, self.aspect_y);
         for i in 0..self.shapes.len() {
             if !self.shapes[i].enabled {
                 continue;
@@ -1551,11 +1554,11 @@ impl Engine {
                     let a = t * PI * 2.0 + ang + PI * 0.25;
                     let ta = t * PI * 2.0 + tex_ang + PI * 0.25;
                     let px = x + rad * a.cos() * ay;
-                    let py = y + rad * a.sin();
+                    let py = y + rad * a.sin() * ax;
                     let tu = 0.5 + 0.5 * ta.cos() / tex_zoom * ay;
                     // MilkDrop's tv counts from the top row of the frame; ours is stored
                     // bottom row first
-                    let tv = 0.5 + 0.5 * ta.sin() / tex_zoom;
+                    let tv = 0.5 + 0.5 * ta.sin() / tex_zoom * ax;
                     fan.push([
                         px,
                         -py,
@@ -2325,7 +2328,8 @@ impl Engine {
     fn borders(&mut self) {
         if self.pf(Pf::darken_center) != 0.0 {
             let h = 0.05;
-            let ay = self.aspect_y;
+            // (upright windows: as the shapes)
+            let (ax, ay) = (self.aspect_x, self.aspect_y);
             // MilkDrop's vertex colour is a byte, projectM's a float
             let a = 3.0 / 32.0;
             let c = [
@@ -2341,9 +2345,9 @@ impl Engine {
             let fan = [
                 vert(0.0, 0.0, c),
                 vert(-h * ay, 0.0, e),
-                vert(0.0, -h, e),
+                vert(0.0, -h * ax, e),
                 vert(h * ay, 0.0, e),
-                vert(0.0, h, e),
+                vert(0.0, h * ax, e),
                 vert(-h * ay, 0.0, e),
             ];
             self.push(Mode::TriangleFan, 0, 1.0, &fan);
@@ -2526,6 +2530,39 @@ mod tests {
         let edge = &f.verts[(d.first as usize + 1) * 8..][..8];
         let r = ((edge[0] - c[0]).powi(2) + (edge[1] - c[1]).powi(2)).sqrt();
         assert!((r - 0.5).abs() < 1e-5, "{r}");
+    }
+
+    /// As many pixels across as down, whichever side of the window is the longer.
+    #[test]
+    fn a_shape_is_round_in_any_window() {
+        for (width, height) in [(1080, 2408), (2408, 1080), (720, 720)] {
+            let text =
+                "[preset00]\nshapecode_0_enabled=1\nshapecode_0_sides=100\nshapecode_0_rad=0.3\n";
+            let opts = Options {
+                width,
+                height,
+                ..Options::default()
+            };
+            let mut e = Engine::new(&Preset::parse(text.as_bytes()), opts, 1);
+            let s = silence();
+            let f = e.render(0.0, 60.0, &s, &s);
+            let d = f
+                .draws
+                .iter()
+                .find(|d| d.mode == Mode::TriangleFan)
+                .unwrap();
+            let rim = &f.verts[(d.first as usize + 1) * 8..][..100 * 8];
+            // the side of the picture drawn, and of the picture on it
+            let across = |i: usize, side: u32| {
+                let at = rim.chunks(8).map(|v| v[i]);
+                let (lo, hi) = at.fold((f32::MAX, f32::MIN), |(l, h), x| (l.min(x), h.max(x)));
+                (hi - lo) * side as f32
+            };
+            let drawn = across(0, width) / across(1, height);
+            let taken = across(6, width) / across(7, height);
+            assert!((drawn - 1.0).abs() < 0.01, "{width}x{height}: {drawn}");
+            assert!((taken - 1.0).abs() < 0.01, "{width}x{height}: {taken}");
+        }
     }
 
     #[test]

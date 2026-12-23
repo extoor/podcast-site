@@ -9,22 +9,14 @@
 static ALLOC: dlmalloc::GlobalDlmalloc = dlmalloc::GlobalDlmalloc;
 
 use anyhow::{Context, Result, bail};
-use podscan::build::{self, Options};
+use podscan::build::{self, Options, Sources};
 use std::path::PathBuf;
 
 const USAGE: &str = "\
 Использование: podscan [ПАРАМЕТРЫ]
 
 Параметры:
-  --media <ПАПКА>     корень медиа (по умолчанию /media/podcasts)
-  --ay <ПАПКА>        медиатека музыки ZX Spectrum (AY), ссылки /ay/…
-                      (по умолчанию /media/ay; нет папки — пропускается)
-  --modules <ПАПКА>   медиатека трекерных модулей, ссылки /modules/…
-                      (по умолчанию /media/trackers; нет папки — пропускается)
-  --library <ID>=<ПАПКА>
-                      ещё медиатека альбомов, ссылки /lib/<ID>/… (можно несколько
-                      раз; по умолчанию — строки ID=ПАПКА из $LIBRARIES); её файлы
-                      только в разделах, где она указана
+{SOURCES}
   --out <ПАПКА>       каталог сборки (по умолчанию build)
   --rules <ФАЙЛ>      правила подкастов (по умолчанию podcasts.toml)
   --base-url <URL>    базовый URL сайта, например https://example.org
@@ -34,39 +26,37 @@ const USAGE: &str = "\
                       том, прежний каталог остаётся
   -h, --help          эта справка";
 
+fn usage() -> String {
+    USAGE.replace("{SOURCES}", build::SOURCES_HELP)
+}
+
 fn parse_args() -> Result<Option<Options>> {
-    let mut media = PathBuf::from("/media/podcasts");
-    let mut modules = PathBuf::from("/media/trackers");
-    let mut ay = PathBuf::from("/media/ay");
+    let mut sources = Sources::default();
     let mut out = PathBuf::from("build");
     let mut rules = PathBuf::from("podcasts.toml");
     let mut base_url = std::env::var("PODCAST_BASE_URL").ok();
-    let mut libraries = Vec::new();
     let mut allow_empty = false;
 
     let mut it = std::env::args().skip(1);
     while let Some(arg) = it.next() {
         let mut value = |name: &str| it.next().with_context(|| format!("{name}: нужно значение"));
+        if sources.option(&arg, || value(&arg))? {
+            continue;
+        }
         match arg.as_str() {
-            "--media" => media = value("--media")?.into(),
-            "--modules" => modules = value("--modules")?.into(),
-            "--ay" => ay = value("--ay")?.into(),
-            "--library" => libraries.push(build::parse_library(&value("--library")?)?),
             "--out" => out = value("--out")?.into(),
             "--rules" => rules = value("--rules")?.into(),
             "--base-url" => base_url = Some(value("--base-url")?),
             "--allow-empty" => allow_empty = true,
             "-h" | "--help" => {
-                println!("{USAGE}");
+                println!("{}", usage());
                 return Ok(None);
             }
-            other => bail!("неизвестный параметр: {other}\n\n{USAGE}"),
+            other => bail!("неизвестный параметр: {other}\n\n{}", usage()),
         }
     }
 
-    if libraries.is_empty() {
-        libraries = build::libraries_from_env()?;
-    }
+    let (media, modules, ay, libraries) = sources.open()?;
     let base_url = base_url.unwrap_or_else(|| {
         qlog::warn!("--base-url не задан, используется http://localhost:8080");
         "http://localhost:8080".to_owned()

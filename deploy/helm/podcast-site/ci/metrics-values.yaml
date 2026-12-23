@@ -1,0 +1,8 @@
+# Counters for Prometheus and the page "Storage" (CI: helm lint, kubeconform).
+app:
+  metrics:
+    enabled: true
+    labels: { release: prometheus }
+    prometheus:
+      url: http://prometheus.monitoring:9090
+      namespace: monitoring

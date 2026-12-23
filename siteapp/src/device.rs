@@ -671,15 +671,8 @@ pub async fn revoke(
         let (t, _) = ui::language(&headers, None);
         return message(&app, t, StatusCode::FORBIDDEN, t.profile, t.stale_form);
     }
-    match auth.db.revoke_device(f.id, Some(s.user.id)) {
-        Ok(true) => auth.log(
-            Event::Out,
-            Some(&s.user),
-            "приложение отозвано в профиле",
-            &Client::of(&headers),
-        ),
-        Ok(false) => {}
-        Err(e) => qlog::error!("приложение: {e:#}"),
+    if let Err(e) = auth.revoke_device(&s.user, f.id, &Client::of(&headers)) {
+        qlog::error!("приложение: {e:#}");
     }
     back("/account", "app-revoked")
 }
@@ -767,7 +760,7 @@ mod flow {
     }
 
     /// Two libraries with a picture in the folder of each.
-    fn pictures() -> Vec<(String, std::path::PathBuf)> {
+    fn pictures() -> Vec<(String, store::Store)> {
         static AT: std::sync::LazyLock<std::path::PathBuf> = std::sync::LazyLock::new(|| {
             let root = std::env::temp_dir().join(format!("siteapp-covers-{}", std::process::id()));
             for lib in ["media", "ay"] {
@@ -778,7 +771,7 @@ mod flow {
             root
         });
         ["media", "ay"]
-            .map(|l| (format!("{l}/"), AT.join(l)))
+            .map(|l| (format!("{l}/"), store::Store::folder(AT.join(l))))
             .into()
     }
 
@@ -824,6 +817,7 @@ mod flow {
                 covers: crate::covers::Covers::at(pictures()),
                 audius: None,
                 live: None,
+                prometheus: None,
                 live_missing: Default::default(),
                 rescan: Default::default(),
                 rescan_as_is: Default::default(),
@@ -840,7 +834,11 @@ mod flow {
             app.pages.set(crate::Published {
                 sections: vec!["mp3".into(), "zx".into()],
                 files: Arc::new(files),
-                api: Some(Arc::new(crate::api::Snapshot::of(&catalog, true))),
+                api: Some(Arc::new(crate::api::Snapshot::of(
+                    &catalog,
+                    true,
+                    &sitegen::engine::Soundfont::parse_list("A.sf2=Font A").unwrap(),
+                ))),
                 ..Default::default()
             });
             let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
@@ -910,6 +908,30 @@ mod flow {
                 path,
                 &[("authorization", format!("DPoP {token}")), ("dpop", proof)],
                 "",
+            )
+            .await
+        }
+
+        /// A change asked for by a device: a POST with its token and a fresh proof.
+        async fn change(
+            &self,
+            phone: &Phone,
+            path: &str,
+            token: &str,
+            body: &serde_json::Value,
+        ) -> Answer {
+            let proof = phone.proof(
+                "POST",
+                &format!("{ORIGIN}{path}"),
+                Some(token),
+                auth::now(),
+                &auth::random(9).unwrap(),
+            );
+            self.call(
+                "POST",
+                path,
+                &[("authorization", format!("DPoP {token}")), ("dpop", proof)],
+                &body.to_string(),
             )
             .await
         }
@@ -1082,6 +1104,11 @@ mod flow {
         assert_eq!(
             site.call("GET", "/api/v1/player", &[], "").await.status,
             200
+        );
+        let fonts = site.call("GET", "/api/v1/soundfonts", &[], "").await;
+        assert_eq!(
+            fonts.body,
+            r#"{"list":[{"id":"A","name":"Font A","url":"/soundfonts/A.sf2"}]}"#
         );
         assert_eq!(
             site.call("GET", "/api/v1/live/1234", &[], "").await.status,
@@ -1299,6 +1326,101 @@ mod flow {
         for no in ["/api/v1/covers/0000000000000000", "/api/v1/covers/..%2f"] {
             assert_eq!(site.call("GET", no, &[], "").await.status, 404);
         }
+        // the profile: what the site's page shows, and its changes — the user's own only
+        let get = site.api(&phone, "/api/v1/profile", &access).await;
+        assert_eq!(get.headers[header::CACHE_CONTROL], "no-store");
+        let p: serde_json::Value = serde_json::from_str(&get.body).unwrap();
+        assert_eq!(p["email"], "u@example.org");
+        assert_eq!((&p["nick"], &p["name"]), (&json!(""), &json!("U")));
+        assert_eq!(p["devices"][0]["current"], true);
+        assert_eq!(p["sessions"].as_array().unwrap().len(), 1);
+        assert_eq!(
+            site.call("GET", "/api/v1/profile", &[], "").await.status,
+            401
+        );
+        let other = site
+            .auth()
+            .db
+            .sign_in("sub2", "v@example.org", "V", auth::now())
+            .unwrap();
+        site.auth()
+            .open_session(other.id, &Client::default())
+            .unwrap();
+        site.auth().db.set_nick(other.id, "Vega").unwrap().unwrap();
+        let foreign = site
+            .auth()
+            .db
+            .user_sessions(other.id, auth::now(), "")
+            .unwrap()[0]
+            .id;
+        let mine = p["sessions"][0]["id"].as_i64().unwrap();
+        let this = p["devices"][0]["id"].as_i64().unwrap();
+        for (path, body, status, what) in [
+            ("nick", json!({"nick": "Quasar"}), 200, "nick"),
+            ("nick", json!({"nick": "vega"}), 409, "nick_taken"),
+            ("nick", json!({"nick": "<b>"}), 400, "invalid_nick"),
+            (
+                "nick",
+                json!({"nick": "x", "id": 1}),
+                400,
+                "invalid_request",
+            ),
+            ("sessions/end", json!({"id": foreign}), 200, "sessions"),
+            ("sessions/end", json!({}), 400, "invalid_request"),
+            (
+                "devices/revoke",
+                json!({"id": this}),
+                400,
+                "invalid_request",
+            ),
+            ("passkeys/delete", json!({"id": 1}), 200, "passkeys"),
+        ] {
+            let a = site
+                .change(&phone, &format!("/api/v1/profile/{path}"), &access, &body)
+                .await;
+            assert_eq!(a.status, status, "{path} {body}: {}", a.body);
+            assert!(a.body.contains(what), "{path} {body}: {}", a.body);
+        }
+        let left = |u: i64| {
+            site.auth()
+                .db
+                .user_sessions(u, auth::now(), "")
+                .unwrap()
+                .len()
+        };
+        assert_eq!((left(user.id), left(other.id)), (1, 1));
+        assert_eq!(
+            site.auth().db.user(user.id).unwrap().unwrap().nick,
+            "Quasar"
+        );
+        let a = site
+            .change(
+                &phone,
+                "/api/v1/profile/sessions/end",
+                &access,
+                &json!({"id": mine}),
+            )
+            .await;
+        assert!(a.body.contains(r#""sessions":[]"#), "{}", a.body);
+        site.auth()
+            .open_session(user.id, &Client::default())
+            .unwrap();
+        let a = site
+            .change(
+                &phone,
+                "/api/v1/profile/sessions/end-all",
+                &access,
+                &json!({}),
+            )
+            .await;
+        assert_eq!(a.status, 200);
+        assert_eq!((left(user.id), left(other.id)), (0, 1));
+        // the browser's cookie died with its session: a new one for what follows
+        let set = site
+            .auth()
+            .open_session(user.id, &Client::default())
+            .unwrap();
+        let cookie = set.to_str().unwrap().split(';').next().unwrap().to_owned();
         // links to files: the closed section's too, signed for this device; not a file of
         // the site — no link
         let proof = phone.proof(

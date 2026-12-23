@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.3.0 — 2026-12-23
+
+- `--files <socket>`: the libraries' files from the site application (siteapp `--files-socket`) instead of folders:
+  gopherd needs neither the libraries nor the keys of the store they are in, nor a way out of its network. Still only
+  the files of the generator's list; one cut on the way ends where it broke, with a line in the log.
+
 ## 0.2.0 — 2026-12-21
 
 - The PROXY protocol (HAProxy, versions 1 and 2) for a proxy in front of the Gopher port:

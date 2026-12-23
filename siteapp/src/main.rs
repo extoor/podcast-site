@@ -51,9 +51,17 @@ const APP_HELP: &str = "\
   --audius <ИМЯ>        Audius медиатекой audius: его подборки (тренды) — папки при
                         каждом скане, треки — через приложение; ИМЯ — имя приложения
                         для API Audius (по умолчанию $AUDIUS_APP_NAME; пусто — выкл.)
+  --files-socket <ФАЙЛ> сокет, у которого gopherd (--files) берёт файлы медиатек
+                        открытых разделов: ему не нужны ни медиатеки, ни ключи S3
   --live <URL>          радио DAB+ медиатекой live: станции radiod (http://<хост>:<порт>)
                         — папка при каждом скане, поток — через приложение
                         (по умолчанию $LIVE_URL; пусто — выкл.)
+  --prometheus <URL>    Prometheus, который собирает /metrics этого сайта (адрес проверок):
+                        по нему — графики страницы «Хранилища» в админке
+                        (по умолчанию $PROMETHEUS_URL; пусто — без графиков)
+  --metrics-namespace <ИМЯ>
+                        пространство имён, в котором Prometheus видит этот сайт
+                        (по умолчанию $METRICS_NAMESPACE; пусто — все ряды — его)
 
 Вход через Google включается, когда заданы --public-url, $GOOGLE_CLIENT_ID и
 $GOOGLE_CLIENT_SECRET; $SITE_ADMINS — e-mail администраторов через запятую.";
@@ -67,6 +75,10 @@ struct App {
     db: Option<PathBuf>,
     audius: Option<String>,
     live: Option<String>,
+    /// Prometheus' address, and the namespace its series of this site are of.
+    prometheus: Option<String>,
+    namespace: String,
+    files: Option<PathBuf>,
 }
 
 fn parse() -> Result<Option<(Settings, App)>> {
@@ -75,7 +87,7 @@ fn parse() -> Result<Option<(Settings, App)>> {
          Сайт как приложение: разделы из базы и админки, медиатека пересканируется\n\
          фоном (при запуске, по расписанию, по SIGHUP и из админки). Файлы сборки — как у sitegen.\n\n\
          Параметры:\n{APP_HELP}\n\nПараметры сборки (как у sitegen):\n{}\n  -h, --help            эта справка",
-        site::OPTIONS_HELP
+        site::options_help()
     );
     let mut listen = "127.0.0.1:8082".to_owned();
     let mut health = "127.0.0.1:8083".to_owned();
@@ -89,18 +101,26 @@ fn parse() -> Result<Option<(Settings, App)>> {
     let mut audius = std::env::var("AUDIUS_APP_NAME")
         .ok()
         .filter(|v| !v.is_empty());
+    let mut files = None;
     let mut live = std::env::var("LIVE_URL").ok().filter(|v| !v.is_empty());
+    let mut prometheus = std::env::var("PROMETHEUS_URL")
+        .ok()
+        .filter(|v| !v.is_empty());
+    let mut namespace = std::env::var("METRICS_NAMESPACE").unwrap_or_default();
     let settings = Settings::parse(std::env::args().skip(1), &usage, &mut |arg, value| {
         match arg {
             "--listen" => listen = value()?,
             "--health" => health = value()?,
             "--rescan" => rescan = value()?,
             "--public-url" => public_url = Some(value()?),
+            "--files-socket" => files = Some(PathBuf::from(value()?)),
             "--db" => db = Some(PathBuf::from(value()?)),
             "--limit-files" => limit_files = value()?,
             "--limit-gb" => limit_gb = value()?,
             "--audius" => audius = Some(value()?).filter(|v| !v.is_empty()),
             "--live" => live = Some(value()?).filter(|v| !v.is_empty()),
+            "--prometheus" => prometheus = Some(value()?).filter(|v| !v.is_empty()),
+            "--metrics-namespace" => namespace = value()?,
             _ => return Ok(false),
         }
         Ok(true)
@@ -137,6 +157,9 @@ fn parse() -> Result<Option<(Settings, App)>> {
         db,
         audius,
         live,
+        prometheus,
+        namespace,
+        files,
     };
     if app.listen == app.health {
         bail!("--listen и --health должны различаться");
@@ -182,6 +205,14 @@ async fn main() -> Result<()> {
         }
         None => None,
     };
+    let prometheus = match &app.prometheus {
+        Some(url) => {
+            let p = siteapp::storage::Prometheus::new(url, &app.namespace)?;
+            qlog::info!("история хранилищ: Prometheus {url}");
+            Some(Arc::new(p))
+        }
+        None => None,
+    };
     // every page and playlist handed out by this application (it checks who sees what)
     let mut settings = settings;
     settings.app = true;
@@ -199,6 +230,7 @@ async fn main() -> Result<()> {
         live: live.clone(),
         rescan: rebuild.clone(),
         rescan_as_is: Default::default(),
+        prometheus,
         live_missing: Default::default(),
         resplit: Arc::new(Notify::new()),
         library: std::sync::RwLock::new(siteapp::routes::Library {
@@ -241,9 +273,16 @@ async fn main() -> Result<()> {
         tokio::spawn(sweep(auth, shared.clone()));
     }
 
+    if let Some(path) = &app.files {
+        let socket = siteapp::files::listen(path)?;
+        qlog::info!("файлы для gopherd: {}", path.display());
+        tokio::spawn(siteapp::files::serve(socket, shared.clone()));
+    }
+
     let site = routes::router(shared.clone());
     let checks = Router::new()
         .route("/health", axum::routing::get(ready))
+        .route("/metrics", axum::routing::get(siteapp::storage::metrics))
         .with_state(shared);
     let checks = axum::serve(health, checks).with_graceful_shutdown(stop());
     let site = axum::serve(pages, site).with_graceful_shutdown(stop());
@@ -396,6 +435,7 @@ fn publish(settings: &Settings, app: &AppState, catalog: Catalog) -> Result<usiz
         api: Some(Arc::new(siteapp::api::Snapshot::of(
             &built.catalog,
             settings.engine.is_some() && settings.milkdrop.is_some(),
+            &settings.soundfonts,
         ))),
     });
     *app.last.lock().unwrap_or_else(|e| e.into_inner()) = Some((defs, built.catalog));
@@ -423,13 +463,10 @@ fn library_files(
 }
 
 /// The added libraries and the kinds of files a scan found in each ([`KINDS`] order).
-fn library_kinds(
-    libraries: &[(String, std::path::PathBuf)],
-    folders: &[Folder],
-) -> Vec<(String, Vec<String>)> {
+fn library_kinds(libraries: &[String], folders: &[Folder]) -> Vec<(String, Vec<String>)> {
     libraries
         .iter()
-        .map(|(id, _)| {
+        .map(|id| {
             let kinds = KINDS
                 .iter()
                 .filter(|k| {
@@ -571,12 +608,12 @@ async fn builder(
             };
             // a new added library: a section of its own, closed, once
             if full && let Some(auth) = &a.auth {
-                let mut ids = o.libraries.clone();
+                let mut ids: Vec<_> = o.libraries.iter().map(|(id, _)| id.clone()).collect();
                 if a.audius.is_some() {
-                    ids.push((siteapp::audius::LIBRARY.to_owned(), PathBuf::new()));
+                    ids.push(siteapp::audius::LIBRARY.to_owned());
                 }
                 if a.live.is_some() {
-                    ids.push((siteapp::live::LIBRARY.to_owned(), PathBuf::new()));
+                    ids.push(siteapp::live::LIBRARY.to_owned());
                 }
                 let found = library_kinds(&ids, &scanned);
                 o.sections = siteapp::sections::add_library_sections(auth, o.sections, &found);

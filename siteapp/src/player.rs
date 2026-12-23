@@ -346,7 +346,7 @@ pub async fn page(
             ("Esc", t.key_back, "press:escape"),
             ("S", t.key_save, "press:s"),
             ("Del", pt.reset_key, "press:del"),
-            ("1-5", t.key_menu, ""),
+            (ui::MENU, t.key_menu, ""),
             ("Q", t.to_site.trim_start_matches("◄ "), "/"),
         ],
         cookie: None,

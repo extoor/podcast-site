@@ -23,3 +23,4 @@ xmrs = { version = "0.15.2", default-features = false, features = ["std", "impor
 toml = { version = "1.2.3", default-features = false, features = ["parse", "serde"] }
 # log lines: UTC time, a sign, the message
 qlog = { path = "../qlog" }
+store = { path = "../store" }

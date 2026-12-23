@@ -1,5 +1,41 @@
 # Changelog
 
+## 0.9.0 — 2026-12-23
+
+- How the S3 servers do, measured where the site asks them (`store::stats`): the wait of every request for the first
+  byte of its answer, how it ended, bytes, requests made again — by server, by purpose (listening, the scan,
+  covers) and operation, never by file or user. `GET /metrics` on the checks' address gives it to Prometheus.
+- The admin page "Storage" (5; the profile is 6 now): the median, p95 and the longest wait, the speed, failures and
+  retries of each server, for an hour, a day or a week, with charts by uPlot 1.6.32 (`vendor/`, served by the site
+  itself). The history is Prometheus' (`--prometheus`, `--metrics-namespace`): the application asks it, by queries of
+  its own; no browser reaches it.
+
+## 0.8.0 — 2026-12-23
+
+- The libraries are read from S3 directly (the crate `store`): `--media`, `--modules`, `--ay` and `--library` take
+  `<remote>:<bucket>/<path>` of rclone's configuration file (`--rclone-conf`, `$RCLONE_CONF`: a file, or a folder of
+  them) as well as a folder. rclone's crypt over it is read too: names and bytes, every block checked by its seal.
+- Their files are sent by the application itself (whole or a range), as they come: twenty listeners of DSD512 at once
+  take the same 92 MB as none. A connection to the store that breaks is made again from the same byte, to the same
+  version of the file. Files of folders still go through the web server (X-Accel-Redirect).
+- `--files-socket`: the open sections' files for gopherd by a Unix socket in the volume both have; the Gopher server
+  needs neither the libraries nor the store's keys.
+- `$LIBRARIES`: a library a line (a path may have spaces).
+
+## 0.7.0 — 2026-12-23
+
+- The user's own profile in the API, for the site's app: `GET /api/v1/profile` — what `/account` shows (the
+  nickname, the passkeys, the browsers and the apps signed in) — and its changes: the nickname, a passkey deleted,
+  a browser or every browser signed out, another app revoked. A new passkey is still made on the site's page.
+- A live station's text and picture (radiod 0.5.0): with how it comes in, `lib/live/<SId>.json`, and at
+  `lib/live/<SId>/<name>`; the same in the API, `GET /api/v1/live/<SId>` and `…/<name>`. To whoever may have the
+  station.
+
+## 0.6.0 — 2026-12-22
+
+- `GET /api/v1/soundfonts`: the SoundFonts the site's player offers for MIDI (`id`, `name`, `url`), for the app
+  to play MIDI too.
+
 ## 0.5.0 — 2026-12-22
 
 - `added` of every folder and podcast in the API: when its newest file came to the library (the file's own

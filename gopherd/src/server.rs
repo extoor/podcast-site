@@ -20,8 +20,8 @@ use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, SystemTime};
 use tokio::fs::{self, File};
-use tokio::io::{AsyncReadExt, AsyncWriteExt};
-use tokio::net::{TcpListener, TcpStream};
+use tokio::io::{AsyncBufReadExt, AsyncReadExt, AsyncWriteExt};
+use tokio::net::{TcpListener, TcpStream, UnixStream};
 use tokio::sync::Semaphore;
 use tokio::time::timeout;
 
@@ -38,6 +38,9 @@ pub struct Config {
     pub menus: PathBuf,
     /// Playlists (`build/gopher/playlists`: the open sections' only).
     pub playlists: PathBuf,
+    /// The site application's socket (siteapp `--files-socket`): the libraries' files come
+    /// from it, not from the folders below.
+    pub files: Option<PathBuf>,
     /// Audio library (read-only mount).
     pub media: PathBuf,
     /// Tracker module library (`/modules/…`, read-only mount); `None`: not there.
@@ -131,7 +134,9 @@ impl Config {
     pub fn canonicalize(mut self) -> io::Result<Self> {
         self.menus = std::fs::canonicalize(&self.menus)?;
         self.playlists = std::fs::canonicalize(&self.playlists)?;
-        self.media = std::fs::canonicalize(&self.media)?;
+        if self.files.is_none() {
+            self.media = std::fs::canonicalize(&self.media)?;
+        }
         // the module library is optional: a missing one serves nothing
         self.modules = self.modules.and_then(|m| std::fs::canonicalize(m).ok());
         self.ay = self.ay.and_then(|m| std::fs::canonicalize(m).ok());
@@ -273,7 +278,10 @@ async fn handle(mut stream: TcpStream, cfg: &Config, peer: SocketAddr) {
     };
     let result = match route {
         Ok(route) => match resolve(cfg, &route).await {
-            Some(path) => send_file(&mut stream, &path, cfg.io_timeout).await,
+            Some(Found::Disk(path)) => send_file(&mut stream, &path, cfg.io_timeout).await,
+            Some(Found::Asked(socket, rel)) => {
+                send_asked(&mut stream, &socket, &rel, cfg.io_timeout).await
+            }
             None => send_error(&mut stream, "Не найдено", cfg.io_timeout)
                 .await
                 .map(|_| 0),
@@ -314,10 +322,15 @@ async fn read_line(stream: &mut TcpStream, mut buf: Vec<u8>) -> io::Result<Optio
     }
 }
 
+/// A file to send: of the disk, or asked of the site application's socket.
+enum Found {
+    Disk(PathBuf),
+    Asked(PathBuf, String),
+}
+
 /// The file to send for a route, or `None` (not found or not allowed).
 /// The real path, after resolving symlinks, must be inside the route's root.
-async fn resolve(cfg: &Config, route: &Route) -> Option<PathBuf> {
-    let root = cfg.root(route.root)?;
+async fn resolve(cfg: &Config, route: &Route) -> Option<Found> {
     // a library's file: only one of the open sections' (what the menus link to)
     let library = match route.root {
         Root::Media => Some("media"),
@@ -327,18 +340,27 @@ async fn resolve(cfg: &Config, route: &Route) -> Option<PathBuf> {
     };
     if let Some(lib) = library {
         let rel = route.rel.to_str()?;
-        if !cfg.listed.allows(&cfg.menus, &format!("{lib}/{rel}")).await {
+        let key = format!("{lib}/{rel}");
+        if !cfg.listed.allows(&cfg.menus, &key).await {
             return None;
         }
+        if let Some(socket) = &cfg.files {
+            return Some(Found::Asked(socket.clone(), key));
+        }
     }
+    let root = cfg.root(route.root)?;
     let path = inside(root, &root.join(&route.rel)).await?;
     let meta = fs::metadata(&path).await.ok()?;
     if meta.is_file() {
-        return Some(path);
+        return Some(Found::Disk(path));
     }
     if meta.is_dir() && route.root == Root::Menus {
         let map = inside(root, &path.join("gophermap")).await?;
-        return fs::metadata(&map).await.ok()?.is_file().then_some(map);
+        return fs::metadata(&map)
+            .await
+            .ok()?
+            .is_file()
+            .then_some(Found::Disk(map));
     }
     None
 }
@@ -364,6 +386,60 @@ async fn send_file(stream: &mut TcpStream, path: &Path, io_timeout: Duration) ->
             .map_err(|_| timed_out())??;
         sent += n as u64;
     }
+}
+
+/// A library's file from the site application (its `files.rs`): its path and a line end
+/// there, its size and a line end back (`-`: none), then the bytes.
+async fn send_asked(
+    stream: &mut TcpStream,
+    socket: &Path,
+    rel: &str,
+    io_timeout: Duration,
+) -> io::Result<u64> {
+    let ask = async {
+        let mut from =
+            tokio::io::BufReader::with_capacity(CHUNK, UnixStream::connect(socket).await?);
+        from.write_all(format!("{rel}\n").as_bytes()).await?;
+        let mut line = String::new();
+        // a number of 20 digits at most
+        (&mut from).take(24).read_line(&mut line).await?;
+        Ok::<_, io::Error>((line.trim_end().parse::<u64>().ok(), from))
+    };
+    let (len, mut from) = match timeout(io_timeout, ask)
+        .await
+        .map_err(|_| timed_out())
+        .flatten()
+    {
+        Ok((Some(len), from)) => (len, from),
+        got => {
+            if let Err(e) = got {
+                qlog::error!(
+                    "приложение сайта не отдаёт файлы ({}): {e}",
+                    socket.display()
+                );
+            }
+            send_error(stream, "Не найдено", io_timeout).await?;
+            return Ok(0);
+        }
+    };
+    let mut buf = vec![0u8; CHUNK];
+    let mut sent = 0u64;
+    while sent < len {
+        let n = timeout(io_timeout, from.read(&mut buf))
+            .await
+            .map_err(|_| timed_out())??;
+        if n == 0 {
+            return Err(io::Error::new(
+                io::ErrorKind::UnexpectedEof,
+                format!("отдано {sent} байт из {len}"),
+            ));
+        }
+        timeout(io_timeout, stream.write_all(&buf[..n]))
+            .await
+            .map_err(|_| timed_out())??;
+        sent += n as u64;
+    }
+    Ok(sent)
 }
 
 async fn send_error(stream: &mut TcpStream, msg: &str, io_timeout: Duration) -> io::Result<()> {

@@ -2,15 +2,14 @@
 //! for a disc's folder also in the album's), else the one inside the file — an ID3 tag's
 //! (MP3, DSF, DSDIFF), FLAC's `PICTURE`, MP4's `covr`.
 //!
-//! Read when asked for, never by the scan: a picture is hundreds of kilobytes, through
-//! rclone a request or two. The sound is never read.
+//! Read when asked for, never by the scan: a picture is hundreds of kilobytes, from S3
+//! a request or two. The sound is never read.
 
 use crate::lossless::{dsf_tag, flac_blocks, skip};
 use crate::scan::disc_number;
 use anyhow::{Context, Result};
-use std::fs::File;
 use std::io::{Read, Seek, SeekFrom};
-use std::path::Path;
+use store::Store;
 
 /// A picture (or a tag with one in it) larger than this is left out.
 pub const MAX: u64 = 16 << 20;
@@ -44,32 +43,29 @@ pub fn kind_has(kind: &str) -> bool {
     matches!(kind, "mp3" | "flac" | "dsd" | "aac" | "wav" | "ogg")
 }
 
-/// The picture of the track `file`, somewhere under `root` (its library): nothing outside
-/// it is looked at. `None`: it has none.
-pub fn of(root: &Path, file: &Path) -> Result<Option<Picture>> {
-    if let Some(dir) = file.parent().filter(|d| *d != root) {
-        if let Some(p) = in_folder(dir)? {
+/// The picture of the track `file` of a library: its folder's (for a disc's folder also
+/// the album's), else its own. `None`: it has none.
+pub fn of(library: &Store, file: &str) -> Result<Option<Picture>> {
+    // (not the library's own root: a picture there is of no album)
+    if let Some((dir, _)) = file.rsplit_once('/') {
+        if let Some(p) = in_folder(library, dir)? {
             return Ok(Some(p));
         }
         // `Album/CD1/01.flac`: the album's own
-        let disc = dir
-            .file_name()
-            .and_then(|n| n.to_str())
-            .and_then(disc_number);
-        if let Some(album) = dir.parent().filter(|a| disc.is_some() && *a != root)
-            && let Some(p) = in_folder(album)?
+        if let Some((album, disc)) = dir.rsplit_once('/')
+            && disc_number(disc).is_some()
+            && let Some(p) = in_folder(library, album)?
         {
             return Ok(Some(p));
         }
     }
-    let mut f = File::open(file).context("файл не открыт")?;
-    let kind = file.to_str().and_then(crate::catalog::kind_of);
-    let bytes = match kind {
+    let mut f = library.open(file).context("файл не открыт")?;
+    let bytes = match crate::catalog::kind_of(file) {
         Some("mp3") => id3_at(&mut f)?,
         Some("flac") => flac(&mut f)?,
         Some("dsd") => dsd(&mut f)?,
         Some("aac") => {
-            let size = f.metadata()?.len();
+            let size = f.len();
             crate::stream::mp4_cover(&mut f, size, MAX)?
         }
         _ => None,
@@ -78,25 +74,19 @@ pub fn of(root: &Path, file: &Path) -> Result<Option<Picture>> {
 }
 
 /// A folder's picture: a file by one of [`NAMES`], or the only picture there.
-fn in_folder(dir: &Path) -> Result<Option<Picture>> {
-    let mut best: Option<(usize, std::path::PathBuf)> = None;
+fn in_folder(library: &Store, dir: &str) -> Result<Option<Picture>> {
+    let mut best: Option<(usize, store::Entry)> = None;
     let mut pictures = 0;
-    for e in dir
-        .read_dir()
-        .context("папка не открыта")?
-        .take(MAX_ENTRIES)
-    {
-        let e = e?;
-        let name = e.file_name();
-        let Some((stem, ext)) = name.to_str().and_then(|n| n.rsplit_once('.')) else {
+    let all = library.entries(dir).context("папка не открыта")?;
+    for e in all.into_iter().take(MAX_ENTRIES) {
+        let Some((stem, ext)) = e.name.rsplit_once('.') else {
             continue;
         };
-        if !["jpg", "jpeg", "png", "webp"]
-            .iter()
-            .any(|x| ext.eq_ignore_ascii_case(x))
+        if e.folder
             || stem.starts_with('.')
-            // a link could lead out of the library
-            || !e.file_type()?.is_file()
+            || !["jpg", "jpeg", "png", "webp"]
+                .iter()
+                .any(|x| ext.eq_ignore_ascii_case(x))
         {
             continue;
         }
@@ -106,24 +96,20 @@ fn in_folder(dir: &Path) -> Result<Option<Picture>> {
             .position(|n| stem.eq_ignore_ascii_case(n))
             .unwrap_or(NAMES.len());
         if best.as_ref().is_none_or(|(r, _)| rank < *r) {
-            best = Some((rank, e.path()));
+            best = Some((rank, e));
         }
     }
-    let Some((rank, path)) = best else {
+    let Some((rank, picture)) = best else {
         return Ok(None);
     };
     // several, none of them named as the cover: a booklet's pages, anyone's guess
-    if rank == NAMES.len() && pictures > 1 {
+    if (rank == NAMES.len() && pictures > 1) || picture.size > MAX {
         return Ok(None);
     }
-    let mut bytes = Vec::new();
-    File::open(&path)
-        .context("картинка не открыта")?
-        .take(MAX + 1)
-        .read_to_end(&mut bytes)?;
-    Ok((bytes.len() as u64 <= MAX)
-        .then(|| Picture::of(bytes))
-        .flatten())
+    let bytes = library
+        .read(&format!("{dir}/{}", picture.name), MAX)
+        .context("картинка не открыта")?;
+    Ok(Picture::of(bytes))
 }
 
 /// The front cover of an ID3 tag, else its first picture.
@@ -242,6 +228,13 @@ fn dff_tag(f: &mut (impl Read + Seek)) -> Result<Option<Vec<u8>>> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use std::path::Path;
+
+    /// The picture of a file of the disk.
+    fn of(root: &Path, file: &Path) -> Result<Option<Picture>> {
+        let rel = file.strip_prefix(root).unwrap().to_str().unwrap();
+        super::of(&Store::folder(root), rel)
+    }
     use std::fs;
 
     const JPEG: &[u8] = &[0xff, 0xd8, 0xff, 0xe0, 1, 2, 3, 4];

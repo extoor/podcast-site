@@ -28,6 +28,11 @@ rtl_tcp ──I/Q 2.048 MS/s──► OFDM (mode I) ──► FIC: ensemble, sta
 - **MSC**: subchannels with equal error protection (profiles A and B).
 - **DAB+**: superframes of five logical frames found by the fire code, Reed–Solomon corrected,
   cut into AAC access units, each checked by its CRC.
+- **PAD** (0.5.0): what a station says beside its sound, from the data element its access units
+  begin with: the dynamic label (in segments, EBU Latin, UCS-2 or UTF-8), the piece it names
+  (DL Plus: title, artist, album), the pictures of the slideshow (MOT objects, JPEG or PNG up to
+  512 KB, shown at their time). Every group has its CRC: what was lost comes with the station's
+  next repeat.
 - **Output**: LOAS/LATM, not ADTS: DAB+ uses 960-sample AAC frames, which an ADTS header
   cannot say. Every LOAS frame carries the AudioSpecificConfig (HE-AAC's SBR and PS signalled
   explicitly), so a listener can join at any frame. The site's engine (audiocore) plays it;
@@ -74,7 +79,11 @@ HTTP:
   when a Reed–Solomon codeword went uncorrected in the last 10 s, at most 1 when an audio
   frame was lost), `synced`, `synced_s` (since when), `snr_db`, `window_s` (10) and `errors`
   (`au` lost frames, `rs` uncorrected codewords over that window; `null` while the station is
-  not being decoded);
+  not being decoded). And what it says (0.5.0): `text` — `text`, one line, and where the station
+  names them `title`, `artist`, `album`, `running`; `null` — nothing, or not decoded — and
+  `picture`, its address beside this one, `<SId>/<hash>.png` or `.jpg`; `null` until one came whole
+  (a station repeats it for up to a minute); the last one is kept an hour after the last listener;
+- `GET /stations/<SId>/<hash>.png` — that picture; one gone by — 404;
 - `GET /health` on its own address — 200 while the service runs (a missing dongle shows in
   `/stations`, it is no reason to restart).
 
@@ -123,7 +132,8 @@ client, so not while `radiod serve` holds it.
 
 ```
 radiod scan <file.iq>          # the ensemble, its services, sync quality
-radiod dump <file.iq> <dir>    # every DAB+ service as <dir>/<SId>.loas, with statistics
+radiod dump <file.iq> <dir>    # every DAB+ service as <dir>/<SId>.loas, its texts
+                               # and pictures (<SId>.<n>.png), with statistics
 ```
 
 The recording: unsigned 8-bit I/Q at 2.048 MS/s, as `rtl_sdr -s 2048000` writes it.

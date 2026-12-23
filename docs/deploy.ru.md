@@ -48,36 +48,26 @@
   не переносит: новые идут за старыми по `podAffinity`. Чтобы перенести, закройте ноду
   (`cordon`), удалите старые ReplicaSet'ы и откройте её. Сайт лежит, пока новая нода не скачает
   образы (несколько минут);
-- аудио — PV rclone CSI-драйвера только на чтение
-  ([veloxpack/csi-driver-rclone](https://github.com/veloxpack/csi-driver-rclone),
-  `<remote>:<путь>`, оба задаются в своих values); его конфигурация (ключ `configData`, весь `rclone.conf`) —
-  Secret, создаваемый вне чарта (`media.csi.nodePublishSecretRef`), либо свой claim через
-  `media.type: existingClaim`. `helm install`/`upgrade` останавливается, если Secret нет или в
-  нём нет ключа `configData`. Чарт сам задаёт rclone `read-only` (не полагаясь на
-  драйвер), и на диск ноды ничего не кэшируется: `vfs-cache-mode=off`, в памяти остаются
-  только списки каталогов и буферы чтения;
-  буфер чтения уменьшен до `buffer-size=1M` на открытый файл (у rclone по умолчанию 16M;
-  все монтирования ноды — в одном процессе rclone драйвера, и большие буферы
-  складываются; переопределяется в `mountOptions`);
-  `volumeAttributes` идут драйверу как есть: кроме `remote` и `remotePath` — его собственные,
-  например `mount_type: mount2` (способ монтирования драйвера; в логе его узлового пода
-  тогда `Using mount method: mount2`). Атрибуты PersistentVolume изменить нельзя: чтобы их
-  поменять, удалите claim и том (файлы остаются где были) и синхронизируйте заново, выключив
-  на это время автосинхронизацию Argo CD (иначе selfHeal вернёт старые) и включив её потом.
-  Claim удаляется, только когда его не использует ни один под, в том числе под завершённого
-  Job: сначала опустите Deployment'ы до 0, поставьте CronJob генератора на паузу
-  (`suspend: true`) и удалите его Job'ы; синхронизация вернёт их (чарт явно пишет `replicas` и
-  `suspend: false`);
+- медиатеки читаются из S3 напрямую, и только приложением сайта (`app.enabled`): ни томов, ни
+  rclone в кластере. Место медиатеки, `at`, пишется, как у rclone, — `<remote>:<бакет>/<путь>`; сами
+  remote'ы — адрес сервера, ключи и, у зашифрованного, пароли rclone crypt — в `rclone.conf`,
+  ключ `configData` Secret'ов из списка `storage.secrets` (создаются вне чарта; без них
+  `helm install`/`upgrade` останавливается). Они есть только в поде приложения, только на чтение,
+  и читаются при его запуске: сменили Secret — перезапустите его. Файлы оно отдаёт само, по мере
+  поступления (слушатель стоит несколько сотен килобайт, каким бы ни был файл), и только читает:
+  ключам S3 тоже хватит прав на чтение. Выход ему открывает сетевая политика: HTTPS на публичные
+  адреса (`storage.public`) и S3 внутри кластера, названные в `storage.inCluster`. gopherd берёт
+  файлы открытых разделов у приложения через сокет в томе сайта, так что у пода Gopher нет ни
+  ключей, ни дороги к хранилищу. Пока хранилище недоступно, страницы работают, скан
+  останавливается и повторяется, а прошлая сборка остаётся. Либо медиатека — папка: свой claim с
+  `type: existingClaim` (NFS, SMB и т. п.) — единственный способ для статического сайта, без
+  `app.enabled`;
 - трекерные модули (MOD, XM, S3M, IT) могут лежать во второй медиатеке с тем же устройством
-  (по папке, например, на автора): `modules.enabled: true` монтирует её только на чтение в
-  `/modules` во всех подах (свой `<remote>:<путь>`, тот же Secret, что у `media`);
-  сайт отдаёт её под `/modules/…`, а её файлы попадают в раздел трекеров; так же
-  `ay.enabled: true` монтирует музыку ZX Spectrum (AY) в `/ay` (свой
-  `<remote>:<путь>`), сайт отдаёт её под `/ay/…`, а её файлы PT3 составляют раздел ZX;
+  (по папке, например, на автора): `modules.enabled: true` и свой `at`; сайт отдаёт её под
+  `/modules/…`, а её файлы попадают в раздел трекеров; так же `ay.enabled: true` добавляет
+  музыку ZX Spectrum (AY), она отдаётся под `/ay/…`, а её файлы PT3 составляют раздел ZX;
 - медиатеки альбомов (FLAC, DSD; папка с файлами — альбом, папка из папок — исполнитель)
-  добавляются списком `libraries` (нужен `app.enabled`): у каждой записи `id` и ключи
-  `media`, свой `<remote>:<путь>` и, если нужно, свой Secret (`csi.nodePublishSecretRef`);
-  каждая монтируется только на чтение в `/libraries/<id>` лишь в приложении и в вебе, а её
+  добавляются списком `libraries` (нужен `app.enabled`): у каждой записи `id` и свой `at`; её
   файлы отдаются под `/lib/<id>/…` через приложение, которое проверяет, кому их можно;
   новая медиатека после первого скана получает свой раздел, закрытый (его никто не
   видит, пока в админке не отмечены пользователи);
@@ -132,6 +122,13 @@
   новые адреса и суммы в values (скрипты `utils/milkviz-presets.sh` и
   `utils/milkviz-textures.sh` дают в dev-контейнере те же архивы), потом push тега, потом
   деплой: пока релиза нет, Job падает, а с ним и синхронизация;
+- как работают серверы S3, считает приложение (ожидание первого байта, сбои, байты; по серверу и
+  назначению), а показывает страница админки «Хранилища» ([admin.ru.md](admin.ru.md#5-хранилища)); историю
+  хранит Prometheus. `app.metrics.enabled` создаёт PodMonitor (в кластере должен быть CRD Prometheus
+  Operator; `labels` — то, чего требует его `podMonitorSelector`) и пускает Prometheus к `/metrics` на
+  порту проверок, которого нет ни в одном Service; `app.metrics.prometheus` — `url` его Service, его
+  `namespace` и `podLabels` (для сетевой политики). У одного Prometheus может быть несколько сайтов:
+  каждый спрашивает только ряды своего пространства имён;
 - все поды проходят Pod Security «restricted»; NetworkPolicy — запрет по умолчанию
   (`networkPolicy.enabled`, включено): ни один под не принимает и не открывает соединений,
   кроме веб-пода от Traefik (порт 8080), gopherd от кого угодно на его порт и Job'ов
@@ -143,7 +140,7 @@
   `redirect-scheme` в неймспейсе `traefik` (`ingressRoute.*` в values);
 - cert-manager и издатель сертификатов (`certificate.issuerRef`, по умолчанию ClusterIssuer
   `zerossl-production`);
-- rclone CSI-драйвер [veloxpack/csi-driver-rclone](https://github.com/veloxpack/csi-driver-rclone);
+- медиатеки в S3 (любой сервер с его API), доступном из подов, либо своими томами;
 - StorageClass для собранного сайта (`site.storageClass`, по умолчанию `openebs-hostpath`;
   том данных берёт его, если не задан `data.storageClass`);
 - для Gopher — Multus с CNI-плагинами macvlan и static (NetworkAttachmentDefinition создаёт
@@ -172,36 +169,36 @@ gopher:
 web:
   server: nginx            # по умолчанию (образ web-nginx)
   trustedProxies: [<traefik-pod-cidr>]   # по умолчанию private_ranges
-media:
-  csi:
-    volumeAttributes:      # обязательно: remote rclone и путь в нём
-      remote: <remote>
-      remotePath: <path/to/podcasts>
+storage:
+  secrets: [podcast-site-rclone]   # Secret'ы с rclone.conf (шаг 2)
+  inCluster:               # по желанию: S3 внутри кластера
+    - { namespace: <namespace>, podLabels: { app: <s3> }, port: 9000 }
+media:                     # обязательно: место медиатеки в S3
+  at: <remote>:<bucket>/<path/to/podcasts>
 modules:                   # по желанию: трекерные модули
   enabled: true
-  csi:
-    volumeAttributes: { remote: <remote>, remotePath: <path/to/trackers> }
+  at: <remote>:<bucket>/<path/to/trackers>
 ay:                        # по желанию: музыка ZX Spectrum (AY)
   enabled: true
-  csi:
-    volumeAttributes: { remote: <remote>, remotePath: <path/to/ay> }
-libraries:                 # по желанию: медиатеки альбомов (нужен app.enabled)
-  - id: albums
-    csi:
-      volumeAttributes: { remote: <remote>, remotePath: <path/to/albums> }
-      nodePublishSecretRef: { name: <secret> }   # по желанию: иначе Secret от media
+  at: <remote>:<bucket>/<path/to/ay>
+libraries:                 # по желанию: медиатеки альбомов
+  - { id: albums, at: "<remote>:<bucket>/<path/to/albums>" }
 app:
+  enabled: true            # медиатекам в S3 нужно приложение
   audius:
     appName: <app-name>    # по желанию: Audius медиатекой "audius"
 ```
 
 Все параметры с комментариями — в `deploy/helm/podcast-site/values.yaml`.
 
-## 2. Secret для rclone
+## 2. Secret с rclone.conf
 
-Драйвер читает только ключ `configData` — весь `rclone.conf` с секцией `crypt` и remote под
-ней (только эти две, без остальных ваших remote). Если конфигурация защищена паролем,
-выгрузите незашифрованную копию через `rclone config show`.
+Приложение читает ключ `configData` — весь `rclone.conf` с remote'ами медиатек (S3 и `crypt` над
+ними; только их, без других ваших remote'ов). Из crypt оно читает стандартное шифрование имён с
+именами в base32 и незашифрованные имена; что не может прочитать правильно — отвергает при запуске.
+Если конфигурация зашифрована паролем, выгрузите незашифрованную копию через `rclone config show`.
+Пароли в ней только замаскированы, а не зашифрованы: секрет — весь файл. Несколько Secret'ов читаются
+вместе (`storage.secrets`), имя remote'а — только в одном из них.
 
 ```sh
 kubectl create namespace podcasts
@@ -211,8 +208,8 @@ kubectl -n podcasts create secret generic podcast-site-rclone --from-file=config
 ### Пользователь S3 только для чтения
 
 Не кладите в Secret свой ключ (тем более администратора хранилища): сайт только читает, так
-что дайте ему отдельного пользователя, который читает только монтируемые медиатеки.
-Монтирование только на чтение защищает под, политика — ещё и на случай утечки Secret.
+что дайте ему отдельного пользователя, который читает только медиатеки сайта.
+Тогда и утёкший Secret не даст больше этого.
 Политику и конфиг с ключом этого пользователя держите в `deploy/local/` (в `.gitignore`),
 например `deploy/local/s3-read-policy.json` и `deploy/local/rclone.conf`.
 
@@ -306,16 +303,13 @@ $R lsf <s3-remote>:                                     # AccessDenied (нет �
 (В zsh команда в переменной не делится на слова: используйте массив, `R=(rclone --config …)`
 и `"${R[@]}"`.)
 
-**6. Замена Secret и перемонтирование.** Драйвер читает Secret только при монтировании,
-поэтому перезапустите поды, использующие тома (в бете — то же с `-n podcasts-beta`, без
-gopherd):
+**6. Замените Secret и перезапустите приложение** (на бете — то же с `-n podcasts-beta`):
 
 ```sh
 kubectl -n podcasts create secret generic podcast-site-rclone \
   --from-file=configData=deploy/local/rclone.conf --dry-run=client -o yaml | kubectl apply -f -
-kubectl -n podcasts rollout restart deploy/podcast-site-web deploy/podcast-site-gopherd
-kubectl -n podcasts create job --from=cronjob/podcast-site-generator podcast-site-build-now
-kubectl -n podcasts logs -f job/podcast-site-build-now
+kubectl -n podcasts rollout restart deploy/podcast-site-app
+kubectl -n podcasts logs -f deploy/podcast-site-app
 ```
 
 Скан должен найти столько же файлов, сколько раньше. Если до этого сайт ходил с ключом
@@ -473,7 +467,7 @@ argocd app history podcast-site
 - Job `generator-init` — хук фазы Sync (не PostSync: тот ждал бы подов, которые здоровы только
   с собранным сайтом): каждая синхронизация пересобирает сайт.
 - Проверка Secret (`templates/checks.yaml`) требует живого кластера и в ArgoCD пропускается.
-- Поды перекатываются сами при смене монтирования аудио (`checksum/storage`), но не при
+- Поды перекатываются сами при смене медиатек или их места (`checksum/storage`), но не при
   пересборке каталога.
 - При включённом `selfHeal` ручные правки и `argocd app rollback` возвращаются к тому, что в `main`.
 
@@ -526,9 +520,9 @@ argocd app get podcast-site --show-params
 (`gopher.enabled: false`; страницы ссылаются на Gopher продакшена), у неё свой домен,
 сертификат и том сайта.
 
-`deploy/argocd/application-beta.yaml` — пример; копия с настоящим доменом — в
-`deploy/local/`. Бете нужны свой Secret для rclone, DNS-запись её домена (на тот же Traefik,
-что у продакшена) и свой `media.csi.volumeHandle`:
+`deploy/argocd/application-beta.yaml` — пример; ваша копия с настоящим доменом лежит в
+`deploy/local/`. Бете нужны своя копия Secret'а с rclone.conf и DNS-запись её домена (на тот же
+Traefik, что у продакшена):
 
 ```sh
 kubectl create namespace podcasts-beta
@@ -543,5 +537,5 @@ CI проверяет каждый push). Когда всё хорошо, вет
 
 ## Если что-то не работает
 
-См. [troubleshooting.ru.md](troubleshooting.ru.md): Helm, генератор, rclone, веб и сеть Gopher
+См. [troubleshooting.ru.md](troubleshooting.ru.md): Helm, генератор, медиатеки в S3, веб и сеть Gopher
 по шагам.

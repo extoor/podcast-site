@@ -116,6 +116,39 @@ spec:
     {{- include "ps.publicHttpsEgress" . | nindent 4 }}
 {{- end }}
 {{- end }}
+{{- if and .Values.app.enabled (include "ps.s3" .) }}
+---
+# The site application → the store of its libraries: S3 at a public address, and the
+# servers inside the cluster that storage.inCluster names.
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: {{ include "ps.fullname" . }}-app-storage
+  labels:
+    {{- include "ps.labels" . | nindent 4 }}
+spec:
+  podSelector:
+    matchLabels:
+      {{- include "ps.selector" (list . "app") | nindent 6 }}
+  policyTypes: [Egress]
+  egress:
+    {{- include "ps.dnsEgress" . | nindent 4 }}
+    {{- if .Values.storage.public }}
+    {{- include "ps.publicHttpsEgress" . | nindent 4 }}
+    {{- end }}
+    {{- range $i, $s := .Values.storage.inCluster }}
+    - to:
+        - namespaceSelector:
+            matchLabels:
+              kubernetes.io/metadata.name: {{ required (printf "storage.inCluster[%d].namespace is required" $i) $s.namespace }}
+          podSelector:
+            matchLabels:
+              {{- toYaml (required (printf "storage.inCluster[%d].podLabels is required" $i) $s.podLabels) | nindent 14 }}
+      ports:
+        - port: {{ required (printf "storage.inCluster[%d].port is required" $i) $s.port }}
+          protocol: TCP
+    {{- end }}
+{{- end }}
 {{- if .Values.soundfonts.enabled }}
 ---
 # The SoundFont download Job: DNS, and HTTPS to public addresses only (never to the

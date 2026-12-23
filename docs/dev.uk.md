@@ -160,6 +160,21 @@ mount | grep rclone
 - Без lingering (`loginctl show-user "$USER" -p Linger`) юніти користувача
   зупиняються разом з останньою сесією: під час виходу із системи монтування зникають.
 
+### Або прямо з S3
+
+Як і в кластері, програми читають медіатеку з S3 самі, без монтування: дайте її місце, як у
+rclone, і конфігурацію з її remote'ом:
+
+```sh
+cargo run --release -p siteapp -- --scan --rclone-conf deploy/local/rclone.conf \
+  --media "<remote>:<bucket>/<path>" --library "albums=<remote>:<bucket>/<path>" …
+```
+
+(podscan і `sitegen --scan` приймають те саме.) Файли такої медіатеки віддає siteapp, тож потрібен
+`PAGES=app`; gopherd теж бере їх у siteapp: там `--files-socket build/run/files.sock`, тут
+`--files build/run/files.sock`. `utils/store-check.sh` звіряє це читання з самим rclone, на серверах
+S3 цієї ж машини.
+
 ### Інші медіатеки
 
 Медіатеки альбомів (`--library`, у «Запуск сайту») монтуються так само: ще один юніт на
