@@ -155,12 +155,44 @@ drops a device.
 A device lets a new player in by itself only once, within an hour of its service's start.
 Later, whoever is connected already lets the next one in (quasar-sink 0.20.0 on the device):
 
-- in the Quasar Player app: **Output**, the device, **Connect one more player**;
+- in the Quasar Player app: **Output**, the device, **Connect one more player** (**Let a browser
+  in** on the owner's phone, below);
 - in the extension's window: **Let one in** beside the device;
 - on quasar-sink's page of a computer: *let one more player in* beside the device;
 - on the device itself: `quasar-sink pair` (on a Raspberry Pi — as root).
 
 The device then waits 10 minutes for one new player: press *find* or *connect* on it.
+
+## A phone: the owner and the guests
+
+With quasar-sink 0.21.0 and the Quasar Player app 0.18.0 the device tells its players apart, and the
+first phone gets in without any key to type:
+
+1. In the app: **Output**, **Find Quasar Sink**, **Connect** beside the device. The phone and the
+   device are in the same network.
+2. **Turn the volume down**: switch the speakers on, set a comfortable volume, press **Play the
+   melody**. The device plays a short melody with a one-time code in it, the phone listens. If it
+   did not make it out — a little louder, and once more. The other two melodies are a matter of
+   taste.
+3. Save the **recovery code** outside the phone, as a picture or on paper: a new phone becomes the
+   owner by it if this one is lost.
+
+A phone connected before keeps playing; **Make this phone the owner** in the device's settings does
+the same with no melody.
+
+The owner's phone lets others in: **Guest**, or **Another phone of mine**, shows a QR code; on the
+other phone — **Output**, **Scan a QR code**. The code works for ten minutes, for one phone. **Who
+plays here** lists them all; a phone removed goes quiet at once and may be let in again. With an
+owner a browser is let in by them too: **Let a browser in**.
+
+**Reset the connections** makes the device forget everybody: the owner's phone, the guests, the
+browsers, the sites. The same — on quasar-sink's page of a computer, or `quasar-sink reset --yes` on
+the device. When there is neither the phone nor the recovery code nor a keyboard, on a Raspberry Pi:
+switch it off and on five times in a row, each time for less than a minute; from the second time on
+it answers by as many notes, wait for them. Pulling the plug is hard on an SD card, so this is
+the last way.
+
+## Who plays
 
 Several players may be connected at once; the sound is the one's who pressed play last. A page
 opened or a track on a pause stops nobody's music, and the player that was stopped says so.
