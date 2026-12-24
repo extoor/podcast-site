@@ -61,9 +61,10 @@ fetch https://github.com/goreleaser/goreleaser/releases/download/v2.20.6/gorelea
 # The Android tools of the site's app (Quasar Player): JDK, SDK, emulator (android.sh).
 sh .devcontainer/android.sh
 
-# Commit signing: the public key (the secret one stays on the Mac, the agent is forwarded).
-# Never an agent of the container's own: started by any gpg while the Mac is away, it takes the
-# place of the forwarded socket, and the key is not found when the Mac is back.
+# Commit signing: the container's own SSH key (signing.sh). The public GPG key is for the commits
+# signed before 24.12.2026. No GPG agent of the container's own: it would take the place of one
+# forwarded from outside.
+sh .devcontainer/signing.sh
 mkdir -p -m 700 ~/.gnupg
 grep -qxs no-autostart ~/.gnupg/gpg.conf || echo no-autostart >> ~/.gnupg/gpg.conf
 gpg --import .devcontainer/signing-key.asc

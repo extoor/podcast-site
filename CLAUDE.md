@@ -49,11 +49,11 @@
   Spectrum); на хосте — user-юниты systemd (см. `docs/dev.md`), все проброшены в контейнер
   **только на чтение**. Писать туда нельзя и не нужно.
 - Порты в разработке: 7070 (Gopher), 8080 (HTTP). Порты <1024 в разработке не используем, root не нужен.
-- Коммиты подписываются GPG-ключом `E1D456A80E71B7AF640F9B5A9D5A6C199F1B5404`. Секретный ключ —
-  только на маке; агент пробрасывается мак → dev-сервер (`RemoteForward` на `S.gpg-agent` и
-  `S.gpg-agent.extra`, на хосте `StreamLocalBindUnlink yes`; `docs/dev.md`) → контейнер (VS Code). Публичный ключ — `.devcontainer/signing-key.asc`,
-  импортируется в `postCreateCommand`. Для разовых `ssh` на dev-сервер — `-o ClearAllForwardings=yes`,
-  иначе проброс у сессии VS Code перехватывается.
+- Коммиты и теги подписываются собственным SSH-ключом контейнера (24.12.2026, решение владельца: коммитить и отправлять
+  без его мака): `~/.config/gh/git-signing` в томе `podcast-site-gh`, без пароля, только для подписи; настройка git всех трёх
+  репозиториев — `.devcontainer/signing.sh` (`docs/dev.md`, «Commit signing»), открытый ключ — на GitHub как Signing Key.
+  Прежние коммиты — GPG-ключ `E1D456A80E71B7AF640F9B5A9D5A6C199F1B5404`: секретный — только на маке, публичный —
+  `.devcontainer/signing-key.asc`, импортируется в `postCreateCommand`.
 
 - Репозиторий: https://github.com/extoor/podcast-site (публичный, remote `github`). Ветка `main`
   защищена ruleset'ом: только через pull request, подписанные коммиты, без force push, слияние
