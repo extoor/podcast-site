@@ -5,6 +5,12 @@ MAJOR for incompatible changes to options, the API or the CSS variables, MINOR f
 features, PATCH for fixes. The version lives in one place, `VERSION` in `textplayer.js`;
 CI checks that every change to the file bumps it and that this file has an entry for it.
 
+## 0.60.2
+
+- quasar-sink taken by another player: this one stopped without a word; it says so now, and
+  how to take the device back. (With quasar-sink 0.20.0 the device changes hands only when
+  the other one plays: a page opened or a track on a pause no longer stops the music.)
+
 ## 0.60.1
 
 - quasar-sink 0.19.0: another page that starts to play there quiets this one (it took the

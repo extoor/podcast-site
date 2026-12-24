@@ -102,9 +102,9 @@ In the extension's window click **Find in the network**: the device is added wit
 address (`ws://quasar-<its host name>.local:7700`) and its token by itself — it gives its
 token to this extension, and only to it, at an address of your home network. Nothing to
 copy. It gives it once, within an hour of the service's start (an update or a reboot
-starts it): your other computers get the device from the extension itself, by Chrome's
-sync, if they are signed in to the same account; else restart the service on the device
-and click **Find in the network** within the hour. In a shared or guest network turn that off: put `QS_OPTIONS="--no-auto-token"` in
+starts it). Your other computers get the device from the extension itself, by Chrome's
+sync, if they are signed in to the same account; how another one gets in — below, *One more
+player*. In a shared or guest network turn that off: put `QS_OPTIONS="--no-auto-token"` in
 `/etc/conf.d/quasar-sink` (`/etc/default/quasar-sink` with systemd) and restart the service;
 then the token is pasted by hand (`cat /etc/quasar-sink/token` on it). A device not found
 (another network): type its IP, a name (it is shown in the player: `Pi`) and the token.
@@ -146,9 +146,24 @@ the quasar-sink icon by the clock too: **Sites and devices…**.
 A device in the home network (a Raspberry Pi) works without the extension too, through
 quasar-sink on this computer (0.14.0 or newer here and there): on quasar-sink's page,
 **Devices in the network** › *find in the network*. quasar-sink here looks for it, takes its
-key (given only within an hour of that device's start) and keeps it; the device then comes
-into **Device** in the player by its name. If it says the device didn't give its key,
-restart quasar-sink on it and look again. *forget* there drops a device.
+key and keeps it; the device then comes into **Device** in the player by its name. If it says
+the device is paired already, let this computer in (below) and look again. *forget* there
+drops a device.
+
+## One more player
+
+A device lets a new player in by itself only once, within an hour of its service's start.
+Later, whoever is connected already lets the next one in (quasar-sink 0.20.0 on the device):
+
+- in the Quasar Player app: **Output**, the device, **Connect one more player**;
+- in the extension's window: **Let one in** beside the device;
+- on quasar-sink's page of a computer: *let one more player in* beside the device;
+- on the device itself: `quasar-sink pair` (on a Raspberry Pi — as root).
+
+The device then waits 10 minutes for one new player: press *find* or *connect* on it.
+
+Several players may be connected at once; the sound is the one's who pressed play last. A page
+opened or a track on a pause stops nobody's music, and the player that was stopped says so.
 
 ## In the player
 
