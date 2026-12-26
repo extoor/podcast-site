@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.12.1 — 2026-12-26
+
+- The database not answering the first try after the start is a warning in the log, not an error: a new pod asks before the
+  network lets it out. It is an error if it does not answer the second try either, or goes away later.
+
 ## 0.12.0 — 2026-12-26
 
 - Favourites: a signed-in user marks files and folders with a star in any list of the site; `/favourites/` lists them

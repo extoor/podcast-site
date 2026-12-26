@@ -10,6 +10,7 @@ use std::future::Future;
 use std::io;
 use std::path::{Path, PathBuf};
 use std::pin::Pin;
+use std::sync::atomic::{AtomicBool, Ordering::Relaxed};
 use std::sync::{Arc, Mutex};
 use std::task;
 use std::time::{Duration, Instant};
@@ -48,6 +49,9 @@ struct Shared {
     idle: Mutex<Vec<(Kept, Instant)>>,
     /// When the server was found away; none: it answers.
     away: Mutex<Option<Instant>>,
+    /// It has been asked before: the first try of a pod just started may come before the
+    /// network lets it out, and is no fault yet.
+    asked: AtomicBool,
 }
 
 impl Shared {
@@ -78,7 +82,12 @@ impl Shared {
     fn gone(&self, why: &str) {
         lock(&self.idle).clear();
         if lock(&self.away).replace(Instant::now()).is_none() {
-            qlog::error!("база недоступна: {}: {why}", self.place());
+            let said = format!("база недоступна: {}: {why}", self.place());
+            if self.asked.load(Relaxed) {
+                qlog::error!("{said}");
+            } else {
+                qlog::warn!("{said}");
+            }
         }
     }
 }
@@ -136,6 +145,7 @@ impl Pool {
                 ca,
                 idle: Mutex::default(),
                 away: Mutex::default(),
+                asked: AtomicBool::new(false),
             }),
             turns: Arc::new(Semaphore::new(SIZE)),
         })
@@ -173,8 +183,10 @@ impl Pool {
                 return Ok(self.lend(kept, turn));
             }
         }
-        match timeout(OPEN, self.connect()).await {
+        let opened = timeout(OPEN, self.connect()).await;
+        match opened {
             Ok(Ok(client)) => {
+                s.asked.store(true, Relaxed);
                 let known = HashMap::new();
                 Ok(self.lend(Kept { client, known }, turn))
             }
@@ -184,6 +196,7 @@ impl Pool {
                     _ => anyhow::anyhow!("не ответила вовремя"),
                 };
                 s.gone(&format!("{e:#}"));
+                s.asked.store(true, Relaxed);
                 Err(e.context("база недоступна"))
             }
         }

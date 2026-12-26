@@ -743,6 +743,15 @@ async fn ids_again(app: &AppState, scanned: Option<Scanned>) -> Scanned {
 /// sections of the last run; told apart when the database has them, `resplit`.
 async fn database(auth: Arc<Auth>, resplit: Arc<Notify>) {
     let mut pause = Duration::from_secs(2);
+    let mut first = true;
+    // the first try may come before the network lets a new pod out: a fault only if it lasts
+    let say = |first: bool, what: String| {
+        if first {
+            qlog::warn!("{what}");
+        } else {
+            qlog::error!("{what}");
+        }
+    };
     loop {
         let before = auth.known.sections();
         match auth.prepare().await {
@@ -753,14 +762,21 @@ async fn database(auth: Arc<Auth>, resplit: Arc<Notify>) {
                 }
                 return;
             }
-            Err(e) => qlog::error!("база: {e:#}; повтор через {} с", pause.as_secs()),
+            Err(e) => say(
+                first,
+                format!("база: {e:#}; повтор через {} с", pause.as_secs()),
+            ),
         }
         if before.is_none() {
             match auth.known.recall() {
                 Ok(()) => qlog::warn!("разделы — прошлого запуска, вход пока недоступен"),
-                Err(e) => qlog::error!("разделы неизвестны, страниц пока нет: {e:#}"),
+                Err(e) => say(
+                    first,
+                    format!("разделы неизвестны, страниц пока нет: {e:#}"),
+                ),
             }
         }
+        first = false;
         tokio::time::sleep(pause).await;
         pause = (pause * 2).min(Duration::from_secs(30));
     }
