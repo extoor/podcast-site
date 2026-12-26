@@ -1,6 +1,7 @@
 //! The data of the SQLite file the application had before PostgreSQL, taken over once: when
 //! the new database has nobody in it. The file is only read: it stays as it was, the way back.
 
+use super::ROWS;
 use super::pool::Conn;
 use anyhow::{Context, Result, ensure};
 use rusqlite::types::ValueRef;
@@ -15,9 +16,6 @@ const DONE: &str = "moved_from_sqlite";
 
 /// The schema the old program left (its `user_version`).
 const VERSION: i64 = 9;
-
-/// Rows sent at once.
-const ROWS: usize = 500;
 
 /// A table: its name, its columns, what adds them from a JSON list. The order: a table comes
 /// after those its rows point to. Sign-ins under way (minutes old at most) are left behind.

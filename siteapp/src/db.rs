@@ -2,10 +2,12 @@
 //! SQL of the application is in this module. Any function may fail while the server is away;
 //! its callers say so (503) and never take it for "no such row".
 
+mod catalog;
 mod import;
 mod pool;
 
 use anyhow::{Context, Result, bail};
+pub use catalog::Settled;
 use podscan::catalog::SectionDef;
 use pool::{Conn, Pool};
 use std::path::{Path, PathBuf};
@@ -15,7 +17,13 @@ use tokio_postgres::error::SqlState;
 use tokio_postgres::types::{IsNull, ToSql, Type, private::BytesMut, to_sql_checked};
 
 /// The schema, step by step: `schema_version` says how many steps a database has had.
-const MIGRATIONS: &[&str] = &[include_str!("db/schema.sql")];
+const MIGRATIONS: &[&str] = &[
+    include_str!("db/schema.sql"),
+    include_str!("db/catalog.sql"),
+];
+
+/// Rows sent at once in one statement.
+const ROWS: usize = 500;
 
 /// What a transaction holds while it counts and adds, so that no limit is passed by many at
 /// once (`pg_advisory_xact_lock`).
@@ -28,6 +36,7 @@ enum Lock {
     Passkeys,
     Devices,
     Sections,
+    Catalog,
 }
 
 /// Text from outside: PostgreSQL takes any but one with a NUL in it, which goes.
@@ -67,6 +76,9 @@ pub const MAX_PASSKEYS: i64 = 10;
 /// and none older than `LOG_DAYS`.
 const MAX_LOG: i64 = if cfg!(test) { 500 } else { 10_000 };
 pub const LOG_DAYS: i64 = 180;
+
+/// How long a track that is not a file here is known after it left the lists.
+const GONE_DAYS: i64 = 90;
 
 /// What happened, in the sign-in log.
 #[derive(Debug, Clone, Copy, PartialEq)]
@@ -1340,10 +1352,12 @@ impl Db {
         Ok(n == 1)
     }
 
-    /// Drops what has expired — sessions, sign-ins, codes, devices — and the logs' entries past
-    /// `LOG_DAYS`.
+    /// Drops what has expired — sessions, sign-ins, codes, devices —, the logs' entries past
+    /// `LOG_DAYS` and what has long left the lists of others (Audius's; a file of the libraries is
+    /// known for ever: it may come back).
     pub async fn sweep(&self, now: i64) -> Result<()> {
         let old = now - LOG_DAYS * 86_400;
+        let long_gone = now - GONE_DAYS * 86_400;
         let mut c = self.conn().await?;
         for (sql, before) in [
             ("DELETE FROM file_log WHERE hour < $1", old / 3600),
@@ -1353,6 +1367,15 @@ impl Db {
             ("DELETE FROM challenges WHERE expires <= $1", now),
             ("DELETE FROM app_codes WHERE expires <= $1", now),
             ("DELETE FROM devices WHERE refresh_until <= $1", now),
+            (
+                "DELETE FROM tracks WHERE gone < $1 AND print = ''",
+                long_gone,
+            ),
+            (
+                "DELETE FROM folders f WHERE gone < $1
+                 AND NOT EXISTS (SELECT 1 FROM tracks t WHERE t.folder = f.id)",
+                long_gone,
+            ),
         ] {
             c.run(sql, &[&before]).await?;
         }
@@ -1382,11 +1405,36 @@ fn taken(e: &anyhow::Error) -> bool {
 pub(crate) mod testing {
     use super::*;
 
-    /// A schema nobody has used, its name.
+    /// A schema nobody has used, its name: whose (the process), then anything.
     pub fn schema() -> String {
         let mut id = [0u8; 8];
         getrandom::fill(&mut id).unwrap();
-        format!("t_{:016x}", u64::from_ne_bytes(id))
+        let run = std::process::id();
+        format!("t_{run}_{:016x}", u64::from_ne_bytes(id))
+    }
+
+    /// The schemas of the runs that are over go, once a run: the server's memory is small.
+    async fn tidy(c: &mut Conn) -> Result<()> {
+        static ONCE: AtomicBool = AtomicBool::new(false);
+        if ONCE.swap(true, Ordering::Relaxed) {
+            return Ok(());
+        }
+        let all = c
+            .all(
+                "SELECT nspname::text, split_part(nspname, '_', 2) FROM pg_namespace
+                 WHERE nspname ~ '^t_[0-9]+_'",
+                &[],
+            )
+            .await?;
+        for r in all {
+            let (name, run): (String, String) = (r.try_get(0)?, r.try_get(1)?);
+            if Path::new("/proc").join(run).exists() {
+                continue;
+            }
+            c.batch(&format!("DROP SCHEMA IF EXISTS {name} CASCADE"))
+                .await?;
+        }
+        Ok(())
     }
 
     /// The tables in `schema`, made if they are not there; `old`: see [`Db::new`].
@@ -1402,11 +1450,12 @@ pub(crate) mod testing {
         let url = env("TEST_DATABASE_URL").context("TEST_DATABASE_URL: .cargo/config.toml")?;
         let ca = env("TEST_DATABASE_CA").map(PathBuf::from);
         let pool = |options: &str| Pool::new(&url, ca.as_deref(), options);
-        pool("")?
+        let mut c = pool("")?
             .get()
             .await
-            .context("нет PostgreSQL для тестов: запустите utils/postgres.sh")?
-            .batch(&format!("CREATE SCHEMA IF NOT EXISTS {schema}"))
+            .context("нет PostgreSQL для тестов: запустите utils/postgres.sh")?;
+        tidy(&mut c).await?;
+        c.batch(&format!("CREATE SCHEMA IF NOT EXISTS {schema}"))
             .await?;
         Ok(Db {
             pool: pool(&format!("-c search_path={schema}"))?,

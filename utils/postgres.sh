@@ -51,7 +51,7 @@ docker create --name "$NAME" --user "$USER_ID" --read-only --cap-drop ALL \
     unset TLS_CRT TLS_KEY
     exec docker-entrypoint.sh postgres -c ssl=on -c ssl_cert_file=/tls/server.crt -c ssl_key_file=/tls/server.key \
       -c ssl_min_protocol_version=TLSv1.3 -c fsync=off -c synchronous_commit=off -c full_page_writes=off \
-      -c max_connections=300' >/dev/null
+      -c max_wal_size=128MB -c min_wal_size=32MB -c max_connections=300' >/dev/null
 docker start "$NAME" >/dev/null
 
 n=0

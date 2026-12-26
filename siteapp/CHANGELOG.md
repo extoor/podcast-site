@@ -1,5 +1,17 @@
 # Changelog
 
+## 0.11.0 — 2026-12-26
+
+- Every folder and file of the catalog has a lasting id in the database (UUID version 7; tables `folders` and `tracks`,
+  the second step of the schema), for what users will keep: favourites, playlists. A renamed or moved file is known by
+  its content (a hash of its size and of 64 KB from its middle, taken once per file by the scan), a replaced one by
+  its place, a folder by most of its files. What is gone keeps its id and has it again when it comes back; Audius's
+  tracks are forgotten 90 days after they left the lists.
+- API: a track's `id` is the lasting one, a folder has an `id`. Covers' addresses with the ids of before work on. The
+  pages' addresses, the playlists and Gopher are as they were.
+- While the database is away the ids are those of the last catalog; new files have the id of their path until it is
+  back, then the catalog is written again without a scan.
+
 ## 0.10.0 — 2026-12-26
 
 - The database is PostgreSQL (`$DATABASE_URL`, needed for sign-in; tokio-postgres, all the SQL in `db`) instead of

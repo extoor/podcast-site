@@ -102,10 +102,17 @@ fn milkdrop() -> Made {
     }))
 }
 
-/// A track's stable id: 64 bits of the SHA-256 of its path on the site.
-pub fn track_id(path: &str) -> String {
+/// A track's id by its path alone, 64 bits of its SHA-256: what every track had before the
+/// database gave lasting ones, and has until it does. Where a track is asked for by its id
+/// this one is good too.
+pub fn path_id(path: &str) -> String {
     let d = Sha256::digest(path.as_bytes());
     d[..8].iter().map(|b| format!("{b:02x}")).collect()
+}
+
+/// A track's id: the lasting one, if it is known.
+fn track_id(e: &Episode) -> String {
+    e.id.clone().unwrap_or_else(|| path_id(&e.path))
 }
 
 /// What the format of a track is, whatever the file: codec, rate, bits, channels, bitrate.
@@ -136,7 +143,7 @@ type CoverIds<'a> = HashMap<&'a str, String>;
 
 fn track(e: &Episode, covers: &CoverIds) -> Value {
     json!({
-        "id": track_id(&e.path),
+        "id": track_id(e),
         "title": e.title,
         "artist": e.artist,
         "album": e.album,
@@ -175,6 +182,7 @@ fn paged(base: &str, tracks: &[&Episode], covers: &CoverIds) -> Vec<Made> {
 
 fn folder_entry(f: &Folder, covers: &CoverIds) -> Value {
     json!({
+        "id": f.id,
         "slug": f.slug,
         "title": f.title,
         "group": f.group,
@@ -229,9 +237,12 @@ impl Snapshot {
         for f in &sec.folders {
             for e in &f.episodes {
                 if let Some(of) = crate::covers::stands_for(f, e) {
-                    let id = track_id(&of.path);
+                    let id = track_id(of);
                     covers.insert(&e.path, id.clone());
-                    self.covers.entry(id).or_insert_with(|| of.path.clone());
+                    // an address a phone has kept from before the lasting ids is good too
+                    for id in [path_id(&of.path), id] {
+                        self.covers.entry(id).or_insert_with(|| of.path.clone());
+                    }
                 }
             }
         }
@@ -733,10 +744,45 @@ mod tests {
     use super::*;
 
     #[test]
-    fn ids_are_stable_and_short() {
-        assert_eq!(track_id("media/a.mp3"), track_id("media/a.mp3"));
-        assert_ne!(track_id("media/a.mp3"), track_id("media/b.mp3"));
-        assert_eq!(track_id("media/a.mp3").len(), 16);
+    fn ids_by_the_path() {
+        // what the phones have kept: never another
+        assert_eq!(path_id("media/a.mp3"), "57eb7eff408e8c48");
+        assert_ne!(path_id("media/a.mp3"), path_id("media/b.mp3"));
+    }
+
+    /// The lasting id where it is known, the path's where it is not; a cover is found by both.
+    #[test]
+    fn lasting_ids() {
+        let catalog: Catalog = serde_json::from_value(json!({
+            "format_version": podscan::catalog::FORMAT_VERSION, "generated_at": 1, "base_url": "",
+            "sections": [{
+                "id": "mp3", "label": "", "banner": ["", ""], "path": "", "all_playlist": "",
+                "podcasts": [],
+                "folders": [{
+                    "slug": "f", "title": "F", "dir": "F", "playlist": "", "total_duration_secs": 0,
+                    "id": "folder-id",
+                    "episodes": [
+                        {"title": "a", "size": 1, "path": "media/F/a.mp3", "url": "", "tagged": true, "id": "lasting"},
+                        {"title": "b", "size": 1, "path": "media/F/b.mp3", "url": "", "tagged": true},
+                    ],
+                }],
+            }],
+        }))
+        .unwrap();
+        let s = Snapshot::of(&catalog, false, &[]);
+        let read = |m: &Made| serde_json::from_slice::<Value>(&m.body).unwrap();
+        let page = read(&s.pages[&("mp3".to_owned(), "folders", "f".to_owned())][0]);
+        let (a, b) = (&page["tracks"][0], &page["tracks"][1]);
+        assert_eq!(
+            (&a["id"], &a["cover"]),
+            (&json!("lasting"), &json!("/api/v1/covers/lasting"))
+        );
+        assert_eq!(b["id"], path_id("media/F/b.mp3"));
+        assert_eq!(read(&s.sections["mp3"])["folders"][0]["id"], "folder-id");
+        for id in ["lasting", &path_id("media/F/a.mp3")] {
+            assert_eq!(s.cover(id), Some("media/F/a.mp3"));
+        }
+        assert_eq!(s.cover(&path_id("media/F/b.mp3")), Some("media/F/b.mp3"));
     }
 
     #[test]
@@ -758,6 +804,8 @@ mod tests {
             tagged: false,
             cover: None,
             added: None,
+            id: None,
+            print: None,
         };
         let many: Vec<&Episode> = std::iter::repeat_n(&e, PAGE * 2 + 1).collect();
         let pages = paged("/api/v1/sections/mp3/folders/x", &many, &CoverIds::new());

@@ -1896,6 +1896,8 @@ mod tests {
             tagged: true,
             cover: Some(format!("lib/audius/{id}.jpg")),
             added: None,
+            id: None,
+            print: None,
         };
         let folder = |slug: &str, group: Option<&str>| podscan::catalog::Folder {
             slug: slug.into(),
@@ -1905,6 +1907,7 @@ mod tests {
             total_duration_secs: 60,
             episodes: vec![ep(slug)],
             group: group.map(str::to_owned),
+            id: None,
         };
         let defs = podscan::catalog::presets();
         let mut root = Section {

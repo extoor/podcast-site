@@ -550,7 +550,9 @@ async fn builder(
         }
     }
     // the folders of the last scan (none yet: a change of sections scans)
-    let mut folders: Option<Arc<Vec<Folder>>> = None;
+    let mut folders: Option<Scanned> = None;
+    // the ids of its files came after it: the catalog is written again
+    let mut renumbered = false;
     let mut scan = true;
     let mut why = "запуск";
     loop {
@@ -573,7 +575,10 @@ async fn builder(
         }
         let result = tokio::task::spawn_blocking(move || -> Result<_> {
             // who sees a section changed, nothing else: no page is written
-            if !full && let Some(done) = reaccess(&s, &a) {
+            if !full
+                && !renumbered
+                && let Some(done) = reaccess(&s, &a)
+            {
                 done?;
                 return Ok((None, None));
             }
@@ -585,13 +590,15 @@ async fn builder(
             };
             let mut o = o.clone();
             o.sections = known_defs(&a)?.to_vec();
+            // by them the database knows a file that has moved
+            o.prints = a.auth.is_some();
             // the admin's button: an empty library is meant (see Options::allow_empty)
             if full {
                 o.allow_empty |= a
                     .rescan_as_is
                     .swap(false, std::sync::atomic::Ordering::Relaxed);
             }
-            let scanned = match known {
+            let (scanned, settled) = match known {
                 Some(f) if !full => f,
                 _ => {
                     let mut f = build::scan_folders(&o)?;
@@ -619,7 +626,9 @@ async fn builder(
                             }
                         }
                     }
-                    Arc::new(f)
+                    let settle = siteapp::catalog::settle(&a, &mut f);
+                    let settled = tokio::runtime::Handle::current().block_on(settle);
+                    (Arc::new(f), settled)
                 }
             };
             // a new added library: a section of its own, closed, once
@@ -640,14 +649,14 @@ async fn builder(
                 qlog::info!("Скан: {}", build::summary(&catalog));
             }
             let n = publish(&s, &a, catalog)?;
-            Ok((Some(scanned), Some(n)))
+            Ok((Some((scanned, settled)), Some(n)))
         })
         .await;
         {
             let mut lib = app.library.write().unwrap_or_else(|e| e.into_inner());
             lib.scanning = false;
             match &result {
-                Ok(Ok((Some(f), _))) if full => {
+                Ok(Ok((Some((f, _)), _))) if full => {
                     lib.folders = library_of(f);
                     lib.scanned = siteapp::auth::now();
                     lib.failed = None;
@@ -689,21 +698,42 @@ async fn builder(
         } else {
             every
         };
-        (scan, why) = match every {
-            Some(d) => {
-                tokio::select! {
-                    _ = tokio::time::sleep(d) => (true, if failed { "повтор после ошибки скана" } else if live_missing { "повтор: станции радио" } else { "по расписанию" }),
-                    _ = rebuild.notified() => (true, "по запросу: админка или SIGHUP"),
-                    _ = resplit.notified() => (false, "разделы изменены"),
-                }
-            }
-            None => {
-                tokio::select! {
-                    _ = rebuild.notified() => (true, "по запросу: админка или SIGHUP"),
-                    _ = resplit.notified() => (false, "разделы изменены"),
-                }
+        let again = async {
+            match every {
+                Some(d) => tokio::time::sleep(d).await,
+                None => std::future::pending().await,
             }
         };
+        renumbered = false;
+        (scan, why) = tokio::select! {
+            _ = again => (true, if failed { "повтор после ошибки скана" } else if live_missing { "повтор: станции радио" } else { "по расписанию" }),
+            _ = rebuild.notified() => (true, "по запросу: админка или SIGHUP"),
+            _ = resplit.notified() => (false, "разделы изменены"),
+            f = ids_again(&app, folders.clone()) => {
+                folders = Some(f);
+                renumbered = true;
+                (false, "база снова отвечает: номера файлов")
+            }
+        };
+    }
+}
+
+/// The folders of the last scan, and whether the database has given them their ids.
+type Scanned = (Arc<Vec<Folder>>, bool);
+
+/// The database was away when the last scan ended: asks it for the ids again till it answers.
+/// Nothing to ask for: never ends.
+async fn ids_again(app: &AppState, scanned: Option<Scanned>) -> Scanned {
+    const PAUSE: Duration = Duration::from_secs(60);
+    let Some((folders, false)) = scanned else {
+        return std::future::pending().await;
+    };
+    loop {
+        tokio::time::sleep(PAUSE).await;
+        let mut f = folders.as_ref().clone();
+        if siteapp::catalog::settle(app, &mut f).await {
+            return (Arc::new(f), true);
+        }
     }
 }
 

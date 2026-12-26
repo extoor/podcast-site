@@ -411,6 +411,8 @@ fn folder(list: &Stations, base_url: &str) -> Option<Folder> {
                 tagged: true,
                 cover: None,
                 added: None,
+                id: None,
+                print: None,
             }
         })
         .collect();
@@ -426,6 +428,7 @@ fn folder(list: &Stations, base_url: &str) -> Option<Folder> {
         total_duration_secs: 0,
         episodes,
         group: None,
+        id: None,
     })
 }
 
