@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.9.1 — 2026-12-26
+
+- Phones whose sign-in has run out, and unused codes of the app's sign-in, go in the hourly sweep: until now only when
+  somebody began a sign-in with a passkey, so an expired phone stayed in the profile's list (it could open nothing).
+- Tests of everything the application relies on in its database, by its functions alone (`db/contract.rs`): the same
+  tests are for the next database, PostgreSQL.
+
 ## 0.9.0 — 2026-12-23
 
 - How the S3 servers do, measured where the site asks them (`store::stats`): the wait of every request for the first

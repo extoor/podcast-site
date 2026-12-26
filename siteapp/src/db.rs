@@ -1009,11 +1009,6 @@ impl Db {
     ) -> Result<bool> {
         self.with(|c| {
             c.execute("DELETE FROM challenges WHERE expires <= ?1", params![now])?;
-            c.execute("DELETE FROM app_codes WHERE expires <= ?1", params![now])?;
-            c.execute(
-                "DELETE FROM devices WHERE refresh_until <= ?1",
-                params![now],
-            )?;
             let n = c.execute(
                 "INSERT INTO challenges (id, challenge, user_id, expires)
                  SELECT ?1, ?2, ?3, ?4 WHERE (SELECT count(*) FROM challenges) < ?5",
@@ -1297,7 +1292,8 @@ impl Db {
         })
     }
 
-    /// Drops expired sessions and sign-ins, and log entries past `LOG_DAYS`.
+    /// Drops what has expired — sessions, sign-ins, codes, devices — and the logs' entries past
+    /// `LOG_DAYS`.
     pub fn sweep(&self, now: i64) -> Result<()> {
         self.with(|c| {
             c.execute(
@@ -1307,6 +1303,11 @@ impl Db {
             c.execute("DELETE FROM sessions WHERE expires <= ?1", params![now])?;
             c.execute("DELETE FROM logins WHERE expires <= ?1", params![now])?;
             c.execute("DELETE FROM challenges WHERE expires <= ?1", params![now])?;
+            c.execute("DELETE FROM app_codes WHERE expires <= ?1", params![now])?;
+            c.execute(
+                "DELETE FROM devices WHERE refresh_until <= ?1",
+                params![now],
+            )?;
             c.execute(
                 "DELETE FROM login_log WHERE time < ?1",
                 params![now - LOG_DAYS * 86_400],
@@ -1327,6 +1328,9 @@ fn user_row(r: &rusqlite::Row) -> rusqlite::Result<User> {
         nick: r.get(6)?,
     })
 }
+
+#[cfg(test)]
+mod contract;
 
 #[cfg(test)]
 mod tests {
