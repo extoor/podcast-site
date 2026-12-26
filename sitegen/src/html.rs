@@ -89,11 +89,18 @@ main { max-width: calc(round(down, 50rem, 1ch) + 2rem); }
    too (a phone's lines, rounded up at its small size, leave one already) */
 @media (min-width: 40.01rem) { .banner pre { line-height: 1.2; } }
 /* the section switcher under the banner, in the headings' pixel font */
-.sections { font: 12px/1.6 "Press Start 2P", monospace; text-align: center; color: var(--dim);
-  margin: -1rem 0 2rem; }
+.sections { font: 12px/1.6 "Press Start 2P", monospace; color: var(--dim); margin: -1rem -1rem 2rem;
+  display: flex; flex-wrap: wrap; justify-content: center; row-gap: .5rem; }
+.sections[hidden] { display: none; }
+.sections a, .sections .cur { margin: 0 1.5ch; white-space: nowrap; }
 .sections .cur { color: var(--hi); }
 .sections.pending { visibility: hidden; }
-.sections .sep { white-space: pre; }
+/* more sections than a line holds (a phone): they go on in the next one. A separator takes no
+   width, it stands in the middle between its neighbours' margins, so each line is centred by
+   its sections; the one left at a line's end is hidden by the site's script (seps()). The
+   outer margins lie on the page's own (its padding, 1rem) */
+.sections .sep { width: 0; display: flex; justify-content: center; white-space: pre; }
+.sections .sep.end { visibility: hidden; }
 
 h2 { font: 12px/1.6 "Press Start 2P", monospace; color: var(--hi); margin: 2.5rem 0 1rem; }
 h2::after { content: ""; display: block; margin-top: .6rem; border-top: 3px double var(--dim); }
@@ -119,28 +126,31 @@ ul li::before { content: "▶"; color: var(--dim); margin-right: 1ch; }
 li:hover::before, li:hover .num, li:focus-within::before, li:focus-within .num { color: var(--hi); }
 .keys { color: var(--dim); }
 .num { color: var(--dim); white-space: pre; }
-/* the half column after the dots a margin, not padding: the clip is the content's edge, so
-   the last dot shown is a whole one (padding showed half of the next) */
-.dots { color: var(--dim); overflow: hidden; flex: 1; min-width: 1ch; padding: 0 0 0 .5ch; margin-right: .5ch; }
+/* The dots between a name and its columns: they wrap at any dot and only the first line shows,
+   pushed to the right, so whole dots end right at the columns' space (a clipped line would
+   end with a piece of a dot, a different one on each width) */
+.dots { color: var(--dim); flex: 1; min-width: 1ch; height: 1lh; margin-left: .5ch; overflow: hidden;
+  white-space: normal; line-break: anywhere; text-align: right; }
 .dots::before { content: "................................................................................................................................................"; }
-/* a folder's count of files: unpadded, three columns wide to the right (a phone: one
-   space after the dots, as before an episode's columns) */
-.n { color: var(--fg); white-space: pre; display: inline-block; min-width: 3ch; text-align: right; }
-.meta { color: var(--dim); white-space: pre; padding-left: 1ch; }
-/* the columns of an episode's line, three apart (a phone: one) */
-/* each as wide as its longest value on the page (--w-*, set on the list), on a computer
-   at least as wide as always (10, 7, 4, 6): the date to the left, the rest to the right */
-.meta > span + span { margin-left: 3ch; }
-.meta > span { display: inline-block; text-align: right; }
-.meta > .m-date { min-width: max(var(--w-date, 0ch), 10ch); text-align: left; }
-.meta > .m-dur { min-width: max(var(--w-dur, 0ch), 7ch); }
-.meta > .m-col { min-width: max(var(--w-col, 0ch), 4ch); }
-.meta > .m-size { min-width: max(var(--w-size, 0ch), 6ch); }
+/* The columns, the same on a phone: one space after the dots, two between the columns, each as
+   wide as its longest value in this list (--w-*, set on the list); one without a value in the
+   whole list takes no place, its spaces neither. The first one shown may be any of them: each
+   has its two spaces before it, and the row of them is drawn one back over the dots' side.
+   The date to the left, the rest to the right. */
+.n, .meta > span { display: inline-block; text-align: right; }
+.n { color: var(--fg); margin-left: 1ch; min-width: var(--w-n, 0ch); }
+.meta { color: var(--dim); white-space: pre; }
+li .meta:not(:empty) { margin-left: -1ch; }
+.lead .meta { padding-left: 1ch; }
+.meta > .m-date { margin-left: min(2ch, 2 * var(--w-date, 0ch)); min-width: var(--w-date, 0ch); text-align: left; }
+.meta > .m-dur { margin-left: min(2ch, 2 * var(--w-dur, 0ch)); min-width: var(--w-dur, 0ch); }
+.meta > .m-col { margin-left: min(2ch, 2 * var(--w-col, 0ch)); min-width: var(--w-col, 0ch); }
+.meta > .m-size { margin-left: min(2ch, 2 * var(--w-size, 0ch)); min-width: var(--w-size, 0ch); }
 .artist { color: var(--fg); }
 a:hover .artist, a:focus-visible .artist { color: inherit; }
 a { color: var(--link); text-decoration: none; overflow: hidden; text-overflow: ellipsis; }
 a:hover, a:focus-visible { background: var(--link); color: var(--bg); outline: none; }
-a.m3u { color: var(--dim); margin-left: 1ch; flex: none; }
+a.m3u { color: var(--dim); margin-left: 2ch; flex: none; }
 a.m3u:hover { color: var(--bg); background: var(--dim); }
 /* the local section: buttons as links, the subfolders' headings, the drop target */
 .lf-btn { font: inherit; color: var(--link); background: none; border: 0; padding: 0; cursor: pointer; }
@@ -226,22 +236,14 @@ footer { margin-top: 3rem; color: var(--dim); font-size: 13px; }
 li.tp-playing .num { color: var(--hi); }
 li.tp-playing a { background: var(--link); color: var(--bg); }
 /* a phone: an episode on one line, of its columns only the bitrate (a module: its
-   format) and the size, one apart; the language switcher under the back link if need be */
+   format) and the size; the language switcher under the back link if need be */
 @media (max-width: 40rem) {
   :root { --tp-mini-font-size: 13px; }
   body { font-size: 13px; }
   main { padding-top: 1.5rem; }
   .navrow { flex-wrap: wrap; row-gap: .5rem; }
   .meta > .m-date, .meta > .m-dur { display: none; }
-  /* the first shown column: no gap of its own (the date and duration before it are
-     hidden), just the one space after the dots, as before a folder's count */
-  .meta > .m-col { min-width: var(--w-col, 0ch); text-align: left; margin-left: 0; }
-  .meta > .m-size { min-width: var(--w-size, 0ch); }
-  .meta > span + span { margin-left: 1ch; }
-  /* one space between the dots and the columns */
-  /* the dots end on a whole dot at the column (cut at the name's end instead) */
-  ol.episodes .dots, ul .dots { padding: 0; margin: 0 0 0 1ch; direction: rtl; }
-  .n { min-width: 0; padding-left: 1ch; }
+  .meta > .m-col { text-align: left; }
 }
 "#;
 
@@ -1093,7 +1095,8 @@ impl Renderer {
         );
         // a section without podcasts (trackers) lists only its folders
         if !section.podcasts.is_empty() {
-            let _ = write!(body, "<h2>{}</h2><ul>", esc(lang.podcasts));
+            let counts = section.podcasts.iter().map(|p| p.episodes.len());
+            let _ = write!(body, "<h2>{}</h2>{}", esc(lang.podcasts), list_open(counts));
             for p in &section.podcasts {
                 let name = p.name.as_deref().unwrap_or(lang.no_podcast);
                 let href = format!("/{at}podcast/{}/", p.slug);
@@ -1124,8 +1127,15 @@ impl Renderer {
                     .find(|(k, _)| *k == g)
                     .map_or(g, |(_, h)| *h),
             };
-            let _ = write!(body, "<h2>{}</h2><ul>", esc(&heading.to_uppercase()));
-            for p in section.folders.iter().filter(|f| f.group.as_deref() == g) {
+            let folders = || section.folders.iter().filter(|f| f.group.as_deref() == g);
+            let counts = folders().map(|f| f.episodes.len());
+            let _ = write!(
+                body,
+                "<h2>{}</h2>{}",
+                esc(&heading.to_uppercase()),
+                list_open(counts)
+            );
+            for p in folders() {
                 let href = format!("/{at}dir/{}/", p.slug);
                 list_row(&mut body, &href, &p.title, p.episodes.len(), &p.playlist);
             }
@@ -1207,6 +1217,12 @@ fn lang_dir(lang: &Lang) -> String {
     } else {
         format!("{dir}/")
     }
+}
+
+/// The start of an index list: its column of counts as wide as the longest of them.
+fn list_open(counts: impl Iterator<Item = usize>) -> String {
+    let w = counts.max().unwrap_or(0).to_string().len();
+    format!(r#"<ul style="--w-n:{w}ch">"#)
 }
 
 /// A row of the index: link, dots, episode count, playlist.
@@ -1581,29 +1597,19 @@ impl Layout {
     ) -> String {
         let width = episodes.len().to_string().len();
         let home = format!("/{}", sec.path);
-        // the date column only on a page that has dates (modules have none): else the names
-        // and their dots run on up to the duration
-        let dated = episodes.iter().any(|e| e.date.is_some());
-        // and the size column only on a page that knows sizes (a stream's tracks have none)
-        let sized = episodes.iter().any(|e| e.size > 0);
         // Each episode's columns, unpadded: date, duration (up to 9:59:59), bitrate (`192k`;
         // for VBR the average; a module: its format; FLAC: `24/96`; DSD: `DSD128`), size (up to 999 MB; under 1 MB in
         // KB). Each is a span of its own (`m-date`, `m-dur`, `m-col`, `m-size`), as wide as
-        // the column's longest value on the page (`--w-*`, below): a missing value keeps
-        // its column blank, so the columns line up; a phone shows only the last two.
-        let metas: Vec<Vec<(&str, String)>> = episodes
+        // the column's longest value in the list (`--w-*`, below): a missing value keeps its
+        // place, so the columns line up; a column nobody has a value in is left out (modules
+        // have no dates, radio stations neither a length nor a size), and the names and their
+        // dots run on up to the next one. A phone shows only the last two.
+        let metas: Vec<[String; 4]> = episodes
             .iter()
             .map(|ep| {
-                let mut m = Vec::with_capacity(4);
-                if dated {
-                    m.push((
-                        "date",
-                        ep.date.as_deref().map(crate::show_date).unwrap_or_default(),
-                    ));
-                }
-                m.push(("dur", ep.duration_secs.map(duration).unwrap_or_default()));
-                m.push((
-                    "col",
+                [
+                    ep.date.as_deref().map(crate::show_date).unwrap_or_default(),
+                    ep.duration_secs.map(duration).unwrap_or_default(),
                     match (&ep.audio, &ep.module, &ep.lossless) {
                         (Some(a), _, _) => format!("{}k", a.bitrate_kbps),
                         (None, Some(m), _) => format_column(m),
@@ -1612,34 +1618,28 @@ impl Layout {
                             ep.stream.as_ref().map(stream_column).unwrap_or_default()
                         }
                     },
-                ));
-                if sized {
-                    m.push((
-                        "size",
-                        if ep.size == 0 {
-                            String::new()
-                        } else if ep.size < 1_000_000 {
-                            format!("{} KB", ((ep.size + 500) / 1000).clamp(1, 999))
-                        } else {
-                            format!("{} MB", (ep.size + 500_000) / 1_000_000)
-                        },
-                    ));
-                }
-                m
+                    if ep.size == 0 {
+                        String::new()
+                    } else if ep.size < 1_000_000 {
+                        format!("{} KB", ((ep.size + 500) / 1000).clamp(1, 999))
+                    } else {
+                        format!("{} MB", (ep.size + 500_000) / 1_000_000)
+                    },
+                ]
             })
             .collect();
-        let widths = ["date", "dur", "col", "size"]
-            .iter()
-            .map(|c| {
-                let w = metas
-                    .iter()
-                    .flatten()
-                    .filter(|(k, _)| k == c)
-                    .map(|(_, v)| v.chars().count())
-                    .max()
-                    .unwrap_or(0);
-                format!("--w-{c}:{w}ch;")
+        let columns: Vec<(usize, &str, usize)> = ["date", "dur", "col", "size"]
+            .into_iter()
+            .enumerate()
+            .map(|(i, name)| {
+                let longest = metas.iter().map(|m| m[i].chars().count()).max();
+                (i, name, longest.unwrap_or(0))
             })
+            .filter(|(_, _, w)| *w > 0)
+            .collect();
+        let widths = columns
+            .iter()
+            .map(|(_, name, w)| format!("--w-{name}:{w}ch;"))
             .collect::<String>();
         let mut body = format!(
             r#"<div class="navrow"><p class="nav"><a href="{}">{}</a></p><!--nav--></div><h2>{}</h2>{above}"#,
@@ -1684,9 +1684,9 @@ impl Layout {
                     .as_deref()
                     .map(|c| format!(r#" data-cover="/{}""#, esc(&encode_path(c))))
                     .unwrap_or_default(),
-                meta = meta
+                meta = columns
                     .iter()
-                    .map(|(c, m)| format!(r#"<span class="m-{c}">{}</span>"#, esc(m)))
+                    .map(|(i, c, _)| format!(r#"<span class="m-{c}">{}</span>"#, esc(&meta[*i])))
                     .collect::<String>(),
             );
         }
@@ -1958,6 +1958,15 @@ mod tests {
         assert!(with.contains(r#"<span class="m-size">2 MB</span>"#));
         let without = r.render("au/dir/g1/index.html").unwrap();
         assert!(!without.contains("m-size"));
+        // each column as wide as its longest value, one nobody has a value in left out
+        assert!(with.contains(r#"style="--w-dur:7ch;--w-size:4ch;""#));
+        assert!(!with.contains("m-date") && !with.contains("m-col"));
+        // the counts of each list of folders: by its own longest
+        assert!(plain.contains(r#"<ul style="--w-n:1ch">"#));
+        assert_eq!(
+            list_open([7, 291, 12].into_iter()),
+            r#"<ul style="--w-n:3ch">"#
+        );
         assert!(without.contains(r#" data-cover="/lib/audius/g1.jpg""#));
         // the search's page: in the section's language, only where there is a search
         assert_eq!(
