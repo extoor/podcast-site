@@ -31,17 +31,33 @@ pub struct Ids {
     pub folders: Vec<String>,
 }
 
-/// A marked file as the database knows it, whether it is in the libraries or not.
+/// A file as the database knows it, whether it is in the libraries or not.
 #[derive(Debug, Clone, PartialEq, Eq)]
-pub struct FavouriteTrack {
+pub struct KnownTrack {
     pub id: String,
-    pub added: i64,
+    /// When it was marked, or listened to.
+    pub at: i64,
     /// Its path on the site; none: another file has its place.
     pub path: Option<String>,
     pub title: String,
     pub artist: Option<String>,
     pub album: Option<String>,
     pub duration: Option<i64>,
+}
+
+impl KnownTrack {
+    /// Of a row that begins with its id, the time, path, title, artist, album, duration.
+    pub(super) fn of(r: &tokio_postgres::Row) -> Result<Self> {
+        Ok(Self {
+            id: r.try_get(0)?,
+            at: r.try_get(1)?,
+            path: r.try_get(2)?,
+            title: r.try_get(3)?,
+            artist: r.try_get(4)?,
+            album: r.try_get(5)?,
+            duration: r.try_get(6)?,
+        })
+    }
 }
 
 /// A marked folder as the database knows it.
@@ -141,10 +157,7 @@ impl Db {
     }
 
     /// What the user marked, with what the database knows of each; the last marked first.
-    pub async fn favourites(
-        &self,
-        user: i64,
-    ) -> Result<(Vec<FavouriteTrack>, Vec<FavouriteFolder>)> {
+    pub async fn favourites(&self, user: i64) -> Result<(Vec<KnownTrack>, Vec<FavouriteFolder>)> {
         let mut c = self.conn().await?;
         let tracks = c
             .all(
@@ -155,17 +168,7 @@ impl Db {
             )
             .await?
             .iter()
-            .map(|r| {
-                Ok(FavouriteTrack {
-                    id: r.try_get(0)?,
-                    added: r.try_get(1)?,
-                    path: r.try_get(2)?,
-                    title: r.try_get(3)?,
-                    artist: r.try_get(4)?,
-                    album: r.try_get(5)?,
-                    duration: r.try_get(6)?,
-                })
-            })
+            .map(KnownTrack::of)
             .collect::<Result<_>>()?;
         let folders = c
             .all(
@@ -239,7 +242,7 @@ mod tests {
         assert_eq!(db.favourite_ids(a).await.unwrap().tracks, [t[1].clone()]);
         let (tracks, folders) = db.favourites(a).await.unwrap();
         assert_eq!(tracks[0].path.as_deref(), Some("media/A/2"));
-        assert_eq!((tracks[0].added, folders[0].added), (6, 8));
+        assert_eq!((tracks[0].at, folders[0].added), (6, 8));
         assert_eq!(folders[0].title, "A");
     }
 

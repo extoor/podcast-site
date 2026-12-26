@@ -60,8 +60,8 @@
   хранит о файле, ссылается на этот номер, никогда на путь.
 - «Избранное» (26.12.2026, просьба владельца; siteapp 0.12.0, ветка `favourites`): звёздочка у каждой строки с постоянным номером
   (`data-track` ссылки, `data-folder` строки; рисует и нажимает `stars` в `sitegen/src/site.js`, клавиша `*`), страница
-  `/favourites/` — `web/favourites` (TypeScript, Svelte, Vite; первый модуль на Node.js: собирает стадия `web-modules`
-  Dockerfile, в репозитории готового нет, siteapp берёт `--favourites`/`$FAVOURITES_JS`), данные — `siteapp/src/favourites.rs` (сайт и
+  `/favourites/` — `web/mine` (TypeScript, Svelte, Vite; первый модуль на Node.js: собирает стадия `web-modules`
+  Dockerfile, в репозитории готового нет, siteapp берёт `--mine`/`$MINE_JS`), данные — `siteapp/src/favourites.rs` (сайт и
   `/api/v1/favourites`), таблицы `favourite_tracks`, `favourite_folders` (до 5000 каждого вида). Файл закрытого теперь раздела не
   показывается и не называется, отметка остаётся; пропавший — зачёркнут. Строка списка — `sitegen::html::Row`, одна на страницы и
   «Избранное». В плеере — `[☆]` в окне и полосе (опция `star`, textplayer 0.61.0), в приложении — 0.19.0; трек из поиска Audius отметить нельзя (его нет в каталоге).

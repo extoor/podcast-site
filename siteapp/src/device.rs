@@ -891,6 +891,52 @@ mod flow {
             Self { base, app, agent }
         }
 
+        /// The catalog with its lasting ids, put up as the builder does.
+        async fn publish(&self, catalog: &mut Catalog, now: i64) {
+            let mut folders: Vec<_> = (catalog.sections.iter())
+                .flat_map(|s| s.folders.clone())
+                .collect();
+            for (f, s) in folders.iter_mut().zip(&catalog.sections) {
+                f.dir = s.id.clone();
+            }
+            let done = self.auth().db.settle_catalog(&mut folders, now).await;
+            done.unwrap();
+            for (s, f) in catalog.sections.iter_mut().zip(folders) {
+                s.folders = vec![f];
+            }
+            let files = (catalog.sections.iter())
+                .flat_map(|s| {
+                    let id: Arc<str> = Arc::from(s.id.as_str());
+                    let all = s.folders.iter().flat_map(|f| &f.episodes);
+                    all.map(move |e| (e.path.clone(), (vec![id.clone()], 1)))
+                })
+                .collect();
+            let gopher = sitegen::gopher::Server {
+                host: "example.org".into(),
+                port: 70,
+            };
+            let renderer = sitegen::html::Renderer::new(catalog.clone(), &gopher, None);
+            self.app.pages.set(crate::Published {
+                sections: vec!["mp3".into(), "zx".into()],
+                files: Arc::new(files),
+                renderer: Some(Arc::new(renderer.unwrap())),
+                ..Default::default()
+            });
+        }
+
+        /// Someone signed in: the cookie, the token of the session.
+        async fn sign_in(&self, who: &str) -> (String, String) {
+            let (db, mail) = (&self.auth().db, format!("{who}@example.org"));
+            let user = db.sign_in(who, &mail, who, auth::now()).await.unwrap();
+            let set = (self.auth().open_session(user.id, &Client::default()).await).unwrap();
+            let cookie = set.to_str().unwrap().split(';').next().unwrap().to_owned();
+            let me = self
+                .call("GET", "/auth/me", &[("cookie", cookie.clone())], "")
+                .await;
+            let me: serde_json::Value = serde_json::from_str(&me.body).unwrap();
+            (cookie, me["csrf"].as_str().unwrap().to_owned())
+        }
+
         fn auth(&self) -> &Auth {
             self.app.auth.as_ref().unwrap()
         }
@@ -1778,38 +1824,6 @@ mod flow {
     #[tokio::test(flavor = "multi_thread")]
     async fn favourites_of_a_user() {
         let site = Site::start().await;
-        // the catalog with its lasting ids, put up as the builder does
-        let publish = async |catalog: &mut Catalog, now: i64| {
-            let mut folders: Vec<_> = (catalog.sections.iter())
-                .flat_map(|s| s.folders.clone())
-                .collect();
-            for (f, s) in folders.iter_mut().zip(&catalog.sections) {
-                f.dir = s.id.clone();
-            }
-            let done = site.auth().db.settle_catalog(&mut folders, now).await;
-            done.unwrap();
-            for (s, f) in catalog.sections.iter_mut().zip(folders) {
-                s.folders = vec![f];
-            }
-            let files = (catalog.sections.iter())
-                .flat_map(|s| {
-                    let id: Arc<str> = Arc::from(s.id.as_str());
-                    let all = s.folders.iter().flat_map(|f| &f.episodes);
-                    all.map(move |e| (e.path.clone(), (vec![id.clone()], 1)))
-                })
-                .collect();
-            let gopher = sitegen::gopher::Server {
-                host: "example.org".into(),
-                port: 70,
-            };
-            let renderer = sitegen::html::Renderer::new(catalog.clone(), &gopher, None);
-            site.app.pages.set(crate::Published {
-                sections: vec!["mp3".into(), "zx".into()],
-                files: Arc::new(files),
-                renderer: Some(Arc::new(renderer.unwrap())),
-                ..Default::default()
-            });
-        };
         let mut all = catalog();
         for (i, e) in (all.sections.iter_mut())
             .flat_map(|s| &mut s.folders[0].episodes)
@@ -1818,19 +1832,8 @@ mod flow {
             e.print = Some(format!("print {i}"));
             e.title = format!("title {i}");
         }
-        let sign_in = async |who: &str| {
-            let (db, mail) = (&site.auth().db, format!("{who}@example.org"));
-            let user = db.sign_in(who, &mail, who, auth::now()).await.unwrap();
-            let set = (site.auth().open_session(user.id, &Client::default()).await).unwrap();
-            let cookie = set.to_str().unwrap().split(';').next().unwrap().to_owned();
-            let me = site
-                .call("GET", "/auth/me", &[("cookie", cookie.clone())], "")
-                .await;
-            let me: serde_json::Value = serde_json::from_str(&me.body).unwrap();
-            (cookie, me["csrf"].as_str().unwrap().to_owned())
-        };
-        let (cookie, csrf) = sign_in("u").await;
-        let (other, _) = sign_in("other").await;
+        let (cookie, csrf) = site.sign_in("u").await;
+        let (other, _) = site.sign_in("other").await;
         let get = async |cookie: &str, path: &str| {
             let a = site
                 .call("GET", path, &[("cookie", cookie.into())], "")
@@ -1852,7 +1855,7 @@ mod flow {
             503,
             "no build"
         );
-        publish(&mut all, 1).await;
+        site.publish(&mut all, 1).await;
         let id = |s: usize, e: usize| all.sections[s].folders[0].episodes[e].id.clone().unwrap();
         let folder = |s: usize| all.sections[s].folders[0].id.clone().unwrap();
         let (open, closed) = (id(0, 0), id(1, 1));
@@ -1952,7 +1955,7 @@ mod flow {
         let mut now = all.clone();
         now.sections[0].folders[0].episodes[0].path = "media/f/new name.mp3".into();
         now.sections[1].folders[0].episodes.pop();
-        publish(&mut now, 2).await;
+        site.publish(&mut now, 2).await;
         let (_, list) = get(&cookie, "/auth/favourites/list").await;
         assert_eq!(
             row(&list, &open).unwrap()["href"],
@@ -1967,5 +1970,119 @@ mod flow {
         assert_eq!(post(ORIGIN, &csrf, "track", &closed, true).await, 404);
         let (_, list) = get(&cookie, "/auth/favourites/list").await;
         assert_eq!(list["tracks"].as_array().unwrap().len(), 1);
+    }
+
+    /// What a user listened to: said by the page's player, gone on with in the app; theirs alone.
+    #[tokio::test(flavor = "multi_thread")]
+    async fn listening_goes_on_elsewhere() {
+        let site = Site::start().await;
+        let mut all = catalog();
+        for (i, e) in (all.sections.iter_mut())
+            .flat_map(|s| &mut s.folders[0].episodes)
+            .enumerate()
+        {
+            e.print = Some(format!("print {i}"));
+            e.title = format!("title {i}");
+        }
+        site.publish(&mut all, 1).await;
+        let id = |s: usize, e: usize| all.sections[s].folders[0].episodes[e].id.clone().unwrap();
+        let (cookie, csrf) = site.sign_in("u").await;
+        let (other, _) = site.sign_in("other").await;
+        let get = async |cookie: &str, path: &str| {
+            let a = site
+                .call("GET", path, &[("cookie", cookie.into())], "")
+                .await;
+            let v: serde_json::Value = serde_json::from_str(&a.body).unwrap_or_default();
+            (a.status, v)
+        };
+        let post = async |path: &str, origin: &str, mut body: serde_json::Value| {
+            if body.get("csrf").is_none() {
+                body["csrf"] = json!(csrf);
+            }
+            let headers = [("cookie", cookie.clone()), ("origin", origin.into())];
+            (site.call("POST", path, &headers, &body.to_string()).await).status
+        };
+        let at = "/auth/recent";
+        assert_eq!(get("", at).await.0, 401);
+        let said = json!({"id": id(1, 0), "at": 31, "first": true, "from": "/zx/dir/f/"});
+        assert_eq!(post(at, "https://evil.example", said.clone()).await, 403);
+        assert_eq!(post(at, ORIGIN, said).await, 204);
+        for bad in [
+            json!({"id": id(1, 0), "at": -1}),
+            json!({"id": id(1, 0), "at": 8 * 86_400}),
+            json!({"id": id(1, 0)}),
+            json!({"id": id(1, 0), "at": 1, "more": 1}),
+        ] {
+            assert_eq!(post(at, ORIGIN, bad).await, 400);
+        }
+        assert_eq!(post(at, ORIGIN, json!({"id": "none", "at": 1})).await, 404);
+        let (_, list) = get(&cookie, at).await;
+        assert_eq!(
+            (&list["on"], list["tracks"].as_array().unwrap().len()),
+            (&json!(true), 1)
+        );
+        let t = &list["tracks"][0];
+        assert_eq!((&t["left"], &t["page"]), (&json!(31), &json!("/zx/dir/f/")));
+        assert_eq!(get(&other, at).await.1["tracks"], json!([]));
+        // offered on every page while it is not finished
+        let (_, marks) = get(&cookie, "/auth/favourites").await;
+        assert_eq!(marks["last"]["title"], "title 2");
+
+        // the app: the same place, the list by its name
+        let phone = Phone::new();
+        let verifier = "v".repeat(43);
+        let code = (site.allow(&cookie, &s256(&verifier), "abcdefghijklmnopqrst")).await;
+        let grant = json!({"grant": "code", "code": code, "verifier": verifier, "device": "P"});
+        let got = site.token(&phone, grant).await;
+        let got: serde_json::Value = serde_json::from_str(&got.body).unwrap();
+        let access = got["access"].as_str().unwrap();
+        let api = "/api/v1/recent";
+        let a = site.api(&phone, api, access).await;
+        let a: serde_json::Value = serde_json::from_str(&a.body).unwrap();
+        let place = json!({"section": "zx", "what": "folders", "slug": "f", "title": "F"});
+        assert_eq!(
+            (&a["tracks"][0]["place"], &a["tracks"][0]["left"]),
+            (&place, &json!(31))
+        );
+        // it goes on to the end there: nothing to offer any more
+        let on = json!({"id": id(1, 0), "at": 55, "from": "zx/folders/f"});
+        assert_eq!(site.change(&phone, api, access, &on).await.status, 204);
+        let (_, marks) = get(&cookie, "/auth/favourites").await;
+        assert_eq!(marks["last"], json!(null));
+        // a list that has not the track: its own folder
+        let odd = json!({"id": id(0, 0), "at": 20, "first": true, "from": "zx/folders/f"});
+        assert_eq!(site.change(&phone, api, access, &odd).await.status, 204);
+        let (_, list) = get(&cookie, at).await;
+        // (both of one second: in either order)
+        let row = |id: String| {
+            let all = list["tracks"].as_array().unwrap();
+            all.iter().find(|t| t["id"] == *id).cloned().unwrap()
+        };
+        assert_eq!(row(id(0, 0))["page"], "/dir/f/");
+        assert_eq!(row(id(1, 0))["left"], 0);
+
+        // the section closed since: neither listed nor offered nor noted
+        let mut defs = podscan::catalog::presets();
+        defs.iter_mut().find(|d| d.id == "zx").unwrap().access = Access::Admins;
+        site.auth().known.set_sections(defs);
+        let (_, list) = get(&cookie, at).await;
+        assert_eq!(list["tracks"].as_array().unwrap().len(), 1);
+        assert_eq!(
+            post(at, ORIGIN, json!({"id": id(1, 0), "at": 5})).await,
+            404
+        );
+        // one forgotten, then none kept
+        let forget = "/auth/recent/forget";
+        assert_eq!(post(forget, ORIGIN, json!({"csrf": "x"})).await, 403);
+        assert_eq!(post(forget, ORIGIN, json!({"id": id(0, 0)})).await, 204);
+        assert_eq!(get(&cookie, at).await.1["tracks"], json!([]));
+        assert_eq!(
+            post("/auth/recent/keep", ORIGIN, json!({"on": false})).await,
+            204
+        );
+        let said = json!({"id": id(0, 0), "at": 31, "first": true});
+        assert_eq!(post(at, ORIGIN, said).await, 204);
+        let (_, list) = get(&cookie, at).await;
+        assert_eq!((&list["on"], &list["tracks"]), (&json!(false), &json!([])));
     }
 }

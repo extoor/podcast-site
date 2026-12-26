@@ -9,7 +9,7 @@
 ```sh
 npm ci            # то, что названо в package-lock.json; скрипты пакетов не запускаются (.npmrc)
 npm run check     # типы
-npm run build     # dist/favourites.js
+npm run build     # dist/mine.js
 ```
 
 `Favourites.attach(options)`: `root` — элемент, который он заполняет, `text` — тексты страницы (`FavouritesText` в sitegen),

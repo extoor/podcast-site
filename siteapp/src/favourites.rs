@@ -1,12 +1,12 @@
 //! Users' favourites: files and folders marked with a star in the site's lists, their page
-//! (`/favourites/`, web/favourites) and the same for the site's app in the API. What is
+//! (`/favourites/`, web/mine) and the same for the site's app in the API. What is
 //! marked is kept by the catalog's lasting ids (`db::favourites`), so a renamed or moved
 //! file stays marked. Only what the user may see is marked, listed and named: a file of a
 //! section closed to them since is left out (its mark stays: it is back with the section).
 
 use crate::api::{self, Json, error};
 use crate::auth::{self, Auth};
-use crate::db::{FavouriteTrack, Kind, Marked, Session};
+use crate::db::{Kind, KnownTrack, Marked, Session};
 use crate::device::{Viewer, unavailable};
 use crate::private::{away, may_have};
 use crate::routes::{App, section_defs};
@@ -58,7 +58,7 @@ fn body(bytes: &Bytes) -> Option<Mark> {
 }
 
 /// Of one user, never kept by anything between.
-fn own(v: &Value) -> Response {
+pub(crate) fn own(v: &Value) -> Response {
     let mut r = Json(Bytes::from(v.to_string())).into_response();
     r.headers_mut()
         .insert(header::CACHE_CONTROL, HeaderValue::from_static("no-store"));
@@ -68,16 +68,16 @@ fn own(v: &Value) -> Response {
 // --- what the user may see -------------------------------------------------------------------
 
 /// What the lists are made from: the last build, the sections as they are now, who asks.
-struct Seen<'a> {
+pub(crate) struct Seen<'a> {
     app: &'a App,
-    renderer: Arc<Renderer>,
-    defs: crate::known::Sections,
-    viewer: Viewer,
+    pub(crate) renderer: Arc<Renderer>,
+    pub(crate) defs: crate::known::Sections,
+    pub(crate) viewer: Viewer,
 }
 
 impl<'a> Seen<'a> {
     /// 503 before the first build, or while the sections are not known.
-    fn by(app: &'a App, viewer: Viewer) -> Result<Self, StatusCode> {
+    pub(crate) fn by(app: &'a App, viewer: Viewer) -> Result<Self, StatusCode> {
         let renderer = app.pages.get().and_then(|p| p.renderer);
         Ok(Self {
             app,
@@ -96,7 +96,7 @@ impl<'a> Seen<'a> {
     }
 
     /// A file of the catalog the user may have.
-    fn track(&self, id: &str) -> Option<(&Folder, &Episode)> {
+    pub(crate) fn track(&self, id: &str) -> Option<(&Folder, &Episode)> {
         let (folder, e) = self.renderer.track(id)?;
         may_have(self.app, &e.path, Some(self.viewer)).ok()?;
         Some((folder, e))
@@ -110,7 +110,7 @@ impl<'a> Seen<'a> {
     }
 
     /// What there is to say of a marked file.
-    fn found(&self, t: &FavouriteTrack) -> Found<'_> {
+    pub(crate) fn found(&self, t: &KnownTrack) -> Found<'_> {
         if let Some((folder, e)) = self.track(&t.id) {
             return Found::There(Some(folder), Box::new(e.clone()));
         }
@@ -131,7 +131,7 @@ impl<'a> Seen<'a> {
     }
 }
 
-enum Found<'a> {
+pub(crate) enum Found<'a> {
     /// It plays: the file, its folder if it is in one.
     There(Option<&'a Folder>, Box<Episode>),
     /// Not in the libraries any more.
@@ -141,7 +141,7 @@ enum Found<'a> {
 }
 
 /// A file as the database remembers it.
-fn kept(t: &FavouriteTrack, path: &str) -> Episode {
+fn kept(t: &KnownTrack, path: &str) -> Episode {
     Episode {
         title: t.title.clone(),
         artist: t.artist.clone(),
@@ -186,7 +186,7 @@ async fn change(app: &App, auth: &Auth, viewer: Viewer, m: &Mark) -> Result<bool
 // --- the site's pages ------------------------------------------------------------------------
 
 /// Whose the browser's session is; 401 signed out, 404 on a site without sign-in.
-async fn asking<'a>(
+pub(crate) async fn asking<'a>(
     app: &'a App,
     headers: &HeaderMap,
 ) -> Result<(&'a Auth, Session, Viewer), StatusCode> {
@@ -197,11 +197,18 @@ async fn asking<'a>(
     Ok((auth, session, viewer))
 }
 
-/// `GET /auth/favourites`: the ids, for the stars of a page.
+/// `GET /auth/favourites`: the ids, for the stars of a page, and `last` — the track the user
+/// was in the middle of (as `/auth/recent` gives it), or `null`: asked for on every page, once.
 async fn ids(Shared(app): Shared<Arc<App>>, headers: HeaderMap) -> Result<Response, StatusCode> {
     let (auth, _, viewer) = asking(&app, &headers).await?;
     let ids = auth.db.favourite_ids(viewer.0).await.map_err(away)?;
-    Ok(own(&json!(ids)))
+    let last = auth.db.recent(viewer.0, 1).await.map_err(away)?;
+    let last = Seen::by(&app, viewer)
+        .ok()
+        .and_then(|s| s.unfinished(&last));
+    Ok(own(
+        &json!({"tracks": ids.tracks, "folders": ids.folders, "last": last}),
+    ))
 }
 
 /// `POST /auth/favourites` `{"kind": "track"|"folder", "id", "on", "csrf"}`: `{"on"}`; 404 —
@@ -254,7 +261,7 @@ async fn list(Shared(app): Shared<Arc<App>>, headers: HeaderMap) -> Result<Respo
 // --- the app ---------------------------------------------------------------------------------
 
 /// The signed-in device's user; 401 without a token.
-async fn device<'a>(
+pub(crate) async fn device<'a>(
     app: &'a App,
     headers: &HeaderMap,
     method: &Method,
@@ -270,7 +277,7 @@ async fn device<'a>(
 }
 
 /// The API's own answer to a refusal.
-fn refused(status: StatusCode) -> Response {
+pub(crate) fn refused(status: StatusCode) -> Response {
     match status {
         StatusCode::NOT_FOUND => error(status, "not_found"),
         StatusCode::CONFLICT => error(status, "too_many"),
@@ -322,10 +329,10 @@ async fn api_list(
     let tracks: Vec<Value> = tracks
         .iter()
         .filter_map(|t| match seen.found(t) {
-            Found::There(folder, e) => Some(marked(api::track_alone(folder, &e), t.added)),
+            Found::There(folder, e) => Some(marked(api::track_alone(folder, &e), t.at)),
             Found::Gone => {
                 let v = json!({"id": t.id, "title": t.title, "artist": t.artist, "gone": true});
-                Some(marked(v, t.added))
+                Some(marked(v, t.at))
             }
             Found::Closed => None,
         })

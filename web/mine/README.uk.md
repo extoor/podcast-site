@@ -9,7 +9,7 @@ TypeScript і [Svelte](https://svelte.dev); один звичайний скри
 ```sh
 npm ci            # те, що названо в package-lock.json; скрипти пакетів не запускаються (.npmrc)
 npm run check     # типи
-npm run build     # dist/favourites.js
+npm run build     # dist/mine.js
 ```
 
 `Favourites.attach(options)`: `root` — елемент, який він заповнює, `text` — тексти сторінки (`FavouritesText` у sitegen),

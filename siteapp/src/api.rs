@@ -343,6 +343,7 @@ pub fn router() -> Router<Arc<App>> {
         .route(&format!("{PREFIX}/me"), get(me))
         .merge(crate::profile::router())
         .merge(crate::favourites::api_router())
+        .merge(crate::recent::api_router())
         .route(&format!("{PREFIX}/links"), post(links))
         .route(&format!("{PREFIX}/sections"), get(sections))
         .route(&format!("{PREFIX}/milkdrop"), get(milkdrop_list))

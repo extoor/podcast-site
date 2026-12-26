@@ -52,7 +52,7 @@ never per request; the servers only read files.
 | [`milkviz`](milkviz/) | A visualizer that plays MilkDrop presets (Rust → WebAssembly) for the player's panel; MilkDrop 1 and 2 presets (the shaders translated to GLSL), soft preset changes, our own presets; in the player as the plugin `M` (in its window, as the page's background or full screen, `Shift+M`). |
 | [`quasar-sink`](https://github.com/extoor/audiocore/tree/main/sink) | The player's sound straight to a DAC, bit for bit (Rust, Linux ALSA `hw:`, no libasound): PCM at the source's rate and depth, DSD native or DoP; for now a local file (`play`, `caps`), the player's output to it comes next. (its own repository, [extoor/audiocore](https://github.com/extoor/audiocore)) |
 | [`web/keynav`](web/keynav/) | Keyboard navigation for the pages: ↑↓ to select, Enter to open or play, Backspace to go back. |
-| [`web/favourites`](web/favourites/) | The page of a user's favourites (TypeScript, Svelte), built by Node.js into one script. |
+| [`web/mine`](web/mine/) | The page of a user's favourites (TypeScript, Svelte), built by Node.js into one script. |
 
 Terms: a **podcast** is a show (e.g. Zebra), a **folder** is a directory in the media
 library (e.g. KissFM). A folder can hold episodes of many podcasts.
@@ -69,7 +69,7 @@ The web and Gopher use the same paths:
 | `/trackers/…` | the same for tracker modules (MOD, XM, S3M, IT): a section of its own, switched under the banner (`MP3 \| TRACKER \| ZX \| LOCAL`) | the same, a link in the root menu |
 | `/zx/…` | the same for ZX Spectrum (AY) music (PT3, TurboSound too, PT2, PT1, STC with its ST3 compilation and version 1.x ST1, STP, SQT, ASC (and 0.x AS0), PSG register dumps, `.ay` files with their own Z80 player, register dumps YM, VTX and AYC) TurboFM music (TFC: two YM2203) and the SAM Coupé's E-Tracker music (SAA: the SAA1099) | the same |
 | `/local/` | a folder of the visitor's own computer, played in the browser (nothing is uploaded; Chrome and Edge remember it): [web/localfiles](web/localfiles/) | — |
-| `/favourites/` | a signed-in user's favourites (with the site application): [web/favourites](web/favourites/) | — |
+| `/favourites/` | a signed-in user's favourites (with the site application): [web/mine](web/mine/) | — |
 | `/lang/en`, `uk`, `ru` | the language: every page has one URL in all three, shown in the language chosen with the switcher in its corner (kept in a cookie), else in the browser's, else in English (the switcher without scripts: `/lang/<code>` keeps it and comes back to the page; no URL of the site has a query); the old `/ru/…` and `/ua/…` lead to the same page | — |
 | `/playlists/…` | M3U8, downloaded as a file | M3U8 (type 9) |
 | `/media/<path>` | MP3 and modules (only `*.mp3`, `*.mod`, `*.xm`, `*.s3m`, `*.it`, `*.pt3`) | the same (type 9) |

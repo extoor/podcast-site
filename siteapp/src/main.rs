@@ -224,7 +224,7 @@ async fn main() -> Result<()> {
     let mut settings = settings;
     settings.app = true;
     // favourites are kept for users: none without sign-in
-    settings.favourites = settings.favourites.filter(|_| auth.is_some());
+    settings.mine = settings.mine.filter(|_| auth.is_some());
     let settings = Arc::new(settings);
     let rebuild = Arc::new(Notify::new());
     let shared = Arc::new(AppState {

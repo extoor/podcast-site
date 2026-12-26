@@ -1,6 +1,6 @@
 <script lang="ts">
   // The page of a user's favourites: folders, then tracks, in the site's own lists (their
-  // look is the site's stylesheet, web/favourites has none). A star taken off leaves its line
+  // look is the site's stylesheet, web/mine has none). A star taken off leaves its line
   // where it is until the page is opened again: one more click, and nothing is lost.
   import { SvelteSet } from "svelte/reactivity";
   import { columnsOf, load, pick, type Listed, type Options } from "./data";

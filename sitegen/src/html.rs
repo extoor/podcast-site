@@ -512,7 +512,7 @@ pub const ERROR_CODES: [u16; 17] = [
 ];
 
 /// The texts of the favourites: the stars in the site's lists and their page
-/// (`web/favourites`, which names them the same).
+/// (`web/mine`, which names them the same).
 #[derive(serde::Serialize)]
 pub struct FavouritesText {
     /// The page's heading and the menu's item.
@@ -1162,6 +1162,55 @@ impl Renderer {
         Some((lang, section, &rest[section.path.len()..]))
     }
 
+    /// The list of tracks at an address of the site (`/trackers/dir/x/`, no language in it):
+    /// its section, `folders` or `podcasts`, its slug.
+    pub fn list_at(&self, address: &str) -> Option<(&Section, &'static str, &str)> {
+        let (_, section, sub) = self.locate(address.strip_prefix('/')?)?;
+        let (what, slug) = [("dir/", "folders"), ("podcast/", "podcasts")]
+            .into_iter()
+            .find_map(|(at, what)| Some((what, sub.strip_prefix(at)?.strip_suffix('/')?)))?;
+        self.list(&section.id, what, slug)
+    }
+
+    /// The same by its section, what it is and its slug, if there is one.
+    pub fn list(
+        &self,
+        section: &str,
+        what: &str,
+        slug: &str,
+    ) -> Option<(&Section, &'static str, &str)> {
+        let s = self.catalog.sections.iter().find(|s| s.id == section)?;
+        match what {
+            "folders" => {
+                let f = s.folders.iter().find(|f| f.slug == slug)?;
+                Some((s, "folders", &f.slug))
+            }
+            "podcasts" => {
+                let p = s.podcasts.iter().find(|p| p.slug == slug)?;
+                Some((s, "podcasts", &p.slug))
+            }
+            _ => None,
+        }
+    }
+
+    /// Whether a list has the file; its title.
+    pub fn list_has(
+        &self,
+        section: &Section,
+        what: &str,
+        slug: &str,
+        path: &str,
+    ) -> Option<String> {
+        if what == "podcasts" {
+            let p = section.podcasts.iter().find(|p| p.slug == slug)?;
+            let title = p.name.clone().unwrap_or_default();
+            p.episodes.iter().any(|e| e == path).then_some(title)
+        } else {
+            let f = section.folders.iter().find(|f| f.slug == slug)?;
+            (f.episodes.iter().any(|e| e.path == path)).then(|| f.title.clone())
+        }
+    }
+
     /// The section a search page is in (`ru/audius/search/` — the page's path under the
     /// web root up to `search/`, the words after it left out) and that page's language,
     /// if the section has a search (`Section::search`).
@@ -1405,7 +1454,7 @@ fn list_open(counts: impl Iterator<Item = usize>) -> String {
 pub const COLUMNS: [&str; 4] = ["date", "dur", "col", "size"];
 
 /// An episode's line in a list: what the page, the player and the favourites' page
-/// (web/favourites) show of it.
+/// (web/mine) show of it.
 #[derive(Debug, Clone, serde::Serialize)]
 pub struct Row {
     /// The lasting id; none yet: it cannot be marked.
@@ -1813,7 +1862,7 @@ impl Layout {
     }
 
     /// A user's favourites: the same page for everyone, filled by its script
-    /// (web/favourites) with what the application says to whoever asks.
+    /// (web/mine) with what the application says to whoever asks.
     fn favourites_page(&self, lang: &Lang) -> Option<String> {
         let (script, banner) = self.favourites.as_ref()?;
         let mut body = format!(
@@ -2107,7 +2156,7 @@ mod tests {
             scan: None,
             engine: None,
             soundfonts: Vec::new(),
-            favourites: None,
+            mine: None,
             milkdrop: None,
             app: true,
         };

@@ -23,6 +23,7 @@ pub mod passkey;
 pub mod player;
 pub mod private;
 pub mod profile;
+pub mod recent;
 pub mod routes;
 pub mod sections;
 pub mod signin;

@@ -19,14 +19,14 @@ updates:
     cooldown:
       default-days: 7
   - package-ecosystem: npm
-    directory: /web/favourites
+    directory: /web/mine
     target-branch: beta
     schedule:
       interval: weekly
     cooldown:
       default-days: 7
     groups:
-      favourites:
+      mine:
         patterns: ['*']
   - package-ecosystem: docker
     directory: /docker

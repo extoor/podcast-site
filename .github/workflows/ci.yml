@@ -147,7 +147,7 @@ jobs:
         env:
           BASE: ${{ github.event.pull_request.base.sha }}
         run: |
-          for m in favourites; do
+          for m in mine; do
             new=$(jq -er .version web/$m/package.json)
             top=$(sed -n 's/^## \([0-9][^ ]*\)$/\1/p' web/$m/CHANGELOG.md | head -1)
             [ "$top" = "$new" ] || { echo "::error::web/$m/CHANGELOG.md starts with $top, package.json is $new"; exit 1; }
@@ -180,12 +180,12 @@ jobs:
               sh /etc/nginx/site/entrypoint.sh -t
           done
 
-  favourites:
-    name: favourites
+  mine:
+    name: the user's pages
     needs: packages
     runs-on: ubuntu-latest
     defaults:
-      run: { working-directory: web/favourites }
+      run: { working-directory: web/mine }
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -197,9 +197,9 @@ jobs:
           docker run --rm -v "$PWD:/src" -w /src -u "$(id -u):$(id -g)" -e HOME=/tmp "$image" \
             sh -c 'npm ci --no-audit --no-fund && npm audit && npm run check && npm run build'
           # what a visitor downloads for the page, compressed: a new package shows here
-          size=$(gzip -9c dist/favourites.js | wc -c)
-          echo "favourites.js: $size bytes compressed"
-          [ "$size" -le 30000 ] || { echo "::error::favourites.js is $size bytes compressed, 30000 at most"; exit 1; }
+          size=$(gzip -9c dist/mine.js | wc -c)
+          echo "mine.js: $size bytes compressed"
+          [ "$size" -le 30000 ] || { echo "::error::mine.js is $size bytes compressed, 30000 at most"; exit 1; }
 
   secrets:
     name: no secrets in git

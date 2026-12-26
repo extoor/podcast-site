@@ -1,4 +1,4 @@
-// One plain script for the page, as the site's other modules: `window.Favourites`.
+// One plain script for the page, as the site's other modules: `window.Mine`.
 import { svelte } from "@sveltejs/vite-plugin-svelte";
 import { readFileSync } from "node:fs";
 import { defineConfig } from "vite";
@@ -16,9 +16,9 @@ export default defineConfig({
     rolldownOptions: { output: { postBanner: LICENSES } },
     lib: {
       entry: "src/main.ts",
-      name: "Favourites",
+      name: "Mine",
       formats: ["iife"],
-      fileName: () => "favourites.js",
+      fileName: () => "mine.js",
     },
   },
 });

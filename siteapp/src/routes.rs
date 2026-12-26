@@ -147,7 +147,9 @@ pub fn router(app: Arc<App>) -> Router {
             .route("/admin/player/save", post(crate::player::save));
     }
     if app.auth.is_some() {
-        r = r.merge(crate::favourites::router());
+        r = r
+            .merge(crate::favourites::router())
+            .merge(crate::recent::router());
     }
     r.merge(crate::api::router())
         .fallback(crate::private::handout)

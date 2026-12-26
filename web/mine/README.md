@@ -9,7 +9,7 @@ anybody but the site.
 ```sh
 npm ci            # what package-lock.json names; no package's script runs (.npmrc)
 npm run check     # types
-npm run build     # dist/favourites.js
+npm run build     # dist/mine.js
 ```
 
 `Favourites.attach(options)`: `root` — the element it fills, `text` — the page's texts (sitegen's `FavouritesText`),

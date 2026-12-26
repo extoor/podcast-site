@@ -42,9 +42,9 @@ const OPTIONS_HELP: &str = "\
   --milkdrop <ФАЙЛ>     milkviz.wasm — плагин MilkDrop в плеере (с --engine); пресеты
                         и текстуры отдаёт веб-сервер под /milkdrop/
                         (по умолчанию $MILKDROP_WASM)
-  --favourites <ФАЙЛ>   собранный скрипт страницы «Избранное» (web/favourites); только с
+  --mine <ФАЙЛ>   собранный скрипт страницы «Избранное» (web/mine); только с
                         приложением сайта и входом: оно хранит избранное
-                        (по умолчанию $FAVOURITES_JS)";
+                        (по умолчанию $MINE_JS)";
 
 /// What to build and where.
 pub struct Settings {
@@ -58,9 +58,9 @@ pub struct Settings {
     pub soundfonts: Vec<Soundfont>,
     /// `--milkdrop`: milkviz.wasm, the player's MilkDrop plugin (with `engine` only).
     pub milkdrop: Option<PathBuf>,
-    /// `--favourites`: the script of the favourites' page (web/favourites, built); with the
+    /// `--mine`: the script of the favourites' page (web/mine, built); with the
     /// application that keeps them only.
-    pub favourites: Option<PathBuf>,
+    pub mine: Option<PathBuf>,
     /// The pages are handed out by the site application (siteapp, which sets this): it
     /// checks every request, so a closed or hidden section's pages are in the same tree as
     /// everyone's; the section switcher is drawn by the page's script from `/auth/me`
@@ -100,7 +100,7 @@ impl Settings {
                 .map(PathBuf::from)
         };
         let mut milkdrop = file("MILKDROP_WASM");
-        let mut favourites = file("FAVOURITES_JS");
+        let mut mine = file("MINE_JS");
 
         let mut it = args.into_iter();
         while let Some(arg) = it.next() {
@@ -118,7 +118,7 @@ impl Settings {
                 "--base-url" => base_url = Some(value()?),
                 "--engine" => engine = Some(value()?.into()),
                 "--milkdrop" => milkdrop = Some(value()?.into()),
-                "--favourites" => favourites = Some(value()?.into()),
+                "--mine" => mine = Some(value()?.into()),
                 "--soundfont" => {
                     let v = value()?;
                     soundfonts.push(
@@ -180,7 +180,7 @@ impl Settings {
             engine,
             soundfonts,
             milkdrop,
-            favourites,
+            mine,
             app: false,
         }))
     }
@@ -250,14 +250,14 @@ pub fn prepare(catalog: Catalog, s: &Settings) -> Result<Data> {
     let mut renderer = html::Renderer::new(catalog, &s.server, engine.as_ref())?;
     renderer.drawn_switcher(s.app);
     let mut www: Vec<(String, Vec<u8>)> = Vec::new();
-    if let Some(path) = s.favourites.as_ref().filter(|_| s.app) {
+    if let Some(path) = s.mine.as_ref().filter(|_| s.app) {
         let js = fs::read(path).with_context(|| {
             format!(
                 "не удалось прочитать скрипт «Избранного» {}",
                 path.display()
             )
         })?;
-        let name = crate::engine::content_name("player", "favourites", "js", &js);
+        let name = crate::engine::content_name("player", "mine", "js", &js);
         renderer.favourites(&format!("/{name}"))?;
         www.push((name, js));
     }

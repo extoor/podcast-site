@@ -5,11 +5,13 @@
 mod catalog;
 mod favourites;
 mod import;
+mod listened;
 mod pool;
 
 use anyhow::{Context, Result, bail};
 pub use catalog::Settled;
-pub use favourites::{FavouriteFolder, FavouriteTrack, Ids, Kind, MAX_FAVOURITES, Marked};
+pub use favourites::{FavouriteFolder, Ids, Kind, KnownTrack, MAX_FAVOURITES, Marked};
+pub use listened::{Heard, Listened};
 use podscan::catalog::SectionDef;
 use pool::{Conn, Pool};
 use std::path::{Path, PathBuf};
@@ -23,6 +25,7 @@ const MIGRATIONS: &[&str] = &[
     include_str!("db/schema.sql"),
     include_str!("db/catalog.sql"),
     include_str!("db/favourites.sql"),
+    include_str!("db/listened.sql"),
 ];
 
 /// Rows sent at once in one statement.
@@ -41,6 +44,7 @@ enum Lock {
     Sections,
     Catalog,
     Favourites,
+    Listened,
 }
 
 /// Text from outside: PostgreSQL takes any but one with a NUL in it, which goes.
