@@ -311,7 +311,7 @@ from the middle: a request or two per file, once (the first scan of 0.11 takes t
 is itself again when it comes back. The ids are in `catalog.json` too: without the database the site knows those it
 had, new files get theirs when it is back.
 
-The favourites' page (`web/mine`, TypeScript and Svelte) is built by Node.js: `npm ci && npm run build` in its folder,
+The user's own pages (`web/mine`, TypeScript and Svelte) are built by Node.js: `npm ci && npm run build` in its folder,
 then siteapp with `--mine web/mine/dist/mine.js` (or `$MINE_JS`) and sign-in; without it the site has no
 favourites. In the image a stage of `docker/Dockerfile` builds it; Node.js itself is not in the image.
 

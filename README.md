@@ -52,7 +52,7 @@ never per request; the servers only read files.
 | [`milkviz`](milkviz/) | A visualizer that plays MilkDrop presets (Rust → WebAssembly) for the player's panel; MilkDrop 1 and 2 presets (the shaders translated to GLSL), soft preset changes, our own presets; in the player as the plugin `M` (in its window, as the page's background or full screen, `Shift+M`). |
 | [`quasar-sink`](https://github.com/extoor/audiocore/tree/main/sink) | The player's sound straight to a DAC, bit for bit (Rust, Linux ALSA `hw:`, no libasound): PCM at the source's rate and depth, DSD native or DoP; for now a local file (`play`, `caps`), the player's output to it comes next. (its own repository, [extoor/audiocore](https://github.com/extoor/audiocore)) |
 | [`web/keynav`](web/keynav/) | Keyboard navigation for the pages: ↑↓ to select, Enter to open or play, Backspace to go back. |
-| [`web/mine`](web/mine/) | The page of a user's favourites (TypeScript, Svelte), built by Node.js into one script. |
+| [`web/mine`](web/mine/) | The user's own pages, favourites and recent (TypeScript, Svelte), built by Node.js into one script. |
 
 Terms: a **podcast** is a show (e.g. Zebra), a **folder** is a directory in the media
 library (e.g. KissFM). A folder can hold episodes of many podcasts.

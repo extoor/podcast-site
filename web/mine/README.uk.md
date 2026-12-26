@@ -1,9 +1,10 @@
 [English](README.md) | **Українська** | [Русский](README.ru.md)
 
-# favourites
+# mine
 
-Сторінка обраного користувача, що ввійшов (`/favourites/`): теки й треки, позначені зірочкою, грає плеєр сайту.
-TypeScript і [Svelte](https://svelte.dev); один звичайний скрипт, `window.Favourites`, без запитів будь-куди, крім
+Власні сторінки користувача, що ввійшов, грає плеєр сайту: обране (`/favourites/`: теки й треки, позначені зірочкою) і
+нещодавнє (`/recent/`: що слухали й де зупинилися).
+TypeScript і [Svelte](https://svelte.dev); один звичайний скрипт, `window.Mine`, без запитів будь-куди, крім
 сайту.
 
 ```sh
@@ -12,11 +13,11 @@ npm run check     # типи
 npm run build     # dist/mine.js
 ```
 
-`Favourites.attach(options)`: `root` — елемент, який він заповнює, `text` — тексти сторінки (`FavouritesText` у sitegen),
+`Mine.attach(options)`: `view` — `favourites` або `recent`, `root` — елемент, який він заповнює, `text` — тексти сторінки (`FavouritesText` у sitegen),
 `player` — опції `TextPlayer.attach`, `use` і `made` — наявний плеєр і створений тут, як у
 [localfiles](../localfiles/README.uk.md). Запускає його скрипт сайту з опціями з блоку даних сторінки.
 
-Дані дає застосунок (`GET /auth/favourites/list`, `siteapp/src/favourites.rs`), рядки ті самі, що в списках сайту
+Дані дає застосунок (`GET /auth/favourites/list`, `/auth/recent`; `siteapp/src/favourites.rs`, `recent.rs`), рядки ті самі, що в списках сайту
 (`Row` у sitegen), тому сторінка виглядає і грає так само; стиль — у стилях сайту. Зірочки малює і
 обробляє скрипт сайту (`sitegen/src/site.js`): клік тут теж його, а про результат він каже подією `favourite` на `window`
 (`{kind, id, on}`).

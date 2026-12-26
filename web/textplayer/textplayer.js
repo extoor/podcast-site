@@ -15,7 +15,7 @@
 
   // Semantic version of this module, its only copy: the title and TextPlayer.version
   // show it. Bump it with every change and add a CHANGELOG.md entry (CI checks).
-  const VERSION = "0.61.0";
+  const VERSION = "0.62.0";
 
   const DEFAULTS = {
     links: "a[data-tp]",                 // CSS selector or an array of <a> elements
@@ -31,6 +31,9 @@
     star: null,                          // the page's favourites: { state(link) → true, false or null (it cannot be one),
                                          // toggle(link), label(on) → what the button does, watch(fn): fn called when a state
                                          // changed }: a button [☆] in the window and the bar, the key *
+    listened: null,                      // told how a track is listened to: ({ link, list, at, ended, first }) — after half a
+                                         // minute of it (or half of a short one), then every minute of music, on a pause, at its
+                                         // end and on leaving; at: seconds from its start, list: the path of the page it plays from
     home: null,                          // where to go when the site refuses a track and the page itself is gone
                                          // too (a closed section no longer the visitor's); null: stay
     spectrum: true,                      // spectrum analyzer under "Buf" (same-origin audio only)
@@ -4027,6 +4030,35 @@ html[data-tp-mini] body { padding-bottom: var(--tp-mini-h, 0px); }
     // the track's star: marked, not, or null — no button (no favourites here, or not for it)
     const starNow = () => { const s = o.star && cur >= 0 ? o.star.state(links[cur]) : null; return typeof s === "boolean" ? s : null; };
     const starTap = () => { if (starNow() !== null) o.star.toggle(links[cur]); };
+    // what of the track was heard (o.listened): by the time that went on, not what was sought over
+    let hear = null;                      // { link, list, heard, at, length, told, last, n }
+    function hearSay(ended) {
+      const h = hear;
+      if (!h || h.heard < (h.length > 0 ? Math.min(30, h.length / 2) : 30)) return;
+      if (!ended && h.n && Math.abs(h.at - h.last) < 1) return;
+      h.told = h.heard;
+      h.last = h.at;
+      o.listened({ link: h.link, list: h.list, at: Math.floor(h.at), ended, first: h.n++ === 0 });
+    }
+    // done with it: another track, the player closed (the engine went on by itself: at its end)
+    function hearDone(ended = !!hear && hear.length > 0 && hear.at >= hear.length - 2) {
+      if (hear) hearSay(ended);
+      hear = null;
+    }
+    function hearing() {
+      if (!o.listened || cur < 0 || closed) return;
+      const link = links[cur], at = position() || 0, len = length();
+      if (!hear || hear.link !== link) {
+        hearDone();
+        hear = { link, list: new URL(listPage).pathname, heard: 0, at, length: 0, told: 0, last: 0, n: 0 };
+        return;
+      }
+      const went = at - hear.at;
+      hear.at = at;
+      if (len > 0 && isFinite(len)) hear.length = len;
+      if (went > 0 && went < 3) hear.heard += went;
+      if (hear.heard - hear.told >= (hear.n ? 60 : 30)) hearSay(false);
+    }
     const sep = () => `<span class="tp-fr">╟${"─".repeat(W)}╢</span>`;
     // gaps above and below the analyzer, em (see .tp-gap), measured to look the same:
     // the LED segments sit at the bottom of their thin lines, so the spectrum needs
@@ -5958,6 +5990,7 @@ html[data-tp-mini] body { padding-bottom: var(--tp-mini-h, 0px); }
       if (pip) pip.close();                 // the player comes back into the page, hidden
     }
     function close() {
+      hearDone();
       away();
       audio.pause();
       sinkRest();
@@ -6424,6 +6457,9 @@ html[data-tp-mini] body { padding-bottom: var(--tp-mini-h, 0px); }
       for (const ev of ["timeupdate", "progress", "suspend", "waiting", "volumechange", "play", "pause", "durationchange", "loadedmetadata"]) {
         a.addEventListener(ev, () => { if (a !== audio) return; if (!overlay.hidden) render(); else if (miniOn()) miniDraw(); });
       }
+      a.addEventListener("timeupdate", () => { if (a === audio) hearing(); });
+      a.addEventListener("pause", () => { if (a === audio) hearSay(false); });
+      a.addEventListener("ended", () => { if (a === audio) hearDone(true); });
       a.addEventListener("ended", () => { if (a === audio && cur + 1 < links.length) open(cur + 1); });
       a.addEventListener("refused", () => { if (a === audio) onRefused(a.refusal); });
       // a track that plays: the run of refused ones ends
@@ -6775,6 +6811,9 @@ html[data-tp-mini] body { padding-bottom: var(--tp-mini-h, 0px); }
       if (a && a !== doc.body && (win.contains(a) || a.isContentEditable || /^(INPUT|TEXTAREA|SELECT)$/.test(a.tagName))) return;
       win.focus({ preventScroll: true });
     }, 0);
+    // left, or put away on a phone (it may not come back): said while there is time
+    global.addEventListener("pagehide", () => hearSay(false));
+    doc.addEventListener("visibilitychange", () => { if (doc.visibilityState === "hidden") hearSay(false); });
     global.addEventListener("focus", refocus);
     doc.addEventListener("visibilitychange", refocus);
 
@@ -6981,7 +7020,15 @@ html[data-tp-mini] body { padding-bottom: var(--tp-mini-h, 0px); }
       // in the window or the bar as it was, playing if it was (a browser that wants a click
       // first keeps it paused there: ▶ plays). Whether the track is in the list.
       resume(s) {
-        const i = s && typeof s.href === "string" ? links.findIndex((a) => a.href === s.href) : -1;
+        const find = (all) => (s && typeof s.href === "string" ? all.findIndex((a) => a.href === s.href) : -1);
+        let i = find(links);
+        // another list plays, the page's own has it: that one from now on, as by a click
+        if (shown && find(shown) >= 0) {
+          i = find(shown);
+          links.splice(0, links.length, ...shown);
+          shown = null;
+          listPage = global.location.href;
+        }
         if (i < 0) return false;
         const bar = !!s.folded && !!o.mini;
         resumeAt(i, Math.max(0, Number(s.at) || 0), !!s.playing, bar);

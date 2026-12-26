@@ -61,7 +61,7 @@ function search() {
 }
 
 // The page's modules, only these, with the options in the data block.
-var MODULES = ["TextPlayer", "LocalFiles", "Favourites", "KeyNav"];
+var MODULES = ["TextPlayer", "LocalFiles", "Mine", "KeyNav"];
 // the player of the first page with one: kept from page to page (shown without loading)
 var player = null;
 
@@ -145,6 +145,44 @@ function resume() {
   if (s.page !== location.pathname || !(Date.now() - s.t < BACK_LIFE)) return;
   if (player && player.resume) player.resume(s.play);
 }
+// A track to go on with in its list, from where it was left: t.page, t.href, t.left (seconds).
+// The page is shown without loading it, so that the click that asked for it lets the sound
+// start; loaded all the same if it must be.
+function takeUp(t) {
+  var href = new URL(t.href, location.href).href;
+  try {
+    sessionStorage.setItem(BACK, JSON.stringify({ page: t.page, t: Date.now(),
+      play: { href: href, at: t.left || 0, playing: true, folded: false, list: t.page } }));
+  } catch (e) { return; }
+  if (t.page === location.pathname) resume();
+  else show(new URL(t.page, location.href).href, true, 0);
+}
+addEventListener("take-up", function (e) { takeUp(e.detail); });
+// The track the user was in the middle of, offered over a section's lists: once a visit.
+function offer(t, says) {
+  var row = d.querySelector("main > .navrow"), old = d.querySelector(".go-on");
+  if (old) old.remove();
+  if (!t || !row || playing() || !d.querySelector("main > ul li")) return;
+  try { if (sessionStorage.getItem("go-on") === t.id) return; } catch (e) { /* offered again */ }
+  var p = d.createElement("p"), go = d.createElement("button"), what = d.createElement("span"), x = d.createElement("button");
+  p.className = "go-on";
+  go.type = x.type = "button";
+  go.className = x.className = "lf-btn";
+  go.innerHTML = '[<span class="tri tri-h">▶</span> ';
+  go.append(says.go_on + "]");
+  what.className = "what";
+  what.textContent = (t.artist ? t.artist + " — " : "") + t.title;
+  var at = d.createElement("span"), s = t.left, n = function (v) { return (v < 10 ? "0" : "") + v; };
+  at.className = "at";
+  at.textContent = Math.floor(s / 3600) + ":" + n(Math.floor(s / 60) % 60) + ":" + n(s % 60);
+  x.textContent = "[×]";
+  x.setAttribute("aria-label", says.close);
+  var done = function () { try { sessionStorage.setItem("go-on", t.id); } catch (e) { /* once more then */ } p.remove(); };
+  go.onclick = function () { done(); takeUp(t); };
+  x.onclick = done;
+  p.append(go, what, at, x);
+  row.after(p);
+}
 // A page's parts once it is there: `from` — the path of the page it was reached from
 // without loading (null: loaded).
 function run(el, from) {
@@ -155,15 +193,15 @@ function run(el, from) {
   (data.attach || []).forEach(function (a) {
     var m = MODULES.indexOf(a[0]) < 0 ? null : window[a[0]];
     if (!m || !m.attach) return;
-    // the player made here has the tracks' stars, whatever page it is made on
-    var made = function (options) { return Object.assign({}, options, { star: stars.player }); };
+    // the player made here has the tracks' stars and tells what is heard, whatever page it is made on
+    var made = function (options) { return Object.assign({}, options, { star: stars.player, listened: stars.listened }); };
     if (a[0] === "TextPlayer") {
       if (player) {
         player.adopt(a[1].links);
         if (player.setLang) player.setLang(a[1].lang);
       } else player = m.attach(made(a[1]));
-    } else if (a[0] === "LocalFiles" || a[0] === "Favourites") {
-      // the lists made in the browser (the visitor's folder, the user's favourites) go to
+    } else if (a[0] === "LocalFiles" || a[0] === "Mine") {
+      // the lists made in the browser (the visitor's folder, the user's own pages) go to
       // the player there is (made: the one it made)
       m.attach(Object.assign({}, a[1], { player: made(a[1].player), use: player, made: function (p) { player = p; } }));
     } else if (a[0] === "KeyNav") {
@@ -270,6 +308,7 @@ function swap(url, text, push, y, relang) {
       return;
     }
     run(data, from);
+    resume();                        // a track to go on with here (takeUp)
     scrollTo(0, y);
     snap();
   };
@@ -344,6 +383,16 @@ var stars = (function () {
       .catch(function (why) { fail(text.title, why === 409 ? text.full : text.failed); })
       .then(function () { delete asked[kind + id]; });
   }
+  // a change the user's own page asks for (web/mine); done(true) once the site made it
+  addEventListener("mine", function (e) {
+    var q = e.detail;
+    fetch(q.path, { method: "POST", credentials: "same-origin", headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(Object.assign({ csrf: csrf }, q.body)) })
+      .then(function (r) { if (!r.ok) throw r.status; q.done(true); })
+      .catch(function () { fail(text.title, text.failed); q.done(false); });
+  });
+  // a list made in the browser is there
+  addEventListener("rows", draw);
   d.addEventListener("click", function (e) {
     var b = e.target.closest && e.target.closest("button.fav");
     if (b) toggle(b);
@@ -366,7 +415,7 @@ var stars = (function () {
         return;
       }
       fetch("/auth/favourites", { credentials: "same-origin", cache: "no-store" }).then(function (r) {
-        return r.ok ? r.json().then(function (j) { marks = j; keep(); draw(); }) : null;
+        return r.ok ? r.json().then(function (j) { marks = j; keep(); draw(); offer(j.last, text); }) : null;
       }).catch(function () { /* the stars of before, if any */ });
     },
     // the player's (textplayer's option `star`)
@@ -375,6 +424,13 @@ var stars = (function () {
       toggle: function (a) { change("track", a.dataset.track, known("track").indexOf(a.dataset.track) < 0); },
       label: function (on) { return on ? text.remove : text.add; },
       watch: function (fn) { tell = fn; }
+    },
+    // what the player says of the track it plays (textplayer's option `listened`)
+    listened: function (h) {
+      var id = h.link.dataset.track;
+      if (!id || !csrf) return;
+      fetch("/auth/recent", { method: "POST", credentials: "same-origin", keepalive: true, headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ id: id, at: h.at, ended: h.ended, first: h.first, from: h.list, csrf: csrf }) }).catch(function () { /* the next one */ });
     },
     // the star of the line selected
     key: function () {

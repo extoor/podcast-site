@@ -1,10 +1,13 @@
-// The page of a user's favourites (README.md): started by the site's script with the options
-// in the page's data block, like the site's other modules.
+// The user's own pages (README.md): started by the site's script with the options in the page's
+// data block, like the site's other modules.
 import { mount, unmount } from "svelte";
 import type { Options, Player } from "./data";
 import Favourites from "./Favourites.svelte";
+import Recent from "./Recent.svelte";
 
 export const version = __VERSION__;
+
+const VIEWS = { favourites: Favourites, recent: Recent };
 
 let shown: Record<string, unknown> | null = null;
 
@@ -22,5 +25,5 @@ export function attach(options: Options): void {
       if (player) options.made?.(player);
     }
   };
-  shown = mount(Favourites, { target, props: { text: options.text, links } });
+  shown = mount(VIEWS[options.view], { target, props: { text: options.text, links } });
 }

@@ -7,7 +7,10 @@
   Kept in the database by the lasting ids (tables `favourite_tracks`, `favourite_folders`, the third step of the
   schema), up to 5000 of each: a renamed or moved file stays marked, one that left the libraries is named and is back
   when the file is. A file of a section closed to the user since is neither listed nor named.
-- `/auth/favourites`, `/auth/favourites/list` for the site's pages; `/api/v1/favourites` for the app.
+- Recent: the last 500 files a user listened to, when, where they were left and the list they were played from (table
+  `listened`, the fourth step): `/recent/`, and an offer to go on over a section's lists. A user may clear the history or
+  keep none (`users.history`).
+- `/auth/favourites`, `/auth/recent` for the site's pages; `/api/v1/favourites`, `/api/v1/recent` for the app.
 - What is somebody's favourite is never forgotten by the sweep of what is long gone from the catalog.
 
 ## 0.11.0 — 2026-12-26

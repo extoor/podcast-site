@@ -313,7 +313,7 @@ MP3 грає через `<audio>`, а модулі не грають зовсі�
 повернувшись, стає собою. Номери є й у `catalog.json`: без бази сайт знає ті, що були, нові файли дістають свої, коли
 вона повернеться.
 
-Сторінку обраного (`web/mine`, TypeScript і Svelte) збирає Node.js: `npm ci && npm run build` у її папці, далі siteapp
+Власні сторінки користувача (`web/mine`, TypeScript і Svelte) збирає Node.js: `npm ci && npm run build` у її папці, далі siteapp
 з `--mine web/mine/dist/mine.js` (або `$MINE_JS`) і входом; без нього обраного на сайті немає. В образі її
 збирає стадія `docker/Dockerfile`; самого Node.js в образі немає.
 

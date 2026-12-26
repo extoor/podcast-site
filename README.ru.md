@@ -52,7 +52,7 @@
 | [`milkviz`](milkviz/README.ru.md) | Визуализатор, играющий пресеты MilkDrop (Rust → WebAssembly), для панели плеера; пресеты MilkDrop 1 и 2 (шейдеры переводятся в GLSL), плавная смена пресетов, наши пресеты; в плеере — плагин `M` (в окне, фоном страницы или на весь экран, `Shift+M`). |
 | [`quasar-sink`](https://github.com/extoor/audiocore/tree/main/sink) | Звук плеера прямо на ЦАП, бит в бит (Rust, Linux ALSA `hw:`, без libasound): PCM на частоте и разрядности источника, DSD — native или DoP; пока локальный файл (`play`, `caps`), выход плеера на него — дальше. (свой репозиторий, [extoor/audiocore](https://github.com/extoor/audiocore)) |
 | [`web/keynav`](web/keynav/) | Навигация по страницам с клавиатуры: ↑↓ — выбор, Enter — открыть или играть, Backspace — назад. |
-| [`web/mine`](web/mine/) | Страница «Избранное» (TypeScript, Svelte), Node.js собирает её в один скрипт. |
+| [`web/mine`](web/mine/) | Собственные страницы пользователя, «Избранное» и «Недавнее» (TypeScript, Svelte), Node.js собирает их в один скрипт. |
 
 Термины: **подкаст** — шоу (например, Zebra), **папка** — каталог в медиатеке (например,
 KissFM). В одной папке могут лежать эпизоды многих подкастов.

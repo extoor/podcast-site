@@ -156,6 +156,17 @@ li .meta:not(:empty) { margin-left: -1ch; }
 .fav:hover, .fav:focus-visible { color: var(--link); outline: none; }
 .fav.named { width: auto; margin: 0; line-height: inherit; white-space: pre; display: inline; top: 0; }
 .lead[data-folder] .meta { margin-right: 2ch; }
+/* the user's own pages, one beside the other */
+.tabs { color: var(--dim); }
+.tabs .cur { color: var(--hi); }
+.tabs .sep { white-space: pre; }
+/* a track to go on with, over a section's lists: its name gives way */
+.go-on { display: flex; gap: 1ch; align-items: baseline; margin: 0 0 1rem; white-space: nowrap; color: var(--fg); }
+.go-on .what { overflow: hidden; text-overflow: ellipsis; }
+.go-on .at { color: var(--dim); flex: 1; }
+.go-on .lf-btn { flex: none; }
+/* under the list of what was listened to */
+.fav-foot { display: flex; flex-wrap: wrap; gap: 0 3ch; margin: 1.5rem 0 0; }
 /* over the favourites' tracks: the filter, the order */
 .fav-bar { display: flex; justify-content: space-between; align-items: baseline; gap: 2ch; margin: 0 0 1rem; }
 .fav-bar .search { flex: 0 1 40ch; min-width: 0; margin: 0; }
@@ -266,6 +277,9 @@ li.tp-playing a { background: var(--link); color: var(--bg); }
   .navrow { flex-wrap: wrap; row-gap: .5rem; }
   .meta > .m-date, .meta > .m-dur { display: none; }
   .meta > .m-col { text-align: left; }
+  /* of what was listened to — where it was left, not what the file is */
+  .heard .meta > .m-dur { display: inline-block; }
+  .heard .meta > .m-col, .heard .meta > .m-size { display: none; }
 }
 "#;
 
@@ -538,6 +552,17 @@ pub struct FavouritesText {
     away: &'static str,
     /// A file that left the library.
     gone: &'static str,
+    /// What was listened to lately: its page's heading, nothing there yet, going on with a
+    /// track (over a section's lists), its × there.
+    recent: &'static str,
+    recent_empty: &'static str,
+    go_on: &'static str,
+    close: &'static str,
+    /// Under that list: clear it, keep none from now on, it is off, turn it on again.
+    clear: &'static str,
+    keep_off: &'static str,
+    is_off: &'static str,
+    keep_on: &'static str,
 }
 
 /// The texts of the local section in a language (see `Lang::local`).
@@ -599,6 +624,14 @@ pub const LANGS: [Lang; 3] = [
             sign_in_link: "sign in",
             away: "The site did not answer. Try again in a minute.",
             gone: "no longer in the library",
+            recent: "recent",
+            recent_empty: "Nothing here yet: what you listen to for half a minute comes here, with the place you left it at.",
+            go_on: "go on",
+            close: "close",
+            clear: "clear the history",
+            keep_off: "keep no history",
+            is_off: "The history is off: nothing you listen to is kept.",
+            keep_on: "turn it on",
         },
         account: [
             "sign in",
@@ -733,6 +766,14 @@ pub const LANGS: [Lang; 3] = [
             sign_in_link: "увійти",
             away: "Сайт не відповів. Спробуйте за хвилину.",
             gone: "вже немає в медіатеці",
+            recent: "нещодавнє",
+            recent_empty: "Тут поки порожньо: сюди потрапляє те, що ви слухали пів хвилини, разом із місцем, де зупинилися.",
+            go_on: "продовжити",
+            close: "закрити",
+            clear: "очистити історію",
+            keep_off: "не вести історію",
+            is_off: "Історію вимкнено: те, що ви слухаєте, не зберігається.",
+            keep_on: "увімкнути",
         },
         account: [
             "увійти",
@@ -852,6 +893,14 @@ pub const LANGS: [Lang; 3] = [
             sign_in_link: "войти",
             away: "Сайт не ответил. Попробуйте через минуту.",
             gone: "больше нет в медиатеке",
+            recent: "недавнее",
+            recent_empty: "Здесь пока пусто: сюда попадает то, что вы слушали полминуты, вместе с местом, где остановились.",
+            go_on: "продолжить",
+            close: "закрыть",
+            clear: "очистить историю",
+            keep_off: "не вести историю",
+            is_off: "История выключена: то, что вы слушаете, не сохраняется.",
+            keep_on: "включить",
         },
         account: [
             "войти",
@@ -1004,8 +1053,11 @@ fn lasting_key(id: &str) -> Option<u128> {
     (id.len() == 36).then(|| u128::from_str_radix(&id.replace('-', ""), 16).ok())?
 }
 
-/// Where a user's favourites are.
-pub const FAVOURITES: &str = "favourites/";
+/// The user's own pages: where each is, what web/mine calls it, the banner's second line.
+const MINE: [(&str, &str, &str); 2] = [
+    ("favourites/", "favourites", "STARS"),
+    ("recent/", "recent", "RECENT"),
+];
 
 impl Renderer {
     pub fn new(catalog: Catalog, gopher: &Server, engine: Option<&Engine>) -> Result<Self> {
@@ -1073,8 +1125,8 @@ impl Renderer {
                     out.push(format!("{dir}{at}dir/{}/index.html", f.slug));
                 }
             }
-            if self.layout.favourites.is_some() {
-                out.push(format!("{dir}{FAVOURITES}index.html"));
+            if self.layout.mine.is_some() {
+                out.extend(MINE.map(|(at, ..)| format!("{dir}{at}index.html")));
             }
             for d in &crate::docs::DOCS {
                 out.push(format!("{dir}docs/{}index.html", d.path));
@@ -1094,8 +1146,8 @@ impl Renderer {
             let drawn = crate::docs::draw(doc.source[li], tri).ok()?;
             return Some(self.layout.docs_page(lang, sub, &drawn));
         }
-        if at == FAVOURITES {
-            return self.layout.favourites_page(&LANGS[li]);
+        if let Some(i) = MINE.iter().position(|(path, ..)| *path == at) {
+            return self.layout.my_page(&LANGS[li], i);
         }
         let (lang, section, sub) = self.locate(rest)?;
         let sec = Sec {
@@ -1264,11 +1316,14 @@ impl Renderer {
         }
     }
 
-    /// Users' favourites: the lists' stars and their page (`FAVOURITES`), with its script's
-    /// address. Only with the site application: it keeps them.
-    pub fn favourites(&mut self, script: &str) -> Result<()> {
-        let banner = Layout::banner(&["QUASAR".to_owned(), "STARS".to_owned()])?;
-        self.layout.favourites = Some((script_tag(script), banner));
+    /// What a user has of their own, the favourites and the history: the lists' stars, their pages
+    /// (`MINE`) with those pages' script's address. Only with the site application: it keeps them.
+    pub fn mine(&mut self, script: &str) -> Result<()> {
+        let banners = MINE
+            .iter()
+            .map(|(.., line)| Layout::banner(&["QUASAR".to_owned(), (*line).to_owned()]))
+            .collect::<Result<_>>()?;
+        self.layout.mine = Some((script_tag(script), banners));
         Ok(())
     }
 
@@ -1597,8 +1652,8 @@ struct Layout {
     drawn_switcher: bool,
     /// The documentation's banner (`docs_page`).
     docs_banner: String,
-    /// The favourites' page: its script's tag, its banner (`Renderer::favourites`).
-    favourites: Option<(String, String)>,
+    /// The user's own pages: their script's tag, each one's banner (`Renderer::mine`).
+    mine: Option<(String, Vec<String>)>,
 }
 
 impl Layout {
@@ -1618,7 +1673,7 @@ impl Layout {
             player: serde_json::Map::new(),
             drawn_switcher: false,
             docs_banner: Self::banner(&["QUASAR".to_owned(), "DOCS".to_owned()])?,
-            favourites: None,
+            mine: None,
         })
     }
 
@@ -1769,7 +1824,7 @@ impl Layout {
             }
         }
         switch.push_str("</nav></span>");
-        let data = page_data(lang, attach, self.favourites.is_some());
+        let data = page_data(lang, attach, self.mine.is_some());
         let site = &crate::assets::assets().site.url;
         let fonts = crate::fonts::stylesheet_url();
         let css = &crate::assets::assets().css.url;
@@ -1861,25 +1916,46 @@ impl Layout {
         o
     }
 
-    /// A user's favourites: the same page for everyone, filled by its script
+    /// A page of the user's own (`MINE`): the same for everyone, filled by its script
     /// (web/mine) with what the application says to whoever asks.
-    fn favourites_page(&self, lang: &Lang) -> Option<String> {
-        let (script, banner) = self.favourites.as_ref()?;
+    fn my_page(&self, lang: &Lang, page: usize) -> Option<String> {
+        let (script, banners) = self.mine.as_ref()?;
+        let t = &lang.favourites;
+        let titles = [t.title, t.recent];
         let mut body = format!(
-            r#"<div class="navrow"><p class="nav"><a href="/">{}</a></p><!--nav--></div><div id="favourites"></div>"#,
+            r#"<div class="navrow"><p class="nav"><a href="/">{}</a></p><!--nav--></div><p class="lead tabs">"#,
             tri(&esc(lang.back)),
         );
+        for (i, (at, ..)) in MINE.iter().enumerate() {
+            if i > 0 {
+                body.push_str(r#"<span class="sep"> | </span>"#);
+            }
+            let _ = if i == page {
+                write!(
+                    body,
+                    r#"<span class="cur" aria-current="page">{}</span>"#,
+                    esc(titles[i])
+                )
+            } else {
+                write!(body, r#"<a href="/{at}">{}</a>"#, esc(titles[i]))
+            };
+        }
+        body.push_str(r#"</p><div id="mine"></div>"#);
         body.push_str(&self.textplayer);
         body.push_str(script);
         body.push_str(&self.keynav);
-        let page = serde_json::json!({
-            "root": "#favourites", "text": lang.favourites, "player": self.player_options(lang),
+        let options = serde_json::json!({
+            "root": "#mine", "view": MINE[page].1, "text": t, "player": self.player_options(lang),
         });
-        let keynav = serde_json::json!({ "items": "#favourites li a[href]", "back": "/" });
-        let attach = [("Favourites", page), ("KeyNav", keynav)];
+        let keynav = serde_json::json!({ "items": "#mine li a[href]", "back": "/" });
+        let attach = [("Mine", options), ("KeyNav", keynav)];
         // in no section: the switcher shows none as the current one
-        let top = format!("{banner}{}", self.switcher(Sec { id: "", path: "" }));
-        let title = format!("{} — Quasar Radio", lang.favourites.title);
+        let top = format!(
+            "{}{}",
+            banners[page],
+            self.switcher(Sec { id: "", path: "" })
+        );
+        let title = format!("{} — Quasar Radio", titles[page]);
         Some(self.shell(lang, &title, &top, &body, &attach, lang.keys))
     }
 
@@ -2371,14 +2447,18 @@ mod tests {
         };
         let mut r = Renderer::new(catalog, &server, None).unwrap();
         // the site has none until it is given the page's script
-        assert!(!r.paths().iter().any(|p| p.contains(FAVOURITES)));
+        assert!(!r.paths().iter().any(|p| p.contains("favourites/")));
         assert!(r.render("favourites/index.html").is_none());
-        r.favourites("/player/favourites.1.js").unwrap();
+        r.mine("/player/mine.1.js").unwrap();
         for l in &LANGS {
-            let path = format!("{}{FAVOURITES}index.html", lang_dir(l));
+            assert!(
+                r.paths()
+                    .contains(&format!("{}recent/index.html", lang_dir(l)))
+            );
+            let path = format!("{}favourites/index.html", lang_dir(l));
             assert!(r.paths().contains(&path));
             let page = r.render(&path).unwrap();
-            assert!(page.contains(r#"<script src="/player/favourites.1.js"></script>"#));
+            assert!(page.contains(r#"<script src="/player/mine.1.js"></script>"#));
             assert!(page.contains(&format!(r#""title":"{}""#, l.favourites.title)));
             // of no section: its switcher keeps the line, says no current one
             assert!(page.contains(r#"data-cur="""#));
@@ -2393,6 +2473,24 @@ mod tests {
         let (f, e) = r.track(track).unwrap();
         assert_eq!((f.slug.as_str(), e.path.as_str()), ("f", "media/f/a.mp3"));
         assert_eq!(r.folder(folder).count(), 1);
+        let (s, what, slug) = r.list_at("/dir/f/").unwrap();
+        assert_eq!((s.id.as_str(), what, slug), ("mp3", "folders", "f"));
+        assert_eq!(
+            r.list_has(s, what, slug, "media/f/b.mp3").as_deref(),
+            Some("F")
+        );
+        assert!(r.list_has(s, what, slug, "media/f/c.mp3").is_none());
+        for no in [
+            "/dir/g/",
+            "/dir/f",
+            "dir/f/",
+            "/",
+            "/recent/",
+            "/podcast/f/",
+            "/../dir/f/",
+        ] {
+            assert!(r.list_at(no).is_none(), "{no}");
+        }
         for no in [folder, "", "x", "01a2b3259fef77ccace5502d71b985e2"] {
             assert!(r.track(no).is_none(), "{no}");
         }

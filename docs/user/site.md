@@ -35,6 +35,13 @@ first or by name, with a filter; the player plays them as any other list. They a
 account, so they are the same on every computer. A file renamed or moved stays a favourite; one
 that left the library is shown struck through until it is back or you take its star off.
 
+## Recent, and going on
+
+What you listen to for half a minute is kept in your account with the place you left it at. The next time, here or on
+another computer, the site offers to go on: **[▶ go on]** over a section's lists. «Recent», beside the favourites (**[★]**),
+has the last 500 tracks: when, and where you stopped; a click goes on from there in the list it was played from. Under it — clear the
+history, or keep none at all.
+
 ## Playlists
 
 At the top of a podcast's or folder's page, `♫` downloads its playlist (M3U8) for another

@@ -52,7 +52,7 @@
 | [`milkviz`](milkviz/README.uk.md) | Візуалізатор, що грає пресети MilkDrop (Rust → WebAssembly), для панелі плеєра; пресети MilkDrop 1 і 2 (шейдери перекладаються в GLSL), плавна зміна пресетів, наші пресети; у плеєрі — плагін `M` (у вікні, тлом сторінки чи на весь екран, `Shift+M`). |
 | [`quasar-sink`](https://github.com/extoor/audiocore/tree/main/sink) | Звук плеєра прямо на ЦАП, біт у біт (Rust, Linux ALSA `hw:`, без libasound): PCM на частоті й розрядності джерела, DSD — native або DoP; поки локальний файл (`play`, `caps`), вихід плеєра на нього — далі. (власний репозиторій, [extoor/audiocore](https://github.com/extoor/audiocore)) |
 | [`web/keynav`](web/keynav/) | Навігація сторінками з клавіатури: ↑↓ — вибір, Enter — відкрити або грати, Backspace — назад. |
-| [`web/mine`](web/mine/) | Сторінка обраного (TypeScript, Svelte), Node.js збирає її в один скрипт. |
+| [`web/mine`](web/mine/) | Власні сторінки користувача, обране й нещодавнє (TypeScript, Svelte), Node.js збирає їх в один скрипт. |
 
 Терміни: **подкаст** — шоу (наприклад, Zebra), **тека** — каталог у медіатеці (наприклад,
 KissFM). В одній теці можуть лежати епізоди багатьох подкастів.
