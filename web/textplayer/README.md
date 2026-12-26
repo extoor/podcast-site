@@ -88,6 +88,7 @@ the options (`O`) turns it off (then no metadata is kept).
 | `signer`       | `null`                  | with quasar-sink: a URL that signs a link to a file of the site (`POST {"path": "/lib/…"}`, `/media/…`, `/modules/…`, `/ay/…` → `{"url": "/sig/…", "until": <Unix seconds>}`; 401 — not signed in: the file's own address) for the device to download a closed section's file itself |
 | `star`         | `null`                  | the page's favourites: `{ state(link), toggle(link), label(on), watch(fn) }` — `state` says whether the link's track is one (`true`, `false`; `null` — it cannot be: no button), `toggle` changes it, `label` is the button's name, `watch` is given a function to call when a state changed. A button `[☆]` in the window's top border and in the bar's, the key `*` in the window, a row in the help |
 | `listened`     | `null`                  | told how a track is listened to: `({ link, list, at, ended, first })` — `at` seconds from its start, `list` the path of the page it plays from, `first` — of this listening for the first time. After half a minute of music (half of a short track), then every minute of it, on a pause, at the end and on leaving |
+| `closed`       | `null`                  | told when the visitor closes the player: `(link)`, the track it had (0.64.0) |
 | `home`         | `null`                  | where to go when the site refuses a track and the list's page is gone too (a closed section no longer the visitor's; see "When the site says no" below); `null` — stay |
 | `buffering`    | `null`                  | with the engine: a URL of the site's download settings (JSON `{ all: {...}, flac: {...}, ... }`, the `Buffering` class in `textplayer.js` describes every parameter: reserve, first request, request size, waiting before the sound — per kind of file); without it, or until it comes, the defaults (2 min ahead at most, 32 MB, 8 s after a start or a seek, a 4 s first request, 3 s waited for); a live stream has its own `live` (by default it waits for a second whatever every kind does: the air has no seek). Diagrams: [docs/buffering.md](../../docs/buffering.md). |
 | `spectrum`     | `true`                  | spectrum analyzer under the progress line: LED-style bars of `▂▂` segments, from 50 Hz to 16 kHz (Web Audio) |
@@ -136,13 +137,16 @@ the options (`O`) turns it off (then no metadata is kept).
 | `mini`         | `true`                  | `Esc`, Backspace or a click beside the window fold it into the bar at the bottom (see below) and the music goes on; `false` — they close it |
 
 `attach` returns `{ open(index), close(), fold(), unfold(), audio, active, current,
-setLinks(links), adopt(links), setLang(code), snapshot(), resume(s) }`, or `null` if there are no links. `close` stops the music and closes the
+setLinks(links), adopt(links), setLang(code), snapshot(), resume(s), offer(t) }`, or `null` if there are no links. `close` stops the music and closes the
 player, `fold` / `unfold` — the bar and back; `active` — a track in the window or the bar, `current` — its address (`""` none); `setLang(code)` — the texts in another language, the music going on.
 `snapshot()` — what plays, to be taken up after another load of the page (`{ href, at, playing, folded,
 list }`: the track, its time, whether it played, in the bar, the path of the page whose list plays; `null` —
 nothing, or a local file); `resume(s)` — takes it up on the new page: that track from that time, in the
 window or the bar, playing if it played (a paused one is fetched only on ▶; the time is shown meanwhile);
 `false` if the page has no such track. Nothing runs between the two.
+`offer({ href, at, links, page })` — the player folded, paused on a track to go on with at `at` seconds, nothing
+of it fetched before ▶ (0.64.0): `links` — the list it is in, if not the player's own, `page` — the path of that
+list's page; `false` if there is a track already, or not that one.
 `adopt` gives the tracks of a page shown without loading it (a site that keeps its player
 from page to page): the list played stays until one of them is clicked, the same tracks
 again (back on that page) take its place at once. `setLinks` gives the player another list (a selector or an array of links; a page

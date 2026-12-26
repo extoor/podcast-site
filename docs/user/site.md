@@ -38,7 +38,8 @@ that left the library is shown struck through until it is back or you take its s
 ## Recent, and going on
 
 What you listen to for half a minute is kept in your account with the place you left it at. The next time, here or on
-another computer, the site offers to go on: **[▶ go on]** over a section's lists. «Recent», beside the favourites (**[★]**),
+another computer, the player stands folded at the bottom of the page with that
+track, paused where you left it: ▶ goes on, `[×]` puts it away. «Recent», beside the favourites (**[★]**),
 has the last 500 tracks: when, and where you stopped; a click goes on from there in the list it was played from. Under it — clear the
 history, or keep none at all.
 

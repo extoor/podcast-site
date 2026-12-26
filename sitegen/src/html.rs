@@ -69,7 +69,7 @@ main { max-width: calc(round(down, 50rem, 1ch) + 2rem); }
 
 /* banner: three text layers, fill on top of two outline copies */
 .banners { display: grid; justify-items: center; gap: .6em; margin-bottom: 2.5rem;
-  font-size: min(10px, calc((100vw - 2rem) / 80)); }
+  font-size: min(10px, calc((100vw - 2rem) / 76)); }
 .banner { position: relative; width: calc(var(--w) * 1ch + 1ch); }
 /* left-aligned whatever is around: the lines end at their last block (no trailing
    spaces), so centred lines would each shift by their own length */
@@ -100,7 +100,8 @@ main { max-width: calc(round(down, 50rem, 1ch) + 2rem); }
    its sections; the one left at a line's end is hidden by the site's script (seps()). The
    outer margins lie on the page's own (its padding, 1rem) */
 .sections .sep { width: 0; display: flex; justify-content: center; white-space: pre; }
-.sections .sep.end { visibility: hidden; }
+/* at a line's end: gone with its width, or a phone shrinks the whole page to fit what is past its edge */
+.sections .sep.end { visibility: hidden; overflow: hidden; }
 
 h2 { font: 12px/1.6 "Press Start 2P", monospace; color: var(--hi); margin: 2.5rem 0 1rem; }
 h2::after { content: ""; display: block; margin-top: .6rem; border-top: 3px double var(--dim); }
@@ -160,11 +161,6 @@ li .meta:not(:empty) { margin-left: -1ch; }
 .tabs { color: var(--dim); }
 .tabs .cur { color: var(--hi); }
 .tabs .sep { white-space: pre; }
-/* a track to go on with, over a section's lists: its name gives way */
-.go-on { display: flex; gap: 1ch; align-items: baseline; margin: 0 0 1rem; white-space: nowrap; color: var(--fg); }
-.go-on .what { overflow: hidden; text-overflow: ellipsis; }
-.go-on .at { color: var(--dim); flex: 1; }
-.go-on .lf-btn { flex: none; }
 /* under the list of what was listened to */
 .fav-foot { display: flex; flex-wrap: wrap; gap: 0 3ch; margin: 1.5rem 0 0; }
 /* over the favourites' tracks: the filter, the order */
@@ -553,12 +549,9 @@ pub struct FavouritesText {
     away: &'static str,
     /// A file that left the library.
     gone: &'static str,
-    /// What was listened to lately: its page's heading, nothing there yet, going on with a
-    /// track (over a section's lists), its × there.
+    /// What was listened to lately: its page's heading, nothing there yet.
     recent: &'static str,
     recent_empty: &'static str,
-    go_on: &'static str,
-    close: &'static str,
     /// Under that list: clear it, keep none from now on, it is off, turn it on again.
     clear: &'static str,
     keep_off: &'static str,
@@ -627,8 +620,6 @@ pub const LANGS: [Lang; 3] = [
             gone: "no longer in the library",
             recent: "recent",
             recent_empty: "Nothing here yet: what you listen to for half a minute comes here, with the place you left it at.",
-            go_on: "go on",
-            close: "close",
             clear: "clear the history",
             keep_off: "keep no history",
             is_off: "The history is off: nothing you listen to is kept.",
@@ -769,8 +760,6 @@ pub const LANGS: [Lang; 3] = [
             gone: "вже немає в медіатеці",
             recent: "нещодавнє",
             recent_empty: "Тут поки порожньо: сюди потрапляє те, що ви слухали пів хвилини, разом із місцем, де зупинилися.",
-            go_on: "продовжити",
-            close: "закрити",
             clear: "очистити історію",
             keep_off: "не вести історію",
             is_off: "Історію вимкнено: те, що ви слухаєте, не зберігається.",
@@ -896,8 +885,6 @@ pub const LANGS: [Lang; 3] = [
             gone: "больше нет в медиатеке",
             recent: "недавнее",
             recent_empty: "Здесь пока пусто: сюда попадает то, что вы слушали полминуты, вместе с местом, где остановились.",
-            go_on: "продолжить",
-            close: "закрыть",
             clear: "очистить историю",
             keep_off: "не вести историю",
             is_off: "История выключена: то, что вы слушаете, не сохраняется.",

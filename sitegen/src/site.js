@@ -75,7 +75,12 @@ function snap() {
   if (!box) return;
   var r = devicePixelRatio || 1;
   var wide = matchMedia("(min-width: 40.01rem)").matches;
-  var css = Math.min(10, (innerWidth - 32) / 80);            // as the stylesheet's font-size
+  // the page's width for 76 em, the widest of our banners (a phone); a longer line of an
+  // administrator's: for that
+  var em = [].reduce.call(box.querySelectorAll(".banner"), function (m, b) {
+    return Math.max(m, (+b.style.getPropertyValue("--w") + 2) * BRICK);
+  }, 76);
+  var css = Math.min(10, (innerWidth - 32) / em);           // as the stylesheet's font-size
   var n = Math.max(1, Math.floor(css * BRICK * r));         // a brick, in device pixels
   var fs = n / (r * BRICK);
   var lh = Math.max(1, Math.round(fs * (wide ? 1.2 : 2384 / 2048) * r)) / r;
@@ -158,30 +163,51 @@ function takeUp(t) {
   else show(new URL(t.page, location.href).href, true, 0);
 }
 addEventListener("take-up", function (e) { takeUp(e.detail); });
-// The track the user was in the middle of, offered over a section's lists: once a visit.
-function offer(t, says) {
-  var row = d.querySelector("main > .navrow"), old = d.querySelector(".go-on");
-  if (old) old.remove();
-  if (!t || !row || playing() || !d.querySelector("main > ul li")) return;
-  try { if (sessionStorage.getItem("go-on") === t.id) return; } catch (e) { /* offered again */ }
-  var p = d.createElement("p"), go = d.createElement("button"), what = d.createElement("span"), x = d.createElement("button");
-  p.className = "go-on";
-  go.type = x.type = "button";
-  go.className = x.className = "lf-btn";
-  go.innerHTML = '[<span class="tri tri-h">▶</span> ';
-  go.append(says.go_on + "]");
-  what.className = "what";
-  what.textContent = (t.artist ? t.artist + " — " : "") + t.title;
-  var at = d.createElement("span"), s = t.left, n = function (v) { return (v < 10 ? "0" : "") + v; };
-  at.className = "at";
-  at.textContent = Math.floor(s / 3600) + ":" + n(Math.floor(s / 60) % 60) + ":" + n(s % 60);
-  x.textContent = "[×]";
-  x.setAttribute("aria-label", says.close);
-  var done = function () { try { sessionStorage.setItem("go-on", t.id); } catch (e) { /* once more then */ } p.remove(); };
-  go.onclick = function () { done(); takeUp(t); };
-  x.onclick = done;
-  p.append(go, what, at, x);
-  row.after(p);
+// The player made here has the tracks' stars and tells what is heard, whatever page it is
+// made on; closed by the visitor, its track is not offered again (offer).
+function made(options) {
+  return Object.assign({}, options, { star: stars.player, listened: stars.listened,
+    closed: function (a) { try { if (a.dataset.track) sessionStorage.setItem(DONE, a.dataset.track); } catch (e) { /* offered again */ } } });
+}
+// The player's script, on a page without one.
+function withPlayer(src, then, failed) {
+  if (window.TextPlayer) { then(); return; }
+  var sc = d.createElement("script");
+  sc.src = src;
+  sc.onload = function () { loaded[src] = true; then(); };
+  if (failed) sc.onerror = failed;
+  d.head.append(sc);
+}
+// The track the user was in the middle of (t.page, t.href, t.left): the player stands folded
+// with it, paused where it was left, in the list it was played from; nothing of it is fetched
+// before the visitor asks for it. Not over a page whose list the browser makes.
+var DONE = "go-on";
+function offer(t, src) {
+  if (!t || playing()) return;
+  try { if (sessionStorage.getItem(DONE) === t.id) return; } catch (e) { /* offered then */ }
+  var parts = function (doc) {
+    try { return JSON.parse(doc.getElementById("page-data").textContent).attach || []; } catch (e) { return []; }
+  };
+  if (parts(d).some(function (a) { return a[0] === "LocalFiles" || a[0] === "Mine"; })) return;
+  var at = { href: new URL(t.href, location.href).href, at: t.left || 0, page: t.page };
+  if (t.page === location.pathname) { if (player) player.offer(at); return; }
+  fetch(t.page, { credentials: "same-origin", headers: { Accept: "text/html" } }).then(function (r) {
+    if (!r.ok) throw r.status;
+    return r.text();
+  }).then(function (text) {
+    var doc = new DOMParser().parseFromString(text, "text/html");
+    var its = parts(doc).filter(function (a) { return a[0] === "TextPlayer"; })[0];
+    var links = its ? [].slice.call(doc.querySelectorAll(its[1].links)) : [];
+    if (!links.some(function (a) { return a.href === at.href; })) return;
+    withPlayer(src, function () {
+      if (playing()) return;
+      if (player) player.offer(Object.assign(at, { links: links }));
+      else {
+        player = TextPlayer.attach(made(Object.assign({}, its[1], { links: links })));
+        if (player) player.offer(at);
+      }
+    });
+  }).catch(function () { /* no offer then */ });
 }
 // A page's parts once it is there: `from` — the path of the page it was reached from
 // without loading (null: loaded).
@@ -193,8 +219,6 @@ function run(el, from) {
   (data.attach || []).forEach(function (a) {
     var m = MODULES.indexOf(a[0]) < 0 ? null : window[a[0]];
     if (!m || !m.attach) return;
-    // the player made here has the tracks' stars and tells what is heard, whatever page it is made on
-    var made = function (options) { return Object.assign({}, options, { star: stars.player, listened: stars.listened }); };
     if (a[0] === "TextPlayer") {
       if (player) {
         player.adopt(a[1].links);
@@ -325,7 +349,7 @@ function swap(url, text, push, y, relang) {
 // or * on the selected line, marks or unmarks. The marks are kept in the tab (sessionStorage),
 // so the stars of the next page are there at once.
 var stars = (function () {
-  var KEY = "favourites", marks = null, text = null, csrf = "", fail = null, tell = null;
+  var KEY = "favourites", marks = null, text = null, csrf = "", fail = null, tell = null, src = "";
   function known(kind) { return marks[kind + "s"]; }
   function keep() { try { store().setItem(KEY, JSON.stringify(marks)); } catch (e) { /* asked for again */ } }
   function paint(b) {
@@ -401,9 +425,10 @@ var stars = (function () {
     if (b) toggle(b);
   });
   return {
-    // a page of the site: its texts (none: the site has no favourites)
-    page: function (t, says) {
+    // a page of the site: its texts (none: the site has no favourites), the player's script
+    page: function (t, says, player) {
       text = t;
+      src = player;
       fail = says;
       if (!marks && t) try { marks = JSON.parse(store().getItem(KEY)); } catch (e) { marks = null; }
       draw();
@@ -418,7 +443,7 @@ var stars = (function () {
         return;
       }
       fetch("/auth/favourites", { credentials: "same-origin", cache: "no-store" }).then(function (r) {
-        return r.ok ? r.json().then(function (j) { marks = j; keep(); draw(); offer(j.last, text); }) : null;
+        return r.ok ? r.json().then(function (j) { marks = j; keep(); draw(); offer(j.last, src); }) : null;
       }).catch(function () { /* the stars of before, if any */ });
     },
     // the player's (textplayer's option `star`)
@@ -456,7 +481,7 @@ if(acct){acct(T);return}
 var el=d.getElementById("acct");if(!el||!window.fetch)return;
 var me=null,menu=null,list=null,known=false;
 // another page shown without loading: its button and switcher drawn from what is known
-acct=function(T2){T=T2;stars.page(T.favourites,fail);if(menu){menu.remove();menu=null}el=d.getElementById("acct");if(!el)return;if(known)draw();if(list)sections(list)};
+acct=function(T2){T=T2;stars.page(T.favourites,fail,T.player);if(menu){menu.remove();menu=null}el=d.getElementById("acct");if(!el)return;if(known)draw();if(list)sections(list)};
 function paused(){return!!d.querySelector(".tp-overlay:not([hidden])")||d.documentElement.hasAttribute("data-tp-detached")}
 function google(){leave();location.href="/auth/google"}
 function passkey(){close(false);
@@ -464,8 +489,7 @@ passkeySignIn().then(function(r){if(r=="in"){leave();location.reload()}
 else if(r=="blocked")location.href="/auth/blocked";
 else if(r)fail(T.passkey,r.error||T.failed+(r.name?" ("+r.name+")":""))})}
 function fail(title,text){var show=function(){TextPlayer.message({title:title,text:text,ok:"OK"})};
-if(window.TextPlayer&&TextPlayer.message){show();return}
-var sc=d.createElement("script");sc.src=T.player;sc.onload=show;sc.onerror=function(){alert(text)};d.head.append(sc)}
+withPlayer(T.player,show,function(){alert(text)})}
 function go(u){leave();location.href=u}
 function logout(){var back=function(){saw({});leave();location.reload()};
 // drawn from what is kept, the session's token may be still on its way
@@ -649,7 +673,7 @@ try{var was=JSON.parse(sessionStorage.getItem("who")||"null");if(was){me=was.nam
 function keep(list){try{sessionStorage.setItem("sections",JSON.stringify(list||[]))}catch(e){}}
 try{var nav0=d.querySelector("nav.sections"),kept=JSON.parse(sessionStorage.getItem("sections")||"null");
 if(nav0&&kept&&(!nav0.getAttribute("data-cur")||kept.some(function(s){return s.id==nav0.getAttribute("data-cur")})))sections(kept)}catch(e){}
-stars.page(T.favourites,fail);
+stars.page(T.favourites,fail,T.player);
 function ask(){return fetch("/auth/me",{credentials:"same-origin",cache:"no-store"}).then(function(r){
 if(r.status==200)return r.json().then(function(j){me=j;known=true;saw({name:j.name,admin:j.admin});list=j.sections;draw();keep(j.sections);sections(j.sections);stars.user(j.csrf)});
 if(r.status==404)saw(null);

@@ -5,6 +5,12 @@ MAJOR for incompatible changes to options, the API or the CSS variables, MINOR f
 features, PATCH for fixes. The version lives in one place, `VERSION` in `textplayer.js`;
 CI checks that every change to the file bumps it and that this file has an entry for it.
 
+## 0.64.0
+
+- `offer`: the player folded into the bar, paused on a track to go on with where it was left; nothing of it is fetched and no
+  sound asked for before ▶. The list may be another page's.
+- The option `closed`: told when the visitor closes the player.
+
 ## 0.63.0
 
 - The options, the track's star and a live station's signal are on the left of the window's top border, in this order; on the

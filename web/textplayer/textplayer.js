@@ -15,7 +15,7 @@
 
   // Semantic version of this module, its only copy: the title and TextPlayer.version
   // show it. Bump it with every change and add a CHANGELOG.md entry (CI checks).
-  const VERSION = "0.63.0";
+  const VERSION = "0.64.0";
 
   const DEFAULTS = {
     links: "a[data-tp]",                 // CSS selector or an array of <a> elements
@@ -34,6 +34,7 @@
     listened: null,                      // told how a track is listened to: ({ link, list, at, ended, first }) — after half a
                                          // minute of it (or half of a short one), then every minute of music, on a pause, at its
                                          // end and on leaving; at: seconds from its start, list: the path of the page it plays from
+    closed: null,                        // told when the visitor closes the player: (link) — the track it had
     home: null,                          // where to go when the site refuses a track and the page itself is gone
                                          // too (a closed section no longer the visitor's); null: stay
     spectrum: true,                      // spectrum analyzer under "Buf" (same-origin audio only)
@@ -1705,7 +1706,8 @@ html[data-tp-mini] body { padding-bottom: var(--tp-mini-h, 0px); }
    *   data-file, data-title, data-artist, data-podcast, data-date,
    *   data-size (bytes), data-format (e.g. "MPEG-1 Layer III  192 kbps CBR  44.1 kHz  Stereo").
    * Returns a controller or null if there are no links: open(index), close() (stops),
-   * fold() / unfold() (the bar at the bottom and back), setLinks(list) (another list,
+   * fold() / unfold() (the bar at the bottom and back), offer({ href, at, links, page })
+   * (folded and paused on a track to go on with), setLinks(list) (another list,
    * closed), adopt(list) (another page's links, the music going on), audio, active
    * (a track in the window or the bar), current (its address), setLang(code) (another
    * language, the player going on).
@@ -5992,6 +5994,7 @@ html[data-tp-mini] body { padding-bottom: var(--tp-mini-h, 0px); }
       if (pip) pip.close();                 // the player comes back into the page, hidden
     }
     function close() {
+      const had = cur >= 0 && !closed ? links[cur] : null;
       hearDone();
       away();
       audio.pause();
@@ -6001,6 +6004,7 @@ html[data-tp-mini] body { padding-bottom: var(--tp-mini-h, 0px); }
       miniHide();
       mark();
       if (cur >= 0) links[cur].focus();
+      if (had && o.closed) o.closed(had);
     }
     // Esc, Backspace, a click beside the window: folded into the bar while there is a track
     // (the music goes on, the page can be used), else closed
@@ -7035,6 +7039,32 @@ html[data-tp-mini] body { padding-bottom: var(--tp-mini-h, 0px); }
         const bar = !!s.folded && !!o.mini;
         resumeAt(i, Math.max(0, Number(s.at) || 0), !!s.playing, bar);
         if (bar) { miniShow(); plugBehind(); }
+        return true;
+      },
+      // A track to go on with: the player folded, paused on it at `at` seconds, nothing of it
+      // fetched and no sound asked for until ▶ (as when the engine is let go on a pause).
+      // `links`: the list it is in, if not this player's own (that one then is as after
+      // adopt); `page`: the path of the page that list is of. Not while there is a track.
+      // Whether it is offered.
+      offer({ href, at = 0, links: list = null, page = null }) {
+        if (!o.mini || (cur >= 0 && !closed)) return false;
+        const all = list ? [...list] : links, i = all.findIndex((a) => a.href === href);
+        if (i < 0) return false;
+        if (list) {
+          shown = [...links];
+          links.splice(0, links.length, ...all);
+          links.forEach(bindLink);
+        }
+        if (page) listPage = new URL(page, global.location.href).href;
+        at = Math.max(0, Number(at) || 0);
+        if (audio.destroy) {
+          letGo();
+          cur = i;
+          closed = false;
+          rest = { at, length: Number(links[i].dataset.duration) || NaN };
+          mark();
+        } else resumeAt(i, at, false, true);      // the browser's own element
+        miniShow();
         return true;
       },
     };
