@@ -15,7 +15,7 @@
 
   // Semantic version of this module, its only copy: the title and TextPlayer.version
   // show it. Bump it with every change and add a CHANGELOG.md entry (CI checks).
-  const VERSION = "0.60.2";
+  const VERSION = "0.60.3";
 
   const DEFAULTS = {
     links: "a[data-tp]",                 // CSS selector or an array of <a> elements
@@ -6142,7 +6142,8 @@ html[data-tp-mini] body { padding-bottom: var(--tp-mini-h, 0px); }
     // a link plays its track (with a modifier key it stays a link: a new tab); a link of
     // a page shown after the one the list came from (adopt) makes its page's list the one
     // played
-    const bindLink = (a) => a.addEventListener("click", (e) => {
+    const bound = new WeakSet();     // the links with the listener: a list may come again
+    const bindLink = (a) => !bound.has(a) && bound.add(a) && a.addEventListener("click", (e) => {
       if (e.ctrlKey || e.metaKey || e.shiftKey || e.button) return;   // keep "open in new tab"
       let i = links.indexOf(a);
       if (i < 0 && shown && (i = shown.indexOf(a)) >= 0) {

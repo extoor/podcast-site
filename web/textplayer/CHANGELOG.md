@@ -5,6 +5,11 @@ MAJOR for incompatible changes to options, the API or the CSS variables, MINOR f
 features, PATCH for fixes. The version lives in one place, `VERSION` in `textplayer.js`;
 CI checks that every change to the file bumps it and that this file has an entry for it.
 
+## 0.60.3
+
+- `adopt` with links it has had before (a list filtered or put in another order on the same page): a click on one
+  opened its track as many times as the list had come.
+
 ## 0.60.2
 
 - quasar-sink taken by another player: this one stopped without a word; it says so now, and
