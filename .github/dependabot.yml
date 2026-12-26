@@ -1,4 +1,4 @@
-# Weekly update pull requests for the actions, the Rust crates and the base images,
+# Weekly update pull requests for the actions, the Rust crates, the npm packages and the base images,
 # into beta: main takes pull requests from beta only. A version is taken when it is a week
 # old: a poisoned one is usually found out and withdrawn within days. The fixes of known
 # vulnerabilities come at once (the cooldown does not apply to security updates).
@@ -18,6 +18,16 @@ updates:
       interval: weekly
     cooldown:
       default-days: 7
+  - package-ecosystem: npm
+    directory: /web/mine
+    target-branch: beta
+    schedule:
+      interval: weekly
+    cooldown:
+      default-days: 7
+    groups:
+      mine:
+        patterns: ['*']
   - package-ecosystem: docker
     directory: /docker
     target-branch: beta

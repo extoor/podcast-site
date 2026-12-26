@@ -23,7 +23,7 @@ MilkDrop, ссылки на файлы.
 - Cookie до API не доходят (nginx их убирает): пользователя API знает только по своим токенам, поэтому
   страница другого сайта не может действовать сессией посетителя (нет CSRF); заголовков CORS нет.
 - Ошибки: статус и `{"error": "<код>"}` — `not_found`, `invalid_token`, `invalid_dpop_proof`,
-  `invalid_request`, `invalid_grant`, `invalid_nick`, `nick_taken`, `too_large`, `slow_down` (с `Retry-After`), `unavailable`,
+  `invalid_request`, `invalid_grant`, `invalid_nick`, `nick_taken`, `too_many`, `too_large`, `slow_down` (с `Retry-After`), `unavailable`,
   `not_ready` (до первой сборки); подробностей изнутри — никогда.
 - Кэш: у каждого `GET` каталога — `ETag` и `Cache-Control: private, no-cache`; на `If-None-Match` —
   304.
@@ -108,10 +108,16 @@ MilkDrop, ссылки на файлы.
 | `GET /api/v1/profile` | да | `{"name", "nick", "google_name", "email", "admin", "created", "passkeys": [{"id", "name", "created", "used"}], "sessions": [{"id", "name", "ip", "created", "used"}], "devices": [{"id", "name", "ip", "created", "used", "current"}]}` — собственный профиль пользователя, как его показывает страница сайта: `nick` может быть пустым, `used` у passkey — `null` (ещё не использовался), `sessions` — браузеры, где выполнен вход, `current` — приложение, которое спрашивает |
 | `POST /api/v1/profile/nick`, `…/passkeys/delete`, `…/sessions/end`, `…/sessions/end-all`, `…/devices/revoke` | да | его изменения: `{"nick"}` (пусто — без ника; 400 `invalid_nick`, 409 `nick_taken`), `{"id"}` passkey, браузера, другого приложения; `end-all` — без тела: выход во всех браузерах, приложения остаются. Каждое отвечает профилем после него; чужой `id` ничего не меняет; само приложение выходит через `/auth/logout` |
 | `GET /api/v1/sections` | по желанию | `{"sections": [{"id", "label", "banner", "kinds", "search", "folders", "tracks"}]}` в порядке переключателя |
-| `GET /api/v1/sections/<id>` | по желанию | `{"id", "label", "banner", "kinds", "search", "folders": [{"slug", "title", "group", "tracks", "duration", "cover", "added"}], "podcasts": [{"slug", "title", "tracks", "duration", "cover", "added"}]}` |
+| `GET /api/v1/sections/<id>` | по желанию | `{"id", "label", "banner", "kinds", "search", "folders": [{"id", "slug", "title", "group", "tracks", "duration", "cover", "added"}], "podcasts": [{"slug", "title", "tracks", "duration", "cover", "added"}]}` |
 | `GET /api/v1/sections/<id>/folders/<slug>` | по желанию | `{"total", "tracks": [...], "next"}` — по 500 треков на странице; `next` — путь следующей страницы или `null` |
 | `GET /api/v1/sections/<id>/podcasts/<slug>` | по желанию | то же для выпусков подкаста |
 | `GET /api/v1/covers/<id>` | необязательно | обложка по адресу из `cover`: JPEG, PNG или WebP, как она есть в медиатеке (до 16 МБ: хранить уменьшенной); 404 — её нет |
+| `GET /api/v1/favourites` | да | `{"tracks": [...], "folders": [...]}` — избранное пользователя, последнее добавленное первым: трек и папка как выше, у каждого `marked` (когда), у папки ещё `section`; файл, пропавший из медиатек, — `{"id", "title", "artist", "gone": true, "marked"}`. Чего пользователь сейчас не видит, того нет |
+| `GET /api/v1/favourites/ids` | да | то же, только `id`: для звёздочек в списке |
+| `POST /api/v1/favourites` | да | `{"kind": "track"` или `"folder", "id", "on"}` добавляет или убирает; ответ — `{"on"}`. 404 — нет или не его, 409 `too_many` — уже 5000 такого вида. Добавить можно только по постоянному номеру (UUID) |
+| `GET /api/v1/recent` | да | `{"on", "tracks": [...]}` — что пользователь слушал, последнее первым, не больше 500: трек как выше с `listened` (когда), `left` (секунды от начала, где остановился; 0 — дослушан) и `place` — список, в котором продолжить (`section`, `what` — `folders` или `podcasts`, `slug`, `title`), или `null`; файл, пропавший из медиатек, — как в избранном. `on` — ведётся ли история |
+| `POST /api/v1/recent` | да | `{"id", "at", "ended", "first", "from"}` — что играет плеер: `at` секунды от начала, `first` — впервые за это прослушивание, `from` — список, `<раздел>/<folders или podcasts>/<slug>`; 204. Отправлять после полуминуты музыки, дальше каждую минуту, на паузе и в конце |
+| `POST /api/v1/recent/forget`, `/api/v1/recent/keep` | да | `{"id"}` забывает один (без `id` — всё); `{"on"}` ведёт историю или нет (нет — сохранённое пропадает); 204 |
 | `POST /api/v1/links` | да | `{"paths": ["/lib/…", …]}` (до 32) → `{"links": [{"path", "url", "until"}]}`; у файла, который пользователю не положен, `url` нет |
 | `GET /api/v1/live/<станция>` | по желанию | как принимается станция эфира — `level` 0–5, SNR, `errors` — и что она говорит: `text` (`text`, `title`, `artist`, `album`, `running`) или `null`, `picture` — адрес картинки рядом с этим, или `null` (ответ radiod) |
 | `GET /api/v1/live/<станция>/<имя>` | по желанию | картинка, которую называет `picture`: JPEG или PNG, до 512 КБ; имя — по её байтам, так что её можно хранить; 404 — станция уже показывает другую |
@@ -121,7 +127,10 @@ MilkDrop, ссылки на файлы.
 | `POST /api/v1/auth/token`, `/api/v1/auth/logout` | | вход, см. выше |
 
 Трек: `{"id", "title", "artist", "album", "podcast", "date", "duration", "size", "kind", "format",
-"path", "cover"}` — `id` — 64 бита SHA-256 его пути (не меняется, пока файл лежит на месте); `kind` —
+"path", "cover"}` — `id` — его постоянный номер (UUID): тот же, когда файл переименован, перенесён или заменён
+копией получше. Пока база его не выдала (новый файл, когда её нет), это 64 бита SHA-256 пути, как было у всех до
+siteapp 0.11: считайте его просто текстом. Такой `id` есть и у папки (`null`, пока не выдан), у подкаста нет: его
+узнают по `slug`; `kind` —
 `mp3`, `trackers`, `zx`, `flac`, `dsd`, `wav`, `ogg`, `aac`, `vgm` или `midi`; `format` — `codec`,
 `rate`, `bits`, `channels`, `bitrate`, `detail`, как их прочитал скан; `path` — файл на сайте
 (`/media/…`, `/lib/<медиатека>/…`), для ссылки; `cover` — адрес его картинки, `null` там, где её не может быть (модули, ZX, MIDI,

@@ -86,6 +86,23 @@ kubectl -n podcasts get secret podcast-site-rclone -o jsonpath='{.data.configDat
 
 Змінений Secret читається лише під час запуску: `kubectl -n podcasts rollout restart deploy/podcast-site-app`.
 
+## База
+
+Закриті розділи, вхід або адмінка відповідають 503, а відкриті розділи працюють: застосунок не дістається до свого
+PostgreSQL. Причина — в журналі:
+
+```sh
+kubectl -n podcasts logs deploy/podcast-site-app | grep -E 'база|База'
+```
+
+| У журналі | Що робити |
+|---|---|
+| `Connection refused`, `не ответила вовремя` | Сервер не працює або недосяжний з пода: його поди, `app.database.podLabels` і `port`, політика з його боку. |
+| `invalid peer certificate` | `caSecret` — не центр цього сервера, або в адресі ім'я, якого немає в сертифікаті. |
+| `password authentication failed` | Пароль в `urlSecret` уже не той; після зміни перезапустіть застосунок. |
+| `база новее программы` | Старіший образ на новішій базі: поверніть новіший образ. |
+| `перенос базы SQLite …` | Старий файл не перенісся, нічого не змінено; рядок називає таблицю або версію. |
+
 ## Веб (HTTPS)
 
 ```sh

@@ -23,6 +23,7 @@ with its own engine: each track at its own quality, the next one starting withou
 | V, Shift+V | the next / previous analyzer mode |
 | T, Shift+T | the next / previous color theme |
 | K, Shift+K | show MilkDrop; where it is shown |
+| * | a favourite: add / remove (signed in) |
 | O | the options |
 | H | help: every key and the mouse |
 | Shift+H | what the analyzer's mode shows |

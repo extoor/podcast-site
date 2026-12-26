@@ -296,6 +296,8 @@ mod tests {
             tagged: false,
             cover: None,
             added: None,
+            id: None,
+            print: None,
         }
     }
 
@@ -303,6 +305,7 @@ mod tests {
     fn group_merges_spellings() {
         let mut folders = vec![Folder {
             group: None,
+            id: None,
             slug: "p".into(),
             title: "P".into(),
             dir: "P".into(),

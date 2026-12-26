@@ -14,8 +14,11 @@ use crate::tracker;
 use anyhow::{Context, Result};
 use id3::TagLike;
 use serde::{Deserialize, Serialize};
+use sha2::{Digest, Sha256};
 use std::collections::{HashMap, HashSet};
+use std::fmt::Write;
 use std::fs;
+use std::io::{Read, Seek, SeekFrom};
 use std::path::Path;
 use std::sync::Mutex;
 use store::Store;
@@ -339,6 +342,93 @@ pub fn scan_cached(
     Ok((folders, cache, files.read))
 }
 
+/// How much of a file its print is taken of (a block of rclone's crypt).
+const PRINT: u64 = 64 << 10;
+
+/// What tells a file by its content, wherever it is moved and whatever it is called: a hash
+/// of its size and of [`PRINT`] bytes from its middle (all of a smaller one). Not of the
+/// beginning: that is often a cover, one for the whole album.
+fn print(file: &Place) -> std::io::Result<String> {
+    let mut f = file.open()?;
+    let len = f.len();
+    if len > PRINT {
+        f.seek(SeekFrom::Start(len / 2 / PRINT * PRINT))?;
+    }
+    let mut bytes = Vec::with_capacity(len.min(PRINT) as usize);
+    f.take(PRINT).read_to_end(&mut bytes)?;
+    let hash = Sha256::new()
+        .chain_update(len.to_le_bytes())
+        .chain_update(&bytes)
+        .finalize();
+    Ok(hash[..16].iter().fold(String::new(), |mut s, b| {
+        let _ = write!(s, "{b:02x}");
+        s
+    }))
+}
+
+/// Takes the prints of the files that have none yet — the new and changed ones; all of them
+/// the first time —, into the scan's cache too. One that cannot be read stays without: the
+/// next scan tries again.
+pub fn prints(roots: &[Root], folders: &mut [Folder], cache: &mut Cache) {
+    let todo: Vec<(&mut Episode, Place)> = folders
+        .iter_mut()
+        .flat_map(|f| &mut f.episodes)
+        .filter(|e| e.print.is_none())
+        .filter_map(|e| {
+            let (store, path) = roots.iter().find_map(|r| {
+                let path = e.path.strip_prefix(r.prefix)?.strip_prefix('/')?;
+                Some((r.dir.clone(), path.to_owned()))
+            })?;
+            Some((e, Place { store, path }))
+        })
+        .collect();
+    let all = todo.len();
+    if all == 0 {
+        return;
+    }
+    let started = std::time::Instant::now();
+    set_progress(|p| {
+        *p = Progress {
+            library: "отпечатки".to_owned(),
+            files: all,
+            ..Progress::default()
+        }
+    });
+    let todo = Mutex::new(todo.into_iter());
+    let done = Mutex::new(Vec::with_capacity(all));
+    std::thread::scope(|scope| {
+        for _ in 0..READ_AHEAD.min(all) {
+            scope.spawn(|| {
+                loop {
+                    let next = todo.lock().unwrap_or_else(|e| e.into_inner()).next();
+                    let Some((e, file)) = next else { break };
+                    match print(&file) {
+                        Ok(p) => {
+                            e.print = Some(p.clone());
+                            let mut done = done.lock().unwrap_or_else(|e| e.into_inner());
+                            done.push((e.path.clone(), p));
+                        }
+                        Err(why) => warn(&format!("{}: отпечаток не снят: {why}", e.path)),
+                    }
+                    set_progress(|p| p.read += 1);
+                }
+            });
+        }
+    });
+    set_progress(|p| *p = Progress::default());
+    let done = done.into_inner().unwrap_or_else(|e| e.into_inner());
+    qlog::info!(
+        "отпечатки файлов: снято {} из {all} за {:.1} с",
+        done.len(),
+        started.elapsed().as_secs_f64()
+    );
+    for (path, p) in done {
+        if let Some(c) = cache.files.get_mut(&path) {
+            c.episode.print = Some(p);
+        }
+    }
+}
+
 fn scan_root(
     root: &Root,
     base_url: &str,
@@ -565,6 +655,7 @@ fn add_album(
         total_duration_secs,
         episodes,
         group: None,
+        id: None,
     });
     Ok(())
 }
@@ -604,6 +695,7 @@ fn add_folder(
         total_duration_secs,
         episodes,
         group: None,
+        id: None,
     });
     Ok(())
 }
@@ -1018,6 +1110,8 @@ fn mp3_episode(
         tagged,
         cover: None,
         added: None,
+        id: None,
+        print: None,
         lossless: None,
         stream: None,
     })
@@ -1069,6 +1163,8 @@ fn lossless_episode(
         tagged,
         cover: None,
         added: None,
+        id: None,
+        print: None,
     };
     Some((episode, p.tags.album_artist.as_deref().and_then(clean)))
 }
@@ -1133,6 +1229,8 @@ fn stream_episode(
         tagged,
         cover: None,
         added: None,
+        id: None,
+        print: None,
     };
     Some((episode, p.tags.album_artist.as_deref().and_then(clean)))
 }
@@ -1194,6 +1292,8 @@ fn module_episode(
         tagged,
         cover: None,
         added: None,
+        id: None,
+        print: None,
         lossless: None,
         stream: None,
     })
@@ -1311,6 +1411,8 @@ mod tests {
             tagged,
             cover: None,
             added: None,
+            id: None,
+            print: None,
         }
     }
 
@@ -1323,6 +1425,7 @@ mod tests {
             total_duration_secs: 0,
             episodes,
             group: None,
+            id: None,
         }]
     }
 
@@ -1620,6 +1723,73 @@ mod tests {
         let (third, cache, read) = run(cache);
         assert_eq!((read, cache.len()), (1, 1));
         assert_eq!(third[0].episodes[0].title, "Two!");
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    /// A print is the content's: another name or place, the same print; each file is read for
+    /// it once, a changed one again.
+    #[test]
+    fn prints_follow_the_content() {
+        let dir = std::env::temp_dir().join(format!("podscan-prints-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&dir);
+        fs::create_dir_all(dir.join("a")).unwrap();
+        let library = Store::folder(&dir);
+        let root = || Root {
+            prefix: "modules",
+            dir: &library,
+            artist_folders: true,
+            albums: false,
+        };
+        let long = |mark: u8| {
+            let mut b = vec![7u8; 200_000];
+            b[100_000] = mark;
+            b
+        };
+        let run = |names: &[&str], cache: &mut Cache| -> Vec<Option<String>> {
+            let e = |n: &&str| Episode {
+                path: format!("modules/a/{n}"),
+                print: cache
+                    .files
+                    .get(&format!("modules/a/{n}"))
+                    .and_then(|c| c.episode.print.clone()),
+                ..ep(n, "p", "t", None, true)
+            };
+            let mut folders = folder(names.iter().map(e).collect());
+            prints(&[root()], &mut folders, cache);
+            folders[0]
+                .episodes
+                .iter()
+                .map(|e| e.print.clone())
+                .collect()
+        };
+        fs::write(dir.join("a/1.mp3"), long(1)).unwrap();
+        fs::write(dir.join("a/2.mp3"), long(2)).unwrap();
+        fs::write(dir.join("a/3.mp3"), b"short").unwrap();
+        fs::write(dir.join("a/4.mp3"), b"").unwrap();
+        let mut cache = Cache::default();
+        for n in 1..=4 {
+            let c = Cached {
+                size: 0,
+                mtime: (0, 0),
+                episode: ep("x", "p", "t", None, true),
+                album_artist: None,
+                tail: None,
+            };
+            cache.files.insert(format!("modules/a/{n}.mp3"), c);
+        }
+        let first = run(
+            &["1.mp3", "2.mp3", "3.mp3", "4.mp3", "gone.mp3"],
+            &mut cache,
+        );
+        assert!(first[..4].iter().all(|p| p.as_ref().unwrap().len() == 32));
+        assert_eq!(first[4], None, "not read: none");
+        let apart: HashSet<_> = first.iter().collect();
+        assert_eq!(apart.len(), 5);
+        // moved: the same; and what is known is not read again
+        fs::rename(dir.join("a/1.mp3"), dir.join("a/one.mp3")).unwrap();
+        fs::remove_file(dir.join("a/2.mp3")).unwrap();
+        let second = run(&["one.mp3", "2.mp3"], &mut cache);
+        assert_eq!(second[..], first[..2]);
         let _ = fs::remove_dir_all(&dir);
     }
 

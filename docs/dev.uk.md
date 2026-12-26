@@ -306,6 +306,17 @@ MP3 грає через `<audio>`, а модулі не грають зовсі�
 зупиняється, попередня збірка й кеш лишаються; `--allow-empty` (podscan, sitegen, siteapp;
 «Пересканувати» в адмінці) приймає таку медіатеку як є.
 
+Зі входом siteapp дає кожній теці й файлу постійний номер у своїй базі (таблиці `folders`, `tracks`;
+`siteapp/src/db/catalog.rs`): після кожного скану файл упізнається за шляхом і вмістом, інакше — лише за вмістом
+(перенесено, перейменовано), інакше — лише за шляхом (замінено). Вміст упізнається за відбитком — хешем розміру та
+64 КБ із середини: один-два запити на файл, один раз (перший скан 0.11 знімає всі). Зниклий файл лишає свій рядок і,
+повернувшись, стає собою. Номери є й у `catalog.json`: без бази сайт знає ті, що були, нові файли дістають свої, коли
+вона повернеться.
+
+Власні сторінки користувача (`web/mine`, TypeScript і Svelte) збирає Node.js: `npm ci && npm run build` у її папці, далі siteapp
+з `--mine web/mine/dist/mine.js` (або `$MINE_JS`) і входом; без нього обраного на сайті немає. В образі її
+збирає стадія `docker/Dockerfile`; самого Node.js в образі немає.
+
 `--milkdrop <milkviz.wasm>` (з `--engine`; або `$MILKDROP_WASM`) додає на сайт плагін
 MilkDrop у плеєрі: його скрипт, рушій, стартовий список і наші пресети; набори пресетів і
 текстури — з `MILKDROP_DIR` у nginx (теки `original/`, `cream/`, `textures/` — розпаковані
@@ -332,8 +343,11 @@ cookie відвідувача) теж ідуть до застосунку; пл
 Вхід у розробці: передайте `--public-url http://localhost:8080` (Google приймає звичайний HTTP
 лише для `localhost`: відкривайте сайт через переадресацію порту, а не за іменем хоста) і
 `GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET`, `SITE_ADMINS` у змінних оточення, а
-`http://localhost:8080/auth/google/callback` додайте до redirect URI OAuth-клієнта; база —
-`build/siteapp.db` (`--db` змінює шлях; копії поруч — перед зміною схеми й щодоби).
+`http://localhost:8080/auth/google/callback` додайте до redirect URI OAuth-клієнта; ще йому
+потрібен PostgreSQL: `utils/postgres.sh` запускає його в Docker, далі
+`docker exec quasar-postgres createdb -U postgres site`, `DATABASE_URL=postgresql://postgres@localhost:54329/site`
+і `DATABASE_CA=build/postgres/ca.crt`. Дані — в пам'яті: новий запуск — порожня база, що заповнюється з
+`build/siteapp.db`, якщо цей файл SQLite лишився (`--db` — інший).
 `/admin` — сторінка адмінки; ліміти на файли доданих медіатек задаються там
 (`--limit-files`, `--limit-gb` — типові).
 

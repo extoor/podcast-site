@@ -19,6 +19,7 @@
 
 use crate::auth::Client;
 use crate::db::Event;
+use crate::device::Viewer;
 use crate::routes::{App, error_page};
 use crate::sections::can_see;
 use crate::usage::{Exceeded, requested};
@@ -43,11 +44,20 @@ pub const ACCEL: &str = "x-accel-redirect";
 pub const PAGE_CACHE: &str = "x-page-cache";
 
 /// The signed-in visitor: their id and whether they are an administrator (`None`: not
-/// signed in, or blocked — a blocked user's sessions do not count).
-pub fn viewer(app: &App, headers: &HeaderMap) -> Option<(i64, bool)> {
-    let auth = app.auth.as_ref()?;
-    let (s, _) = auth.session(headers)?;
-    Some((s.user.id, auth.is_admin(&s.user.email)))
+/// signed in, or blocked — a blocked user's sessions do not count); 503 while the database
+/// that would say is away.
+pub async fn viewer(app: &App, headers: &HeaderMap) -> Result<Option<Viewer>, StatusCode> {
+    let Some(auth) = app.auth.as_ref() else {
+        return Ok(None);
+    };
+    let session = auth.session(headers).await.map_err(away)?;
+    Ok(session.map(|(s, _)| (s.user.id, auth.is_admin(&s.user.email))))
+}
+
+/// The database did not answer: 503, so nobody is taken for signed out or not allowed.
+pub(crate) fn away(e: anyhow::Error) -> StatusCode {
+    qlog::debug!("база: {e:#}");
+    StatusCode::SERVICE_UNAVAILABLE
 }
 
 /// Anything else asked of the application: a page or a playlist (or an added library's
@@ -69,21 +79,10 @@ pub async fn handout(
             .strip_prefix("/lib/audius/")
             .and_then(|f| f.strip_suffix(".jpg"))
     {
-        let defs = crate::routes::section_defs(&app);
-        let ids = audius_sections(&defs);
-        let viewer = viewer(&app, &headers);
-        if !defs
-            .iter()
-            .filter(|d| ids.contains(&d.id))
-            .any(|d| can_see(d, viewer))
-        {
-            return error_page(if viewer.is_none() {
-                StatusCode::UNAUTHORIZED
-            } else {
-                StatusCode::NOT_FOUND
-            });
-        }
-        return au.cover(id.to_owned()).await;
+        return match audius_seen(&app, &headers).await {
+            Ok(()) => au.cover(id.to_owned()).await,
+            Err(code) => error_page(code),
+        };
     }
     // how a radio station comes in and what it says (the player's signal indicator, asked
     // every few seconds while it plays), `<SId>.json`, and the picture it shows now,
@@ -99,8 +98,7 @@ pub async fn handout(
             })
             .filter(|(id, _)| crate::live::valid_id(id))
     {
-        let viewer = viewer(&app, &headers);
-        if let Err(code) = may_have(&app, &format!("lib/live/{id}.loas"), viewer) {
+        if let Err(code) = visitor_may(&app, &format!("lib/live/{id}.loas"), &headers).await {
             return error_page(code);
         }
         return match picture {
@@ -117,9 +115,9 @@ pub async fn handout(
             headers.insert(HEAD_MARK, HeaderValue::from_static("1"));
         }
         let checked = if signed {
-            signed_check(&app, uri.path(), &headers)
+            signed_check(&app, uri.path(), &headers).await
         } else {
-            library_check(&app, uri.path(), &headers)
+            library_check(&app, uri.path(), &headers).await
         };
         let rel = match checked {
             Ok(rel) => rel,
@@ -150,7 +148,8 @@ pub async fn handout(
     if let Some(r) = search(&app, uri.path(), &headers).await {
         return r;
     }
-    match page_file(&app, uri.path(), &headers) {
+    let page = page_file(&app, uri.path(), &headers).await;
+    match page.unwrap_or_else(Page::Not) {
         Page::Send { to, open } => {
             let mut r = StatusCode::OK.into_response();
             let h = r.headers_mut();
@@ -177,24 +176,55 @@ pub async fn handout(
             }
             Err(_) => error_page(StatusCode::NOT_FOUND),
         },
-        Page::None => error_page(StatusCode::NOT_FOUND),
+        Page::Not(code) => error_page(code),
     }
 }
 
 /// Whether the visitor may have a library's file (its path as the catalog has it), counted
 /// and logged if it is not everyone's; else the error page of why not.
-fn library_check(app: &App, path: &str, headers: &HeaderMap) -> Result<String, Response> {
+async fn library_check(app: &App, path: &str, headers: &HeaderMap) -> Result<String, Response> {
     let Some(rel) = decode(path.trim_start_matches('/')).filter(|p| plain_file(p)) else {
         return Err(error_page(StatusCode::NOT_FOUND));
     };
-    let viewer = viewer(app, headers);
-    library_allow(app, rel, viewer, headers)
+    // everyone's: nobody is asked who they are, so it is there without the database too
+    if may_have(app, &rel, None).is_ok() {
+        return Ok(rel);
+    }
+    let viewer = viewer(app, headers).await.map_err(error_page)?;
+    library_allow(app, rel, viewer, headers).await
+}
+
+/// Whether the visitor may have a file, as [`may_have`] says; who they are is asked only if
+/// it is not everyone's.
+async fn visitor_may(app: &App, rel: &str, headers: &HeaderMap) -> Result<(), StatusCode> {
+    match may_have(app, rel, None) {
+        Err(StatusCode::UNAUTHORIZED) => {
+            let viewer = viewer(app, headers).await?;
+            may_have(app, rel, viewer).map(|_| ())
+        }
+        r => r.map(|_| ()),
+    }
+}
+
+/// Whether the visitor sees a section with Audius's tracks; else why not, as [`may_have`].
+async fn audius_seen(app: &App, headers: &HeaderMap) -> Result<(), StatusCode> {
+    let defs = crate::routes::section_defs(app)?;
+    let ids = audius_sections(&defs);
+    let seen = |v| defs.iter().any(|d| ids.contains(&d.id) && can_see(d, v));
+    if seen(None) {
+        return Ok(());
+    }
+    match viewer(app, headers).await? {
+        None => Err(StatusCode::UNAUTHORIZED),
+        v if seen(v) => Ok(()),
+        _ => Err(StatusCode::NOT_FOUND),
+    }
 }
 
 /// A signed link (`links`): its file, as its session's user may have it (counted and
 /// logged as theirs, with the address of whoever downloads); a link not right, past its
 /// time or of a session that ended — 403.
-fn signed_check(app: &App, path: &str, headers: &HeaderMap) -> Result<String, Response> {
+async fn signed_check(app: &App, path: &str, headers: &HeaderMap) -> Result<String, Response> {
     use crate::links::Owner;
     let refused = || error_page(StatusCode::FORBIDDEN);
     let (owner, until, sig, file) = crate::links::parse(path).ok_or_else(refused)?;
@@ -203,26 +233,24 @@ fn signed_check(app: &App, path: &str, headers: &HeaderMap) -> Result<String, Re
         .ok_or_else(|| error_page(StatusCode::NOT_FOUND))?;
     let auth = app.auth.as_ref().ok_or_else(refused)?;
     let now = crate::auth::now();
-    let (key, user) = match owner {
-        Owner::Session(row) => auth
-            .db
-            .session_by_row(row, now)
-            .ok()
-            .flatten()
-            .map(|(k, s)| (k, s.user)),
-        Owner::Device(id) => auth
-            .db
-            .device_for_link(id, now)
-            .ok()
-            .flatten()
-            .map(|(k, d)| (k, d.user)),
-    }
-    .ok_or_else(refused)?;
+    let found =
+        match owner {
+            Owner::Session(row) => (auth.db.session_by_row(row, now).await)
+                .map(|found| found.map(|(k, s)| (k, s.user))),
+            Owner::Device(id) => (auth.db.device_for_link(id, now).await)
+                .map(|found| found.map(|(k, d)| (k, d.user))),
+        };
+    let (key, user) = match found {
+        Ok(found) => found.ok_or_else(refused)?,
+        // the link cannot be checked now; everyone's file needs none
+        Err(_) if may_have(app, &rel, None).is_ok() => return Ok(rel),
+        Err(e) => return Err(error_page(away(e))),
+    };
     if !crate::links::valid(owner, &key, &rel, until, sig) {
         return Err(refused());
     }
     let viewer = Some((user.id, auth.is_admin(&user.email)));
-    library_allow(app, rel, viewer, headers)
+    library_allow(app, rel, viewer, headers).await
 }
 
 /// `POST /auth/link` (`{"path": "/lib/…"}`, or a built-in library's file, from a page of
@@ -235,8 +263,10 @@ pub async fn mint(Shared(app): Shared<Arc<App>>, headers: HeaderMap, body: Strin
     if !auth.same_origin(&headers) {
         return StatusCode::FORBIDDEN.into_response();
     }
-    let Some((session, key)) = auth.session(&headers) else {
-        return StatusCode::UNAUTHORIZED.into_response();
+    let (session, key) = match auth.session(&headers).await {
+        Ok(Some(s)) => s,
+        Ok(None) => return StatusCode::UNAUTHORIZED.into_response(),
+        Err(e) => return away(e).into_response(),
     };
     #[derive(serde::Deserialize)]
     struct Ask {
@@ -267,11 +297,11 @@ pub async fn mint(Shared(app): Shared<Arc<App>>, headers: HeaderMap, body: Strin
 
 /// Whether `viewer` may have the file `rel` (in a section they see); its size and whether
 /// everyone may (a section open to all has it) if so, else the status of why not (401 not
-/// signed in, 404 not theirs or not there).
+/// signed in, 404 not theirs or not there, 503 the sections are not known yet).
 pub(crate) fn may_have(
     app: &App,
     rel: &str,
-    viewer: Option<(i64, bool)>,
+    viewer: Option<Viewer>,
 ) -> Result<(u64, bool), StatusCode> {
     library_root(rel).ok_or(StatusCode::NOT_FOUND)?;
     let pages = app.pages.get();
@@ -280,7 +310,7 @@ pub(crate) fn may_have(
         .and_then(|p| p.files.get(rel))
         .map(|(s, n)| (s.as_slice(), *n))
         .unwrap_or_default();
-    let defs = crate::routes::section_defs(app);
+    let defs = crate::routes::section_defs(app)?;
     let has = |d: &&SectionDef| sections.iter().any(|s| **s == *d.id);
     // an Audius track not in the catalog (a search found it): Audius's sections'
     let found = if sections.is_empty() && app.audius.is_some() && rel.starts_with("lib/audius/") {
@@ -316,10 +346,10 @@ pub(crate) fn library_root(rel: &str) -> Option<&'static str> {
 
 /// `may_have`, then counted (not the administrators: their files are logged only) and
 /// logged, unless everyone may have it; the file's path, or the error page of why not.
-fn library_allow(
+async fn library_allow(
     app: &App,
     rel: String,
-    viewer: Option<(i64, bool)>,
+    viewer: Option<Viewer>,
     headers: &HeaderMap,
 ) -> Result<String, Response> {
     let (size, open) = may_have(app, &rel, viewer).map_err(error_page)?;
@@ -333,28 +363,28 @@ fn library_allow(
         };
         let client = Client::of(headers);
         let now = crate::auth::now();
-        if !admin
-            && let Err((what, log)) =
-                app.usage
-                    .take(app.limits.of(&auth.db, user), user, &rel, bytes, now)
-        {
+        // the limits not known: no file, rather than any number of them
+        let over = if admin {
+            None
+        } else {
+            let limits = (app.limits.of(&auth.db, user).await).map_err(|e| error_page(away(e)))?;
+            app.usage.take(limits, user, &rel, bytes, now).err()
+        };
+        if let Some((what, log)) = over {
             if log {
                 let detail = match what {
                     Exceeded::Files => "файлов в час",
                     Exceeded::Bytes => "байт в сутки",
                 };
-                let u = auth
-                    .db
-                    .users()
-                    .ok()
-                    .and_then(|u| u.into_iter().find(|u| u.id == user));
-                auth.log(Event::Limit, u.as_ref(), detail, &client);
+                let u = auth.db.user(user).await.ok().flatten();
+                auth.log(Event::Limit, u.as_ref(), detail, &client).await;
             }
             return Err(error_page(StatusCode::TOO_MANY_REQUESTS));
         }
         if let Err(e) = auth
             .db
             .file_used(user, now, &rel, &client.ip, &client.agent, bytes)
+            .await
         {
             qlog::error!("журнал файлов: {e:#}");
         }
@@ -380,10 +410,17 @@ async fn search(app: &Arc<App>, path: &str, headers: &HeaderMap) -> Option<Respo
     let at = format!("{at}/search/");
     let renderer = app.pages.get()?.renderer?;
     let (section, _) = renderer.search_section(&at)?;
-    let defs = crate::routes::section_defs(app);
+    let defs = match crate::routes::section_defs(app) {
+        Ok(d) => d,
+        Err(code) => return Some(error_page(code)),
+    };
     let def = defs.iter().find(|d| d.id == section.id)?;
-    if !can_see(def, viewer(app, headers)) {
-        return Some(error_page(StatusCode::NOT_FOUND));
+    if !can_see(def, None) {
+        match viewer(app, headers).await {
+            Ok(v) if can_see(def, v) => {}
+            Ok(_) => return Some(error_page(StatusCode::NOT_FOUND)),
+            Err(code) => return Some(error_page(code)),
+        }
     }
     // the words as the page's script made them: no slash, dot or `% # ? ;` in them
     let term = decode(words)
@@ -629,39 +666,37 @@ enum Page {
     /// The file (`/_site/www/…`, `/_site/playlists/…`: in the build folder; the web
     /// server finds out whether it is there); `open`: everyone's (else whose it is
     /// depends on the cookie).
-    Send {
-        to: String,
-        open: bool,
-    },
+    Send { to: String, open: bool },
     /// A folder named without its `/`: there (any such path, so nothing is told).
     Folder(String),
-    None,
+    /// No such page, or not theirs (404); not known now (503).
+    Not(StatusCode),
 }
 
 /// What `path` gets: its file if the visitor may see its section (the root's, and
 /// anything outside a section, everyone may), else nothing.
-fn page_file(app: &App, path: &str, headers: &HeaderMap) -> Page {
+async fn page_file(app: &App, path: &str, headers: &HeaderMap) -> Result<Page, StatusCode> {
     let Some((kind, rel)) = file_of(path) else {
-        return Page::None;
+        return Err(StatusCode::NOT_FOUND);
     };
     // a folder without its slash (no dot in the last part): the same path with it
     if kind == "www"
         && !path.ends_with('/')
         && !rel.rsplit('/').next().unwrap_or_default().contains('.')
     {
-        return Page::Folder(format!("{path}/"));
+        return Ok(Page::Folder(format!("{path}/")));
     }
-    let defs = crate::routes::section_defs(app);
+    let defs = crate::routes::section_defs(app)?;
     let open = match section_of(&defs, kind, &rel) {
         None => true,
         Some(d) if d.access == Access::All && d.visible => true,
-        Some(d) if can_see(d, viewer(app, headers)) => false,
-        Some(_) => return Page::None,
+        Some(d) if can_see(d, viewer(app, headers).await?) => false,
+        Some(_) => return Err(StatusCode::NOT_FOUND),
     };
-    Page::Send {
+    Ok(Page::Send {
         to: format!("/_site/{kind}/{rel}"),
         open,
-    }
+    })
 }
 
 /// The part of the build folder (`www`, `playlists`) and the file in it a request path

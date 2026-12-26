@@ -52,6 +52,8 @@ pub fn library_id(id: &str) -> bool {
 
 /// Path segments a section cannot have: the site's own folders and the languages'.
 const RESERVED: &[&str] = &[
+    "favourites",
+    "recent",
     "dir",
     "podcast",
     "ru",
@@ -368,6 +370,10 @@ pub struct Folder {
     /// together, groups in the order they first come); none: under "Folders".
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub group: Option<String>,
+    /// Its lasting id in the site application's database, whatever becomes of its name and
+    /// place (siteapp's `db::catalog`); none: not known there.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub id: Option<String>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -416,6 +422,13 @@ pub struct Episode {
     /// is not a file of the libraries (Audius, the radio).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub added: Option<u64>,
+    /// Its lasting id, as [`Folder::id`].
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub id: Option<String>,
+    /// What its content is told by wherever it is moved (`scan::prints`); none: not asked
+    /// for, or not a file of the libraries.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub print: Option<String>,
 }
 
 /// MPEG audio stream parameters (see `podscan::mpeg`).

@@ -3,6 +3,8 @@
 .devcontainer
 target
 build
+**/node_modules
+web/*/dist
 **/*.md
 # but the documentation's Markdown: sitegen draws its pages from it (/docs/)
 !docs/user/*.md

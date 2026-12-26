@@ -23,7 +23,7 @@ site first, to production on the owner's decision.
 - Cookies never reach the API (nginx drops them): it knows a user by its own tokens only, so no page of
   another site can act with a visitor's session (no CSRF); no CORS header is ever sent.
 - Errors: the status and `{"error": "<code>"}` — `not_found`, `invalid_token`, `invalid_dpop_proof`,
-  `invalid_request`, `invalid_grant`, `invalid_nick`, `nick_taken`, `too_large`, `slow_down` (with `Retry-After`), `unavailable`,
+  `invalid_request`, `invalid_grant`, `invalid_nick`, `nick_taken`, `too_many`, `too_large`, `slow_down` (with `Retry-After`), `unavailable`,
   `not_ready` (before the first build); never details from inside.
 - Caching: every `GET` of the catalog has an `ETag` and `Cache-Control: private, no-cache`;
   `If-None-Match` answers 304.
@@ -106,10 +106,16 @@ signature of `/sig/` links out.
 | `GET /api/v1/profile` | yes | `{"name", "nick", "google_name", "email", "admin", "created", "passkeys": [{"id", "name", "created", "used"}], "sessions": [{"id", "name", "ip", "created", "used"}], "devices": [{"id", "name", "ip", "created", "used", "current"}]}` — the user's own profile, as the site's page shows it: `nick` may be empty, `used` of a passkey `null` (never), `sessions` — the browsers signed in, `current` — the app that asks |
 | `POST /api/v1/profile/nick`, `…/passkeys/delete`, `…/sessions/end`, `…/sessions/end-all`, `…/devices/revoke` | yes | changes of it: `{"nick"}` (empty: none; 400 `invalid_nick`, 409 `nick_taken`), `{"id"}` of a passkey, a browser, another app; `end-all` has no body: every browser is signed out, the apps stay. Each answers with the profile after it; an `id` not the user's changes nothing; the app itself signs out by `/auth/logout` |
 | `GET /api/v1/sections` | optional | `{"sections": [{"id", "label", "banner", "kinds", "search", "folders", "tracks"}]}` in the switcher's order |
-| `GET /api/v1/sections/<id>` | optional | `{"id", "label", "banner", "kinds", "search", "folders": [{"slug", "title", "group", "tracks", "duration", "cover", "added"}], "podcasts": [{"slug", "title", "tracks", "duration", "cover", "added"}]}` |
+| `GET /api/v1/sections/<id>` | optional | `{"id", "label", "banner", "kinds", "search", "folders": [{"id", "slug", "title", "group", "tracks", "duration", "cover", "added"}], "podcasts": [{"slug", "title", "tracks", "duration", "cover", "added"}]}` |
 | `GET /api/v1/sections/<id>/folders/<slug>` | optional | `{"total", "tracks": [...], "next"}` — 500 tracks a page; `next` — the next page's path, or `null` |
 | `GET /api/v1/sections/<id>/podcasts/<slug>` | optional | the same for a podcast's episodes |
 | `GET /api/v1/covers/<id>` | optional | a cover, as `cover` names it: JPEG, PNG or WebP as it is in the library (up to 16 MB: keep it scaled down); 404 — it has none |
+| `GET /api/v1/favourites` | yes | `{"tracks": [...], "folders": [...]}` — the user's favourites, the last marked first: a track and a folder as above, each with `marked` (when), a folder with its `section`; a file that left the libraries — `{"id", "title", "artist", "gone": true, "marked"}`. What the user does not see now is left out |
+| `GET /api/v1/favourites/ids` | yes | the same by `id` alone: for the stars of a list |
+| `POST /api/v1/favourites` | yes | `{"kind": "track"` or `"folder", "id", "on"}` marks or takes the mark off; the answer — `{"on"}`. 404 — not there or not theirs, 409 `too_many` — 5000 of a kind already. Only a lasting id (a UUID) can be marked |
+| `GET /api/v1/recent` | yes | `{"on", "tracks": [...]}` — what the user listened to, the last first, 500 at most: a track as above with `listened` (when), `left` (seconds from its start where it was left; 0 — heard to the end) and `place` — the list to go on in (`section`, `what` — `folders` or `podcasts`, `slug`, `title`), or `null`; a file that left the libraries as in the favourites. `on` — whether the history is kept |
+| `POST /api/v1/recent` | yes | `{"id", "at", "ended", "first", "from"}` — what the player plays: `at` seconds from its start, `first` — of this listening for the first time, `from` — the list, `<section>/<folders or podcasts>/<slug>`; 204. Say it after half a minute of music, then every minute, on a pause and at the end |
+| `POST /api/v1/recent/forget`, `/api/v1/recent/keep` | yes | `{"id"}` forgets one (no `id`: all); `{"on"}` keeps the history or not (not: what was kept goes); 204 |
 | `POST /api/v1/links` | yes | `{"paths": ["/lib/…", …]}` (up to 32) → `{"links": [{"path", "url", "until"}]}`; a file not the user's has no `url` |
 | `GET /api/v1/live/<station>` | optional | how a live station comes in — `level` 0–5, SNR, `errors` — and what it says: `text` (`text`, `title`, `artist`, `album`, `running`) or `null`, `picture` — its address beside this one, or `null` (radiod's answer) |
 | `GET /api/v1/live/<station>/<name>` | optional | the picture `picture` names: JPEG or PNG, up to 512 KB; its name is of its bytes, so it may be kept; 404 — the station shows another one now |
@@ -119,8 +125,10 @@ signature of `/sig/` links out.
 | `POST /api/v1/auth/token`, `/api/v1/auth/logout` | | sign-in, above |
 
 A track: `{"id", "title", "artist", "album", "podcast", "date", "duration", "size", "kind", "format",
-"path", "cover"}` — `id` is 64 bits of the SHA-256 of its path (stable while the file stays where it
-is); `kind` — `mp3`, `trackers`, `zx`, `flac`, `dsd`, `wav`, `ogg`, `aac`, `vgm` or `midi`; `format` —
+"path", "cover"}` — `id` is its lasting id (a UUID), the same when the file is renamed, moved or replaced by
+a better copy. Until the database has given one (a new file while it is away) it is 64 bits of the SHA-256 of
+the path, as all ids were before siteapp 0.11: take it for text, nothing more. A folder has such an `id` too
+(`null` until then), a podcast has none: it is known by its `slug`; `kind` — `mp3`, `trackers`, `zx`, `flac`, `dsd`, `wav`, `ogg`, `aac`, `vgm` or `midi`; `format` —
 `codec`, `rate`, `bits`, `channels`, `bitrate`, `detail`, as the scan read them; `path` — the file on the
 site (`/media/…`, `/lib/<library>/…`), for a link; `cover` — the address of its picture, `null` where there can be none (modules,
 ZX, MIDI, the radio). Whether there is one is known only once read: 404 is an answer to remember. The tracks

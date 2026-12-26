@@ -24,3 +24,5 @@ toml = { version = "1.2.3", default-features = false, features = ["parse", "serd
 # log lines: UTC time, a sign, the message
 qlog = { path = "../qlog" }
 store = { path = "../store" }
+# the files' prints (as in store)
+sha2 = "0.11.3"

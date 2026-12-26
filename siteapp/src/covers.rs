@@ -104,7 +104,7 @@ pub async fn get(
     uri: Uri,
     headers: HeaderMap,
 ) -> Response {
-    let viewer = match crate::device::viewer(&app, &headers, &method, &uri) {
+    let viewer = match crate::device::viewer(&app, &headers, &method, &uri).await {
         Ok(v) => v,
         Err(r) => return r,
     };
