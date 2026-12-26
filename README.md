@@ -175,7 +175,11 @@ GitHub Actions (`.github/workflows/`):
   was built (`DD.MM.YYYY HH:MM`), in the visitor's own time zone (UTC without JS).
 - `milkdrop.yml` on a tag `milkdrop-<n>`: the MilkDrop plugin's preset and texture archives,
   published as a release only if their sums are the chart's (`milkdrop.archives`).
-- Dependabot keeps the actions, crates and base images up to date.
+- `packages.yml`, called by the workflows that build and every day by `audit.yml`: every package of
+  the lock files goes through [Socket Firewall Free](https://github.com/SocketDev/sfw-free) first, which
+  refuses a version known as malware; nothing is built until it passes.
+- Dependabot keeps the actions, crates and base images up to date: a version is taken when it is a
+  week old, a fix of a known vulnerability at once.
 
 ## Security
 

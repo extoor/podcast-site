@@ -14,7 +14,7 @@ Kubernetes ([deploy.md](deploy.md)); the host only develops.
 - Caddy from its official repository, for the phone-sized preview below (the site itself runs on
   nginx; the log and rate-limit plugins are added with `caddy add-package` for the old
   `caddy/Caddyfile`);
-- Chromium, Node.js, GPG (commits are signed through the forwarded agent), the GitHub CLI;
+- Chromium, Node.js, GPG (checks the commits signed before 24.12.2026), the GitHub CLI;
 - gitleaks (the history before a push) and GoReleaser (releases are checked here before the
   tag), pinned release downloads with their sha256;
 - for the MilkDrop visualizer: glslang (checks the shaders translated to GLSL), ImageMagick
@@ -193,24 +193,38 @@ Containers: Rebuild Container); the work tree is not lost.
 
 ## Commit signing
 
-Commits are signed with a GPG key whose secret part stays on your own computer: its agent is
-forwarded over SSH to the host, and VS Code forwards it on into the container, which holds
-only the public key (`.devcontainer/signing-key.asc`, imported by `post-create.sh`). Once per
-host:
+Commits and tags are signed with an SSH key of the container's own, so nothing on your computer
+is needed for it. `.devcontainer/signing.sh` (run by `post-create.sh`) makes the key once,
+`~/.config/gh/git-signing` — in the volume that keeps the `gh` login, so it outlives a rebuild —
+and sets git up in this repository, the engine's and the app's, if they are cloned; after cloning
+one later, run it again.
 
-- in the host's `/etc/ssh/sshd_config`: `StreamLocalBindUnlink yes`, then `sudo systemctl
-  reload ssh` (otherwise the socket left by the last session stays, and the new forward
-  silently fails);
-- keep the host's own agent off that socket: `systemctl --user mask gpg-agent.socket
-  gpg-agent-extra.socket`;
-- in `~/.ssh/config` on your computer, for this host: `RemoteForward` from the host's
-  `S.gpg-agent` and `S.gpg-agent.extra` (`gpgconf --list-dirs agent-socket` on the host:
-  `/run/user/<uid>/gnupg/…`, the uid of the host's user) to your local
-  `gpgconf --list-dirs agent-extra-socket`.
+A new key is shown once: add it on GitHub, **Settings › SSH and GPG keys › New SSH key**, type
+**Signing Key** (not Authentication: it opens nothing). Until then its commits are Unverified.
 
-Check in the container: `echo test | gpg --clearsign`. A one-off `ssh` to the host while
-VS Code is connected: `-o ClearAllForwardings=yes`, or it takes the forward over from the
-VS Code session.
+The key has no passphrase: whoever gets into the container can sign with it, as they can push
+with the `gh` token there. Lost or doubtful: delete it on GitHub and in the volume, run the
+script again.
+
+Check: `git log -1 --show-signature`. Commits before 24.12.2026 are signed with the GPG key
+`.devcontainer/signing-key.asc` (`post-create.sh` imports it).
+
+## New packages
+
+A poisoned version of a package is usually found out and withdrawn within days, so a version is
+taken here when it is a week old: `post-create.sh` writes `global-min-publish-age` into cargo's
+home, for all the repositories in the container (cargo 1.100 or newer). `cargo add` and `cargo update` say which
+newer versions they left out; what is in `Cargo.lock` already is taken as it is. A fix that can't
+wait a week, one crate at a time:
+
+```sh
+CARGO_REGISTRY_GLOBAL_MIN_PUBLISH_AGE=0 cargo update <crate> --precise <version>
+```
+
+An npm project needs `package-lock.json` and an `.npmrc` with `ignore-scripts=true` and
+`min-release-age=7` beside its `package.json`: CI (`.github/workflows/packages.yml`) refuses it
+without them. There every package also goes through Socket Firewall Free; it is a closed
+program, so it is not in the container, beside the keys.
 
 ## A second dev server
 

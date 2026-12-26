@@ -15,7 +15,7 @@
 
   // Semantic version of this module, its only copy: the title and TextPlayer.version
   // show it. Bump it with every change and add a CHANGELOG.md entry (CI checks).
-  const VERSION = "0.60.1";
+  const VERSION = "0.60.2";
 
   const DEFAULTS = {
     links: "a[data-tp]",                 // CSS selector or an array of <a> elements
@@ -381,6 +381,7 @@
       sinkPhase: "DSD phase", dsdPhases: { "": "auto", linear: "linear", minimum: "minimum" },
       sinkBand: "DSD band", dsdBands: { "": "auto", normal: "normal", wide: "wide (176.4 kHz+, DSD128+)" },
       sinkAuto: "auto", sinkOutGone: "{name}: the output picked is not there now: it plays where the device plays by itself.",
+      sinkTaken: "{name}: another player plays there now. Press play to take it back.",
       sinkLost: "{name} is not answering: the sound plays here, in the browser. Pick it in Options (O) again to retry.",
       goneTitle: "Playback",
       goneSignIn: "Your session has ended: sign in again (here or in another tab) and the track goes on by itself.",
@@ -415,6 +416,7 @@
       sinkPhase: "DSD фаза", dsdPhases: { "": "авто", linear: "линейная", minimum: "минимальная" },
       sinkBand: "DSD полоса", dsdBands: { "": "авто", normal: "обычная", wide: "широкая (от 176,4 кГц, DSD128+)" },
       sinkAuto: "авто", sinkOutGone: "{name}: выбранного выхода сейчас нет — играет там, где устройство играет само.",
+      sinkTaken: "{name}: там теперь играет другой плеер. Чтобы вернуть, нажмите «играть».",
       sinkLost: "{name} не отвечает: звук играет здесь, в браузере. Чтобы попробовать снова, выберите его в настройках (O).",
       goneTitle: "Воспроизведение",
       goneSignIn: "Сессия закончилась: войдите снова (здесь или в другой вкладке), и трек продолжится сам.",
@@ -449,6 +451,7 @@
       sinkPhase: "DSD фаза", dsdPhases: { "": "авто", linear: "лінійна", minimum: "мінімальна" },
       sinkBand: "DSD смуга", dsdBands: { "": "авто", normal: "звичайна", wide: "широка (від 176,4 кГц, DSD128+)" },
       sinkAuto: "авто", sinkOutGone: "{name}: вибраного виходу зараз немає — грає там, де пристрій грає сам.",
+      sinkTaken: "{name}: там тепер грає інший плеєр. Щоб повернути, натисніть «грати».",
       sinkLost: "{name} не відповідає: звук грає тут, у браузері. Щоб спробувати знову, виберіть його в налаштуваннях (O).",
       goneTitle: "Відтворення",
       goneSignIn: "Сесія закінчилася: увійдіть знову (тут або в іншій вкладці), і трек продовжиться сам.",
@@ -3811,7 +3814,12 @@ html[data-tp-mini] body { padding-bottom: var(--tp-mini-h, 0px); }
         if (why === "gone" && (closed || !playing)) { letGo(); return; }
         // another page (a tab, another computer) plays on it now: quiet here, or the two
         // would take it from each other; played again, it is taken back
-        if (why === "taken") { letGo(); render(); return; }
+        if (why === "taken") {
+          letGo();
+          render();
+          if (playing && !closed) message({ title: "quasar-sink", text: optsText.sinkTaken.replace("{name}", name), lookCookie: o.lookCookie });
+          return;
+        }
         // it played on this computer: once more before it is given up — after a sleep the
         // service is there, its old connection is not
         const dev = sinkDevices.find((d) => d.id === id);

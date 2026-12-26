@@ -10,7 +10,7 @@ on:
     - cron: '17 5 * * *'   # every day, 05:17 UTC
   push:
     branches: [main, beta]
-    paths: [Cargo.lock, deny.toml, .github/workflows/audit.yml]
+    paths: [Cargo.lock, deny.toml, .github/workflows/audit.yml, .github/workflows/packages.yml]
   workflow_dispatch:
 
 permissions:
@@ -38,3 +38,14 @@ jobs:
           tool: cargo-audit,cargo-deny
       - run: cargo audit
       - run: cargo deny check advisories
+
+  # the same packages through the firewall: malware is often found out after a release
+  packages:
+    name: packages (${{ matrix.branch }})
+    strategy:
+      fail-fast: false
+      matrix:
+        branch: [main, beta]
+    uses: ./.github/workflows/packages.yml
+    with:
+      ref: ${{ matrix.branch }}
