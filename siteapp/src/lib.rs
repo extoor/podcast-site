@@ -14,6 +14,7 @@ pub mod covers;
 pub mod db;
 pub mod device;
 pub mod dpop;
+pub mod favourites;
 pub mod files;
 pub mod known;
 pub mod links;

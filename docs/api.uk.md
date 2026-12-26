@@ -23,7 +23,7 @@ MilkDrop, посилання на файли.
 - Cookie до API не доходять (nginx їх прибирає): користувача API знає лише за своїми токенами, тож
   сторінка іншого сайту не може діяти сесією відвідувача (немає CSRF); заголовків CORS немає.
 - Помилки: статус і `{"error": "<код>"}` — `not_found`, `invalid_token`, `invalid_dpop_proof`,
-  `invalid_request`, `invalid_grant`, `invalid_nick`, `nick_taken`, `too_large`, `slow_down` (із `Retry-After`), `unavailable`,
+  `invalid_request`, `invalid_grant`, `invalid_nick`, `nick_taken`, `too_many`, `too_large`, `slow_down` (із `Retry-After`), `unavailable`,
   `not_ready` (до першої збірки); подробиць зсередини — ніколи.
 - Кеш: у кожного `GET` каталогу — `ETag` і `Cache-Control: private, no-cache`; на `If-None-Match` —
   304.
@@ -112,6 +112,9 @@ ZeroSSL ECC і запасними — корені Sectigo та USERTrust ECC. �
 | `GET /api/v1/sections/<id>/folders/<slug>` | за бажанням | `{"total", "tracks": [...], "next"}` — по 500 треків на сторінці; `next` — шлях наступної сторінки або `null` |
 | `GET /api/v1/sections/<id>/podcasts/<slug>` | за бажанням | те саме для випусків подкасту |
 | `GET /api/v1/covers/<id>` | необов'язково | обкладинка за адресою з `cover`: JPEG, PNG або WebP, як вона є в медіатеці (до 16 МБ: зберігайте зменшеною); 404 — її немає |
+| `GET /api/v1/favourites` | так | `{"tracks": [...], "folders": [...]}` — обране користувача, останнє додане перше: трек і тека як вище, у кожного `marked` (коли), у теки ще `section`; файл, що зник із медіатек, — `{"id", "title", "artist", "gone": true, "marked"}`. Чого користувач зараз не бачить, того немає |
+| `GET /api/v1/favourites/ids` | так | те саме, лише `id`: для зірочок у списку |
+| `POST /api/v1/favourites` | так | `{"kind": "track"` або `"folder", "id", "on"}` додає або прибирає; відповідь — `{"on"}`. 404 — немає або не його, 409 `too_many` — уже 5000 такого виду. Додати можна лише за постійним номером (UUID) |
 | `POST /api/v1/links` | так | `{"paths": ["/lib/…", …]}` (до 32) → `{"links": [{"path", "url", "until"}]}`; у файлу, що не належить користувачеві, `url` немає |
 | `GET /api/v1/live/<станція>` | за бажанням | як приймається станція ефіру — `level` 0–5, SNR, `errors` — і що вона каже: `text` (`text`, `title`, `artist`, `album`, `running`) або `null`, `picture` — адреса картинки поряд із цією, або `null` (відповідь radiod) |
 | `GET /api/v1/live/<станція>/<ім'я>` | за бажанням | картинка, яку називає `picture`: JPEG або PNG, до 512 КБ; ім'я — за її байтами, тож її можна зберігати; 404 — станція вже показує іншу |

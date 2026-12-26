@@ -52,6 +52,7 @@ pub fn library_id(id: &str) -> bool {
 
 /// Path segments a section cannot have: the site's own folders and the languages'.
 const RESERVED: &[&str] = &[
+    "favourites",
     "dir",
     "podcast",
     "ru",

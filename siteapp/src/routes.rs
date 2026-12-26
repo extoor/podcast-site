@@ -146,6 +146,9 @@ pub fn router(app: Arc<App>) -> Router {
             .route("/admin/player/{kind}", get(crate::player::page))
             .route("/admin/player/save", post(crate::player::save));
     }
+    if app.auth.is_some() {
+        r = r.merge(crate::favourites::router());
+    }
     r.merge(crate::api::router())
         .fallback(crate::private::handout)
         .layer(axum::middleware::from_fn_with_state(app.clone(), journal))

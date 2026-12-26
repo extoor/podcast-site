@@ -445,13 +445,13 @@ impl Db {
 }
 
 #[cfg(test)]
-mod tests {
+pub(super) mod tests {
     use super::super::testing::{fresh, open, schema};
     use super::*;
     use podscan::catalog::Episode;
 
     /// A folder of `media`: its files as `name` or `name=content`.
-    fn folder(dir: &str, files: &[&str]) -> Folder {
+    pub fn folder(dir: &str, files: &[&str]) -> Folder {
         let episodes = files.iter().map(|f| {
             let (name, print) = f.split_once('=').map_or((*f, None), |(n, p)| (n, Some(p)));
             episode(&format!("media/{dir}/{name}"), print)

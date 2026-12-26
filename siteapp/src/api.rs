@@ -158,6 +158,26 @@ fn track(e: &Episode, covers: &CoverIds) -> Value {
     })
 }
 
+/// The covers of a folder's tracks, as [`Snapshot::add`] names them.
+fn covers_of(f: &Folder) -> CoverIds<'_> {
+    (f.episodes.iter())
+        .filter_map(|e| Some((e.path.as_str(), track_id(crate::covers::stands_for(f, e)?))))
+        .collect()
+}
+
+/// A track outside a folder's pages (a favourite), as they give it; `folder`: where it is, if
+/// it is in the catalog.
+pub(crate) fn track_alone(folder: Option<&Folder>, e: &Episode) -> Value {
+    let of = folder.and_then(|f| crate::covers::stands_for(f, e));
+    let covers = of.map(|of| (e.path.as_str(), track_id(of)));
+    track(e, &covers.into_iter().collect())
+}
+
+/// A folder outside its section's answer (a favourite), as that gives it.
+pub(crate) fn folder_alone(f: &Folder) -> Value {
+    folder_entry(f, &covers_of(f))
+}
+
 /// A list of tracks in pages of [`PAGE`], each with the address of the next.
 fn paged(base: &str, tracks: &[&Episode], covers: &CoverIds) -> Vec<Made> {
     let chunks: Vec<&[&Episode]> = if tracks.is_empty() {
@@ -235,10 +255,10 @@ impl Snapshot {
             .collect();
         let mut covers = CoverIds::new();
         for f in &sec.folders {
+            covers.extend(covers_of(f));
             for e in &f.episodes {
                 if let Some(of) = crate::covers::stands_for(f, e) {
                     let id = track_id(of);
-                    covers.insert(&e.path, id.clone());
                     // an address a phone has kept from before the lasting ids is good too
                     for id in [path_id(&of.path), id] {
                         self.covers.entry(id).or_insert_with(|| of.path.clone());
@@ -322,6 +342,7 @@ pub fn router() -> Router<Arc<App>> {
         .route(&format!("{PREFIX}/covers/{{id}}"), get(crate::covers::get))
         .route(&format!("{PREFIX}/me"), get(me))
         .merge(crate::profile::router())
+        .merge(crate::favourites::api_router())
         .route(&format!("{PREFIX}/links"), post(links))
         .route(&format!("{PREFIX}/sections"), get(sections))
         .route(&format!("{PREFIX}/milkdrop"), get(milkdrop_list))

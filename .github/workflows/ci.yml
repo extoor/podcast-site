@@ -142,6 +142,22 @@ jobs:
             fi
             echo "$m $new"
           done
+      # the modules made by Node.js: version in package.json
+      - name: built modules' versions and changelogs
+        env:
+          BASE: ${{ github.event.pull_request.base.sha }}
+        run: |
+          for m in favourites; do
+            new=$(jq -er .version web/$m/package.json)
+            top=$(sed -n 's/^## \([0-9][^ ]*\)$/\1/p' web/$m/CHANGELOG.md | head -1)
+            [ "$top" = "$new" ] || { echo "::error::web/$m/CHANGELOG.md starts with $top, package.json is $new"; exit 1; }
+            if [ -n "$BASE" ] && git cat-file -e "$BASE:web/$m/package.json" 2>/dev/null \
+                && ! git diff --quiet "$BASE" HEAD -- web/$m/src; then
+              old=$(git show "$BASE:web/$m/package.json" | jq -er .version)
+              [ "$old" != "$new" ] || { echo "::error::web/$m changed, raise its version ($new)"; exit 1; }
+            fi
+            echo "$m $new"
+          done
       # the player's picture in its README carries the version in its title: redrawn
       # (utils/player-svg.py) whenever the version changes
       - name: textplayer picture is up to date
@@ -163,6 +179,27 @@ jobs:
               -v "$PWD/nginx:/etc/nginx/site:ro" docker.io/library/nginx:alpine \
               sh /etc/nginx/site/entrypoint.sh -t
           done
+
+  favourites:
+    name: favourites
+    needs: packages
+    runs-on: ubuntu-latest
+    defaults:
+      run: { working-directory: web/favourites }
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false   # the token stays out of .git: no step pushes
+      # the Node.js the image builds with (docker/Dockerfile)
+      - name: types, build, size
+        run: |
+          image=$(sed -n 's/^FROM .* \(docker.io[^ ]*node[^ ]*\) AS web-modules$/\1/p' ../../docker/Dockerfile)
+          docker run --rm -v "$PWD:/src" -w /src -u "$(id -u):$(id -g)" -e HOME=/tmp "$image" \
+            sh -c 'npm ci --no-audit --no-fund && npm audit && npm run check && npm run build'
+          # what a visitor downloads for the page, compressed: a new package shows here
+          size=$(gzip -9c dist/favourites.js | wc -c)
+          echo "favourites.js: $size bytes compressed"
+          [ "$size" -le 30000 ] || { echo "::error::favourites.js is $size bytes compressed, 30000 at most"; exit 1; }
 
   secrets:
     name: no secrets in git

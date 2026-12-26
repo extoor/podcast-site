@@ -1,5 +1,15 @@
 # Changelog
 
+## 0.12.0 — 2026-12-26
+
+- Favourites: a signed-in user marks files and folders with a star in any list of the site; `/favourites/` lists them
+  (`web/favourites`, given by `--favourites` or `$FAVOURITES_JS`; without it, or without sign-in, the site has none).
+  Kept in the database by the lasting ids (tables `favourite_tracks`, `favourite_folders`, the third step of the
+  schema), up to 5000 of each: a renamed or moved file stays marked, one that left the libraries is named and is back
+  when the file is. A file of a section closed to the user since is neither listed nor named.
+- `/auth/favourites`, `/auth/favourites/list` for the site's pages; `/api/v1/favourites` for the app.
+- What is somebody's favourite is never forgotten by the sweep of what is long gone from the catalog.
+
 ## 0.11.0 — 2026-12-26
 
 - Every folder and file of the catalog has a lasting id in the database (UUID version 7; tables `folders` and `tracks`,

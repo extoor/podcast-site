@@ -61,7 +61,7 @@ function search() {
 }
 
 // The page's modules, only these, with the options in the data block.
-var MODULES = ["TextPlayer", "LocalFiles", "KeyNav"];
+var MODULES = ["TextPlayer", "LocalFiles", "Favourites", "KeyNav"];
 // the player of the first page with one: kept from page to page (shown without loading)
 var player = null;
 
@@ -160,8 +160,9 @@ function run(el, from) {
         player.adopt(a[1].links);
         if (player.setLang) player.setLang(a[1].lang);
       } else player = m.attach(a[1]);
-    } else if (a[0] === "LocalFiles") {
-      // the visitor's folder: its lists go to the player there is (made: the one it made)
+    } else if (a[0] === "LocalFiles" || a[0] === "Favourites") {
+      // the lists made in the browser (the visitor's folder, the user's favourites) go to
+      // the player there is (made: the one it made)
       m.attach(Object.assign({}, a[1], { use: player, made: function (p) { player = p; } }));
     } else if (a[0] === "KeyNav") {
       m.attach(Object.assign({}, a[1], { go: go, from: from }));
@@ -274,6 +275,100 @@ function swap(url, text, push, y, relang) {
   return true;
 }
 
+// A user's favourites (the application's /auth/favourites): a star at the end of every line
+// with something that has a lasting id (data-track of its link, data-folder of its line), a
+// button beside a folder's playlist; on their own page the page's script draws them. A click,
+// or * on the selected line, marks or unmarks. The marks are kept in the tab (sessionStorage),
+// so the stars of the next page are there at once.
+var stars = (function () {
+  var KEY = "favourites", marks = null, text = null, csrf = "", fail = null;
+  function known(kind) { return marks[kind + "s"]; }
+  function keep() { try { store().setItem(KEY, JSON.stringify(marks)); } catch (e) { /* asked for again */ } }
+  function paint(b) {
+    var on = known(b.dataset.kind).indexOf(b.dataset.id) >= 0, says = on ? text.remove : text.add;
+    b.setAttribute("aria-pressed", on);
+    b.textContent = on ? "★" : "☆";
+    b.title = says;
+    b.setAttribute("aria-label", says);
+    if (b.classList.contains("named")) {
+      var s = d.createElement("span");
+      s.className = "txt";
+      s.textContent = " " + (on ? text.marked : text.add);
+      b.append(s);
+    }
+  }
+  function star(kind, id, named) {
+    var b = d.createElement("button");
+    b.type = "button";
+    b.className = "fav ours" + (named ? " named" : "");
+    b.dataset.kind = kind;
+    b.dataset.id = id;
+    paint(b);
+    return b;
+  }
+  // the page's stars: drawn, or again as the marks are now; none for whoever is signed out
+  function draw() {
+    if (!marks || !text) { d.querySelectorAll(".fav.ours").forEach(function (b) { b.remove(); }); return; }
+    d.querySelectorAll(".fav.ours").forEach(paint);
+    d.querySelectorAll("a[data-track]").forEach(function (a) {
+      var li = a.closest("li");
+      if (li && !li.querySelector(":scope > .fav")) li.append(star("track", a.dataset.track));
+    });
+    d.querySelectorAll("[data-folder]").forEach(function (x) {
+      if (!x.querySelector(":scope > .fav")) x.append(star("folder", x.dataset.folder, x.tagName !== "LI"));
+    });
+  }
+  function toggle(b) {
+    if (b.disabled || !marks || !csrf) return;
+    var kind = b.dataset.kind, id = b.dataset.id, on = b.getAttribute("aria-pressed") !== "true";
+    b.disabled = true;
+    fetch("/auth/favourites", { method: "POST", credentials: "same-origin", headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ kind: kind, id: id, on: on, csrf: csrf }) })
+      .then(function (r) {
+        if (!r.ok) throw r.status;
+        marks[kind + "s"] = known(kind).filter(function (x) { return x !== id; });
+        if (on) known(kind).unshift(id);
+        keep();
+        dispatchEvent(new CustomEvent("favourite", { detail: { kind: kind, id: id, on: on } }));
+        draw();
+      })
+      .catch(function (why) { fail(text.title, why === 409 ? text.full : text.failed); })
+      .then(function () { b.disabled = false; if (d.activeElement === d.body) b.focus({ preventScroll: true }); });
+  }
+  d.addEventListener("click", function (e) {
+    var b = e.target.closest && e.target.closest("button.fav");
+    if (b) toggle(b);
+  });
+  return {
+    // a page of the site: its texts (none: the site has no favourites)
+    page: function (t, says) {
+      text = t;
+      fail = says;
+      if (!marks && t) try { marks = JSON.parse(store().getItem(KEY)); } catch (e) { marks = null; }
+      draw();
+    },
+    // who the visitor is: the session's token; signed out — null
+    user: function (token) {
+      csrf = token || "";
+      if (!csrf || !text) {
+        marks = null;
+        try { store().removeItem(KEY); } catch (e) { /* nothing kept */ }
+        draw();
+        return;
+      }
+      fetch("/auth/favourites", { credentials: "same-origin", cache: "no-store" }).then(function (r) {
+        return r.ok ? r.json().then(function (j) { marks = j; keep(); draw(); }) : null;
+      }).catch(function () { /* the stars of before, if any */ });
+    },
+    // the star of the line selected
+    key: function () {
+      var li = d.activeElement && d.activeElement.closest("li"), b = li && li.querySelector(":scope > .fav");
+      if (b) toggle(b);
+      return !!b;
+    }
+  };
+})();
+
 // The account button in the nav row, drawn from /auth/me of the site application (the
 // pages are the same for everyone): signed out — [☺ sign in]; signed in — [☺ name ▼],
 // a menu over the page. Keys: L — sign in or the menu, ↑↓ in it, Enter, Esc; G — the
@@ -284,14 +379,14 @@ if(acct){acct(T);return}
 var el=d.getElementById("acct");if(!el||!window.fetch)return;
 var me=null,menu=null,list=null,known=false;
 // another page shown without loading: its button and switcher drawn from what is known
-acct=function(T2){T=T2;menu=null;el=d.getElementById("acct");if(!el)return;if(known)draw();if(list)sections(list)};
+acct=function(T2){T=T2;stars.page(T.favourites,fail);menu=null;el=d.getElementById("acct");if(!el)return;if(known)draw();if(list)sections(list)};
 function paused(){return!!d.querySelector(".tp-overlay:not([hidden])")||d.documentElement.hasAttribute("data-tp-detached")}
 function google(){leave();location.href="/auth/google"}
 function passkey(){close(false);
 passkeySignIn().then(function(r){if(r=="in"){leave();location.reload()}
 else if(r=="blocked")location.href="/auth/blocked";
-else if(r)fail(r.error||T.failed+(r.name?" ("+r.name+")":""))})}
-function fail(text){var show=function(){TextPlayer.message({title:T.passkey,text:text,ok:"OK"})};
+else if(r)fail(T.passkey,r.error||T.failed+(r.name?" ("+r.name+")":""))})}
+function fail(title,text){var show=function(){TextPlayer.message({title:title,text:text,ok:"OK"})};
 if(window.TextPlayer&&TextPlayer.message){show();return}
 var sc=d.createElement("script");sc.src=T.player;sc.onload=show;sc.onerror=function(){alert(text)};d.head.append(sc)}
 function go(u){leave();location.href=u}
@@ -321,6 +416,10 @@ el.append(menu);draw();menu.querySelector("button").focus({preventScroll:true})}
 function toggle(){if(menu)close(true);else open()}
 function draw(){var b=el.querySelector(":scope > button");
 if(!b){b=btn("",toggle);b.title="L";el.prepend(b)}
+// the way to the favourites, beside
+var f=el.querySelector(":scope > a");if(!f&&me&&T.favourites){f=d.createElement("a");f.className="acct-btn";f.href="/favourites/";
+f.title=T.favourites.title;f.setAttribute("aria-label",T.favourites.title);f.innerHTML='[<span class="st">★</span>] ';
+if(location.pathname==f.pathname)f.setAttribute("aria-current","page");el.prepend(f)}
 var car=d.createElement("span");car.className="tri tri-v";car.textContent=menu?"▲":"▼";
 b.textContent="[☺ "+(me?(me.name.length>24?me.name.slice(0,23)+"…":me.name):T["in"])+" ";b.append(car,"]");
 b.setAttribute("aria-haspopup","menu");b.setAttribute("aria-expanded",menu?"true":"false");
@@ -465,10 +564,12 @@ function hint() {
 hint();
 function keep(list){try{sessionStorage.setItem("sections",JSON.stringify(list||[]))}catch(e){}}
 try{var nav0=d.querySelector("nav.sections"),kept=JSON.parse(sessionStorage.getItem("sections")||"null");
-if(nav0&&kept&&kept.some(function(s){return s.id==nav0.getAttribute("data-cur")}))sections(kept)}catch(e){}
+if(nav0&&kept&&(!nav0.getAttribute("data-cur")||kept.some(function(s){return s.id==nav0.getAttribute("data-cur")})))sections(kept)}catch(e){}
+stars.page(T.favourites,fail);
 fetch("/auth/me",{credentials:"same-origin",cache:"no-store"}).then(function(r){
-if(r.status==200)return r.json().then(function(j){me=j;known=true;list=j.sections;draw();keep(j.sections);sections(j.sections)});
+if(r.status==200)return r.json().then(function(j){me=j;known=true;list=j.sections;draw();keep(j.sections);sections(j.sections);stars.user(j.csrf)});
 if(r.status==503)return r.json().then(function(j){list=kept||j.sections;sections(list)},function(){});   // not known who: no button
+if(r.status==401||r.status==404)stars.user(null);
 if(r.status==401)return r.json().then(function(j){known=true;list=j.sections;draw();keep(j.sections);sections(j.sections)},function(){known=true;draw()})}).catch(function(){});
 d.addEventListener("click",function(e){if(menu&&el&&e.composedPath().indexOf(el)<0)close(false)});
 d.addEventListener("keydown",function(e){
@@ -480,7 +581,8 @@ i=e.key=="ArrowDown"?Math.min(bs.length-1,i+1):Math.max(0,i<0?0:i-1);bs[i].focus
 if(e.key=="Backspace"){e.preventDefault();e.stopPropagation();close(true);return}
 return}
 var t=e.target;if(t&&(t.isContentEditable||/^(INPUT|TEXTAREA|SELECT)$/.test(t.tagName)))return;
-if(e.code=="KeyL"){e.preventDefault();open()}
+if(e.key=="*"){if(stars.key())e.preventDefault()}
+else if(e.code=="KeyL"){e.preventDefault();open()}
 else if(e.code=="KeyG"&&me&&me.admin){e.preventDefault();go("/admin")}},true)}
 
 if (d.readyState === "loading") d.addEventListener("DOMContentLoaded", ready);

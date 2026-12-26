@@ -3,11 +3,13 @@
 //! its callers say so (503) and never take it for "no such row".
 
 mod catalog;
+mod favourites;
 mod import;
 mod pool;
 
 use anyhow::{Context, Result, bail};
 pub use catalog::Settled;
+pub use favourites::{FavouriteFolder, FavouriteTrack, Ids, Kind, MAX_FAVOURITES, Marked};
 use podscan::catalog::SectionDef;
 use pool::{Conn, Pool};
 use std::path::{Path, PathBuf};
@@ -20,6 +22,7 @@ use tokio_postgres::types::{IsNull, ToSql, Type, private::BytesMut, to_sql_check
 const MIGRATIONS: &[&str] = &[
     include_str!("db/schema.sql"),
     include_str!("db/catalog.sql"),
+    include_str!("db/favourites.sql"),
 ];
 
 /// Rows sent at once in one statement.
@@ -37,6 +40,7 @@ enum Lock {
     Devices,
     Sections,
     Catalog,
+    Favourites,
 }
 
 /// Text from outside: PostgreSQL takes any but one with a NUL in it, which goes.
@@ -1368,12 +1372,14 @@ impl Db {
             ("DELETE FROM app_codes WHERE expires <= $1", now),
             ("DELETE FROM devices WHERE refresh_until <= $1", now),
             (
-                "DELETE FROM tracks WHERE gone < $1 AND print = ''",
+                "DELETE FROM tracks t WHERE gone < $1 AND print = ''
+                 AND NOT EXISTS (SELECT 1 FROM favourite_tracks f WHERE f.item = t.id)",
                 long_gone,
             ),
             (
                 "DELETE FROM folders f WHERE gone < $1
-                 AND NOT EXISTS (SELECT 1 FROM tracks t WHERE t.folder = f.id)",
+                 AND NOT EXISTS (SELECT 1 FROM tracks t WHERE t.folder = f.id)
+                 AND NOT EXISTS (SELECT 1 FROM favourite_folders m WHERE m.item = f.id)",
                 long_gone,
             ),
         ] {

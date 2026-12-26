@@ -801,6 +801,27 @@ mod flow {
             .into()
     }
 
+    /// Two sections, a folder of two files in each; the second one is for the signed in.
+    fn catalog() -> Catalog {
+        let track = |path: &str| {
+            json!({"title": "t", "size": 1, "path": path, "url": "", "tagged": true,
+                   "duration_secs": 60})
+        };
+        let section = |id: &str, path: &str, file: &str| {
+            json!({"id": id, "label": id, "banner": ["A", "B"], "path": path,
+                   "all_playlist": "", "podcasts": [],
+                   "folders": [{"slug": "f", "title": "F", "dir": "f", "playlist": "",
+                                "total_duration_secs": 60,
+                                "episodes": [track(file), track(&format!("{file}.mp3"))]}]})
+        };
+        serde_json::from_value(json!({
+            "format_version": 5, "generated_at": 0, "base_url": "",
+            "sections": [section("mp3", "", "media/f/a.mp3"),
+                         section("zx", "zx/", "ay/f/b.pt3")]
+        }))
+        .unwrap()
+    }
+
     impl Site {
         async fn start() -> Self {
             Self::with(crate::db::testing::fresh().await).await
@@ -823,23 +844,7 @@ mod flow {
                 admins: vec![],
             });
             auth.known.set_sections(defs);
-            let track = |path: &str| {
-                json!({"title": "t", "size": 1, "path": path, "url": "", "tagged": true,
-                       "duration_secs": 60})
-            };
-            let section = |id: &str, path: &str, file: &str| {
-                json!({"id": id, "label": id, "banner": ["A", "B"], "path": path,
-                       "all_playlist": "", "podcasts": [],
-                       "folders": [{"slug": "f", "title": "F", "dir": "f", "playlist": "",
-                                    "total_duration_secs": 60,
-                                    "episodes": [track(file), track(&format!("{file}.mp3"))]}]})
-            };
-            let catalog: Catalog = serde_json::from_value(json!({
-                "format_version": 5, "generated_at": 0, "base_url": "",
-                "sections": [section("mp3", "", "media/f/a.mp3"),
-                             section("zx", "zx/", "ay/f/b.pt3")]
-            }))
-            .unwrap();
+            let catalog = catalog();
             let app = Arc::new(App {
                 pages: Default::default(),
                 build: std::env::temp_dir(),
@@ -1766,5 +1771,201 @@ mod flow {
             assert_eq!(*auth.known.sections().unwrap(), defs);
             assert_eq!(auth.db.sections().await.unwrap(), defs);
         }
+    }
+
+    /// Favourites in the browser and on the phone: only the user's own, only what they see,
+    /// whatever becomes of the files.
+    #[tokio::test(flavor = "multi_thread")]
+    async fn favourites_of_a_user() {
+        let site = Site::start().await;
+        // the catalog with its lasting ids, put up as the builder does
+        let publish = async |catalog: &mut Catalog, now: i64| {
+            let mut folders: Vec<_> = (catalog.sections.iter())
+                .flat_map(|s| s.folders.clone())
+                .collect();
+            for (f, s) in folders.iter_mut().zip(&catalog.sections) {
+                f.dir = s.id.clone();
+            }
+            let done = site.auth().db.settle_catalog(&mut folders, now).await;
+            done.unwrap();
+            for (s, f) in catalog.sections.iter_mut().zip(folders) {
+                s.folders = vec![f];
+            }
+            let files = (catalog.sections.iter())
+                .flat_map(|s| {
+                    let id: Arc<str> = Arc::from(s.id.as_str());
+                    let all = s.folders.iter().flat_map(|f| &f.episodes);
+                    all.map(move |e| (e.path.clone(), (vec![id.clone()], 1)))
+                })
+                .collect();
+            let gopher = sitegen::gopher::Server {
+                host: "example.org".into(),
+                port: 70,
+            };
+            let renderer = sitegen::html::Renderer::new(catalog.clone(), &gopher, None);
+            site.app.pages.set(crate::Published {
+                sections: vec!["mp3".into(), "zx".into()],
+                files: Arc::new(files),
+                renderer: Some(Arc::new(renderer.unwrap())),
+                ..Default::default()
+            });
+        };
+        let mut all = catalog();
+        for (i, e) in (all.sections.iter_mut())
+            .flat_map(|s| &mut s.folders[0].episodes)
+            .enumerate()
+        {
+            e.print = Some(format!("print {i}"));
+            e.title = format!("title {i}");
+        }
+        let sign_in = async |who: &str| {
+            let (db, mail) = (&site.auth().db, format!("{who}@example.org"));
+            let user = db.sign_in(who, &mail, who, auth::now()).await.unwrap();
+            let set = (site.auth().open_session(user.id, &Client::default()).await).unwrap();
+            let cookie = set.to_str().unwrap().split(';').next().unwrap().to_owned();
+            let me = site
+                .call("GET", "/auth/me", &[("cookie", cookie.clone())], "")
+                .await;
+            let me: serde_json::Value = serde_json::from_str(&me.body).unwrap();
+            (cookie, me["csrf"].as_str().unwrap().to_owned())
+        };
+        let (cookie, csrf) = sign_in("u").await;
+        let (other, _) = sign_in("other").await;
+        let get = async |cookie: &str, path: &str| {
+            let a = site
+                .call("GET", path, &[("cookie", cookie.into())], "")
+                .await;
+            let v: serde_json::Value = serde_json::from_str(&a.body).unwrap_or_default();
+            (a.status, v)
+        };
+        let post = async |origin: &str, csrf: &str, kind: &str, id: &str, on: bool| {
+            let body = json!({"kind": kind, "id": id, "on": on, "csrf": csrf});
+            let headers = [("cookie", cookie.clone()), ("origin", origin.into())];
+            let to = "/auth/favourites";
+            site.call("POST", to, &headers, &body.to_string())
+                .await
+                .status
+        };
+        // before the first build nothing can be marked: not "no such file"
+        assert_eq!(
+            post(ORIGIN, &csrf, "track", "x", true).await,
+            503,
+            "no build"
+        );
+        publish(&mut all, 1).await;
+        let id = |s: usize, e: usize| all.sections[s].folders[0].episodes[e].id.clone().unwrap();
+        let folder = |s: usize| all.sections[s].folders[0].id.clone().unwrap();
+        let (open, closed) = (id(0, 0), id(1, 1));
+
+        // signed out, another site's page, without the session's token: nothing
+        assert_eq!(get("", "/auth/favourites").await.0, 401);
+        assert_eq!(get("", "/auth/favourites/list").await.0, 401);
+        assert_eq!(
+            post("https://evil.example", &csrf, "track", &open, true).await,
+            403
+        );
+        assert_eq!(post(ORIGIN, "", "track", &open, true).await, 403);
+        assert_eq!(post(ORIGIN, "wrong", "track", &open, true).await, 403);
+        assert_eq!(post(ORIGIN, &csrf, "playlist", &open, true).await, 400);
+        // an old id, a folder as a file, anything
+        for what in ["0123456789abcdef", &folder(0), "", "'"] {
+            assert_eq!(post(ORIGIN, &csrf, "track", what, true).await, 404);
+        }
+        for (kind, what) in [
+            ("track", &open),
+            ("track", &closed),
+            ("folder", &folder(1)),
+            ("folder", &folder(0)),
+        ] {
+            assert_eq!(post(ORIGIN, &csrf, kind, what, true).await, 200);
+        }
+        let (_, ids) = get(&cookie, "/auth/favourites").await;
+        assert_eq!(ids["tracks"].as_array().unwrap().len(), 2);
+        assert_eq!(get(&other, "/auth/favourites").await.1["tracks"], json!([]));
+        let (status, list) = get(&cookie, "/auth/favourites/list").await;
+        assert_eq!(
+            (status, &list["columns"]),
+            (200, &json!(["date", "dur", "col", "size"]))
+        );
+        let row = |list: &serde_json::Value, id: &str| {
+            let all = list["tracks"].as_array().unwrap();
+            all.iter().find(|t| t["id"] == *id).cloned()
+        };
+        let t = row(&list, &open).unwrap();
+        assert_eq!(
+            (&t["href"], &t["title"]),
+            (&json!("/media/f/a.mp3"), &json!("title 0"))
+        );
+        assert_eq!(t["columns"], json!(["", "0:01:00", "", "1 KB"]));
+        let mut hrefs: Vec<_> = (list["folders"].as_array().unwrap().iter())
+            .map(|f| f["href"].as_str().unwrap().to_owned())
+            .collect();
+        hrefs.sort();
+        assert_eq!(hrefs, ["/dir/f/", "/zx/dir/f/"]);
+
+        // the phone: the same ones
+        let phone = Phone::new();
+        let (verifier, state) = ("v".repeat(43), "abcdefghijklmnopqrst");
+        let code = site.allow(&cookie, &s256(&verifier), state).await;
+        let grant = json!({"grant": "code", "code": code, "verifier": verifier, "device": "P"});
+        let got = site.token(&phone, grant).await;
+        let got: serde_json::Value = serde_json::from_str(&got.body).unwrap();
+        let access = got["access"].as_str().unwrap();
+        let at = "/api/v1/favourites";
+        assert_eq!(site.call("GET", at, &[], "").await.status, 401);
+        // the browser's cookie is nobody to the API
+        let by_cookie = site
+            .call("GET", at, &[("cookie", cookie.clone())], "")
+            .await;
+        assert_eq!(by_cookie.status, 401);
+        let a = site.api(&phone, at, access).await;
+        let a: serde_json::Value = serde_json::from_str(&a.body).unwrap();
+        let t = row(&a, &closed).unwrap();
+        assert_eq!(t["path"], "/ay/f/b.pt3.mp3");
+        assert!(t["marked"].as_i64().unwrap() > 0 && t["cover"].is_string());
+        assert_eq!(a["folders"][0]["slug"], "f");
+        let off = json!({"kind": "folder", "id": folder(0), "on": false});
+        let done = site.change(&phone, at, access, &off).await;
+        assert_eq!((done.status, done.body.as_str()), (200, r#"{"on":false}"#));
+        let bad = json!({"kind": "track", "id": "none", "on": true});
+        let no = site.change(&phone, at, access, &bad).await;
+        assert_eq!(
+            (no.status, no.body.as_str()),
+            (404, r#"{"error":"not_found"}"#)
+        );
+        let a = site.api(&phone, "/api/v1/favourites/ids", access).await;
+        let a: serde_json::Value = serde_json::from_str(&a.body).unwrap();
+        assert_eq!(a["folders"], json!([folder(1)]));
+
+        // the section closed to the user: not marked, listed or named; its marks stay
+        let mut defs = podscan::catalog::presets();
+        defs.iter_mut().find(|d| d.id == "zx").unwrap().access = Access::Admins;
+        site.auth().known.set_sections(defs.clone());
+        let (_, list) = get(&cookie, "/auth/favourites/list").await;
+        assert!(row(&list, &closed).is_none() && list["folders"] == json!([]));
+        assert_eq!(post(ORIGIN, &csrf, "track", &id(1, 0), true).await, 404);
+        assert!(!list.to_string().contains("title 3"));
+        defs.iter_mut().find(|d| d.id == "zx").unwrap().access = Access::All;
+        site.auth().known.set_sections(defs);
+
+        // renamed: the same favourite at its new place; another gone: named, does not play
+        let mut now = all.clone();
+        now.sections[0].folders[0].episodes[0].path = "media/f/new name.mp3".into();
+        now.sections[1].folders[0].episodes.pop();
+        publish(&mut now, 2).await;
+        let (_, list) = get(&cookie, "/auth/favourites/list").await;
+        assert_eq!(
+            row(&list, &open).unwrap()["href"],
+            "/media/f/new%20name.mp3"
+        );
+        let gone = row(&list, &closed).unwrap();
+        assert_eq!(gone["gone"], true);
+        assert_eq!(gone["title"], "title 3");
+        assert!(gone.get("href").is_none());
+        // one that is gone can still be taken off, not marked again
+        assert_eq!(post(ORIGIN, &csrf, "track", &closed, false).await, 200);
+        assert_eq!(post(ORIGIN, &csrf, "track", &closed, true).await, 404);
+        let (_, list) = get(&cookie, "/auth/favourites/list").await;
+        assert_eq!(list["tracks"].as_array().unwrap().len(), 1);
     }
 }

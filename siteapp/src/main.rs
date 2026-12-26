@@ -223,6 +223,8 @@ async fn main() -> Result<()> {
     // every page and playlist handed out by this application (it checks who sees what)
     let mut settings = settings;
     settings.app = true;
+    // favourites are kept for users: none without sign-in
+    settings.favourites = settings.favourites.filter(|_| auth.is_some());
     let settings = Arc::new(settings);
     let rebuild = Arc::new(Notify::new());
     let shared = Arc::new(AppState {

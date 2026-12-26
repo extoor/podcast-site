@@ -11,7 +11,7 @@ use crate::engine::Engine;
 use crate::gopher::Server;
 use anyhow::{Context, Result};
 use podscan::catalog::{
-    AudioInfo, Catalog, Episode, LosslessInfo, ModuleInfo, Section, StreamInfo,
+    AudioInfo, Catalog, Episode, Folder, LosslessInfo, ModuleInfo, Section, StreamInfo,
 };
 use podscan::text::encode_path;
 use std::collections::HashMap;
@@ -146,6 +146,28 @@ li .meta:not(:empty) { margin-left: -1ch; }
 .meta > .m-dur { margin-left: min(2ch, 2 * var(--w-dur, 0ch)); min-width: var(--w-dur, 0ch); }
 .meta > .m-col { margin-left: min(2ch, 2 * var(--w-col, 0ch)); min-width: var(--w-col, 0ch); }
 .meta > .m-size { margin-left: min(2ch, 2 * var(--w-size, 0ch)); min-width: var(--w-size, 0ch); }
+/* a favourite's star: the last column, two spaces after the one before it (in em: a ch is
+   another in the star's font); a finger's reach around it */
+.fav { font: inherit; color: var(--dim); background: none; border: 0; padding: 0; cursor: pointer; flex: none;
+  font-family: "Noto Sans Symbols 2", "JetBrains Mono", monospace; line-height: 0; width: 1em; margin-left: 1.2em;
+  display: inline-flex; align-items: center; justify-content: flex-end; position: relative; top: .08em; }
+.fav::after { content: ""; position: absolute; inset: -.2em -.6em -.2em -.9em; }
+.fav[aria-pressed="true"], .acct-btn .st { color: var(--hi); }
+.fav:hover, .fav:focus-visible { color: var(--link); outline: none; }
+.fav.named { width: auto; margin: 0; line-height: inherit; white-space: pre; }
+.lead[data-folder] .meta { margin-right: 2ch; }
+/* over the favourites' tracks: the filter, the order */
+.fav-bar { display: flex; justify-content: space-between; align-items: baseline; gap: 2ch; margin: 0 0 1rem; }
+.fav-bar .search { flex: 0 1 40ch; min-width: 0; margin: 0; }
+.fav-bar .search input { flex: 1; }
+.fav.named .txt { font-family: "JetBrains Mono", monospace; }
+.acct-btn .st { font-family: "Noto Sans Symbols 2", "JetBrains Mono", monospace; line-height: 0; }
+.acct-btn:hover .st { color: inherit; }
+li .meta.note { margin-left: 1ch; }
+.gone { color: var(--dim); text-decoration: line-through; overflow: hidden; text-overflow: ellipsis; }
+.lang .acct-btn { color: var(--link); }
+.lang .acct-btn.cur { color: var(--hi); background: none; }
+.search input::placeholder { color: var(--dim); }
 .artist { color: var(--fg); }
 a:hover .artist, a:focus-visible .artist { color: inherit; }
 a { color: var(--link); text-decoration: none; overflow: hidden; text-overflow: ellipsis; }
@@ -291,7 +313,7 @@ fn script_tag(url: &str) -> String {
 /// with their options (`attach`: name, options) and the account button's texts. JSON in a
 /// non-script `<script>`: the CSP lets no inline script run, and this one is never run;
 /// a `<` is escaped, so nothing in it closes the element.
-fn page_data(lang: &Lang, attach: &[(&str, serde_json::Value)]) -> String {
+fn page_data(lang: &Lang, attach: &[(&str, serde_json::Value)], favourites: bool) -> String {
     let [sign_in, profile, admin, sign_out, google, passkey, failed] = lang.account;
     let sink = lang.sink;
     let data = serde_json::json!({
@@ -302,6 +324,8 @@ fn page_data(lang: &Lang, attach: &[(&str, serde_json::Value)]) -> String {
             // the player's file: its message window shows what went wrong
             "player": crate::assets::assets().textplayer.url,
             "sink": sink,
+            // the stars in the lists, the menu's item (null: the site has no favourites)
+            "favourites": favourites.then_some(&lang.favourites),
         },
     });
     format!(
@@ -463,6 +487,8 @@ pub struct Lang {
     /// The account menu in the nav row (with sign-in): sign in, the profile, the admin
     /// pages, sign out; the ways to sign in (Google, a passkey) and a failed passkey.
     account: [&'static str; 7],
+    /// A user's favourites (`/favourites/`, with sign-in and the page's script).
+    favourites: FavouritesText,
     /// The strip over the page about quasar-sink (a desktop visitor without the extension,
     /// the player not connected to it): its text, "how to install", the guide's address,
     /// "close", "connect", its text when quasar-sink is here but this site not allowed yet,
@@ -484,6 +510,35 @@ pub struct Lang {
 pub const ERROR_CODES: [u16; 17] = [
     400, 401, 403, 404, 405, 408, 410, 413, 414, 416, 429, 431, 500, 501, 502, 503, 504,
 ];
+
+/// The texts of the favourites: the stars in the site's lists and their page
+/// (`web/favourites`, which names them the same).
+#[derive(serde::Serialize)]
+pub struct FavouritesText {
+    /// The page's heading and the menu's item.
+    title: &'static str,
+    /// What a star does, and beside a folder's playlist how it stands.
+    add: &'static str,
+    remove: &'static str,
+    marked: &'static str,
+    /// As many as a user may have; the change did not reach the site.
+    full: &'static str,
+    failed: &'static str,
+    folders: &'static str,
+    tracks: &'static str,
+    /// The filter's label; the two orders.
+    filter: &'static str,
+    newest: &'static str,
+    by_name: &'static str,
+    /// Nothing marked yet, nothing found, not signed in (and the link), no answer.
+    empty: &'static str,
+    none: &'static str,
+    sign_in: &'static str,
+    sign_in_link: &'static str,
+    away: &'static str,
+    /// A file that left the library.
+    gone: &'static str,
+}
 
 /// The texts of the local section in a language (see `Lang::local`).
 pub struct LocalText {
@@ -526,6 +581,25 @@ pub const LANGS: [Lang; 3] = [
         gopher: "also over Gopher",
         players: "M3U playlists open in VLC, foobar2000, mpv",
         built: "catalog built",
+        favourites: FavouritesText {
+            title: "favourites",
+            add: "add to favourites",
+            remove: "remove from favourites",
+            marked: "in favourites",
+            full: "No more room: 5000 favourites at most",
+            failed: "Not saved: the site did not answer. Try again",
+            folders: "Folders",
+            tracks: "Tracks",
+            filter: "filter",
+            newest: "newest",
+            by_name: "by name",
+            empty: "Nothing here yet: the ☆ at the end of a line in any list marks a track or a folder.",
+            none: "Nothing found.",
+            sign_in: "Favourites are kept in your account:",
+            sign_in_link: "sign in",
+            away: "The site did not answer. Try again in a minute.",
+            gone: "no longer in the library",
+        },
         account: [
             "sign in",
             "profile",
@@ -641,6 +715,25 @@ pub const LANGS: [Lang; 3] = [
         gopher: "також через Gopher",
         players: "плейлисти M3U відкриваються у VLC, foobar2000, mpv",
         built: "каталог зібрано",
+        favourites: FavouritesText {
+            title: "обране",
+            add: "додати в обране",
+            remove: "прибрати з обраного",
+            marked: "в обраному",
+            full: "Місця більше немає: в обраному щонайбільше 5000",
+            failed: "Не збережено: сайт не відповів. Спробуйте ще раз",
+            folders: "Папки",
+            tracks: "Треки",
+            filter: "фільтр",
+            newest: "нові",
+            by_name: "за назвою",
+            empty: "Тут поки порожньо: ☆ наприкінці рядка в будь-якому списку додає трек або папку.",
+            none: "Нічого не знайдено.",
+            sign_in: "Обране зберігається у вашому акаунті:",
+            sign_in_link: "увійти",
+            away: "Сайт не відповів. Спробуйте за хвилину.",
+            gone: "вже немає в медіатеці",
+        },
         account: [
             "увійти",
             "профіль",
@@ -741,6 +834,25 @@ pub const LANGS: [Lang; 3] = [
         gopher: "также по Gopher",
         players: "плейлисты M3U открываются в VLC, foobar2000, mpv",
         built: "каталог собран",
+        favourites: FavouritesText {
+            title: "избранное",
+            add: "добавить в избранное",
+            remove: "убрать из избранного",
+            marked: "в избранном",
+            full: "Места больше нет: в избранном не больше 5000",
+            failed: "Не сохранено: сайт не ответил. Попробуйте ещё раз",
+            folders: "Папки",
+            tracks: "Треки",
+            filter: "фильтр",
+            newest: "новые",
+            by_name: "по названию",
+            empty: "Здесь пока пусто: ☆ в конце строки любого списка добавляет трек или папку.",
+            none: "Ничего не найдено.",
+            sign_in: "Избранное хранится в вашем аккаунте:",
+            sign_in_link: "войти",
+            away: "Сайт не ответил. Попробуйте через минуту.",
+            gone: "больше нет в медиатеке",
+        },
         account: [
             "войти",
             "профиль",
@@ -881,7 +993,19 @@ pub struct Renderer {
     layout: Layout,
     /// Episode path → (section, folder, episode) in the catalog.
     episodes: HashMap<String, (usize, usize, usize)>,
+    /// The same by a track's lasting id (`lasting_key`), for the favourites; a folder's →
+    /// every (section, folder) it is in.
+    tracks: HashMap<u128, (u32, u32, u32)>,
+    folders: HashMap<u128, Vec<(u32, u32)>>,
 }
+
+/// A lasting id as a number: its 32 hexadecimal digits.
+fn lasting_key(id: &str) -> Option<u128> {
+    (id.len() == 36).then(|| u128::from_str_radix(&id.replace('-', ""), 16).ok())?
+}
+
+/// Where a user's favourites are.
+pub const FAVOURITES: &str = "favourites/";
 
 impl Renderer {
     pub fn new(catalog: Catalog, gopher: &Server, engine: Option<&Engine>) -> Result<Self> {
@@ -903,9 +1027,17 @@ impl Renderer {
         layout.built = built_time(catalog.generated_at);
         layout.set_sections(&catalog.sections)?;
         let mut episodes = HashMap::new();
+        let (mut tracks, mut folders) = (HashMap::new(), HashMap::<u128, Vec<_>>::new());
         for (si, s) in catalog.sections.iter().enumerate() {
             for (fi, f) in s.folders.iter().enumerate() {
+                if let Some(id) = f.id.as_deref().and_then(lasting_key) {
+                    folders.entry(id).or_default().push((si as u32, fi as u32));
+                }
                 for (ei, e) in f.episodes.iter().enumerate() {
+                    if let Some(id) = e.id.as_deref().and_then(lasting_key) {
+                        let at = (si as u32, fi as u32, ei as u32);
+                        tracks.entry(id).or_insert(at);
+                    }
                     episodes.entry(e.path.clone()).or_insert((si, fi, ei));
                 }
             }
@@ -914,6 +1046,8 @@ impl Renderer {
             catalog,
             layout,
             episodes,
+            tracks,
+            folders,
         })
     }
 
@@ -939,6 +1073,9 @@ impl Renderer {
                     out.push(format!("{dir}{at}dir/{}/index.html", f.slug));
                 }
             }
+            if self.layout.favourites.is_some() {
+                out.push(format!("{dir}{FAVOURITES}index.html"));
+            }
             for d in &crate::docs::DOCS {
                 out.push(format!("{dir}docs/{}index.html", d.path));
             }
@@ -956,6 +1093,9 @@ impl Renderer {
             let lang = &LANGS[li];
             let drawn = crate::docs::draw(doc.source[li], tri).ok()?;
             return Some(self.layout.docs_page(lang, sub, &drawn));
+        }
+        if at == FAVOURITES {
+            return self.layout.favourites_page(&LANGS[li]);
         }
         let (lang, section, sub) = self.locate(rest)?;
         let sec = Sec {
@@ -983,10 +1123,14 @@ impl Renderer {
                 .iter()
                 .filter_map(|path| self.episode(path))
                 .collect();
-            return Some(
-                self.layout
-                    .episode_page(lang, sec, name, Some(&p.playlist), &eps, ""),
-            );
+            return Some(self.layout.episode_page(
+                lang,
+                sec,
+                name,
+                Some((&p.playlist, None)),
+                &eps,
+                "",
+            ));
         }
         if let Some(slug) = sub.strip_prefix("dir/").and_then(|s| s.strip_suffix('/')) {
             let f = section.folders.iter().find(|f| f.slug == slug)?;
@@ -995,7 +1139,7 @@ impl Renderer {
                 lang,
                 sec,
                 &f.title,
-                Some(&f.playlist),
+                Some((&f.playlist, f.id.as_deref())),
                 &eps,
                 "",
             ));
@@ -1071,6 +1215,30 @@ impl Renderer {
         }
     }
 
+    /// Users' favourites: the lists' stars and their page (`FAVOURITES`), with its script's
+    /// address. Only with the site application: it keeps them.
+    pub fn favourites(&mut self, script: &str) -> Result<()> {
+        let banner = Layout::banner(&["QUASAR".to_owned(), "STARS".to_owned()])?;
+        self.layout.favourites = Some((script_tag(script), banner));
+        Ok(())
+    }
+
+    /// A file by its lasting id, with its folder.
+    pub fn track(&self, id: &str) -> Option<(&Folder, &Episode)> {
+        let &(s, f, e) = self.tracks.get(&lasting_key(id)?)?;
+        let folder = &self.catalog.sections[s as usize].folders[f as usize];
+        Some((folder, &folder.episodes[e as usize]))
+    }
+
+    /// A folder by its lasting id, in every section it is in, the switcher's order.
+    pub fn folder(&self, id: &str) -> impl Iterator<Item = (&Section, &Folder)> {
+        let at = lasting_key(id).and_then(|k| self.folders.get(&k));
+        at.into_iter().flatten().map(|&(s, f)| {
+            let section = &self.catalog.sections[s as usize];
+            (section, &section.folders[f as usize])
+        })
+    }
+
     fn episode(&self, path: &str) -> Option<&Episode> {
         let &(s, f, e) = self.episodes.get(path)?;
         Some(&self.catalog.sections[s].folders[f].episodes[e])
@@ -1100,7 +1268,7 @@ impl Renderer {
             for p in &section.podcasts {
                 let name = p.name.as_deref().unwrap_or(lang.no_podcast);
                 let href = format!("/{at}podcast/{}/", p.slug);
-                list_row(&mut body, &href, name, p.episodes.len(), &p.playlist);
+                list_row(&mut body, &href, name, p.episodes.len(), &p.playlist, None);
             }
             body.push_str("</ul>");
         }
@@ -1137,7 +1305,15 @@ impl Renderer {
             );
             for p in folders() {
                 let href = format!("/{at}dir/{}/", p.slug);
-                list_row(&mut body, &href, &p.title, p.episodes.len(), &p.playlist);
+                let id = p.id.as_deref();
+                list_row(
+                    &mut body,
+                    &href,
+                    &p.title,
+                    p.episodes.len(),
+                    &p.playlist,
+                    id,
+                );
             }
             body.push_str("</ul>");
         }
@@ -1225,11 +1401,91 @@ fn list_open(counts: impl Iterator<Item = usize>) -> String {
     format!(r#"<ul style="--w-n:{w}ch">"#)
 }
 
+/// An episode's columns in a list, in their order.
+pub const COLUMNS: [&str; 4] = ["date", "dur", "col", "size"];
+
+/// An episode's line in a list: what the page, the player and the favourites' page
+/// (web/favourites) show of it.
+#[derive(Debug, Clone, serde::Serialize)]
+pub struct Row {
+    /// The lasting id; none yet: it cannot be marked.
+    pub id: Option<String>,
+    /// The file's address, its path on the site, its name.
+    pub href: String,
+    pub path: String,
+    pub file: String,
+    pub title: String,
+    pub artist: String,
+    pub podcast: String,
+    /// Bytes; 0: not known.
+    pub size: u64,
+    /// Seconds.
+    pub duration: Option<u64>,
+    /// The player's line about the format.
+    pub format: String,
+    /// A picture of the site's for a file without its own (Audius's tracks).
+    pub cover: Option<String>,
+    /// [`COLUMNS`], unpadded, empty where there is nothing to say: date, duration (up to
+    /// 9:59:59), bitrate (`192k`; for VBR the average; a module: its format; FLAC: `24/96`;
+    /// DSD: `DSD128`), size (up to 999 MB; under 1 MB in KB).
+    pub columns: [String; 4],
+}
+
+impl Row {
+    pub fn of(ep: &Episode) -> Self {
+        Self {
+            id: ep.id.clone(),
+            href: media_url(ep),
+            path: ep.path.clone(),
+            file: ep.path.rsplit('/').next().unwrap_or(&ep.path).to_owned(),
+            title: ep.title.clone(),
+            artist: ep.artist.clone().unwrap_or_default(),
+            podcast: ep.podcast.clone().unwrap_or_default(),
+            size: ep.size,
+            duration: ep.duration_secs,
+            format: format_line(ep),
+            cover: ep.cover.as_deref().map(|c| format!("/{}", encode_path(c))),
+            columns: [
+                ep.date.as_deref().map(crate::show_date).unwrap_or_default(),
+                ep.duration_secs.map(duration).unwrap_or_default(),
+                match (&ep.audio, &ep.module, &ep.lossless) {
+                    (Some(a), _, _) => format!("{}k", a.bitrate_kbps),
+                    (None, Some(m), _) => format_column(m),
+                    (None, None, Some(l)) => lossless_column(l),
+                    (None, None, None) => ep.stream.as_ref().map(stream_column).unwrap_or_default(),
+                },
+                if ep.size == 0 {
+                    String::new()
+                } else if ep.size < 1_000_000 {
+                    format!("{} KB", ((ep.size + 500) / 1000).clamp(1, 999))
+                } else {
+                    format!("{} MB", (ep.size + 500_000) / 1_000_000)
+                },
+            ],
+        }
+    }
+}
+
+/// The attribute with the lasting id of a file or a folder (what a star marks); one without
+/// such an id yet has none.
+fn lasting(kind: &str, id: Option<&str>) -> String {
+    id.map(|id| format!(r#" data-{kind}="{}""#, esc(id)))
+        .unwrap_or_default()
+}
+
 /// A row of the index: link, dots, episode count, playlist.
-fn list_row(out: &mut String, href: &str, name: &str, n: usize, playlist: &str) {
+fn list_row(
+    out: &mut String,
+    href: &str,
+    name: &str,
+    n: usize,
+    playlist: &str,
+    folder: Option<&str>,
+) {
     let _ = write!(
         out,
-        r#"<li><a href="{}">{}</a><span class="dots"></span><span class="n">{n}</span><a class="m3u" href="/{}" download>[m3u]</a></li>"#,
+        r#"<li{}><a href="{}">{}</a><span class="dots"></span><span class="n">{n}</span><a class="m3u" href="/{}" download>[m3u]</a></li>"#,
+        lasting("folder", folder),
         esc(href),
         esc(name),
         esc(playlist)
@@ -1292,6 +1548,8 @@ struct Layout {
     drawn_switcher: bool,
     /// The documentation's banner (`docs_page`).
     docs_banner: String,
+    /// The favourites' page: its script's tag, its banner (`Renderer::favourites`).
+    favourites: Option<(String, String)>,
 }
 
 impl Layout {
@@ -1311,6 +1569,7 @@ impl Layout {
             player: serde_json::Map::new(),
             drawn_switcher: false,
             docs_banner: Self::banner(&["QUASAR".to_owned(), "DOCS".to_owned()])?,
+            favourites: None,
         })
     }
 
@@ -1369,6 +1628,8 @@ impl Layout {
             .sections
             .iter()
             .filter(|s| (s.open && !self.drawn_switcher) || s.id == sec.id)
+            // of no section (the favourites): any one, only to keep the line
+            .chain(self.sections.iter().filter(|_| sec.id.is_empty()).take(1))
             .collect();
         // drawn by the script: its line is kept (unseen, only this section) until the
         // script fills it, so nothing under the banner moves when it does
@@ -1459,7 +1720,7 @@ impl Layout {
             }
         }
         switch.push_str("</nav></span>");
-        let data = page_data(lang, attach);
+        let data = page_data(lang, attach, self.favourites.is_some());
         let site = &crate::assets::assets().site.url;
         let fonts = crate::fonts::stylesheet_url();
         let css = &crate::assets::assets().css.url;
@@ -1551,6 +1812,28 @@ impl Layout {
         o
     }
 
+    /// A user's favourites: the same page for everyone, filled by its script
+    /// (web/favourites) with what the application says to whoever asks.
+    fn favourites_page(&self, lang: &Lang) -> Option<String> {
+        let (script, banner) = self.favourites.as_ref()?;
+        let mut body = format!(
+            r#"<div class="navrow"><p class="nav"><a href="/">{}</a></p><!--nav--></div><div id="favourites"></div>"#,
+            tri(&esc(lang.back)),
+        );
+        body.push_str(&self.textplayer);
+        body.push_str(script);
+        body.push_str(&self.keynav);
+        let page = serde_json::json!({
+            "root": "#favourites", "text": lang.favourites, "player": self.player_options(lang),
+        });
+        let keynav = serde_json::json!({ "items": "#favourites li a[href]", "back": "/" });
+        let attach = [("Favourites", page), ("KeyNav", keynav)];
+        // in no section: the switcher shows none as the current one
+        let top = format!("{banner}{}", self.switcher(Sec { id: "", path: "" }));
+        let title = format!("{} — Quasar Radio", lang.favourites.title);
+        Some(self.shell(lang, &title, &top, &body, &attach, lang.keys))
+    }
+
     /// The local section: a folder of the visitor's computer, listed and played in the
     /// browser (web/localfiles); the list is built there.
     fn local_page(&self, lang: &Lang, sec: Sec) -> Result<String> {
@@ -1590,49 +1873,25 @@ impl Layout {
         lang: &Lang,
         sec: Sec,
         title: &str,
-        playlist: Option<&str>,
+        // its playlist, and the folder's lasting id (a podcast has none)
+        playlist: Option<(&str, Option<&str>)>,
         episodes: &[&Episode],
         // under the heading, before the list (a search's form, its "nothing found")
         above: &str,
     ) -> String {
         let width = episodes.len().to_string().len();
         let home = format!("/{}", sec.path);
-        // Each episode's columns, unpadded: date, duration (up to 9:59:59), bitrate (`192k`;
-        // for VBR the average; a module: its format; FLAC: `24/96`; DSD: `DSD128`), size (up to 999 MB; under 1 MB in
-        // KB). Each is a span of its own (`m-date`, `m-dur`, `m-col`, `m-size`), as wide as
+        // Each column is a span of its own (`m-date`, `m-dur`, `m-col`, `m-size`), as wide as
         // the column's longest value in the list (`--w-*`, below): a missing value keeps its
         // place, so the columns line up; a column nobody has a value in is left out (modules
         // have no dates, radio stations neither a length nor a size), and the names and their
         // dots run on up to the next one. A phone shows only the last two.
-        let metas: Vec<[String; 4]> = episodes
-            .iter()
-            .map(|ep| {
-                [
-                    ep.date.as_deref().map(crate::show_date).unwrap_or_default(),
-                    ep.duration_secs.map(duration).unwrap_or_default(),
-                    match (&ep.audio, &ep.module, &ep.lossless) {
-                        (Some(a), _, _) => format!("{}k", a.bitrate_kbps),
-                        (None, Some(m), _) => format_column(m),
-                        (None, None, Some(l)) => lossless_column(l),
-                        (None, None, None) => {
-                            ep.stream.as_ref().map(stream_column).unwrap_or_default()
-                        }
-                    },
-                    if ep.size == 0 {
-                        String::new()
-                    } else if ep.size < 1_000_000 {
-                        format!("{} KB", ((ep.size + 500) / 1000).clamp(1, 999))
-                    } else {
-                        format!("{} MB", (ep.size + 500_000) / 1_000_000)
-                    },
-                ]
-            })
-            .collect();
-        let columns: Vec<(usize, &str, usize)> = ["date", "dur", "col", "size"]
+        let rows: Vec<Row> = episodes.iter().map(|e| Row::of(e)).collect();
+        let columns: Vec<(usize, &str, usize)> = COLUMNS
             .into_iter()
             .enumerate()
             .map(|(i, name)| {
-                let longest = metas.iter().map(|m| m[i].chars().count()).max();
+                let longest = rows.iter().map(|r| r.columns[i].chars().count()).max();
                 (i, name, longest.unwrap_or(0))
             })
             .filter(|(_, _, w)| *w > 0)
@@ -1647,46 +1906,49 @@ impl Layout {
             tri(&esc(lang.back)),
             esc(&title.to_uppercase()),
         );
-        if let Some(playlist) = playlist {
+        if let Some((playlist, folder)) = playlist {
             let _ = write!(
                 body,
-                r#"<p class="lead">♫ <a href="/{}" download>{}</a> <span class="meta">({})</span></p>"#,
+                r#"<p class="lead"{}>♫ <a href="/{}" download>{}</a> <span class="meta">({})</span></p>"#,
+                lasting("folder", folder),
                 esc(playlist),
                 esc(lang.download),
                 episodes.len()
             );
         }
         let _ = write!(body, r#"<ol class="episodes" style="{widths}">"#);
-        for (i, (ep, meta)) in episodes.iter().zip(&metas).enumerate() {
-            let file = ep.path.rsplit('/').next().unwrap_or(&ep.path);
-            let artist = ep
-                .artist
-                .as_deref()
-                .map(|a| format!(r#"<span class="artist">{} — </span>"#, esc(a)))
-                .unwrap_or_default();
+        for (i, row) in rows.iter().enumerate() {
+            let artist = if row.artist.is_empty() {
+                String::new()
+            } else {
+                format!(r#"<span class="artist">{} — </span>"#, esc(&row.artist))
+            };
             let _ = write!(
                 body,
-                r#"<li><span class="num">{num:0width$}. </span><a href="{href}" title="{path}" data-file="{file}" data-title="{t}" data-artist="{a}" data-podcast="{prog}" data-date="{date}" data-size="{size}" data-duration="{secs}" data-format="{fmt}"{cover}>{artist}{t}</a><span class="dots"></span><span class="meta">{meta}</span></li>"#,
+                r#"<li><span class="num">{num:0width$}. </span><a href="{href}" title="{path}" data-file="{file}" data-title="{t}" data-artist="{a}" data-podcast="{prog}" data-date="{date}" data-size="{size}" data-duration="{secs}" data-format="{fmt}"{cover}{id}>{artist}{t}</a><span class="dots"></span><span class="meta">{meta}</span></li>"#,
                 num = i + 1,
-                href = esc(&media_url(ep)),
-                path = esc(&ep.path),
-                file = esc(file),
-                t = esc(&ep.title),
-                a = esc(ep.artist.as_deref().unwrap_or("")),
-                prog = esc(ep.podcast.as_deref().unwrap_or("")),
-                date = esc(&ep.date.as_deref().map(crate::show_date).unwrap_or_default()),
-                size = ep.size,
-                secs = ep.duration_secs.map(|d| d.to_string()).unwrap_or_default(),
-                fmt = esc(&format_line(ep)),
-                // a picture of the site's for a file without its own (Audius's tracks)
-                cover = ep
+                href = esc(&row.href),
+                path = esc(&row.path),
+                file = esc(&row.file),
+                t = esc(&row.title),
+                a = esc(&row.artist),
+                prog = esc(&row.podcast),
+                date = esc(&row.columns[0]),
+                size = row.size,
+                secs = row.duration.map(|d| d.to_string()).unwrap_or_default(),
+                fmt = esc(&row.format),
+                cover = row
                     .cover
                     .as_deref()
-                    .map(|c| format!(r#" data-cover="/{}""#, esc(&encode_path(c))))
+                    .map(|c| format!(r#" data-cover="{}""#, esc(c)))
                     .unwrap_or_default(),
+                id = lasting("track", row.id.as_deref()),
                 meta = columns
                     .iter()
-                    .map(|(i, c, _)| format!(r#"<span class="m-{c}">{}</span>"#, esc(&meta[*i])))
+                    .map(|(i, c, _)| format!(
+                        r#"<span class="m-{c}">{}</span>"#,
+                        esc(&row.columns[*i])
+                    ))
                     .collect::<String>(),
             );
         }
@@ -1736,6 +1998,7 @@ mod tests {
                 "TextPlayer",
                 serde_json::json!({ "soundfonts": soundfonts_option(&list) }),
             )],
+            false,
         );
         let inner = data
             .strip_prefix(r#"<script type="application/json" id="page-data">"#)
@@ -1770,7 +2033,7 @@ mod tests {
         })
         .unwrap();
         for l in &LANGS {
-            let page = layout.episode_page(l, MP3, "x", Some("playlists/x.m3u8"), &[], "");
+            let page = layout.episode_page(l, MP3, "x", Some(("playlists/x.m3u8", None)), &[], "");
             assert!(page.contains(&format!(r#"<html lang="{}">"#, l.code)));
             only_script_files(&page);
             assert!(
@@ -1844,6 +2107,7 @@ mod tests {
             scan: None,
             engine: None,
             soundfonts: Vec::new(),
+            favourites: None,
             milkdrop: None,
             app: true,
         };
@@ -2035,6 +2299,56 @@ mod tests {
         assert!(page.contains(r#"href="/lang/uk""#) && page.contains(r#"href="/lang/en""#));
     }
 
+    /// The ids a star marks, the favourites' page in every language, a file found by its id.
+    #[test]
+    fn favourites() {
+        let (track, folder) = (
+            "01a2b325-9fef-77cc-ace5-502d71b985e2",
+            "01a2b325-9fef-77cc-ace5-502d71b985e3",
+        );
+        let episode = |path: &str, id: Option<&str>| serde_json::json!({"title": "<t>", "size": 1, "path": path, "url": "", "tagged": true, "id": id});
+        let catalog: Catalog = serde_json::from_value(serde_json::json!({
+            "format_version": 5, "generated_at": 0, "base_url": "",
+            "sections": [{"id": "mp3", "label": "MP3", "banner": ["A", "B"], "path": "",
+                "all_playlist": "", "podcasts": [],
+                "folders": [{"slug": "f", "title": "F", "dir": "f", "playlist": "p", "id": folder,
+                    "total_duration_secs": 0,
+                    "episodes": [episode("media/f/a.mp3", Some(track)), episode("media/f/b.mp3", None)]}]}]
+        }))
+        .unwrap();
+        let server = Server {
+            host: "example.org".into(),
+            port: 70,
+        };
+        let mut r = Renderer::new(catalog, &server, None).unwrap();
+        // the site has none until it is given the page's script
+        assert!(!r.paths().iter().any(|p| p.contains(FAVOURITES)));
+        assert!(r.render("favourites/index.html").is_none());
+        r.favourites("/player/favourites.1.js").unwrap();
+        for l in &LANGS {
+            let path = format!("{}{FAVOURITES}index.html", lang_dir(l));
+            assert!(r.paths().contains(&path));
+            let page = r.render(&path).unwrap();
+            assert!(page.contains(r#"<script src="/player/favourites.1.js"></script>"#));
+            assert!(page.contains(&format!(r#""title":"{}""#, l.favourites.title)));
+            // of no section: its switcher keeps the line, says no current one
+            assert!(page.contains(r#"data-cur="""#));
+            only_script_files(&page);
+        }
+        let list = r.render("dir/f/index.html").unwrap();
+        assert_eq!(list.matches("data-track=").count(), 1);
+        assert!(list.contains(&format!(r#" data-track="{track}">"#)));
+        assert!(list.contains(&format!(r#"<p class="lead" data-folder="{folder}">"#)));
+        let index = r.render("index.html").unwrap();
+        assert!(index.contains(&format!(r#"<li data-folder="{folder}">"#)));
+        let (f, e) = r.track(track).unwrap();
+        assert_eq!((f.slug.as_str(), e.path.as_str()), ("f", "media/f/a.mp3"));
+        assert_eq!(r.folder(folder).count(), 1);
+        for no in [folder, "", "x", "01a2b3259fef77ccace5502d71b985e2"] {
+            assert!(r.track(no).is_none(), "{no}");
+        }
+    }
+
     #[test]
     fn error_pages_everywhere() {
         let pages = error_pages().unwrap();
@@ -2132,7 +2446,7 @@ mod tests {
         .page(&LANGS[2], MP3, "t", "<!--nav-->", &[]);
         assert!(page.contains(r#"<span class="acct" id="acct" hidden></span><nav class="lang""#));
         assert!(page.contains(
-            r#""account":{"admin":"админка","failed":"passkey: не получилось","google":"Google","in":"войти","out":"выйти","passkey":"Passkey","player":"/player/textplayer."#
+            r#""account":{"admin":"админка","failed":"passkey: не получилось","favourites":null,"google":"Google","in":"войти","out":"выйти","passkey":"Passkey","player":"/player/textplayer."#
         ));
         assert!(page.contains(r#".js","profile":"профиль","sink":["Звук прямо на ЦАП"#));
         assert!(page.contains(r#""/docs/quasar-sink/","закрыть","подключить","#));

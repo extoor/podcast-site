@@ -23,7 +23,7 @@ site first, to production on the owner's decision.
 - Cookies never reach the API (nginx drops them): it knows a user by its own tokens only, so no page of
   another site can act with a visitor's session (no CSRF); no CORS header is ever sent.
 - Errors: the status and `{"error": "<code>"}` — `not_found`, `invalid_token`, `invalid_dpop_proof`,
-  `invalid_request`, `invalid_grant`, `invalid_nick`, `nick_taken`, `too_large`, `slow_down` (with `Retry-After`), `unavailable`,
+  `invalid_request`, `invalid_grant`, `invalid_nick`, `nick_taken`, `too_many`, `too_large`, `slow_down` (with `Retry-After`), `unavailable`,
   `not_ready` (before the first build); never details from inside.
 - Caching: every `GET` of the catalog has an `ETag` and `Cache-Control: private, no-cache`;
   `If-None-Match` answers 304.
@@ -110,6 +110,9 @@ signature of `/sig/` links out.
 | `GET /api/v1/sections/<id>/folders/<slug>` | optional | `{"total", "tracks": [...], "next"}` — 500 tracks a page; `next` — the next page's path, or `null` |
 | `GET /api/v1/sections/<id>/podcasts/<slug>` | optional | the same for a podcast's episodes |
 | `GET /api/v1/covers/<id>` | optional | a cover, as `cover` names it: JPEG, PNG or WebP as it is in the library (up to 16 MB: keep it scaled down); 404 — it has none |
+| `GET /api/v1/favourites` | yes | `{"tracks": [...], "folders": [...]}` — the user's favourites, the last marked first: a track and a folder as above, each with `marked` (when), a folder with its `section`; a file that left the libraries — `{"id", "title", "artist", "gone": true, "marked"}`. What the user does not see now is left out |
+| `GET /api/v1/favourites/ids` | yes | the same by `id` alone: for the stars of a list |
+| `POST /api/v1/favourites` | yes | `{"kind": "track"` or `"folder", "id", "on"}` marks or takes the mark off; the answer — `{"on"}`. 404 — not there or not theirs, 409 `too_many` — 5000 of a kind already. Only a lasting id (a UUID) can be marked |
 | `POST /api/v1/links` | yes | `{"paths": ["/lib/…", …]}` (up to 32) → `{"links": [{"path", "url", "until"}]}`; a file not the user's has no `url` |
 | `GET /api/v1/live/<station>` | optional | how a live station comes in — `level` 0–5, SNR, `errors` — and what it says: `text` (`text`, `title`, `artist`, `album`, `running`) or `null`, `picture` — its address beside this one, or `null` (radiod's answer) |
 | `GET /api/v1/live/<station>/<name>` | optional | the picture `picture` names: JPEG or PNG, up to 512 KB; its name is of its bytes, so it may be kept; 404 — the station shows another one now |
