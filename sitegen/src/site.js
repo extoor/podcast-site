@@ -460,6 +460,7 @@ try{var nav0=d.querySelector("nav.sections"),kept=JSON.parse(sessionStorage.getI
 if(nav0&&kept&&kept.some(function(s){return s.id==nav0.getAttribute("data-cur")}))sections(kept)}catch(e){}
 fetch("/auth/me",{credentials:"same-origin",cache:"no-store"}).then(function(r){
 if(r.status==200)return r.json().then(function(j){me=j;known=true;list=j.sections;draw();keep(j.sections);sections(j.sections)});
+if(r.status==503)return r.json().then(function(j){list=kept||j.sections;sections(list)},function(){});   // not known who: no button
 if(r.status==401)return r.json().then(function(j){known=true;list=j.sections;draw();keep(j.sections);sections(j.sections)},function(){known=true;draw()})}).catch(function(){});
 d.addEventListener("click",function(e){if(menu&&el&&e.composedPath().indexOf(el)<0)close(false)});
 d.addEventListener("keydown",function(e){

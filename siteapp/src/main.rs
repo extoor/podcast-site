@@ -22,6 +22,7 @@ use podscan::catalog::{Catalog, Folder, KINDS, SectionDef};
 use siteapp::Published;
 use siteapp::auth::{Auth, Google};
 use siteapp::db::Db;
+use siteapp::known::{Known, Sections};
 use siteapp::routes::{self, App as AppState, section_defs};
 use sitegen::site::{self, Settings};
 use std::net::SocketAddr;
@@ -39,10 +40,8 @@ const APP_HELP: &str = "\
                         (по умолчанию 6; 0 — только при запуске и по SIGHUP)
   --public-url <URL>    адрес сайта снаружи, https://<домен> (по умолчанию
                         $SITE_PUBLIC_URL): обратный адрес входа Google
-  --db <ФАЙЛ>           база приложения, SQLite (по умолчанию <сборка>/siteapp.db;
-                        другой файл: база из сборки, если есть, копируется туда при
-                        первом запуске); копии рядом — перед миграцией (*.v<N>.bak) и
-                        раз в сутки (*.daily.bak)
+  --db <ФАЙЛ>           прежняя база приложения, SQLite (по умолчанию <сборка>/siteapp.db):
+                        её данные один раз переносятся в PostgreSQL, сам файл не меняется
   --limit-files <N>     файлов добавленных медиатек на пользователя в час
                         (по умолчанию 60; 0 — без лимита; администраторы — без лимита;
                         в админке — свои для всех и для каждого пользователя)
@@ -64,7 +63,10 @@ const APP_HELP: &str = "\
                         (по умолчанию $METRICS_NAMESPACE; пусто — все ряды — его)
 
 Вход через Google включается, когда заданы --public-url, $GOOGLE_CLIENT_ID и
-$GOOGLE_CLIENT_SECRET; $SITE_ADMINS — e-mail администраторов через запятую.";
+$GOOGLE_CLIENT_SECRET; $SITE_ADMINS — e-mail администраторов через запятую. Ему нужна база
+PostgreSQL: $DATABASE_URL — postgresql://<имя>:<пароль>@<сервер>:<порт>/<база>, $DATABASE_CA —
+файл с сертификатом центра, которым подписан сертификат сервера (соединение — по TLS; без него —
+только с явным ?sslmode=disable в адресе). Пока база недоступна, открытые разделы работают.";
 
 struct App {
     limits: siteapp::usage::Limits,
@@ -172,7 +174,12 @@ async fn main() -> Result<()> {
     let Some((settings, app)) = parse()? else {
         return Ok(());
     };
+    // told when the sections change: split the scanned folders again
+    let resplit = Arc::new(Notify::new());
     let auth = sign_in(&app, &settings)?;
+    if let Some(auth) = &auth {
+        tokio::spawn(database(auth.clone(), resplit.clone()));
+    }
     let audius = match &app.audius {
         Some(name) => {
             let ids = settings.scan.iter().flat_map(|o| &o.libraries);
@@ -232,7 +239,7 @@ async fn main() -> Result<()> {
         rescan_as_is: Default::default(),
         prometheus,
         live_missing: Default::default(),
-        resplit: Arc::new(Notify::new()),
+        resplit,
         library: std::sync::RwLock::new(siteapp::routes::Library {
             added: (settings.scan.iter())
                 .flat_map(|o| o.libraries.iter().map(|(id, _)| id.clone()))
@@ -310,14 +317,10 @@ fn sign_in(app: &App, settings: &Settings) -> Result<Option<Arc<Auth>>> {
         qlog::warn!("Вход выключен: нет --public-url, $GOOGLE_CLIENT_ID или $GOOGLE_CLIENT_SECRET");
         return Ok(None);
     };
-    let legacy = settings.build.join("siteapp.db");
-    let path = app.db.clone().unwrap_or_else(|| legacy.clone());
-    // the database given a place of its own (--db): the one in the build folder, if any,
-    // comes along on the first start (it stays where it was)
-    if Db::adopt(&legacy, &path)? {
-        qlog::info!("База перенесена: {} → {}", legacy.display(), path.display());
-    }
-    let db = Db::open(&path)?;
+    let url = env("DATABASE_URL").context("для входа нужна база PostgreSQL: $DATABASE_URL")?;
+    let ca = env("DATABASE_CA").map(PathBuf::from);
+    let old = (app.db.clone()).unwrap_or_else(|| settings.build.join("siteapp.db"));
+    let db = Db::new(&url, ca.as_deref(), Some(old))?;
     let admins: Vec<String> = env("SITE_ADMINS")
         .unwrap_or_default()
         .split(',')
@@ -326,11 +329,12 @@ fn sign_in(app: &App, settings: &Settings) -> Result<Option<Arc<Auth>>> {
         .collect();
     qlog::info!(
         "Вход через Google: {origin}, база {}, администраторов {}",
-        path.display(),
+        db.place(),
         admins.len()
     );
     Ok(Some(Arc::new(Auth {
         db,
+        known: Known::new(settings.build.join("sections.json")),
         google: Google {
             client_id: client_id.trim().to_owned(),
             client_secret: client_secret.trim().to_owned(),
@@ -382,11 +386,19 @@ fn same_but_access(a: &[SectionDef], b: &[SectionDef]) -> bool {
     a.len() == b.len() && a.iter().zip(b).all(|(a, b)| plain(a) == plain(b))
 }
 
+/// The sections, which the builder has waited for.
+fn known_defs(app: &AppState) -> Result<Sections> {
+    section_defs(app).map_err(|_| anyhow::anyhow!("разделы ещё не известны"))
+}
+
 /// A change of who sees the sections only: Gopher's menus and playlists again (the open
 /// sections are its own), the web's files as they are (the application checks every
 /// request). `None`: the sections changed otherwise, or nothing is up yet.
 fn reaccess(settings: &Settings, app: &AppState) -> Option<Result<()>> {
-    let defs = section_defs(app);
+    let defs = match known_defs(app) {
+        Ok(d) => d,
+        Err(e) => return Some(Err(e)),
+    };
     let mut last = app.last.lock().unwrap_or_else(|e| e.into_inner());
     let (old, catalog) = last.as_ref()?;
     if !same_but_access(old, &defs) {
@@ -404,7 +416,7 @@ fn reaccess(settings: &Settings, app: &AppState) -> Option<Result<()>> {
 /// Puts the site of a catalog in place: the Gopher menus, the pages and the site's own
 /// files in the build folder.
 fn publish(settings: &Settings, app: &AppState, catalog: Catalog) -> Result<usize> {
-    let defs = section_defs(app);
+    let defs = known_defs(app)?;
     let built = site::render(with_access(catalog, &defs, app.audius.is_some()), settings)?;
     site::write(settings, &built)?;
     let fonts_css = built
@@ -522,6 +534,10 @@ async fn builder(
     rebuild: Arc<Notify>,
     every: Option<Duration>,
 ) {
+    // a build with sections made up would put closed ones among Gopher's open menus
+    if let Some(auth) = &app.auth {
+        auth.known.wait().await;
+    }
     if settings.scan.is_some() {
         let (s, a) = (settings.clone(), app.clone());
         let quick = tokio::task::spawn_blocking(move || {
@@ -568,7 +584,7 @@ async fn builder(
                 return Ok((None, Some(n)));
             };
             let mut o = o.clone();
-            o.sections = section_defs(&a);
+            o.sections = known_defs(&a)?.to_vec();
             // the admin's button: an empty library is meant (see Options::allow_empty)
             if full {
                 o.allow_empty |= a
@@ -616,7 +632,8 @@ async fn builder(
                     ids.push(siteapp::live::LIBRARY.to_owned());
                 }
                 let found = library_kinds(&ids, &scanned);
-                o.sections = siteapp::sections::add_library_sections(auth, o.sections, &found);
+                let add = siteapp::sections::add_library_sections(auth, o.sections, &found);
+                o.sections = tokio::runtime::Handle::current().block_on(add);
             }
             let catalog = build::assemble(&o, scanned.as_ref().clone())?;
             if full {
@@ -690,26 +707,48 @@ async fn builder(
     }
 }
 
-/// Drops expired sessions and sign-ins, hourly; forgets idle users' counts; copies the
-/// database beside it once a day (the first an hour after the start).
-async fn sweep(auth: Arc<Auth>, app: Arc<AppState>) {
-    let mut hour = 0u32;
+/// Makes the database ready, trying till it is. While it is away the site goes on with the
+/// sections of the last run; told apart when the database has them, `resplit`.
+async fn database(auth: Arc<Auth>, resplit: Arc<Notify>) {
+    let mut pause = Duration::from_secs(2);
     loop {
-        tokio::time::sleep(Duration::from_secs(3600)).await;
-        let daily = hour == 0;
-        hour = (hour + 1) % 24;
-        if daily {
-            let a = auth.clone();
-            if let Ok(Err(e)) = tokio::task::spawn_blocking(move || a.db.backup()).await {
-                qlog::error!("копия базы: {e:#}");
+        let before = auth.known.sections();
+        match auth.prepare().await {
+            Ok(()) => {
+                qlog::info!("База готова: {}", auth.db.place());
+                if before.is_some() && before != auth.known.sections() {
+                    resplit.notify_one();
+                }
+                return;
+            }
+            Err(e) => qlog::error!("база: {e:#}; повтор через {} с", pause.as_secs()),
+        }
+        if before.is_none() {
+            match auth.known.recall() {
+                Ok(()) => qlog::warn!("разделы — прошлого запуска, вход пока недоступен"),
+                Err(e) => qlog::error!("разделы неизвестны, страниц пока нет: {e:#}"),
             }
         }
+        tokio::time::sleep(pause).await;
+        pause = (pause * 2).min(Duration::from_secs(30));
+    }
+}
+
+/// Drops expired sessions and sign-ins, hourly; forgets idle users' counts; reads what every
+/// page needs again, so memory never differs from the database for long.
+async fn sweep(auth: Arc<Auth>, app: Arc<AppState>) {
+    loop {
+        tokio::time::sleep(Duration::from_secs(3600)).await;
         app.usage.sweep(siteapp::auth::now());
-        let a = auth.clone();
-        if let Ok(Err(e)) =
-            tokio::task::spawn_blocking(move || a.db.sweep(siteapp::auth::now())).await
-        {
+        if let Err(e) = auth.db.sweep(siteapp::auth::now()).await {
             qlog::error!("очистка базы: {e:#}");
+            continue;
+        }
+        let before = auth.known.sections();
+        match auth.reread().await {
+            Ok(()) if before != auth.known.sections() => app.resplit.notify_one(),
+            Ok(()) => {}
+            Err(e) => qlog::error!("разделы: {e:#}"),
         }
     }
 }

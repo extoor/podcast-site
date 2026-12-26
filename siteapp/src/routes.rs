@@ -5,6 +5,7 @@ use crate::State;
 use crate::auth::{self, Auth, Client};
 use crate::db::{Event, LOG_DAYS, LogEntry, NickError, Session, User};
 use crate::device::Asked;
+use crate::known::Sections;
 use crate::signin::Wrong;
 use crate::ui::{self, Page, Tab, Text, esc};
 use crate::usage::{self, Limits};
@@ -15,7 +16,7 @@ use axum::response::{IntoResponse, Response};
 use axum::routing::{get, post};
 use podscan::catalog::KINDS;
 use serde::Deserialize;
-use std::sync::Arc;
+use std::sync::{Arc, LazyLock};
 
 /// Everything the routes share.
 pub struct App {
@@ -50,19 +51,19 @@ pub struct App {
     pub library: std::sync::RwLock<Library>,
     /// The sections and the catalog last put up: a change of who sees a section only
     /// (access, users, shown) rewrites Gopher's menus from it, no page.
-    pub last:
-        std::sync::Mutex<Option<(Vec<podscan::catalog::SectionDef>, podscan::catalog::Catalog)>>,
+    pub last: std::sync::Mutex<Option<(Sections, podscan::catalog::Catalog)>>,
 }
 
-/// The site's sections: from the database (an administrator may have changed them), else
-/// the presets (no sign-in: nothing closed).
-pub fn section_defs(app: &App) -> Vec<podscan::catalog::SectionDef> {
+/// The site's sections as the database has them (kept in memory: `known`), else the presets
+/// (no sign-in: nothing closed). Not known yet: 503, never the presets, which are open.
+pub fn section_defs(app: &App) -> Result<Sections, StatusCode> {
     match &app.auth {
-        Some(auth) => auth.db.sections().unwrap_or_else(|e| {
-            qlog::warn!("разделы из базы: {e:#}; взяты исходные");
-            podscan::catalog::presets()
-        }),
-        None => podscan::catalog::presets(),
+        Some(auth) => (auth.known.sections()).ok_or(StatusCode::SERVICE_UNAVAILABLE),
+        None => {
+            static PRESETS: LazyLock<Sections> =
+                LazyLock::new(|| Arc::new(podscan::catalog::presets()));
+            Ok(PRESETS.clone())
+        }
     }
 }
 
@@ -165,17 +166,14 @@ async fn journal(
     let watched = req.method() == axum::http::Method::POST
         && (path.starts_with("/admin") || path.starts_with("/account"));
     // who, asked before the handler: a form may end the session
-    let who = watched
-        .then(|| app.auth.as_ref()?.session(req.headers()))
-        .flatten()
-        .map(|(s, _)| {
-            let name = if s.user.nick.is_empty() {
-                &s.user.name
-            } else {
-                &s.user.nick
-            };
-            format!("#{} {}", s.user.id, name)
-        });
+    let who = match &app.auth {
+        Some(auth) if watched => match auth.session(&req.headers().clone()).await {
+            Ok(Some((s, _))) => format!("#{} {}", s.user.id, s.user.shown_name()),
+            Ok(None) => "не вошёл".to_owned(),
+            Err(_) => "неизвестно кто".to_owned(),
+        },
+        _ => String::new(),
+    };
     let res = next.run(req).await;
     if watched {
         let h = res.headers();
@@ -190,10 +188,7 @@ async fn journal(
             (Some(to), None) => to.to_owned(),
             _ => res.status().as_u16().to_string(),
         };
-        qlog::info!(
-            "админка: {}: {path} → {end}",
-            who.as_deref().unwrap_or("не вошёл")
-        );
+        qlog::info!("админка: {who}: {path} → {end}");
     }
     res
 }
@@ -357,6 +352,14 @@ pub(crate) fn message(
     own(status, html, None)
 }
 
+/// The page of a request the database could not answer: 503, what still works said.
+pub(crate) fn broken(app: &App, headers: &HeaderMap, e: anyhow::Error) -> Response {
+    qlog::warn!("база: {e:#}");
+    let (t, _) = ui::language(headers, None);
+    let status = StatusCode::SERVICE_UNAVAILABLE;
+    message(app, t, status, t.admin, t.db_down)
+}
+
 pub(crate) fn not_found() -> Response {
     let mut r = (StatusCode::NOT_FOUND, "404 Not Found").into_response();
     r.headers_mut()
@@ -370,14 +373,14 @@ async fn login(Shared(app): Shared<Arc<App>>, headers: HeaderMap) -> Response {
     };
     let (t, _) = ui::language(&headers, None);
     let to = return_path(&app, &headers);
-    match tokio::task::spawn_blocking(move || auth.start(&to)).await {
-        Ok(Ok((url, cookie))) => {
+    match auth.start(&to).await {
+        Ok((url, cookie)) => {
             let gone = format!("{BACK}=; Path=/; Max-Age=0; Secure; HttpOnly; SameSite=Lax");
             let mut cookies = vec![cookie];
             cookies.extend(HeaderValue::from_str(&gone).ok());
             see_other(&url, &cookies)
         }
-        Ok(Err(e)) => {
+        Err(e) => {
             qlog::error!("вход: {e:#}");
             message(
                 &app,
@@ -387,13 +390,6 @@ async fn login(Shared(app): Shared<Arc<App>>, headers: HeaderMap) -> Response {
                 t.unavailable,
             )
         }
-        Err(_) => message(
-            &app,
-            t,
-            StatusCode::INTERNAL_SERVER_ERROR,
-            t.sign_in,
-            t.server_error,
-        ),
     }
 }
 
@@ -414,58 +410,53 @@ async fn callback(
     };
     let (t, _) = ui::language(&headers, None);
     // begun on the app's page: it ends there too, or in the app
-    let asked = q
-        .state
-        .as_deref()
-        .and_then(|s| auth.returns_to(&headers, s))
-        .and_then(|to| Asked::after(&to));
+    let to = match q.state.as_deref() {
+        Some(s) => match auth.returns_to(&headers, s).await {
+            Ok(to) => to,
+            Err(e) => return broken(&app, &headers, e),
+        },
+        None => None,
+    };
+    let asked = to.and_then(|to| Asked::after(&to));
     if let Some(e) = q.error {
         qlog::error!("вход: Google вернул ошибку {e:?}");
         let detail = format!("Google: {}", e.chars().take(60).collect::<String>());
-        auth.log(Event::Failed, None, &detail, &Client::of(&headers));
+        auth.log(Event::Failed, None, &detail, &Client::of(&headers))
+            .await;
         if let Some(asked) = &asked {
-            return crate::device::page(&app, &headers, asked, Some(Wrong::Cancelled));
+            return crate::device::page(&app, &headers, asked, Some(Wrong::Cancelled)).await;
         }
         return message(&app, t, StatusCode::BAD_REQUEST, t.sign_in, t.cancelled);
     }
     let (Some(code), Some(state)) = (q.code, q.state) else {
         return message(&app, t, StatusCode::BAD_REQUEST, t.sign_in, t.incomplete);
     };
-    let h = headers.clone();
-    let result = tokio::task::spawn_blocking(move || auth.finish(&h, &code, &state)).await;
+    let result = auth.finish(&headers, &code, &state).await;
     if let Some(asked) = &asked {
         let wrong = match result {
-            Ok(Ok((cookies, _, user))) => {
-                let mut r = crate::device::finished(&app, &headers, asked, user.id);
+            Ok((cookies, _, user)) => {
+                let mut r = crate::device::finished(&app, &headers, asked, user.id).await;
                 for c in cookies {
                     r.headers_mut().append(header::SET_COOKIE, c);
                 }
                 return r;
             }
-            Ok(Err(e)) if e.is::<auth::Blocked>() => Wrong::Blocked,
-            Ok(Err(e)) => {
+            Err(e) if e.is::<auth::Blocked>() => Wrong::Blocked,
+            Err(e) => {
                 qlog::error!("приложение: вход не удался: {e:#}");
                 Wrong::Failed
             }
-            Err(_) => Wrong::Failed,
         };
-        return crate::device::page(&app, &headers, asked, Some(wrong));
+        return crate::device::page(&app, &headers, asked, Some(wrong)).await;
     }
     match result {
-        Ok(Ok((cookies, to, _))) => see_other(&to, &cookies),
+        Ok((cookies, to, _)) => see_other(&to, &cookies),
         // blocked: the site's error page (the web server draws it, X-Error-Page), not a retry
-        Ok(Err(e)) if e.is::<auth::Blocked>() => error_page(StatusCode::FORBIDDEN),
-        Ok(Err(e)) => {
+        Err(e) if e.is::<auth::Blocked>() => error_page(StatusCode::FORBIDDEN),
+        Err(e) => {
             qlog::error!("вход не удался: {e:#}");
             message(&app, t, StatusCode::BAD_REQUEST, t.sign_in, t.failed)
         }
-        Err(_) => message(
-            &app,
-            t,
-            StatusCode::INTERNAL_SERVER_ERROR,
-            t.sign_in,
-            t.server_error,
-        ),
     }
 }
 
@@ -482,14 +473,16 @@ async fn logout(
     let Some(auth) = &app.auth else {
         return not_found();
     };
-    match auth.session(&headers) {
-        Some((s, hash)) if auth.form_ok(&headers, &s, &f.csrf) => {
-            if let Err(e) = auth.db.end_session(&hash) {
+    match auth.session(&headers).await {
+        Ok(Some((s, hash))) if auth.form_ok(&headers, &s, &f.csrf) => {
+            if let Err(e) = auth.db.end_session(&hash).await {
                 qlog::error!("выход: {e:#}");
             }
-            auth.log(Event::Out, Some(&s.user), "", &Client::of(&headers));
+            auth.log(Event::Out, Some(&s.user), "", &Client::of(&headers))
+                .await;
             see_other("/", &[auth.clear_session()])
         }
+        Err(e) => broken(&app, &headers, e),
         // no session (or a form from elsewhere): nothing to end
         _ => see_other("/", &[]),
     }
@@ -497,13 +490,14 @@ async fn logout(
 
 /// Who is signed in, for the site's pages (they are the same for everyone, so a script of
 /// theirs asks): `{"name", "admin", "csrf"}` (the CSRF token for signing out from the
-/// page), or 401. Only the site's own pages can read it (no CORS); never cached.
+/// page), or 401; 503 while the database is away (the open sections, no account buttons).
+/// Only the site's own pages can read it (no CORS); never cached.
 async fn me(Shared(app): Shared<Arc<App>>, headers: HeaderMap) -> Response {
     // the sections this visitor sees (the closed ones they may too): the page's script
     // draws the switcher with them; signed out — the open ones (401); no sign-in at all —
     // the open ones and 404 (no account buttons)
     let built = app.pages.get().map(|p| p.sections).unwrap_or_default();
-    let defs = section_defs(&app);
+    let defs = section_defs(&app).unwrap_or_default();
     let sections = |viewer| -> Vec<serde_json::Value> {
         defs.iter()
             .filter(|d| built.contains(&d.id))
@@ -516,8 +510,8 @@ async fn me(Shared(app): Shared<Arc<App>>, headers: HeaderMap) -> Response {
             StatusCode::NOT_FOUND,
             serde_json::json!({ "sections": sections(None) }),
         ),
-        Some(auth) => match auth.session(&headers) {
-            Some((s, _)) => {
+        Some(auth) => match auth.session(&headers).await {
+            Ok(Some((s, _))) => {
                 let u = &s.user;
                 let admin = auth.is_admin(&u.email);
                 (
@@ -530,8 +524,12 @@ async fn me(Shared(app): Shared<Arc<App>>, headers: HeaderMap) -> Response {
                     }),
                 )
             }
-            None => (
+            Ok(None) => (
                 StatusCode::UNAUTHORIZED,
+                serde_json::json!({ "sections": sections(None) }),
+            ),
+            Err(e) => (
+                crate::private::away(e),
                 serde_json::json!({ "sections": sections(None) }),
             ),
         },
@@ -548,7 +546,7 @@ async fn me(Shared(app): Shared<Arc<App>>, headers: HeaderMap) -> Response {
 
 /// The signed-in administrator, or the response for anyone else: sign in first, or a 404
 /// for a user who is not one (the admin pages are not shown to exist).
-pub(crate) fn admin_session(
+pub(crate) async fn admin_session(
     app: &App,
     headers: &HeaderMap,
     here: &str,
@@ -556,15 +554,16 @@ pub(crate) fn admin_session(
     let Some(auth) = app.auth.clone() else {
         return Err(not_found());
     };
-    match auth.session(headers) {
-        Some((s, _)) if auth.is_admin(&s.user.email) => Ok((auth, s)),
-        Some(_) => Err(not_found()),
-        None => Err(sign_in_first(here)),
+    match auth.session(headers).await {
+        Ok(Some((s, _))) if auth.is_admin(&s.user.email) => Ok((auth, s)),
+        Ok(Some(_)) => Err(not_found()),
+        Ok(None) => Err(sign_in_first(here)),
+        Err(e) => Err(broken(app, headers, e)),
     }
 }
 
 /// Anyone signed in (the profile), or the way to sign in first.
-pub(crate) fn user_session(
+pub(crate) async fn user_session(
     app: &App,
     headers: &HeaderMap,
     here: &str,
@@ -572,9 +571,10 @@ pub(crate) fn user_session(
     let Some(auth) = app.auth.clone() else {
         return Err(not_found());
     };
-    match auth.session(headers) {
-        Some((s, _)) => Ok((auth, s)),
-        None => Err(sign_in_first(here)),
+    match auth.session(headers).await {
+        Ok(Some((s, _))) => Ok((auth, s)),
+        Ok(None) => Err(sign_in_first(here)),
+        Err(e) => Err(broken(app, headers, e)),
     }
 }
 
@@ -590,15 +590,11 @@ fn notice(t: &Text, m: Option<&str>) -> String {
 }
 
 /// The note to come back with after setting a nickname.
-fn nick_result(r: anyhow::Result<std::result::Result<(), NickError>>) -> &'static str {
+fn nick_note(r: std::result::Result<(), NickError>) -> &'static str {
     match r {
-        Ok(Ok(())) => "saved",
-        Ok(Err(NickError::Taken)) => "taken",
-        Ok(Err(NickError::Invalid)) => "invalid",
-        Err(e) => {
-            qlog::error!("ник: {e:#}");
-            "error"
-        }
+        Ok(()) => "saved",
+        Err(NickError::Taken) => "taken",
+        Err(NickError::Invalid) => "invalid",
     }
 }
 
@@ -691,23 +687,14 @@ async fn admin(
         Some(u) => format!("/admin/users/{u}"),
         None => "/admin".to_owned(),
     };
-    let (auth, s) = match admin_session(&app, &headers, &here) {
+    let (auth, s) = match admin_session(&app, &headers, &here).await {
         Ok(v) => v,
         Err(r) => return r,
     };
     let (t, _) = ui::language(&headers, None);
-    let users = match auth.db.users() {
+    let users = match auth.db.users().await {
         Ok(u) => u,
-        Err(e) => {
-            qlog::error!("админка: {e:#}");
-            return message(
-                &app,
-                t,
-                StatusCode::INTERNAL_SERVER_ERROR,
-                t.admin,
-                t.db_error,
-            );
-        }
+        Err(e) => return broken(&app, &headers, e),
     };
     let at =
         q.u.and_then(|id| users.iter().position(|u| u.id == id))
@@ -825,7 +812,10 @@ async fn admin(
                 esc(t.last),
                 ui::time(u.last_login),
             );
-            let entries = auth.db.log_entries(Some(u.id), 5).unwrap_or_default();
+            let entries = match auth.db.log_entries(Some(u.id), 5).await {
+                Ok(e) => e,
+                Err(e) => return broken(&app, &headers, e),
+            };
             let mut recent = String::new();
             if entries.is_empty() {
                 recent.push_str(&format!(r#"<p class="dim">{}</p>"#, esc(t.empty)));
@@ -867,29 +857,20 @@ async fn admin(
         side.push_str(&ui::frame("", &esc(t.recent), &recent));
     }
     if let Some(u) = users.get(at) {
-        side.push_str(&ui::frame(
-            "",
-            &esc(t.files_day),
-            &files_taken(&auth, t, u.id),
-        ));
-        side.push_str(&ui::frame(
-            "",
-            &esc(t.limits),
-            &limits_of(&app, &auth, t, &s, u, q.m.as_deref()),
-        ));
+        let taken = files_taken(&auth, t, u.id).await;
+        let limits = limits_of(&app, &auth, t, &s, u, q.m.as_deref()).await;
+        let (taken, limits) = match (taken, limits) {
+            (Ok(f), Ok(l)) => (f, l),
+            (Err(e), _) | (_, Err(e)) => return broken(&app, &headers, e),
+        };
+        side.push_str(&ui::frame("", &esc(t.files_day), &taken));
+        side.push_str(&ui::frame("", &esc(t.limits), &limits));
     }
-    side.push_str(&ui::frame(
-        "",
-        &esc(t.limits_site),
-        &site_limits_frame(
-            &app,
-            &auth,
-            t,
-            &s,
-            users.get(at).map(|u| u.id),
-            q.m.as_deref(),
-        ),
-    ));
+    let back = users.get(at).map(|u| u.id);
+    match site_limits_frame(&app, &auth, t, &s, back, q.m.as_deref()).await {
+        Ok(limits) => side.push_str(&ui::frame("", &esc(t.limits_site), &limits)),
+        Err(e) => return broken(&app, &headers, e),
+    }
     side.push_str(&ui::frame("", &esc(t.legend), &notes));
     AdminPage {
         t,
@@ -928,23 +909,14 @@ async fn admin_log(
         Some(e) => format!("/admin/log/{e}"),
         None => "/admin/log".to_owned(),
     };
-    let (auth, s) = match admin_session(&app, &headers, &here) {
+    let (auth, s) = match admin_session(&app, &headers, &here).await {
         Ok(v) => v,
         Err(r) => return r,
     };
     let (t, _) = ui::language(&headers, None);
-    let entries: Vec<LogEntry> = match auth.db.log_entries(None, LOG_PAGE) {
+    let entries: Vec<LogEntry> = match auth.db.log_entries(None, LOG_PAGE).await {
         Ok(e) => e,
-        Err(e) => {
-            qlog::error!("админка: {e:#}");
-            return message(
-                &app,
-                t,
-                StatusCode::INTERNAL_SERVER_ERROR,
-                t.admin,
-                t.db_error,
-            );
-        }
+        Err(e) => return broken(&app, &headers, e),
     };
     let at =
         q.e.and_then(|id| entries.iter().position(|e| e.id == id))
@@ -1084,7 +1056,7 @@ async fn block(
     headers: HeaderMap,
     Form(f): Form<BlockForm>,
 ) -> Response {
-    let (auth, s) = match admin_session(&app, &headers, "/admin") {
+    let (auth, s) = match admin_session(&app, &headers, "/admin").await {
         Ok(v) => v,
         Err(r) => return r,
     };
@@ -1093,20 +1065,17 @@ async fn block(
         return message(&app, t, StatusCode::FORBIDDEN, t.admin, t.stale_form);
     }
     if f.id != s.user.id
-        && let Err(e) = auth.db.set_blocked(f.id, f.blocked != 0)
+        && let Err(e) = auth.db.set_blocked(f.id, f.blocked != 0).await
     {
-        qlog::error!("админка: {e:#}");
+        return broken(&app, &headers, e);
     }
     see_other(&format!("/admin/users/{}", f.id), &[])
 }
 
 /// The admin card's closed files of a user: the last day's count and bytes, the latest
 /// ones (hour, file, how much, from where).
-fn files_taken(auth: &Auth, t: &Text, user: i64) -> String {
-    let (n, bytes, rows) = auth
-        .db
-        .file_usage(user, auth::now() - 86_400, 8)
-        .unwrap_or_default();
+async fn files_taken(auth: &Auth, t: &Text, user: i64) -> anyhow::Result<String> {
+    let (n, bytes, rows) = (auth.db).file_usage(user, auth::now() - 86_400, 8).await?;
     let gb = format!("{:.1}", bytes as f64 / f64::from(1u32 << 30));
     let mut out = format!(
         "<p>{}</p>",
@@ -1117,7 +1086,7 @@ fn files_taken(auth: &Auth, t: &Text, user: i64) -> String {
     );
     if rows.is_empty() {
         out.push_str(&format!(r#"<p class="dim">{}</p>"#, esc(t.files_none)));
-        return out;
+        return Ok(out);
     }
     // a row: the hour, the album and the file (cut to the frame, the whole path on
     // hover), the size; under it where from
@@ -1141,7 +1110,7 @@ fn files_taken(auth: &Auth, t: &Text, user: i64) -> String {
         ));
     }
     out.push_str("</div>");
-    out
+    Ok(out)
 }
 
 /// A limit as a field shows it: files an hour; bytes a day in GB.
@@ -1162,19 +1131,26 @@ fn limits_notice(t: &Text, m: Option<&str>, prefix: &str) -> String {
 }
 
 /// The admin card's limits of a user: their own (empty: the site's, shown as placeholders).
-fn limits_of(app: &App, auth: &Auth, t: &Text, s: &Session, u: &User, m: Option<&str>) -> String {
+async fn limits_of(
+    app: &App,
+    auth: &Auth,
+    t: &Text,
+    s: &Session,
+    u: &User,
+    m: Option<&str>,
+) -> anyhow::Result<String> {
     if auth.is_admin(&u.email) {
-        return format!(r#"<p class="dim">{}</p>"#, esc(t.limits_admin));
+        return Ok(format!(r#"<p class="dim">{}</p>"#, esc(t.limits_admin)));
     }
-    let site = app.limits.site(&auth.db);
-    let (files, gb) = auth.db.user_limits(u.id).unwrap_or_default();
+    let site = app.limits.site(&auth.db).await?;
+    let (files, gb) = auth.db.user_limits(u.id).await?;
     let own = [
         files.map(|v| v.to_string()).unwrap_or_default(),
         gb.map(|v| v.to_string()).unwrap_or_default(),
     ];
     let shown = limit_texts(site);
     let id = u.id.to_string();
-    format!(
+    Ok(format!(
         r#"{}<p class="dim">{}</p>{}"#,
         ui::limits_form(
             "/admin/users/limits",
@@ -1189,23 +1165,23 @@ fn limits_of(app: &App, auth: &Auth, t: &Text, s: &Session, u: &User, m: Option<
             .replace("{files}", &shown[0])
             .replace("{gb}", &shown[1])),
         limits_notice(t, m, "lim_")
-    )
+    ))
 }
 
 /// Everyone's limits (empty: the program's, its options).
-fn site_limits_frame(
+async fn site_limits_frame(
     app: &App,
     auth: &Auth,
     t: &Text,
     s: &Session,
     back: Option<i64>,
     m: Option<&str>,
-) -> String {
-    let get = |key| auth.db.setting(key).ok().flatten().unwrap_or_default();
-    let own = [get(usage::FILES_KEY), get(usage::GB_KEY)];
+) -> anyhow::Result<String> {
+    let (_, own) = (auth.db.limits(0, [usage::FILES_KEY, usage::GB_KEY])).await?;
+    let own = own.map(Option::unwrap_or_default);
     let shown = limit_texts(app.limits);
     let back = back.map(|u| u.to_string()).unwrap_or_default();
-    format!(
+    Ok(format!(
         r#"{}<p class="dim">{}</p>{}"#,
         ui::limits_form(
             "/admin/limits",
@@ -1220,7 +1196,7 @@ fn site_limits_frame(
             .replace("{files}", &shown[0])
             .replace("{gb}", &shown[1])),
         limits_notice(t, m, "site_")
-    )
+    ))
 }
 
 /// A limit as typed: empty — none set; a whole number up to `usage::MAX_SETTING`; else
@@ -1257,7 +1233,7 @@ async fn user_limits(
     headers: HeaderMap,
     Form(f): Form<LimitsForm>,
 ) -> Response {
-    let (auth, s) = match admin_session(&app, &headers, "/admin") {
+    let (auth, s) = match admin_session(&app, &headers, "/admin").await {
         Ok(v) => v,
         Err(r) => return r,
     };
@@ -1269,7 +1245,7 @@ async fn user_limits(
         return message(&app, t, StatusCode::FORBIDDEN, t.admin, t.stale_form);
     }
     let m = match (limit_value(&f.files), limit_value(&f.gb)) {
-        (Ok(files), Ok(gb)) => match auth.db.set_user_limits(id, files, gb) {
+        (Ok(files), Ok(gb)) => match auth.db.set_user_limits(id, files, gb).await {
             Ok(()) => "lim_saved",
             Err(e) => {
                 qlog::error!("лимиты пользователя: {e:#}");
@@ -1287,7 +1263,7 @@ async fn site_limits(
     headers: HeaderMap,
     Form(f): Form<LimitsForm>,
 ) -> Response {
-    let (auth, s) = match admin_session(&app, &headers, "/admin") {
+    let (auth, s) = match admin_session(&app, &headers, "/admin").await {
         Ok(v) => v,
         Err(r) => return r,
     };
@@ -1301,11 +1277,12 @@ async fn site_limits(
             .map_or_else(|| "/admin".to_owned(), |u| format!("/admin/users/{u}"));
     let m = match (limit_value(&f.files), limit_value(&f.gb)) {
         (Ok(files), Ok(gb)) => {
-            let set = |key, v: Option<i64>| {
-                auth.db
-                    .set_setting(key, v.map(|v| v.to_string()).as_deref())
-            };
-            match set(usage::FILES_KEY, files).and_then(|()| set(usage::GB_KEY, gb)) {
+            let (files, gb) = (files.map(|v| v.to_string()), gb.map(|v| v.to_string()));
+            let both = [
+                (usage::FILES_KEY, files.as_deref()),
+                (usage::GB_KEY, gb.as_deref()),
+            ];
+            match auth.db.set_settings(&both).await {
                 Ok(()) => "site_saved",
                 Err(e) => {
                     qlog::error!("лимиты для всех: {e:#}");
@@ -1320,18 +1297,17 @@ async fn site_limits(
 
 /// The profile's sessions: each one's browser, address, sign-in and last use; end one (not
 /// this browser's: that is «sign out»), end all the others.
-fn sessions_list(
+async fn sessions_list(
     auth: &Auth,
     s: &Session,
     headers: &HeaderMap,
     t: &Text,
     m: Option<&str>,
-) -> String {
-    let current = auth.session(headers).map(|(_, h)| h).unwrap_or_default();
-    let list = auth
-        .db
+) -> anyhow::Result<String> {
+    let current = auth.session_hash(headers).unwrap_or_default();
+    let list = (auth.db)
         .user_sessions(s.user.id, auth::now(), &current)
-        .unwrap_or_default();
+        .await?;
     let mut rows = String::new();
     if m == Some("ended") {
         rows.push_str(&format!(r#"<p class="ok">{}</p>"#, esc(t.sessions_ended)));
@@ -1374,10 +1350,10 @@ fn sessions_list(
     } else {
         String::new()
     };
-    format!(
+    Ok(format!(
         r#"{rows}{others}<p class="note">{}</p>"#,
         esc(t.sessions_note)
-    )
+    ))
 }
 
 #[derive(Deserialize)]
@@ -1392,7 +1368,7 @@ async fn end_session(
     headers: HeaderMap,
     Form(f): Form<SessionForm>,
 ) -> Response {
-    let (auth, s) = match user_session(&app, &headers, "/account") {
+    let (auth, s) = match user_session(&app, &headers, "/account").await {
         Ok(v) => v,
         Err(r) => return r,
     };
@@ -1400,8 +1376,8 @@ async fn end_session(
         let (t, _) = ui::language(&headers, None);
         return message(&app, t, StatusCode::FORBIDDEN, t.profile, t.stale_form);
     }
-    if let Err(e) = auth.db.end_user_session(s.user.id, f.id) {
-        qlog::error!("сессии: {e:#}");
+    if let Err(e) = auth.db.end_user_session(s.user.id, f.id).await {
+        return broken(&app, &headers, e);
     }
     back("/account", "ended")
 }
@@ -1412,7 +1388,7 @@ async fn end_others(
     headers: HeaderMap,
     Form(f): Form<CsrfForm>,
 ) -> Response {
-    let (auth, s) = match user_session(&app, &headers, "/account") {
+    let (auth, s) = match user_session(&app, &headers, "/account").await {
         Ok(v) => v,
         Err(r) => return r,
     };
@@ -1420,9 +1396,10 @@ async fn end_others(
         let (t, _) = ui::language(&headers, None);
         return message(&app, t, StatusCode::FORBIDDEN, t.profile, t.stale_form);
     }
-    let keep = auth.session(&headers).map(|(_, h)| h).unwrap_or_default();
-    if let Err(e) = auth.end_sessions(&s.user, &keep, &Client::of(&headers)) {
-        qlog::error!("сессии: {e:#}");
+    let keep = auth.session_hash(&headers).unwrap_or_default();
+    let client = Client::of(&headers);
+    if let Err(e) = auth.end_sessions(&s.user, &keep, &client).await {
+        return broken(&app, &headers, e);
     }
     back("/account", "ended")
 }
@@ -1439,7 +1416,7 @@ async fn admin_end_sessions(
     headers: HeaderMap,
     Form(f): Form<UserForm>,
 ) -> Response {
-    let (auth, s) = match admin_session(&app, &headers, "/admin") {
+    let (auth, s) = match admin_session(&app, &headers, "/admin").await {
         Ok(v) => v,
         Err(r) => return r,
     };
@@ -1448,22 +1425,19 @@ async fn admin_end_sessions(
         return message(&app, t, StatusCode::FORBIDDEN, t.admin, t.stale_form);
     }
     if f.id != s.user.id {
-        match auth.db.end_sessions(f.id, "") {
+        match auth.db.end_sessions(f.id, "").await {
             Ok(n) if n > 0 => {
-                let user = auth
-                    .db
-                    .users()
-                    .ok()
-                    .and_then(|u| u.into_iter().find(|u| u.id == f.id));
+                let user = auth.db.user(f.id).await.ok().flatten();
                 auth.log(
                     Event::Out,
                     user.as_ref(),
                     &format!("сессии завершил администратор: {n}"),
                     &Client::of(&headers),
-                );
+                )
+                .await;
             }
             Ok(_) => {}
-            Err(e) => qlog::error!("админка: {e:#}"),
+            Err(e) => return broken(&app, &headers, e),
         }
     }
     back(&format!("/admin/users/{}", f.id), "ended")
@@ -1483,7 +1457,7 @@ async fn admin_nick(
     headers: HeaderMap,
     Form(f): Form<NickForm>,
 ) -> Response {
-    let (auth, s) = match admin_session(&app, &headers, "/admin") {
+    let (auth, s) = match admin_session(&app, &headers, "/admin").await {
         Ok(v) => v,
         Err(r) => return r,
     };
@@ -1494,15 +1468,17 @@ async fn admin_nick(
         let (t, _) = ui::language(&headers, None);
         return message(&app, t, StatusCode::FORBIDDEN, t.admin, t.stale_form);
     }
-    let m = nick_result(auth.db.set_nick(id, &f.nick));
-    back(&format!("/admin/users/{id}"), m)
+    match auth.db.set_nick(id, &f.nick).await {
+        Ok(r) => back(&format!("/admin/users/{id}"), nick_note(r)),
+        Err(e) => broken(&app, &headers, e),
+    }
 }
 
 /// The signed-in user's own page: the nickname.
 async fn account(Shared(app): Shared<Arc<App>>, headers: HeaderMap) -> Response {
     let m = flash(&headers);
     let here = "/account".to_owned();
-    let (auth, s) = match user_session(&app, &headers, &here) {
+    let (auth, s) = match user_session(&app, &headers, &here).await {
         Ok(v) => v,
         Err(r) => return r,
     };
@@ -1526,7 +1502,16 @@ async fn account(Shared(app): Shared<Arc<App>>, headers: HeaderMap) -> Response 
         esc(t.first),
         ui::time(u.created),
     );
-    let keys_list = auth.db.passkeys(u.id).unwrap_or_default();
+    let keys_list = match auth.db.passkeys(u.id).await {
+        Ok(k) => k,
+        Err(e) => return broken(&app, &headers, e),
+    };
+    let sessions = sessions_list(&auth, &s, &headers, t, m.as_deref()).await;
+    let devices = crate::device::list(&auth, u.id, &s.csrf, t, m.as_deref()).await;
+    let (sessions, devices) = match (sessions, devices) {
+        (Ok(s), Ok(d)) => (s, d),
+        (Err(e), _) | (_, Err(e)) => return broken(&app, &headers, e),
+    };
     let mut rows = String::new();
     for p in &keys_list {
         let used = if p.last_used > 0 {
@@ -1573,16 +1558,8 @@ async fn account(Shared(app): Shared<Arc<App>>, headers: HeaderMap) -> Response 
         "{}{}{}",
         ui::frame("focus", &esc(t.profile), &inner),
         ui::frame("", &esc(t.pk.title), &passkeys),
-        ui::frame(
-            "",
-            &esc(t.sessions),
-            &sessions_list(&auth, &s, &headers, t, m.as_deref())
-        )
-    ) + &ui::frame(
-        "",
-        &esc(t.app.devices),
-        &crate::device::list(&auth, u.id, &s.csrf, t, m.as_deref()),
-    );
+        ui::frame("", &esc(t.sessions), &sessions)
+    ) + &ui::frame("", &esc(t.app.devices), &devices);
     let admin = auth.is_admin(&u.email);
     let keys: &[ui::Key] = &[
         ("↑↓", t.key_fields, ""),
@@ -1614,7 +1591,7 @@ async fn account_nick(
     headers: HeaderMap,
     Form(f): Form<NickForm>,
 ) -> Response {
-    let (auth, s) = match user_session(&app, &headers, "/account") {
+    let (auth, s) = match user_session(&app, &headers, "/account").await {
         Ok(v) => v,
         Err(r) => return r,
     };
@@ -1622,6 +1599,8 @@ async fn account_nick(
         let (t, _) = ui::language(&headers, None);
         return message(&app, t, StatusCode::FORBIDDEN, t.profile, t.stale_form);
     }
-    let m = nick_result(auth.db.set_nick(s.user.id, &f.nick));
-    back("/account", m)
+    match auth.db.set_nick(s.user.id, &f.nick).await {
+        Ok(r) => back("/account", nick_note(r)),
+        Err(e) => broken(&app, &headers, e),
+    }
 }

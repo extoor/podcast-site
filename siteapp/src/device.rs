@@ -138,6 +138,11 @@ fn refused(status: StatusCode, code: &'static str) -> Response {
     r
 }
 
+/// The database did not answer: 503, asked again later with the same token.
+pub(crate) fn unavailable(e: anyhow::Error) -> Response {
+    crate::api::error(crate::private::away(e), "unavailable")
+}
+
 /// A new pair of tokens: the values for the app, the hashes for the database.
 fn new_tokens(now: i64) -> anyhow::Result<(String, String, Tokens)> {
     let access = auth::random(32)?;
@@ -191,21 +196,22 @@ fn proof(
 }
 
 /// Who asks the API: the device's user (id, administrator), or `None` without a token (the
-/// open sections only). A token that does not hold — 401, never the open sections instead.
-pub fn viewer(
+/// open sections only). A token that does not hold — 401, never the open sections instead;
+/// one that cannot be checked now — 503, so the app stays signed in.
+pub async fn viewer(
     app: &App,
     headers: &HeaderMap,
     method: &Method,
     uri: &Uri,
 ) -> Result<Option<Viewer>, Response> {
-    Ok(caller(app, headers, method, uri)?.map(|(v, _)| v))
+    Ok(caller(app, headers, method, uri).await?.map(|(v, _)| v))
 }
 
 /// A signed-in viewer: the user's id and whether an administrator.
 pub type Viewer = (i64, bool);
 
 /// [`viewer`] with the device.
-pub fn caller(
+pub async fn caller(
     app: &App,
     headers: &HeaderMap,
     method: &Method,
@@ -227,10 +233,8 @@ pub fn caller(
     let device = auth
         .db
         .device_by_access(&sha256_hex(token), now)
-        .unwrap_or_else(|e| {
-            qlog::error!("приложение: устройства: {e:#}");
-            None
-        })
+        .await
+        .map_err(unavailable)?
         .ok_or_else(|| refused(StatusCode::UNAUTHORIZED, "invalid_token"))?;
     let p = proof(auth, devices, headers, method, uri, Some(token))?;
     if p.jkt != device.jkt {
@@ -246,7 +250,7 @@ pub fn caller(
             .insert(header::RETRY_AFTER, HeaderValue::from_static("60"));
         return Err(r);
     }
-    seen(auth, &device, headers, now);
+    seen(auth, &device, headers, now).await;
     Ok(Some((
         (device.user.id, auth.is_admin(&device.user.email)),
         device,
@@ -254,10 +258,10 @@ pub fn caller(
 }
 
 /// A device used now: its address and app noted (not on every request: once a minute).
-fn seen(auth: &Auth, device: &Device, headers: &HeaderMap, now: i64) {
+async fn seen(auth: &Auth, device: &Device, headers: &HeaderMap, now: i64) {
     let c = Client::of(headers);
     if (now - device.last_seen >= 60 || c.ip != device.ip || c.agent != device.agent)
-        && let Err(e) = auth.db.touch_device(device.id, now, &c.ip, &c.agent)
+        && let Err(e) = auth.db.touch_device(device.id, now, &c.ip, &c.agent).await
     {
         qlog::error!("приложение: устройства: {e:#}");
     }
@@ -316,12 +320,18 @@ impl Asked {
 }
 
 /// The app's sign-in page, for whoever the browser is signed in as.
-pub fn page(app: &App, headers: &HeaderMap, asked: &Asked, wrong: Option<Wrong>) -> Response {
+pub async fn page(app: &App, headers: &HeaderMap, asked: &Asked, wrong: Option<Wrong>) -> Response {
     let Some(auth) = app.auth.as_ref() else {
         return crate::routes::not_found();
     };
     let (t, _) = ui::language(headers, None);
-    let session = auth.session(headers).map(|(s, _)| s);
+    let (session, wrong) = match auth.session(headers).await {
+        Ok(s) => (s.map(|(s, _)| s), wrong),
+        Err(e) => {
+            qlog::warn!("приложение: вход: {e:#}");
+            (None, Some(Wrong::Busy))
+        }
+    };
     let who = session.as_ref().map(|s| signin::Who {
         name: s.user.shown_name(),
         email: &s.user.email,
@@ -337,7 +347,7 @@ pub async fn ask(
     headers: HeaderMap,
 ) -> Response {
     match Asked::of(&id, &challenge, &state) {
-        Some(asked) => page(&app, &headers, &asked, None),
+        Some(asked) => page(&app, &headers, &asked, None).await,
         None => crate::routes::not_found(),
     }
 }
@@ -363,16 +373,15 @@ pub async fn google(
         return crate::routes::not_found();
     };
     if !auth.same_origin(&headers) {
-        return page(&app, &headers, &asked, Some(Wrong::Failed));
+        return page(&app, &headers, &asked, Some(Wrong::Failed)).await;
     }
     let to = format!("{AFTER}{}/{}/{}", asked.id, asked.challenge, asked.state);
-    match tokio::task::spawn_blocking(move || auth.start_for(to)).await {
-        Ok(Ok((url, cookie))) => see_other(&url, &[cookie]),
-        Ok(Err(e)) => {
+    match auth.start_for(to).await {
+        Ok((url, cookie)) => see_other(&url, &[cookie]),
+        Err(e) => {
             qlog::error!("приложение: вход: {e:#}");
-            page(&app, &headers, &asked, Some(Wrong::Busy))
+            page(&app, &headers, &asked, Some(Wrong::Busy)).await
         }
-        Err(_) => page(&app, &headers, &asked, Some(Wrong::Failed)),
     }
 }
 
@@ -386,40 +395,43 @@ pub async fn allow(
     else {
         return crate::routes::not_found();
     };
-    match auth.session(&headers) {
-        Some((s, _)) if auth.form_ok(&headers, &s, &f.csrf) => {
-            finished(&app, &headers, &asked, s.user.id)
+    match auth.session(&headers).await {
+        Ok(Some((s, _))) if auth.form_ok(&headers, &s, &f.csrf) => {
+            finished(&app, &headers, &asked, s.user.id).await
         }
         // a page left open: another session since, or none — the page again, as it is now
-        _ => page(&app, &headers, &asked, Some(Wrong::Failed)),
+        _ => page(&app, &headers, &asked, Some(Wrong::Failed)).await,
     }
 }
 
 /// The user let the app in: the page that goes back to it with a code.
-pub fn finished(app: &App, headers: &HeaderMap, asked: &Asked, user: i64) -> Response {
+pub async fn finished(app: &App, headers: &HeaderMap, asked: &Asked, user: i64) -> Response {
     let Some(auth) = app.auth.as_ref() else {
         return crate::routes::not_found();
     };
     let now = auth::now();
-    let made = auth::random(32).and_then(|code| {
-        let kept = auth.db.add_app_code(
-            &sha256_hex(&code),
-            user,
-            &asked.challenge,
-            now,
-            now + CODE_LIFE,
-        )?;
+    let made = async {
+        let code = auth::random(32)?;
+        let kept = (auth.db)
+            .add_app_code(
+                &sha256_hex(&code),
+                user,
+                &asked.challenge,
+                now,
+                now + CODE_LIFE,
+            )
+            .await?;
         anyhow::ensure!(kept, "слишком много разрешённых входов");
         Ok(code)
-    });
-    match made {
+    };
+    match made.await {
         Ok(code) => {
             let (t, _) = ui::language(headers, None);
             signin::done(t, crate::routes::fonts(app).as_deref(), asked, &code)
         }
         Err(e) => {
             qlog::error!("приложение: {e:#}");
-            page(app, headers, asked, Some(Wrong::Busy))
+            page(app, headers, asked, Some(Wrong::Busy)).await
         }
     }
 }
@@ -478,7 +490,7 @@ pub async fn token(
             if code.len() > 64 || !verifier_shape(&verifier) {
                 return invalid();
             }
-            let taken = match auth.db.take_app_code(&sha256_hex(&code), now) {
+            let taken = match auth.db.take_app_code(&sha256_hex(&code), now).await {
                 Ok(t) => t,
                 Err(e) => return failed(e),
             };
@@ -489,8 +501,10 @@ pub async fn token(
                 qlog::warn!("приложение: код входа с чужим PKCE ({})", client.ip);
                 return invalid();
             }
-            let Some(user) = auth.db.user(user_id).ok().flatten().filter(|u| !u.blocked) else {
-                return invalid();
+            let user = match auth.db.user(user_id).await {
+                Ok(Some(u)) if !u.blocked => u,
+                Ok(_) => return invalid(),
+                Err(e) => return failed(e),
             };
             let (access, refresh, t) = match new_tokens(now) {
                 Ok(v) => v,
@@ -501,17 +515,20 @@ pub async fn token(
                 Ok(k) => k,
                 Err(e) => return failed(e),
             };
-            let id = match auth.db.add_device(
-                user.id,
-                &name,
-                &p.jkt,
-                &p.point,
-                &link_key,
-                &t,
-                now,
-                &client.ip,
-                &client.agent,
-            ) {
+            let added = (auth.db)
+                .add_device(
+                    user.id,
+                    &name,
+                    &p.jkt,
+                    &p.point,
+                    &link_key,
+                    &t,
+                    now,
+                    &client.ip,
+                    &client.agent,
+                )
+                .await;
+            let id = match added {
                 Ok(id) => id,
                 Err(e) => return failed(e),
             };
@@ -521,7 +538,8 @@ pub async fn token(
                 Some(&user),
                 &format!("приложение: {name}"),
                 &client,
-            );
+            )
+            .await;
             tokens_answer(&access, &refresh, &t)
         }
         Grant::Refresh { refresh } => {
@@ -529,13 +547,15 @@ pub async fn token(
                 return invalid();
             }
             let hash = sha256_hex(&refresh);
-            let device = match auth.db.device_by_refresh(&hash, now) {
+            let device = match auth.db.device_by_refresh(&hash, now).await {
                 Ok(Refresh::Current(d)) => d,
                 Ok(Refresh::Previous(d, at)) if now - at <= GRACE && d.jkt == p.jkt => d,
                 Ok(Refresh::Previous(d, _)) => {
                     // a replaced refresh token again, later or with another key: taken
                     // from the app — the device goes
-                    let _ = auth.db.revoke_device(d.id, None);
+                    if let Err(e) = auth.db.revoke_device(d.id, None).await {
+                        return failed(e);
+                    }
                     qlog::warn!(
                         "приложение: старый токен обновления устройства {} — устройство отозвано",
                         d.id
@@ -545,7 +565,8 @@ pub async fn token(
                         Some(&d.user),
                         &format!("приложение: {} — повтор токена, отозвано", d.name),
                         &client,
-                    );
+                    )
+                    .await;
                     return invalid();
                 }
                 Ok(Refresh::Unknown) => return invalid(),
@@ -562,10 +583,10 @@ pub async fn token(
                 Ok(v) => v,
                 Err(e) => return failed(e),
             };
-            if let Err(e) = auth.db.rotate_device(device.id, &t, &hash, now) {
+            if let Err(e) = auth.db.rotate_device(device.id, &t, &hash, now).await {
                 return failed(e);
             }
-            seen(&auth, &device, &headers, now);
+            seen(&auth, &device, &headers, now).await;
             qlog::debug!("приложение: устройство {} обновило токены", device.id);
             tokens_answer(&access, &new_refresh, &t)
         }
@@ -591,21 +612,18 @@ pub async fn logout(
         return refused(StatusCode::UNAUTHORIZED, "invalid_token");
     };
     let now = auth::now();
-    let Some(device) = auth
-        .db
-        .device_by_access(&sha256_hex(token), now)
-        .ok()
-        .flatten()
-    else {
-        return refused(StatusCode::UNAUTHORIZED, "invalid_token");
+    let device = match auth.db.device_by_access(&sha256_hex(token), now).await {
+        Ok(Some(d)) => d,
+        Ok(None) => return refused(StatusCode::UNAUTHORIZED, "invalid_token"),
+        Err(e) => return unavailable(e),
     };
     match proof(&auth, &devices, &headers, &method, &uri, Some(token)) {
         Ok(p) if p.jkt == device.jkt => {}
         Ok(_) => return refused(StatusCode::UNAUTHORIZED, "invalid_token"),
         Err(r) => return r,
     }
-    if let Err(e) = auth.db.revoke_device(device.id, None) {
-        qlog::error!("приложение: {e:#}");
+    if let Err(e) = auth.db.revoke_device(device.id, None).await {
+        return unavailable(e);
     }
     qlog::info!("приложение: устройство {} вышло", device.id);
     auth.log(
@@ -613,18 +631,25 @@ pub async fn logout(
         Some(&device.user),
         &format!("приложение: {}", device.name),
         &Client::of(&headers),
-    );
+    )
+    .await;
     StatusCode::NO_CONTENT.into_response()
 }
 
 /// The profile's list of the user's apps, each with a button to revoke it.
-pub fn list(auth: &Auth, user_id: i64, csrf: &str, t: &ui::Text, m: Option<&str>) -> String {
+pub async fn list(
+    auth: &Auth,
+    user_id: i64,
+    csrf: &str,
+    t: &ui::Text,
+    m: Option<&str>,
+) -> anyhow::Result<String> {
     let a = &t.app;
     let mut rows = String::new();
     if m == Some("app-revoked") {
         rows.push_str(&format!(r#"<p class="ok">{}</p>"#, esc(a.revoked)));
     }
-    let list = auth.db.devices(user_id).unwrap_or_default();
+    let list = auth.db.devices(user_id).await?;
     for d in &list {
         rows.push_str(&format!(
             r#"<div class="pk"><span class="pk-name">{}</span><span class="dim">{}</span><span class="dim">{} {}</span><span class="dim">{} {}</span>{}</div>"#,
@@ -648,7 +673,7 @@ pub fn list(auth: &Auth, user_id: i64, csrf: &str, t: &ui::Text, m: Option<&str>
     if list.is_empty() {
         rows.push_str(&format!(r#"<p class="dim">{}</p>"#, esc(a.devices_none)));
     }
-    rows
+    Ok(rows)
 }
 
 #[derive(Deserialize)]
@@ -663,7 +688,7 @@ pub async fn revoke(
     headers: HeaderMap,
     Form(f): Form<RevokeForm>,
 ) -> Response {
-    let (auth, s) = match crate::routes::user_session(&app, &headers, "/account") {
+    let (auth, s) = match crate::routes::user_session(&app, &headers, "/account").await {
         Ok(v) => v,
         Err(r) => return r,
     };
@@ -671,8 +696,9 @@ pub async fn revoke(
         let (t, _) = ui::language(&headers, None);
         return message(&app, t, StatusCode::FORBIDDEN, t.profile, t.stale_form);
     }
-    if let Err(e) = auth.revoke_device(&s.user, f.id, &Client::of(&headers)) {
-        qlog::error!("приложение: {e:#}");
+    let client = Client::of(&headers);
+    if let Err(e) = auth.revoke_device(&s.user, f.id, &client).await {
+        return crate::routes::broken(&app, &headers, e);
     }
     back("/account", "app-revoked")
 }
@@ -777,12 +803,18 @@ mod flow {
 
     impl Site {
         async fn start() -> Self {
-            let db = Db::memory().unwrap();
+            Self::with(crate::db::testing::fresh().await).await
+        }
+
+        async fn with(db: Db) -> Self {
             let mut defs = podscan::catalog::presets();
             defs.iter_mut().find(|d| d.id == "zx").unwrap().access = Access::SignedIn;
-            db.set_sections(&defs).unwrap();
             let auth = Arc::new(Auth {
                 db,
+                known: crate::known::Known::new(
+                    std::env::temp_dir()
+                        .join(format!("siteapp-flow-{}.json", auth::random(9).unwrap())),
+                ),
                 google: Google {
                     client_id: "cid".into(),
                     client_secret: "secret".into(),
@@ -790,6 +822,7 @@ mod flow {
                 origin: ORIGIN.into(),
                 admins: vec![],
             });
+            auth.known.set_sections(defs);
             let track = |path: &str| {
                 json!({"title": "t", "size": 1, "path": path, "url": "", "tagged": true,
                        "duration_secs": 60})
@@ -1132,10 +1165,12 @@ mod flow {
             .auth()
             .db
             .sign_in("sub", "u@example.org", "U", auth::now())
+            .await
             .unwrap();
         let set = site
             .auth()
             .open_session(user.id, &Client::default())
+            .await
             .unwrap();
         let cookie = set.to_str().unwrap().split(';').next().unwrap().to_owned();
         let with_cookie = site
@@ -1281,7 +1316,10 @@ mod flow {
             t["access"].as_str().unwrap().to_owned(),
             t["refresh"].as_str().unwrap().to_owned(),
         );
-        assert_eq!(site.auth().db.devices(user.id).unwrap()[0].name, "Pixel");
+        assert_eq!(
+            site.auth().db.devices(user.id).await.unwrap()[0].name,
+            "Pixel"
+        );
 
         // with the token and its key: the closed section too
         let mine = site.api(&phone, "/api/v1/sections", &access).await;
@@ -1342,15 +1380,23 @@ mod flow {
             .auth()
             .db
             .sign_in("sub2", "v@example.org", "V", auth::now())
+            .await
             .unwrap();
         site.auth()
             .open_session(other.id, &Client::default())
+            .await
             .unwrap();
-        site.auth().db.set_nick(other.id, "Vega").unwrap().unwrap();
+        site.auth()
+            .db
+            .set_nick(other.id, "Vega")
+            .await
+            .unwrap()
+            .unwrap();
         let foreign = site
             .auth()
             .db
             .user_sessions(other.id, auth::now(), "")
+            .await
             .unwrap()[0]
             .id;
         let mine = p["sessions"][0]["id"].as_i64().unwrap();
@@ -1381,16 +1427,17 @@ mod flow {
             assert_eq!(a.status, status, "{path} {body}: {}", a.body);
             assert!(a.body.contains(what), "{path} {body}: {}", a.body);
         }
-        let left = |u: i64| {
+        let left = async |u: i64| {
             site.auth()
                 .db
                 .user_sessions(u, auth::now(), "")
+                .await
                 .unwrap()
                 .len()
         };
-        assert_eq!((left(user.id), left(other.id)), (1, 1));
+        assert_eq!((left(user.id).await, left(other.id).await), (1, 1));
         assert_eq!(
-            site.auth().db.user(user.id).unwrap().unwrap().nick,
+            site.auth().db.user(user.id).await.unwrap().unwrap().nick,
             "Quasar"
         );
         let a = site
@@ -1404,6 +1451,7 @@ mod flow {
         assert!(a.body.contains(r#""sessions":[]"#), "{}", a.body);
         site.auth()
             .open_session(user.id, &Client::default())
+            .await
             .unwrap();
         let a = site
             .change(
@@ -1414,11 +1462,12 @@ mod flow {
             )
             .await;
         assert_eq!(a.status, 200);
-        assert_eq!((left(user.id), left(other.id)), (0, 1));
+        assert_eq!((left(user.id).await, left(other.id).await), (0, 1));
         // the browser's cookie died with its session: a new one for what follows
         let set = site
             .auth()
             .open_session(user.id, &Client::default())
+            .await
             .unwrap();
         let cookie = set.to_str().unwrap().split(';').next().unwrap().to_owned();
         // links to files: the closed section's too, signed for this device; not a file of
@@ -1512,6 +1561,7 @@ mod flow {
             site.auth()
                 .db
                 .device_by_access(&hash, auth::now() + ACCESS_LIFE + 1)
+                .await
                 .unwrap()
                 .is_none()
         );
@@ -1566,7 +1616,7 @@ mod flow {
                 .status,
             401
         );
-        assert!(site.auth().db.devices(user.id).unwrap().is_empty());
+        assert!(site.auth().db.devices(user.id).await.unwrap().is_empty());
         // and its links with it
         assert_eq!(site.call("GET", &url, &[], "").await.status, 403);
 
@@ -1580,7 +1630,7 @@ mod flow {
             .await;
         let t: serde_json::Value = serde_json::from_str(&ok.body).unwrap();
         let access = t["access"].as_str().unwrap().to_owned();
-        site.auth().db.set_blocked(user.id, true).unwrap();
+        site.auth().db.set_blocked(user.id, true).await.unwrap();
         assert_eq!(
             site.api(&phone, "/api/v1/sections", &access).await.status,
             401
@@ -1589,7 +1639,7 @@ mod flow {
             .token(&phone, json!({"grant": "refresh", "refresh": t["refresh"]}))
             .await;
         assert_eq!(r.status, 400);
-        site.auth().db.set_blocked(user.id, false).unwrap();
+        site.auth().db.set_blocked(user.id, false).await.unwrap();
         assert_eq!(
             site.api(&phone, "/api/v1/sections", &access).await.status,
             200
@@ -1630,6 +1680,91 @@ mod flow {
                 400,
                 "{body}"
             );
+        }
+    }
+
+    /// The database away: everything open works for everyone, signed in or not; whatever
+    /// depends on who asks says «not now» (503), never «signed out» or «not there».
+    #[tokio::test(flavor = "multi_thread")]
+    async fn the_open_part_works_without_the_database() {
+        let site = Site::with(crate::db::testing::away()).await;
+        let started = std::time::Instant::now();
+        let session = || ("cookie", "__Host-session=x; __Host-login=s".to_owned());
+        let token = || ("authorization", "DPoP x".to_owned());
+        for (path, nobody, visitor) in [
+            ("/", 200, 200),
+            ("/media/f/a.mp3", 200, 200),
+            ("/auth/player", 200, 200),
+            ("/auth/me", 401, 503),
+            // a closed section
+            ("/zx/", 404, 503),
+            ("/playlists/zx/all.m3u8", 404, 503),
+            ("/ay/f/b.pt3", 401, 503),
+            ("/account", 303, 503),
+            ("/admin", 303, 503),
+            ("/auth/google/callback?code=c&state=s", 400, 503),
+        ] {
+            let a = site.call("GET", path, &[], "").await;
+            assert_eq!(a.status, nobody, "{path}: {}", a.body);
+            let a = site.call("GET", path, &[session()], "").await;
+            assert_eq!(a.status, visitor, "{path}, signed in: {}", a.body);
+        }
+        let me = site.call("GET", "/auth/me", &[session()], "").await;
+        assert_eq!(ids(&me), ["mp3"]);
+        assert!(!me.body.contains("csrf"));
+        assert_eq!(site.call("GET", "/auth/google", &[], "").await.status, 503);
+        let bad = format!("/sig/7.{}.{}", auth::now() + 60, "a".repeat(22));
+        for (file, status) in [("media/f/a.mp3", 200), ("ay/f/b.pt3", 503)] {
+            let a = site.call("GET", &format!("{bad}/{file}"), &[], "").await;
+            assert_eq!(a.status, status, "{file}");
+        }
+        // the app: no token — the open sections; with one — not «sign in again»
+        let a = site.call("GET", "/api/v1/sections", &[], "").await;
+        assert_eq!((a.status, ids(&a)), (200, vec!["mp3".to_owned()]));
+        for path in ["/api/v1/sections", "/api/v1/me", "/api/v1/profile"] {
+            let a = site.call("GET", path, &[token()], "").await;
+            assert_eq!(a.status, 503, "{path}");
+            assert!(a.body.contains("unavailable"), "{}", a.body);
+        }
+        assert!(
+            started.elapsed() < std::time::Duration::from_secs(5),
+            "answered at once, not after waiting for the database each time"
+        );
+    }
+
+    /// Nobody knows yet which sections are closed: none is shown.
+    #[tokio::test(flavor = "multi_thread")]
+    async fn nothing_is_shown_before_the_sections_are_known() {
+        let site = Site::with(crate::db::testing::away()).await;
+        site.auth().known.forget();
+        for path in [
+            "/",
+            "/zx/",
+            "/media/f/a.mp3",
+            "/ay/f/b.pt3",
+            "/api/v1/sections",
+        ] {
+            assert_eq!(site.call("GET", path, &[], "").await.status, 503, "{path}");
+        }
+        let me = site.call("GET", "/auth/me", &[], "").await;
+        assert!(ids(&me).is_empty());
+    }
+
+    /// A section closed by someone whose browser is gone at once: closed for the pages too.
+    #[tokio::test(flavor = "multi_thread")]
+    async fn a_change_of_sections_is_finished() {
+        let site = Site::start().await;
+        let auth = site.app.auth.clone().unwrap();
+        let mut defs = auth.known.sections().unwrap().to_vec();
+        let zx = defs.iter().position(|d| d.id == "zx").unwrap();
+        for access in [Access::Admins, Access::All, Access::Users] {
+            defs[zx].access = access;
+            // polled once, then dropped, as the server does
+            let ask = auth.set_sections(defs.clone());
+            let _ = tokio::time::timeout(std::time::Duration::ZERO, ask).await;
+            tokio::time::sleep(std::time::Duration::from_millis(300)).await;
+            assert_eq!(*auth.known.sections().unwrap(), defs);
+            assert_eq!(auth.db.sections().await.unwrap(), defs);
         }
     }
 }

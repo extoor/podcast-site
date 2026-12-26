@@ -1,5 +1,21 @@
 # Changelog
 
+## 0.10.0 — 2026-12-26
+
+- The database is PostgreSQL (`$DATABASE_URL`, needed for sign-in; tokio-postgres, all the SQL in `db`) instead of
+  SQLite. TLS 1.3 with the server's certificate checked against its authority (`$DATABASE_CA`, read again for every new
+  connection: it is renewed now and then); without TLS only by an explicit `sslmode=disable`. Four connections, every
+  wait bounded, the limits kept by locks in the database.
+- The SQLite file (`--db`) is taken over once, at the first start on an empty database: users, sessions, passkeys,
+  the app's devices, sections, settings and the logs, under the same ids, all or nothing, the rows counted on both
+  sides. The file is only read: it is the way back.
+- While the database is away the open sections work, their files, Gopher, the player and the app without sign-in too:
+  the sections with who sees them are kept in memory and in `sections.json` of the build folder. What depends on who
+  asks answers 503 — not "signed out", not "not there": the phones stay signed in, nobody gets past a limit. Sections not
+  known at all: nothing is shown (it used to be the presets, which are open).
+- A change an administrator or a user makes that the database did not take is said to have failed; it was only logged.
+- The daily copy beside the database and the copy before a schema change are gone: the server's backups are for that.
+
 ## 0.9.1 — 2026-12-26
 
 - Phones whose sign-in has run out, and unused codes of the app's sign-in, go in the hourly sweep: until now only when

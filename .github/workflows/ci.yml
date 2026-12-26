@@ -50,6 +50,8 @@ jobs:
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
       - run: cargo fmt --all --check
       - run: cargo clippy --all-targets --locked -- -D warnings
+      # siteapp's tests run on a real PostgreSQL (its address: .cargo/config.toml)
+      - run: utils/postgres.sh
       - run: cargo test --locked
       # the MilkDrop plugin is built for the browser too (the engine — in its own repository)
       - name: milkviz for WebAssembly
@@ -177,13 +179,13 @@ jobs:
           docker run --rm -v "$PWD/deploy:/deploy:ro" --entrypoint sh alpine/helm:3.22.1 -c '
             set -e
             helm lint --strict /deploy/helm/podcast-site -f /deploy/helm/podcast-site/ci/test-values.yaml >&2
-            helm lint --strict /deploy/helm/podcast-site -f /deploy/helm/podcast-site/ci/test-values.yaml -f /deploy/helm/podcast-site/ci/libraries-values.yaml -f /deploy/helm/podcast-site/ci/live-values.yaml -f /deploy/helm/podcast-site/ci/metrics-values.yaml --set app.enabled=true --set app.auth.enabled=true --set app.auth.admins[0]=admin@example.org >&2
+            helm lint --strict /deploy/helm/podcast-site -f /deploy/helm/podcast-site/ci/test-values.yaml -f /deploy/helm/podcast-site/ci/libraries-values.yaml -f /deploy/helm/podcast-site/ci/live-values.yaml -f /deploy/helm/podcast-site/ci/metrics-values.yaml -f /deploy/helm/podcast-site/ci/auth-values.yaml >&2
             helm template ps /deploy/helm/podcast-site -n podcasts -f /deploy/helm/podcast-site/ci/test-values.yaml
             echo ---
             # the site application in place of the generator, with sign-in (app.enabled,
             # app.auth.enabled), an added album library (libraries), the radio (app.live)
             # and the counters for Prometheus (app.metrics)
-            helm template ps /deploy/helm/podcast-site -n podcasts -f /deploy/helm/podcast-site/ci/test-values.yaml -f /deploy/helm/podcast-site/ci/libraries-values.yaml -f /deploy/helm/podcast-site/ci/live-values.yaml -f /deploy/helm/podcast-site/ci/metrics-values.yaml --set app.enabled=true --set app.auth.enabled=true --set app.auth.admins[0]=admin@example.org
+            helm template ps /deploy/helm/podcast-site -n podcasts -f /deploy/helm/podcast-site/ci/test-values.yaml -f /deploy/helm/podcast-site/ci/libraries-values.yaml -f /deploy/helm/podcast-site/ci/live-values.yaml -f /deploy/helm/podcast-site/ci/metrics-values.yaml -f /deploy/helm/podcast-site/ci/auth-values.yaml
             echo ---
             # radiod, its own chart: one for every site (rtl_tcp takes one client)
             helm lint --strict /deploy/helm/radiod -f /deploy/helm/radiod/ci/test-values.yaml >&2

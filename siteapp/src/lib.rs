@@ -14,6 +14,7 @@ pub mod db;
 pub mod device;
 pub mod dpop;
 pub mod files;
+pub mod known;
 pub mod links;
 pub mod live;
 pub mod passkey;

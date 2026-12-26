@@ -390,10 +390,14 @@ pub(crate) fn snapshot(app: &App) -> Result<Arc<Snapshot>, Response> {
 }
 
 /// Whether the viewer may see a section of the build (a missing one is the same no).
-fn visible(app: &App, id: &str, viewer: Option<(i64, bool)>) -> bool {
-    section_defs(app)
-        .iter()
-        .any(|d| d.id == id && can_see(d, viewer))
+fn visible(app: &App, id: &str, viewer: Option<(i64, bool)>) -> Result<bool, Response> {
+    let defs = section_defs(app).map_err(unknown)?;
+    Ok(defs.iter().any(|d| d.id == id && can_see(d, viewer)))
+}
+
+/// The sections are not known yet (a start without the database).
+fn unknown(status: StatusCode) -> Response {
+    error(status, "not_ready")
 }
 
 /// `GET /api/v1/`: what this is — the app checks it before anything else.
@@ -414,17 +418,12 @@ async fn me(
     uri: Uri,
     headers: HeaderMap,
 ) -> Response {
-    let (id, admin) = match crate::device::viewer(&app, &headers, &method, &uri) {
+    let ((_, admin), device) = match crate::device::caller(&app, &headers, &method, &uri).await {
         Ok(Some(v)) => v,
         Ok(None) => return error(StatusCode::UNAUTHORIZED, "invalid_token"),
         Err(r) => return r,
     };
-    let name = app
-        .auth
-        .as_ref()
-        .and_then(|a| a.db.user(id).ok().flatten())
-        .map(|u| u.shown_name().to_owned())
-        .unwrap_or_default();
+    let name = device.user.shown_name();
     let mut r = Json(Bytes::from(
         json!({"name": name, "admin": admin}).to_string(),
     ))
@@ -448,7 +447,7 @@ async fn links(
     headers: HeaderMap,
     body: Bytes,
 ) -> Response {
-    let (viewer, device) = match crate::device::caller(&app, &headers, &method, &uri) {
+    let (viewer, device) = match crate::device::caller(&app, &headers, &method, &uri).await {
         Ok(Some(v)) => v,
         Ok(None) => return error(StatusCode::UNAUTHORIZED, "invalid_token"),
         Err(r) => return r,
@@ -468,13 +467,14 @@ async fn links(
     let Some(auth) = app.auth.as_ref() else {
         return error(StatusCode::NOT_FOUND, "not_found");
     };
-    let Some((key, _)) = auth
-        .db
-        .device_for_link(device.id, crate::auth::now())
-        .ok()
-        .flatten()
-    else {
-        return error(StatusCode::UNAUTHORIZED, "invalid_token");
+    if let Err(status) = section_defs(&app) {
+        return unknown(status);
+    }
+    let found = auth.db.device_for_link(device.id, crate::auth::now()).await;
+    let key = match found {
+        Ok(Some((key, _))) => key,
+        Ok(None) => return error(StatusCode::UNAUTHORIZED, "invalid_token"),
+        Err(e) => return crate::device::unavailable(e),
     };
     let until = crate::auth::now() + crate::links::LIFE;
     let owner = crate::links::Owner::Device(device.id);
@@ -511,7 +511,7 @@ async fn milkdrop_list(
     uri: Uri,
     headers: HeaderMap,
 ) -> Response {
-    if let Err(r) = crate::device::viewer(&app, &headers, &method, &uri) {
+    if let Err(r) = crate::device::viewer(&app, &headers, &method, &uri).await {
         return r;
     }
     match snapshot(&app).map(|s| s.milkdrop.clone()) {
@@ -529,7 +529,7 @@ async fn soundfonts(
     uri: Uri,
     headers: HeaderMap,
 ) -> Response {
-    if let Err(r) = crate::device::viewer(&app, &headers, &method, &uri) {
+    if let Err(r) = crate::device::viewer(&app, &headers, &method, &uri).await {
         return r;
     }
     match snapshot(&app).map(|s| s.soundfonts.clone()) {
@@ -546,10 +546,10 @@ async fn player(
     uri: Uri,
     headers: HeaderMap,
 ) -> Response {
-    if let Err(r) = crate::device::viewer(&app, &headers, &method, &uri) {
+    if let Err(r) = crate::device::viewer(&app, &headers, &method, &uri).await {
         return r;
     }
-    send(&Made::of(&json!(crate::player::load(&app))), &headers)
+    send(&Made::of(&json!(*crate::player::load(&app))), &headers)
 }
 
 /// `GET /api/v1/live/<station>`: how a live station comes in (level 0–5, SNR, errors) and
@@ -562,7 +562,7 @@ async fn live(
     uri: Uri,
     headers: HeaderMap,
 ) -> Response {
-    match station(&app, &id, &method, &uri, &headers) {
+    match station(&app, &id, &method, &uri, &headers).await {
         Ok(live) => said(live.reception(id).await),
         Err(r) => r,
     }
@@ -577,21 +577,21 @@ async fn live_picture(
     uri: Uri,
     headers: HeaderMap,
 ) -> Response {
-    match station(&app, &id, &method, &uri, &headers) {
+    match station(&app, &id, &method, &uri, &headers).await {
         Ok(live) => said(live.picture(id, name).await),
         Err(r) => r,
     }
 }
 
 /// The radio, for whoever may have station `id`.
-fn station(
+async fn station(
     app: &App,
     id: &str,
     method: &Method,
     uri: &Uri,
     headers: &HeaderMap,
 ) -> Result<Arc<crate::live::Live>, Response> {
-    let viewer = crate::device::viewer(app, headers, method, uri)?;
+    let viewer = crate::device::viewer(app, headers, method, uri).await?;
     let live = app
         .live
         .clone()
@@ -600,6 +600,7 @@ fn station(
     match crate::private::may_have(app, &format!("lib/live/{id}.loas"), viewer) {
         Ok(_) => Ok(live),
         Err(StatusCode::UNAUTHORIZED) => Err(error(StatusCode::UNAUTHORIZED, "invalid_token")),
+        Err(s @ StatusCode::SERVICE_UNAVAILABLE) => Err(unknown(s)),
         Err(_) => Err(error(StatusCode::NOT_FOUND, "not_found")),
     }
 }
@@ -620,7 +621,7 @@ async fn sections(
     uri: Uri,
     headers: HeaderMap,
 ) -> Response {
-    let viewer = match crate::device::viewer(&app, &headers, &method, &uri) {
+    let viewer = match crate::device::viewer(&app, &headers, &method, &uri).await {
         Ok(v) => v,
         Err(r) => return r,
     };
@@ -628,7 +629,10 @@ async fn sections(
         Ok(s) => s,
         Err(r) => return r,
     };
-    let defs = section_defs(&app);
+    let defs = match section_defs(&app) {
+        Ok(d) => d,
+        Err(status) => return unknown(status),
+    };
     let list: Vec<&Value> = snap
         .listed
         .iter()
@@ -646,7 +650,7 @@ async fn section(
     uri: Uri,
     headers: HeaderMap,
 ) -> Response {
-    let viewer = match crate::device::viewer(&app, &headers, &method, &uri) {
+    let viewer = match crate::device::viewer(&app, &headers, &method, &uri).await {
         Ok(v) => v,
         Err(r) => return r,
     };
@@ -654,8 +658,9 @@ async fn section(
         Ok(s) => s,
         Err(r) => return r,
     };
-    match snap.sections.get(&id) {
-        Some(made) if visible(&app, &id, viewer) => send(made, &headers),
+    match (snap.sections.get(&id), visible(&app, &id, viewer)) {
+        (_, Err(r)) => r,
+        (Some(made), Ok(true)) => send(made, &headers),
         _ => error(StatusCode::NOT_FOUND, "not_found"),
     }
 }
@@ -667,7 +672,7 @@ async fn first_page(
     uri: Uri,
     headers: HeaderMap,
 ) -> Response {
-    match crate::device::viewer(&app, &headers, &method, &uri) {
+    match crate::device::viewer(&app, &headers, &method, &uri).await {
         Ok(viewer) => tracks(&app, viewer, id, what, slug, 0, &headers),
         Err(r) => r,
     }
@@ -680,7 +685,7 @@ async fn page(
     uri: Uri,
     headers: HeaderMap,
 ) -> Response {
-    let viewer = match crate::device::viewer(&app, &headers, &method, &uri) {
+    let viewer = match crate::device::viewer(&app, &headers, &method, &uri).await {
         Ok(v) => v,
         Err(r) => return r,
     };
@@ -712,8 +717,10 @@ fn tracks(
         "podcasts" => "podcasts",
         _ => return error(StatusCode::NOT_FOUND, "not_found"),
     };
-    if !visible(app, &id, viewer) {
-        return error(StatusCode::NOT_FOUND, "not_found");
+    match visible(app, &id, viewer) {
+        Ok(true) => {}
+        Ok(false) => return error(StatusCode::NOT_FOUND, "not_found"),
+        Err(r) => return r,
     }
     match snap.pages.get(&(id, what, slug)).and_then(|p| p.get(n)) {
         Some(made) => send(made, headers),

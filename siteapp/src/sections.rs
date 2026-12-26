@@ -3,7 +3,7 @@
 //! the folders of the last scan again (`App::resplit`); new files in the libraries need a
 //! scan (`App::rescan`, the tab's button).
 
-use crate::routes::{AdminPage, App, admin_session, message, see_other};
+use crate::routes::{AdminPage, App, admin_session, broken, message, see_other};
 use crate::ui::{self, Tab, Text, esc};
 use axum::extract::{Form, Path, State as Shared};
 use axum::http::{HeaderMap, HeaderValue, StatusCode};
@@ -77,23 +77,14 @@ pub async fn page(
         Some(id) => form_url(id),
         None => "/admin/sections".to_owned(),
     };
-    let (auth, s) = match admin_session(&app, &headers, &here) {
+    let (auth, s) = match admin_session(&app, &headers, &here).await {
         Ok(v) => v,
         Err(r) => return r,
     };
     let (t, _) = ui::language(&headers, None);
-    let defs = match auth.db.sections() {
+    let defs = match auth.db.sections().await {
         Ok(d) => d,
-        Err(e) => {
-            qlog::error!("разделы: {e:#}");
-            return message(
-                &app,
-                t,
-                StatusCode::INTERNAL_SERVER_ERROR,
-                t.admin,
-                t.db_error,
-            );
-        }
+        Err(e) => return broken(&app, &headers, e),
     };
     let (draft, new) = match (fresh, &picked) {
         (true, _) => (blank(), true),
@@ -120,11 +111,13 @@ pub async fn page(
         &here,
         StatusCode::OK,
     )
+    .await
+    .unwrap_or_else(|e| broken(&app, &headers, e))
 }
 
 /// The tab: the list of sections and the library on the left, the form on the right.
 #[allow(clippy::too_many_arguments)]
-fn render(
+async fn render(
     app: &App,
     t: &'static Text,
     s: &crate::db::Session,
@@ -134,7 +127,7 @@ fn render(
     note: &str,
     here: &str,
     status: StatusCode,
-) -> Response {
+) -> anyhow::Result<Response> {
     let st = &t.s;
     // the list: a selection bar, ⌂ the root, ● shown, ○ hidden
     let mut list = String::new();
@@ -211,11 +204,10 @@ fn render(
         ),
     );
 
-    let users = app
-        .auth
-        .as_ref()
-        .and_then(|a| a.db.users().ok())
-        .unwrap_or_default();
+    let users = match &app.auth {
+        Some(a) => a.db.users().await?,
+        None => Vec::new(),
+    };
     let form = form(t, s, draft, new, &lib.folders, &lib.added, &users);
     let title = if new {
         esc(st.new_title)
@@ -248,7 +240,7 @@ fn render(
     }
     .respond(app);
     *r.status_mut() = status;
-    r
+    Ok(r)
 }
 
 /// The form of a section: everything it has, the folders of the last scan to pick from.
@@ -577,12 +569,12 @@ fn from_form(fields: &[(String, String)]) -> (String, SectionDef) {
 }
 
 /// The admin and the form's CSRF token checked, or the response for a failure.
-fn admin_form(
+async fn admin_form(
     app: &App,
     headers: &HeaderMap,
     csrf: &str,
 ) -> Result<(Arc<crate::auth::Auth>, crate::db::Session, &'static Text), Response> {
-    let (auth, s) = admin_session(app, headers, "/admin/sections")?;
+    let (auth, s) = admin_session(app, headers, "/admin/sections").await?;
     let (t, _) = ui::language(headers, None);
     if !auth.form_ok(headers, &s, csrf) {
         return Err(message(
@@ -597,10 +589,12 @@ fn admin_form(
 }
 
 /// Stores the list and has the site split again.
-fn store(app: &App, auth: &crate::auth::Auth, defs: &[SectionDef]) -> Result<(), ()> {
-    auth.db
-        .set_sections(defs)
-        .map_err(|e| qlog::error!("разделы: {e:#}"))?;
+async fn store(
+    app: &App,
+    auth: &Arc<crate::auth::Auth>,
+    defs: &[SectionDef],
+) -> anyhow::Result<()> {
+    auth.set_sections(defs.to_vec()).await?;
     app.resplit.notify_one();
     Ok(())
 }
@@ -615,41 +609,27 @@ pub async fn save(
         .find(|(k, _)| k == "csrf")
         .map(|(_, v)| v.as_str())
         .unwrap_or_default();
-    let (auth, s, t) = match admin_form(&app, &headers, csrf) {
+    let (auth, s, t) = match admin_form(&app, &headers, csrf).await {
         Ok(v) => v,
         Err(r) => return r,
     };
     let (orig, mut draft) = from_form(&fields);
-    let Ok(mut defs) = auth.db.sections() else {
-        return message(
-            &app,
-            t,
-            StatusCode::INTERNAL_SERVER_ERROR,
-            t.admin,
-            t.db_error,
-        );
+    let mut defs = match auth.db.sections().await {
+        Ok(d) => d,
+        Err(e) => return broken(&app, &headers, e),
     };
-    // the users the section had: kept even if they are gone from the database
-    let had: Vec<i64> = defs
-        .iter()
-        .find(|d| d.id == orig)
-        .map(|d| d.users.clone())
-        .unwrap_or_default();
+    // what the section had: its users kept even if they are gone from the database, its
+    // libraries and folders if the last scan did not find them
+    let had = defs.iter().find(|d| d.id == orig).cloned();
+    let had = had.unwrap_or_else(blank);
     let new = orig.is_empty();
-    let error = |code: &str, draft: &SectionDef, defs: &[SectionDef]| {
+    let error = async |code: &str, draft: &SectionDef, defs: &[SectionDef]| {
         let note = format!(r#"<p class="bad msg">{}</p>"#, esc(&error_text(t, code)));
         let here = form_url(if new { NEW } else { &orig });
-        render(
-            &app,
-            t,
-            &s,
-            defs,
-            draft,
-            new,
-            &note,
-            &here,
-            StatusCode::BAD_REQUEST,
-        )
+        let status = StatusCode::BAD_REQUEST;
+        render(&app, t, &s, defs, draft, new, &note, &here, status)
+            .await
+            .unwrap_or_else(|e| broken(&app, &headers, e))
     };
     if new {
         defs.push(draft.clone());
@@ -658,7 +638,7 @@ pub async fn save(
         draft.id = orig.clone();
         match defs.iter_mut().find(|d| d.id == orig) {
             Some(d) => *d = draft.clone(),
-            None => return error("gone", &draft, &defs),
+            None => return error("gone", &draft, &defs).await,
         }
     }
     let listed = || {
@@ -669,43 +649,33 @@ pub async fn save(
         }
     };
     if let Err((_, code)) = check_sections(&defs) {
-        return error(code, &draft, &listed());
+        return error(code, &draft, &listed()).await;
     }
     if !draft.banner.iter().all(|l| sitegen::banner::drawable(l)) {
-        return error("banner-chars", &draft, &listed());
+        return error("banner-chars", &draft, &listed()).await;
     }
-    let known: Vec<i64> = auth
-        .db
-        .users()
-        .map(|u| u.iter().map(|u| u.id).collect())
-        .unwrap_or_default();
+    let known: Vec<i64> = match auth.db.users().await {
+        Ok(u) => u.iter().map(|u| u.id).collect(),
+        Err(e) => return broken(&app, &headers, e),
+    };
     if draft
         .users
         .iter()
-        .any(|u| !known.contains(u) && !had.contains(u))
+        .any(|u| !known.contains(u) && !had.users.contains(u))
     {
-        return error("users", &draft, &listed());
+        return error("users", &draft, &listed()).await;
     }
     // libraries: the built-in, the added (or ones the section had already)
-    let before = || {
-        auth.db
-            .sections()
-            .ok()
-            .and_then(|d| d.into_iter().find(|d| d.id == orig))
-    };
     let added = app
         .library
         .read()
         .unwrap_or_else(|e| e.into_inner())
         .added
         .clone();
-    let had = before().map(|d| d.libraries).unwrap_or_default();
-    if draft
-        .libraries
-        .iter()
-        .any(|l| !LIBRARIES.contains(&l.as_str()) && !added.contains(l) && !had.contains(l))
-    {
-        return error("libraries", &draft, &listed());
+    if draft.libraries.iter().any(|l| {
+        !LIBRARIES.contains(&l.as_str()) && !added.contains(l) && !had.libraries.contains(l)
+    }) {
+        return error("libraries", &draft, &listed()).await;
     }
     // folders the last scan found (or the section had already)
     let known: Vec<String> = app
@@ -716,23 +686,16 @@ pub async fn save(
         .iter()
         .map(|(k, _, _)| k.clone())
         .collect();
-    let before: Vec<String> = before().map(|d| d.folders).unwrap_or_default();
     if !known.is_empty()
         && draft
             .folders
             .iter()
-            .any(|f| !known.contains(f) && !before.contains(f))
+            .any(|f| !known.contains(f) && !had.folders.contains(f))
     {
-        return error("folders", &draft, &listed());
+        return error("folders", &draft, &listed()).await;
     }
-    if store(&app, &auth, &defs).is_err() {
-        return message(
-            &app,
-            t,
-            StatusCode::INTERNAL_SERVER_ERROR,
-            t.admin,
-            t.db_error,
-        );
+    if let Err(e) = store(&app, &auth, &defs).await {
+        return broken(&app, &headers, e);
     }
     crate::routes::back(&form_url(&draft.id), "saved")
 }
@@ -749,18 +712,13 @@ pub async fn move_one(
     headers: HeaderMap,
     Form(f): Form<MoveForm>,
 ) -> Response {
-    let (auth, _, t) = match admin_form(&app, &headers, &f.csrf) {
+    let (auth, _, _) = match admin_form(&app, &headers, &f.csrf).await {
         Ok(v) => v,
         Err(r) => return r,
     };
-    let Ok(mut defs) = auth.db.sections() else {
-        return message(
-            &app,
-            t,
-            StatusCode::INTERNAL_SERVER_ERROR,
-            t.admin,
-            t.db_error,
-        );
+    let mut defs = match auth.db.sections().await {
+        Ok(d) => d,
+        Err(e) => return broken(&app, &headers, e),
     };
     if let Some(i) = defs.iter().position(|d| d.id == f.id) {
         let j = match f.dir.as_str() {
@@ -769,14 +727,8 @@ pub async fn move_one(
         };
         if let Some(j) = j {
             defs.swap(i, j);
-            if store(&app, &auth, &defs).is_err() {
-                return message(
-                    &app,
-                    t,
-                    StatusCode::INTERNAL_SERVER_ERROR,
-                    t.admin,
-                    t.db_error,
-                );
+            if let Err(e) = store(&app, &auth, &defs).await {
+                return broken(&app, &headers, e);
             }
         }
     }
@@ -794,18 +746,13 @@ pub async fn delete(
     headers: HeaderMap,
     Form(f): Form<IdForm>,
 ) -> Response {
-    let (auth, s, t) = match admin_form(&app, &headers, &f.csrf) {
+    let (auth, s, t) = match admin_form(&app, &headers, &f.csrf).await {
         Ok(v) => v,
         Err(r) => return r,
     };
-    let Ok(defs) = auth.db.sections() else {
-        return message(
-            &app,
-            t,
-            StatusCode::INTERNAL_SERVER_ERROR,
-            t.admin,
-            t.db_error,
-        );
+    let defs = match auth.db.sections().await {
+        Ok(d) => d,
+        Err(e) => return broken(&app, &headers, e),
     };
     let Some(gone) = defs.iter().find(|d| d.id == f.id).cloned() else {
         return see_other("/admin/sections", &[]);
@@ -824,16 +771,12 @@ pub async fn delete(
             &note,
             &here,
             StatusCode::BAD_REQUEST,
-        );
+        )
+        .await
+        .unwrap_or_else(|e| broken(&app, &headers, e));
     }
-    if store(&app, &auth, &left).is_err() {
-        return message(
-            &app,
-            t,
-            StatusCode::INTERNAL_SERVER_ERROR,
-            t.admin,
-            t.db_error,
-        );
+    if let Err(e) = store(&app, &auth, &left).await {
+        return broken(&app, &headers, e);
     }
     crate::routes::back("/admin/sections", "deleted")
 }
@@ -848,7 +791,7 @@ pub async fn rescan(
     headers: HeaderMap,
     Form(f): Form<CsrfOnly>,
 ) -> Response {
-    if let Err(r) = admin_form(&app, &headers, &f.csrf) {
+    if let Err(r) = admin_form(&app, &headers, &f.csrf).await {
         return r;
     }
     app.library
@@ -940,34 +883,35 @@ pub fn auto_sections(
 }
 
 /// [`auto_sections`] with the database: stores the new list and the libraries handled.
-/// Returns the list to build with.
-pub fn add_library_sections(
-    auth: &crate::auth::Auth,
+/// Returns the list to build with. The database away: nothing is added, the next scan does.
+pub async fn add_library_sections(
+    auth: &Arc<crate::auth::Auth>,
     defs: Vec<SectionDef>,
     found: &[(String, Vec<String>)],
 ) -> Vec<SectionDef> {
-    let done: Vec<String> = auth
-        .db
-        .setting(AUTO_KEY)
-        .ok()
-        .flatten()
-        .and_then(|v| serde_json::from_str(&v).ok())
-        .unwrap_or_default();
+    // not "none": a section an administrator deleted would come back
+    let done: Vec<String> = match auth.db.setting(AUTO_KEY).await {
+        Ok(v) => v
+            .and_then(|v| serde_json::from_str(&v).ok())
+            .unwrap_or_default(),
+        Err(e) => {
+            qlog::warn!("разделы медиатек: {e:#}");
+            return defs;
+        }
+    };
     let (new, handled) = auto_sections(&defs, found, &done);
     if handled.is_empty() {
         return defs;
     }
     if let Some(new) = &new
-        && let Err(e) = auth.db.set_sections(new)
+        && let Err(e) = auth.set_sections(new.clone()).await
     {
         qlog::error!("разделы медиатек: {e:#}");
         return defs;
     }
     let all: Vec<String> = done.into_iter().chain(handled).collect();
-    if let Err(e) = serde_json::to_string(&all)
-        .map_err(anyhow::Error::from)
-        .and_then(|v| auth.db.set_setting(AUTO_KEY, Some(&v)))
-    {
+    let all = serde_json::json!(all).to_string();
+    if let Err(e) = auth.db.set_setting(AUTO_KEY, Some(&all)).await {
         qlog::error!("разделы медиатек: {e:#}");
     }
     new.unwrap_or(defs)
