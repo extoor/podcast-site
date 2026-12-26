@@ -108,7 +108,7 @@ ZeroSSL ECC і запасними — корені Sectigo та USERTrust ECC. �
 | `GET /api/v1/profile` | так | `{"name", "nick", "google_name", "email", "admin", "created", "passkeys": [{"id", "name", "created", "used"}], "sessions": [{"id", "name", "ip", "created", "used"}], "devices": [{"id", "name", "ip", "created", "used", "current"}]}` — власний профіль користувача, як його показує сторінка сайту: `nick` може бути порожнім, `used` у passkey — `null` (ще не використовувався), `sessions` — браузери, у яких виконано вхід, `current` — застосунок, що запитує |
 | `POST /api/v1/profile/nick`, `…/passkeys/delete`, `…/sessions/end`, `…/sessions/end-all`, `…/devices/revoke` | так | його зміни: `{"nick"}` (порожньо — без ніка; 400 `invalid_nick`, 409 `nick_taken`), `{"id"}` passkey, браузера, іншого застосунку; `end-all` — без тіла: вихід у всіх браузерах, застосунки лишаються. Кожна відповідає профілем після неї; чужий `id` нічого не змінює; сам застосунок виходить через `/auth/logout` |
 | `GET /api/v1/sections` | за бажанням | `{"sections": [{"id", "label", "banner", "kinds", "search", "folders", "tracks"}]}` у порядку перемикача |
-| `GET /api/v1/sections/<id>` | за бажанням | `{"id", "label", "banner", "kinds", "search", "folders": [{"slug", "title", "group", "tracks", "duration", "cover", "added"}], "podcasts": [{"slug", "title", "tracks", "duration", "cover", "added"}]}` |
+| `GET /api/v1/sections/<id>` | за бажанням | `{"id", "label", "banner", "kinds", "search", "folders": [{"id", "slug", "title", "group", "tracks", "duration", "cover", "added"}], "podcasts": [{"slug", "title", "tracks", "duration", "cover", "added"}]}` |
 | `GET /api/v1/sections/<id>/folders/<slug>` | за бажанням | `{"total", "tracks": [...], "next"}` — по 500 треків на сторінці; `next` — шлях наступної сторінки або `null` |
 | `GET /api/v1/sections/<id>/podcasts/<slug>` | за бажанням | те саме для випусків подкасту |
 | `GET /api/v1/covers/<id>` | необов'язково | обкладинка за адресою з `cover`: JPEG, PNG або WebP, як вона є в медіатеці (до 16 МБ: зберігайте зменшеною); 404 — її немає |
@@ -121,7 +121,10 @@ ZeroSSL ECC і запасними — корені Sectigo та USERTrust ECC. �
 | `POST /api/v1/auth/token`, `/api/v1/auth/logout` | | вхід, див. вище |
 
 Трек: `{"id", "title", "artist", "album", "podcast", "date", "duration", "size", "kind", "format",
-"path", "cover"}` — `id` — 64 біти SHA-256 його шляху (не змінюється, доки файл лежить на місці);
+"path", "cover"}` — `id` — його постійний номер (UUID): той самий, коли файл перейменовано, перенесено чи замінено
+кращою копією. Доки база його не видала (новий файл, поки її немає), це 64 біти SHA-256 шляху, як було в усіх до
+siteapp 0.11: вважайте його просто текстом. Такий `id` є й у теки (`null`, доки не видано), у подкасту немає: його
+впізнають за `slug`;
 `kind` — `mp3`, `trackers`, `zx`, `flac`, `dsd`, `wav`, `ogg`, `aac`, `vgm` або `midi`; `format` —
 `codec`, `rate`, `bits`, `channels`, `bitrate`, `detail`, як їх прочитав скан; `path` — файл на сайті
 (`/media/…`, `/lib/<медіатека>/…`), для посилання; `cover` — адреса його зображення, `null` там, де його не може бути (модулі, ZX, MIDI,

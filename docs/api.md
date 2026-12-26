@@ -106,7 +106,7 @@ signature of `/sig/` links out.
 | `GET /api/v1/profile` | yes | `{"name", "nick", "google_name", "email", "admin", "created", "passkeys": [{"id", "name", "created", "used"}], "sessions": [{"id", "name", "ip", "created", "used"}], "devices": [{"id", "name", "ip", "created", "used", "current"}]}` — the user's own profile, as the site's page shows it: `nick` may be empty, `used` of a passkey `null` (never), `sessions` — the browsers signed in, `current` — the app that asks |
 | `POST /api/v1/profile/nick`, `…/passkeys/delete`, `…/sessions/end`, `…/sessions/end-all`, `…/devices/revoke` | yes | changes of it: `{"nick"}` (empty: none; 400 `invalid_nick`, 409 `nick_taken`), `{"id"}` of a passkey, a browser, another app; `end-all` has no body: every browser is signed out, the apps stay. Each answers with the profile after it; an `id` not the user's changes nothing; the app itself signs out by `/auth/logout` |
 | `GET /api/v1/sections` | optional | `{"sections": [{"id", "label", "banner", "kinds", "search", "folders", "tracks"}]}` in the switcher's order |
-| `GET /api/v1/sections/<id>` | optional | `{"id", "label", "banner", "kinds", "search", "folders": [{"slug", "title", "group", "tracks", "duration", "cover", "added"}], "podcasts": [{"slug", "title", "tracks", "duration", "cover", "added"}]}` |
+| `GET /api/v1/sections/<id>` | optional | `{"id", "label", "banner", "kinds", "search", "folders": [{"id", "slug", "title", "group", "tracks", "duration", "cover", "added"}], "podcasts": [{"slug", "title", "tracks", "duration", "cover", "added"}]}` |
 | `GET /api/v1/sections/<id>/folders/<slug>` | optional | `{"total", "tracks": [...], "next"}` — 500 tracks a page; `next` — the next page's path, or `null` |
 | `GET /api/v1/sections/<id>/podcasts/<slug>` | optional | the same for a podcast's episodes |
 | `GET /api/v1/covers/<id>` | optional | a cover, as `cover` names it: JPEG, PNG or WebP as it is in the library (up to 16 MB: keep it scaled down); 404 — it has none |
@@ -119,8 +119,10 @@ signature of `/sig/` links out.
 | `POST /api/v1/auth/token`, `/api/v1/auth/logout` | | sign-in, above |
 
 A track: `{"id", "title", "artist", "album", "podcast", "date", "duration", "size", "kind", "format",
-"path", "cover"}` — `id` is 64 bits of the SHA-256 of its path (stable while the file stays where it
-is); `kind` — `mp3`, `trackers`, `zx`, `flac`, `dsd`, `wav`, `ogg`, `aac`, `vgm` or `midi`; `format` —
+"path", "cover"}` — `id` is its lasting id (a UUID), the same when the file is renamed, moved or replaced by
+a better copy. Until the database has given one (a new file while it is away) it is 64 bits of the SHA-256 of
+the path, as all ids were before siteapp 0.11: take it for text, nothing more. A folder has such an `id` too
+(`null` until then), a podcast has none: it is known by its `slug`; `kind` — `mp3`, `trackers`, `zx`, `flac`, `dsd`, `wav`, `ogg`, `aac`, `vgm` or `midi`; `format` —
 `codec`, `rate`, `bits`, `channels`, `bitrate`, `detail`, as the scan read them; `path` — the file on the
 site (`/media/…`, `/lib/<library>/…`), for a link; `cover` — the address of its picture, `null` where there can be none (modules,
 ZX, MIDI, the radio). Whether there is one is known only once read: 404 is an answer to remember. The tracks

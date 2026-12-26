@@ -287,6 +287,13 @@ the cache has files of it, most of its files unreadable or its folder unreachabl
 missing: a broken mount) stop the scan, the last build and cache kept; `--allow-empty`
 (podscan, sitegen, siteapp; the admin's Rescan) takes such a library as it is.
 
+With sign-in, siteapp gives every folder and file a lasting id in its database (tables `folders`, `tracks`;
+`siteapp/src/db/catalog.rs`): after each scan a file is known by its path and content, else by its content alone
+(moved, renamed), else by its path alone (replaced). The content is told by a print, a hash of the size and of 64 KB
+from the middle: a request or two per file, once (the first scan of 0.11 takes them all). What is gone keeps its row and
+is itself again when it comes back. The ids are in `catalog.json` too: without the database the site knows those it
+had, new files get theirs when it is back.
+
 `--milkdrop <milkviz.wasm>` (with `--engine`; or `$MILKDROP_WASM`) puts the player's
 MilkDrop plugin on the site: its script, engine, starter list and our own presets; the
 preset packs and textures come from nginx's `MILKDROP_DIR` (folders `original/`, `cream/`,

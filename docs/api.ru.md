@@ -108,7 +108,7 @@ MilkDrop, ссылки на файлы.
 | `GET /api/v1/profile` | да | `{"name", "nick", "google_name", "email", "admin", "created", "passkeys": [{"id", "name", "created", "used"}], "sessions": [{"id", "name", "ip", "created", "used"}], "devices": [{"id", "name", "ip", "created", "used", "current"}]}` — собственный профиль пользователя, как его показывает страница сайта: `nick` может быть пустым, `used` у passkey — `null` (ещё не использовался), `sessions` — браузеры, где выполнен вход, `current` — приложение, которое спрашивает |
 | `POST /api/v1/profile/nick`, `…/passkeys/delete`, `…/sessions/end`, `…/sessions/end-all`, `…/devices/revoke` | да | его изменения: `{"nick"}` (пусто — без ника; 400 `invalid_nick`, 409 `nick_taken`), `{"id"}` passkey, браузера, другого приложения; `end-all` — без тела: выход во всех браузерах, приложения остаются. Каждое отвечает профилем после него; чужой `id` ничего не меняет; само приложение выходит через `/auth/logout` |
 | `GET /api/v1/sections` | по желанию | `{"sections": [{"id", "label", "banner", "kinds", "search", "folders", "tracks"}]}` в порядке переключателя |
-| `GET /api/v1/sections/<id>` | по желанию | `{"id", "label", "banner", "kinds", "search", "folders": [{"slug", "title", "group", "tracks", "duration", "cover", "added"}], "podcasts": [{"slug", "title", "tracks", "duration", "cover", "added"}]}` |
+| `GET /api/v1/sections/<id>` | по желанию | `{"id", "label", "banner", "kinds", "search", "folders": [{"id", "slug", "title", "group", "tracks", "duration", "cover", "added"}], "podcasts": [{"slug", "title", "tracks", "duration", "cover", "added"}]}` |
 | `GET /api/v1/sections/<id>/folders/<slug>` | по желанию | `{"total", "tracks": [...], "next"}` — по 500 треков на странице; `next` — путь следующей страницы или `null` |
 | `GET /api/v1/sections/<id>/podcasts/<slug>` | по желанию | то же для выпусков подкаста |
 | `GET /api/v1/covers/<id>` | необязательно | обложка по адресу из `cover`: JPEG, PNG или WebP, как она есть в медиатеке (до 16 МБ: хранить уменьшенной); 404 — её нет |
@@ -121,7 +121,10 @@ MilkDrop, ссылки на файлы.
 | `POST /api/v1/auth/token`, `/api/v1/auth/logout` | | вход, см. выше |
 
 Трек: `{"id", "title", "artist", "album", "podcast", "date", "duration", "size", "kind", "format",
-"path", "cover"}` — `id` — 64 бита SHA-256 его пути (не меняется, пока файл лежит на месте); `kind` —
+"path", "cover"}` — `id` — его постоянный номер (UUID): тот же, когда файл переименован, перенесён или заменён
+копией получше. Пока база его не выдала (новый файл, когда её нет), это 64 бита SHA-256 пути, как было у всех до
+siteapp 0.11: считайте его просто текстом. Такой `id` есть и у папки (`null`, пока не выдан), у подкаста нет: его
+узнают по `slug`; `kind` —
 `mp3`, `trackers`, `zx`, `flac`, `dsd`, `wav`, `ogg`, `aac`, `vgm` или `midi`; `format` — `codec`,
 `rate`, `bits`, `channels`, `bitrate`, `detail`, как их прочитал скан; `path` — файл на сайте
 (`/media/…`, `/lib/<медиатека>/…`), для ссылки; `cover` — адрес его картинки, `null` там, где её не может быть (модули, ZX, MIDI,

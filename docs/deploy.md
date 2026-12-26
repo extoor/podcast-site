@@ -354,8 +354,9 @@ kubectl -n podcasts logs deploy/podcast-site-web | tail -3
 
 ## The database
 
-With sign-in the application keeps its users, sessions, passkeys, the app's devices, sections, limits and
-logs in PostgreSQL. The chart does not make it: any server will do, in the release's namespace. With
+With sign-in the application keeps its users, sessions, passkeys, the app's devices, sections, limits,
+logs and the lasting ids of the catalog's files in PostgreSQL. The chart does not make it: any server of version 18 or
+newer will do (it makes the ids, `uuidv7()`), in the release's namespace. With
 [CloudNativePG](https://cloudnative-pg.io) it is a `Cluster`; the operator makes the Secrets the chart asks for
 (`<name>-app` with the address, `<name>-ca` with the authority of its certificate):
 
