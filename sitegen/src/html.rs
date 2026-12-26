@@ -204,6 +204,7 @@ a.lf-dir:hover, a.lf-dir:focus-visible { background: var(--hi); color: var(--bg)
 /* the account buttons left of the languages (with sign-in) */
 .navr { display: flex; flex-wrap: wrap; justify-content: flex-end; align-items: baseline; gap: 0 2ch; }
 .acct { white-space: nowrap; position: relative; }
+.acct > a { margin-right: 1ch; }
 .acct-btn { font: inherit; color: var(--link); background: none; border: 0; padding: 0; cursor: pointer; white-space: pre; }
 /* the account menu: over the page under its button (nothing moves), a text frame */
 .acct-menu { position: absolute; right: 0; top: calc(100% + .2rem); z-index: 20; display: flex;
@@ -1872,11 +1873,11 @@ impl Layout {
 <link rel="stylesheet" href="{css}">
 </head>
 <body>
+{data}
 <main>
 {top}{body}
 {footer}
 </main>
-{data}
 </body>
 </html>
 "#,

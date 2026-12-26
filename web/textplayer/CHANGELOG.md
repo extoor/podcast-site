@@ -5,6 +5,11 @@ MAJOR for incompatible changes to options, the API or the CSS variables, MINOR f
 features, PATCH for fixes. The version lives in one place, `VERSION` in `textplayer.js`;
 CI checks that every change to the file bumps it and that this file has an entry for it.
 
+## 0.63.0
+
+- The options, the track's star and a live station's signal are on the left of the window's top border, in this order; on the
+  right are the detach, fold and close buttons.
+
 ## 0.62.0
 
 - The option `listened`: the page is told how a track is listened to — where it is, whether it came to its end, the list it plays

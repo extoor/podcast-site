@@ -38,8 +38,8 @@ track, P the previous, S pause, ← → 10 seconds, M MilkDrop? Choose **Keys** 
 options (O); the help (H) and the line at the bottom show the keys of the layout chosen.
 The keys work in any keyboard layout. With the mouse: click or drag on the progress and
 volume bars; the line of key hints at the bottom is clickable too; at the right of the top
-border `[⚙]` opens the options (as O), `[▼]` folds the player, `[×]` closes it and stops the
-music.
+border `[▼]` folds the player, `[×]` closes it and stops the music; on the left `[⚙]` opens the
+options (as O), and for the signed in `[☆]` marks the track as a favourite (as `*`).
 
 ## The bar at the bottom
 

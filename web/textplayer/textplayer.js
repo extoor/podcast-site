@@ -15,7 +15,7 @@
 
   // Semantic version of this module, its only copy: the title and TextPlayer.version
   // show it. Bump it with every change and add a CHANGELOG.md entry (CI checks).
-  const VERSION = "0.62.0";
+  const VERSION = "0.63.0";
 
   const DEFAULTS = {
     links: "a[data-tp]",                 // CSS selector or an array of <a> elements
@@ -4144,10 +4144,10 @@ html[data-tp-mini] body { padding-bottom: var(--tp-mini-h, 0px); }
       // there: with nothing left to download, what is ahead is the rest of the track.
       if (idle && isFinite(dur)) ahead = Math.max(ahead, Math.min(dur - now, target));
 
-      // on the right of the top border, before "═╗": [☆] the track's star (*), if the page
-      // has favourites and it can be one; [⚙] the options (as O; lit while they
-      // are open), [↗] where the browser can detach the player (D), [▼] fold into the bar
-      // (as Esc; with the bar), [×] close (the music too);
+      // on the left of the top border, after "╔═": [⚙] the options (as O; lit while they are
+      // open), [☆] the track's star (*), if the page has favourites and it can be one, a live
+      // station's signal; on the right, before "═╗": [↗] where the browser can detach the
+      // player (D), [▼] fold into the bar (as Esc; with the bar), [×] close (the music too);
       // all alike: three cells each of one column (a glyph may come from a fallback font of
       // another width), the glyph centred in its brackets, the brackets level with the
       // border's double line
@@ -4155,28 +4155,30 @@ html[data-tp-mini] body { padding-bottom: var(--tp-mini-h, 0px); }
         + `${hint ? ` title="${hint}"` : ""}${label ? ` aria-label="${esc(label)}"` : ""}>`
         + `${inkCells(kind, glyph)}</span>`;
       const st = starNow();
-      const tbtns = [
-        ...(st === null ? [] : [tbtn("Star", "*", o.star.label(st), st ? "★" : "☆", "star").replace("tp-pipbtn", st ? "tp-pipbtn tp-starred" : "tp-pipbtn")]),
+      const lbtns = [
         // the gear of the symbols' font as text, not an emoji (\ufe0e: a Mac's own font
         // has it in colour)
         tbtn("KeyO", "O", miniT.opts, "⚙\ufe0e", "gear", optsShown),
+        ...(st === null ? [] : [tbtn("Star", "*", o.star.label(st), st ? "★" : "☆", "star").replace("tp-pipbtn", st ? "tp-pipbtn tp-starred" : "tp-pipbtn")]),
+      ];
+      const tbtns = [
         ...(canDetach || canFull ? [tbtn(canDetach ? "KeyD" : "KeyF", canDetach ? "D" : "F", "", pip || isFull() ? "↙" : "↗", "arrow")] : []),
         ...(o.mini ? [tbtn("Fold", "Esc", miniT.fold, "▼", "fold")] : []),
         tbtn("Close", "", miniT.close, "×", "close"),
       ];
-      // a live station: its signal left of the buttons
       const sg = liveNow() && sigNow(), sigv = sg ? sigView(sg) : { cols: 0, html: "" };
-      const btnCols = 3 * tbtns.length + sigv.cols;
-      // the title centred when the buttons leave room for that, else moved left of them
-      const title = ` ${fit(o.title, Math.max(W - 4 - 2 * btnCols, W - 6 - btnCols, 4))} `;
-      const left = Math.max(1, Math.min(Math.floor((W - title.length) / 2), W - title.length - btnCols - 2));
+      const lCols = 3 * lbtns.length + sigv.cols, rCols = 3 * tbtns.length;
+      // the title centred when the buttons leave room for that, else moved off them; a "═" at
+      // least on both sides of it
+      const title = ` ${fit(o.title, Math.max(W - 6 - lCols - rCols, 4))} `;
+      const left = Math.max(lCols + 2, Math.min(Math.floor((W - title.length) / 2), W - title.length - rCols - 2));
       const ct = time(position()), dt = liveNow() ? " LIVE" : time(dur);
       const pw = W - 2 - 2 - ct.length - 1 - 1 - dt.length;   // "► " time " " bar " " time
 
       let html = [
         // the title: a button for About (Ctrl+A)
-        `<span class="tp-fr">╔${"═".repeat(left)}</span><span class="tp-ttl" data-key="About" title="Ctrl+A">${esc(title)}</span>` +
-          `<span class="tp-fr">${"═".repeat(W - left - title.length - btnCols - 1)}</span>${sigv.html}${tbtns.join("")}<span class="tp-fr">═╗</span>`,
+        `<span class="tp-fr">╔═</span>${lbtns.join("")}${sigv.html}<span class="tp-fr">${"═".repeat(left - lCols - 1)}</span><span class="tp-ttl" data-key="About" title="Ctrl+A">${esc(title)}</span>` +
+          `<span class="tp-fr">${"═".repeat(Math.max(0, W - left - title.length - rCols - 1))}</span>${tbtns.join("")}<span class="tp-fr">═╗</span>`,
         row(L("File:    "), V(fit(a.file || fileName(link.href), W - 11))),
         sep(),
         row(L("Title:   "), V(fit(a.title || link.textContent.trim(), W - 11))),

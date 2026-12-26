@@ -270,7 +270,7 @@ fetched ahead for a gapless change; one that breaks off is asked for again after
 0.17.0+), else in the browser. Its signal (player 0.59.0): `<stream without .loas>.json` beside
 it (the site: `lib/live/<SId>.json`, radiod's `level` 0–5, `synced`, `snr_db`, `window_s`,
 `errors`), asked every 3 s while it plays and the window or the bar is seen, shows as bars
-`[▂▃▄▆█]` left of the window's top buttons and after `LIVE` in the bar — the lit ones in one
+`[▂▃▄▆█]` on the left of the window's top border, after the buttons there, and after `LIVE` in the bar — the lit ones in one
 colour by the level (`--tp-sig-1` … `--tp-sig-5`), the rest dim (`--tp-sig-dim`, in the dark
 looks `--tp-sig-dim-dark`); no sync or a pause — all dim, no sync — "no signal" in the codec
 line (0.59.1); the details on
@@ -357,7 +357,7 @@ change of mode), `O` — the options in its
   Backspace — fold the player into the bar (with the help open: close the help). Keys are matched by `e.code`, so they
   work in any keyboard layout. Back to the browser (from another app or tab), the focus is
   on the player again, not on the page under it.
-- Mouse: click or drag on the progress and volume bars; a click outside the window folds it, as does `[▼]` on the right of the top border (with `mini`); `[⚙]` there opens the options (as `O`, lit while they are open); `[×]` next to it closes the player and stops the music (0.47.0).
+- Mouse: click or drag on the progress and volume bars; a click outside the window folds it, as does `[▼]` on the right of the top border (with `mini`); `[×]` next to it closes the player and stops the music (0.47.0); `[⚙]` on the left opens the options (as `O`, lit while they are open), `[☆]` beside it is the option `star`.
 - **The bar** (option `mini`): the folded player at the bottom of the browser's window, the
   music going on and the page in use; it stays in place while the page scrolls under it.
   As wide as `--tp-mini-width` (a site sets its column of text) in `--tp-mini-font-size`,

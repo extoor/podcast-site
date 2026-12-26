@@ -296,6 +296,9 @@ function swap(url, text, push, y, relang) {
   if (relang) { here = lang; d.documentElement.lang = lang; }
   cur.replaceWith(d.adoptNode(main));
   old.replaceWith(d.adoptNode(data));
+  // its buttons at once, not after the scripts below
+  var says = JSON.parse(data.textContent).account;
+  if (acct && says) acct(says);
   // the scripts it has that this page had not (each once), then its modules
   var news = want.filter(function (src) { return !loaded[src]; });
   var next = function () {
@@ -443,7 +446,9 @@ var stars = (function () {
 
 // The account button in the nav row, drawn from /auth/me of the site application (the
 // pages are the same for everyone): signed out — [☺ sign in]; signed in — [☺ name ▼],
-// a menu over the page. Keys: L — sign in or the menu, ↑↓ in it, Enter, Esc; G — the
+// a menu over the page. The last answer (the name, an admin or not) is kept in the tab, so
+// the next page has its buttons at once and they do not blink; the new answer corrects them.
+// Keys: L — sign in or the menu, ↑↓ in it, Enter, Esc; G — the
 // admin pages. Without the application (a static site: 404): nothing.
 var acct = null;                    // the account button's state, after its first page
 function account(T) {
@@ -451,7 +456,7 @@ if(acct){acct(T);return}
 var el=d.getElementById("acct");if(!el||!window.fetch)return;
 var me=null,menu=null,list=null,known=false;
 // another page shown without loading: its button and switcher drawn from what is known
-acct=function(T2){T=T2;stars.page(T.favourites,fail);menu=null;el=d.getElementById("acct");if(!el)return;if(known)draw();if(list)sections(list)};
+acct=function(T2){T=T2;stars.page(T.favourites,fail);if(menu){menu.remove();menu=null}el=d.getElementById("acct");if(!el)return;if(known)draw();if(list)sections(list)};
 function paused(){return!!d.querySelector(".tp-overlay:not([hidden])")||d.documentElement.hasAttribute("data-tp-detached")}
 function google(){leave();location.href="/auth/google"}
 function passkey(){close(false);
@@ -462,9 +467,11 @@ function fail(title,text){var show=function(){TextPlayer.message({title:title,te
 if(window.TextPlayer&&TextPlayer.message){show();return}
 var sc=d.createElement("script");sc.src=T.player;sc.onload=show;sc.onerror=function(){alert(text)};d.head.append(sc)}
 function go(u){leave();location.href=u}
-function logout(){var back=function(){leave();location.reload()};
+function logout(){var back=function(){saw({});leave();location.reload()};
+// drawn from what is kept, the session's token may be still on its way
+asked.then(function(){if(!me||!me.csrf){back();return}
 fetch("/auth/logout",{method:"POST",credentials:"same-origin",redirect:"manual",
-headers:{"Content-Type":"application/x-www-form-urlencoded"},body:"csrf="+encodeURIComponent(me.csrf)}).then(back,back)}
+headers:{"Content-Type":"application/x-www-form-urlencoded"},body:"csrf="+encodeURIComponent(me.csrf)}).then(back,back)})}
 function btn(text,fn){var b=d.createElement("button");b.type="button";b.className="acct-btn";
 b.textContent=text;b.onclick=fn;return b}
 function line(t){var s=d.createElement("span");s.className="acct-line";s.textContent=t;return s}
@@ -489,8 +496,8 @@ function toggle(){if(menu)close(true);else open()}
 function draw(){var b=el.querySelector(":scope > button");
 if(!b){b=btn("",toggle);b.title="L";el.prepend(b)}
 // the way to the favourites, beside
-var f=el.querySelector(":scope > a");if(!f&&me&&T.favourites){f=d.createElement("a");f.className="acct-btn";f.href="/favourites/";
-f.title=T.favourites.title;f.setAttribute("aria-label",T.favourites.title);f.innerHTML='[<span class="st">★</span>] ';
+var f=el.querySelector(":scope > a");if(f&&!me){f.remove();f=null}if(!f&&me&&T.favourites){f=d.createElement("a");f.className="acct-btn";f.href="/favourites/";
+f.title=T.favourites.title;f.setAttribute("aria-label",T.favourites.title);f.innerHTML='[<span class="st">★</span>]';
 if(location.pathname==f.pathname)f.setAttribute("aria-current","page");el.prepend(f)}
 var car=d.createElement("span");car.className="tri tri-v";car.textContent=menu?"▲":"▼";
 b.textContent="[☺ "+(me?(me.name.length>24?me.name.slice(0,23)+"…":me.name):T["in"])+" ";b.append(car,"]");
@@ -633,16 +640,24 @@ function hint() {
     });
   }, 500);
 }
-hint();
+// asked once the page is all there: what comes of it goes into its lists
+var asked=new Promise(function(yes){var go=function(){hint();yes(ask())};
+if(d.readyState==="loading")d.addEventListener("DOMContentLoaded",go);else go()});
+function saw(who){try{if(who)sessionStorage.setItem("who",JSON.stringify(who));else sessionStorage.removeItem("who")}catch(e){}}
+function none(){me=null;known=false;close(false);el.hidden=true}
+try{var was=JSON.parse(sessionStorage.getItem("who")||"null");if(was){me=was.name?{name:was.name,admin:was.admin}:null;known=true;draw()}}catch(e){}
 function keep(list){try{sessionStorage.setItem("sections",JSON.stringify(list||[]))}catch(e){}}
 try{var nav0=d.querySelector("nav.sections"),kept=JSON.parse(sessionStorage.getItem("sections")||"null");
 if(nav0&&kept&&(!nav0.getAttribute("data-cur")||kept.some(function(s){return s.id==nav0.getAttribute("data-cur")})))sections(kept)}catch(e){}
 stars.page(T.favourites,fail);
-fetch("/auth/me",{credentials:"same-origin",cache:"no-store"}).then(function(r){
-if(r.status==200)return r.json().then(function(j){me=j;known=true;list=j.sections;draw();keep(j.sections);sections(j.sections);stars.user(j.csrf)});
+function ask(){return fetch("/auth/me",{credentials:"same-origin",cache:"no-store"}).then(function(r){
+if(r.status==200)return r.json().then(function(j){me=j;known=true;saw({name:j.name,admin:j.admin});list=j.sections;draw();keep(j.sections);sections(j.sections);stars.user(j.csrf)});
+if(r.status==404)saw(null);
+if(r.status==404||r.status==503)none();
 if(r.status==503)return r.json().then(function(j){list=kept||j.sections;sections(list)},function(){});   // not known who: no button
 if(r.status==401||r.status==404)stars.user(null);
-if(r.status==401)return r.json().then(function(j){known=true;list=j.sections;draw();keep(j.sections);sections(j.sections)},function(){known=true;draw()})}).catch(function(){});
+if(r.status==401){me=null;saw({})}
+if(r.status==401)return r.json().then(function(j){known=true;list=j.sections;draw();keep(j.sections);sections(j.sections)},function(){known=true;draw()})}).catch(function(){})}
 d.addEventListener("click",function(e){if(menu&&el&&e.composedPath().indexOf(el)<0)close(false)});
 d.addEventListener("keydown",function(e){
 if(!el||el.hidden||e.ctrlKey||e.metaKey||e.altKey||e.defaultPrevented||paused())return;
@@ -657,6 +672,17 @@ if(e.key=="*"){if(stars.key())e.preventDefault()}
 else if(e.code=="KeyL"){e.preventDefault();open()}
 else if(e.code=="KeyG"&&me&&me.admin){e.preventDefault();go("/admin")}},true)}
 
-if (d.readyState === "loading") d.addEventListener("DOMContentLoaded", ready);
-else ready();
+if (d.readyState === "loading") {
+  d.addEventListener("DOMContentLoaded", ready);
+  // the header as soon as it is read: the page's scripts may take longer than its first drawing
+  var early = new MutationObserver(function () {
+    if (!d.querySelector(".navr nav.lang")) return;
+    early.disconnect();
+    var says = null;
+    try { says = JSON.parse(d.getElementById("page-data").textContent).account; } catch (e) { return; }
+    if (says) account(says);
+  });
+  early.observe(d.documentElement, { childList: true, subtree: true });
+  d.addEventListener("DOMContentLoaded", function () { early.disconnect(); });
+} else ready();
 })();
