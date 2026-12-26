@@ -209,6 +209,23 @@ script again.
 Check: `git log -1 --show-signature`. Commits before 24.12.2026 are signed with the GPG key
 `.devcontainer/signing-key.asc` (`post-create.sh` imports it).
 
+## New packages
+
+A poisoned version of a package is usually found out and withdrawn within days, so a version is
+taken here when it is a week old: `post-create.sh` writes `global-min-publish-age` into cargo's
+home, for all the repositories in the container (cargo 1.100 or newer). `cargo add` and `cargo update` say which
+newer versions they left out; what is in `Cargo.lock` already is taken as it is. A fix that can't
+wait a week, one crate at a time:
+
+```sh
+CARGO_REGISTRY_GLOBAL_MIN_PUBLISH_AGE=0 cargo update <crate> --precise <version>
+```
+
+An npm project needs `package-lock.json` and an `.npmrc` with `ignore-scripts=true` and
+`min-release-age=7` beside its `package.json`: CI (`.github/workflows/packages.yml`) refuses it
+without them. There every package also goes through Socket Firewall Free; it is a closed
+program, so it is not in the container, beside the keys.
+
 ## A second dev server
 
 Nothing ties the environment to one host: a second server (a spare one, or a move) is the

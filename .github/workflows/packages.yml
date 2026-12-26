@@ -1,0 +1,71 @@
+# Every package of the lock files through Socket Firewall Free before anything is built:
+# it answers each download with a refusal when the version is known as malware, and stops
+# when its own service is away (nothing passes unchecked). Called by the workflows that
+# build (ci, images, radiod, milkdrop) and every day by audit.yml: a version is often
+# found out after it has been taken.
+#
+# A job of its own, because the firewall is a closed program and the packages are strangers:
+# it only downloads (cargo fetch and `npm ci --ignore-scripts` run none of their code), has
+# no secret and no right to write. The builds download the packages again: the lock files
+# hold their checksums, so what was checked here is what is built there. No cache on
+# purpose: a package from a cache would pass by the firewall.
+#
+# The same job is in the repositories audiocore and quasar-player.
+name: packages
+
+on:
+  workflow_call:
+    inputs:
+      ref:
+        description: the branch to check (the caller's commit by default)
+        type: string
+        default: ''
+
+permissions:
+  contents: read
+
+jobs:
+  firewall:
+    name: through the firewall
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false   # the token stays out of .git: no step pushes
+          ref: ${{ inputs.ref }}
+      - name: Rust stable
+        run: |
+          rustup toolchain install stable --profile minimal
+          rustup default stable
+      # the action holds the checksum of the firewall's program
+      - uses: SocketDev/action@9ba0dc64cc8718a5e775c1cbcad779f4788bf6a6 # v1.4.0
+        with:
+          mode: firewall-free
+          shims: false       # called by name below
+          use-cache: false
+          job-summary: errors
+      - name: crates
+        env:
+          SFW_TELEMETRY_DISABLED: 'true'
+        run: |
+          sfw cargo fetch --locked
+          # the player's engine is built in its own workspace, by its own lock file (docker/Dockerfile)
+          engine=$(cargo metadata --locked --offline --format-version 1 \
+            | jq -er '.packages[] | select(.name == "audiocore") | .manifest_path')
+          sfw cargo fetch --locked --manifest-path "$engine"
+      # npm runs the install scripts of every package, and takes a version published a minute
+      # ago: the project's .npmrc must forbid both, here and on a developer's machine
+      - name: npm packages
+        env:
+          SFW_TELEMETRY_DISABLED: 'true'
+        run: |
+          git ls-files -- package.json '**/package.json' | while read -r manifest; do
+            dir=$(dirname "$manifest")
+            [ -f "$dir/package-lock.json" ] || { echo "::error file=$manifest::no package-lock.json beside it"; exit 1; }
+            grep -qx 'ignore-scripts=true' "$dir/.npmrc" && grep -Eqx 'min-release-age=([7-9]|[1-9][0-9]+)' "$dir/.npmrc" \
+              || { echo "::error file=$manifest::$dir/.npmrc needs ignore-scripts=true and min-release-age=7 or more"; exit 1; }
+            echo "$dir"
+            # (not from the list on stdin)
+            (cd "$dir" && sfw npm ci --ignore-scripts --no-audit --no-fund) < /dev/null
+          done

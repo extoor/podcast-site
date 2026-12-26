@@ -95,8 +95,16 @@ function snap() {
   dprWatch = matchMedia("(resolution: " + r + "dppx)");
   dprWatch.addEventListener("change", snap);
 }
-addEventListener("resize", snap);
-if (d.fonts && d.fonts.ready) d.fonts.ready.then(snap);
+
+// The section switcher on several lines (a phone): no separator at a line's end.
+function seps() {
+  var all = [].slice.call(d.querySelectorAll("nav.sections .sep"));
+  all.map(function (p) { return p.previousElementSibling.offsetTop !== p.nextElementSibling.offsetTop; })
+    .forEach(function (end, i) { all[i].classList.toggle("end", end); });
+}
+function fit() { snap(); seps(); }
+addEventListener("resize", fit);
+if (d.fonts && d.fonts.ready) d.fonts.ready.then(fit);
 
 function ready() {
   snap();
@@ -322,7 +330,7 @@ var cur=nav.getAttribute("data-cur");nav.textContent="";
 list.forEach(function(s,i){if(i){var p=d.createElement("span");p.className="sep";p.textContent=" | ";nav.append(p)}
 var a;if(s.id==cur){a=d.createElement("span");a.className="cur";a.setAttribute("aria-current","true")}
 else{a=d.createElement("a");a.href="/"+s.path}a.textContent=s.label;nav.append(a)});
-nav.hidden=list.length<2;nav.classList.remove("pending")}
+nav.hidden=list.length<2;nav.classList.remove("pending");seps()}
 // quasar-sink's strip over <main> (any visitor in a desktop Chromium — the extension is for
 // Chrome and Edge — no extension on this page: its content script marks the page at its
 // start): not installed — "how to install" and "connect"; installed, but this site not

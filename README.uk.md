@@ -174,7 +174,11 @@ GitHub Actions (`.github/workflows/`):
   поясі відвідувача (без JS — в UTC).
 - `milkdrop.yml` на тег `milkdrop-<n>`: архіви пресетів і текстур плагіна MilkDrop, публікуються
   релізом, лише якщо їхні суми — ті, що в чарті (`milkdrop.archives`).
-- Dependabot оновлює actions, crates і базові образи.
+- `packages.yml`, його викликають workflow, що збирають, і щодня `audit.yml`: кожен пакет із
+  lock-файлів спершу проходить через [Socket Firewall Free](https://github.com/SocketDev/sfw-free), який
+  відмовляє у версії, відомій як шкідлива; доки він не пропустить, нічого не збирається.
+- Dependabot оновлює actions, crates і базові образи: версія береться, коли їй тиждень,
+  виправлення відомої вразливості — одразу.
 
 ## Безпека
 

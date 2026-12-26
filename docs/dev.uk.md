@@ -211,6 +211,23 @@ Unverified.
 Перевірка: `git log -1 --show-signature`. Коміти до 24.12.2026 підписані ключем GPG
 `.devcontainer/signing-key.asc` (його імпортує `post-create.sh`).
 
+## Нові пакети
+
+Заражену версію пакета зазвичай виявляють і прибирають за кілька днів, тому тут версія береться,
+коли їй тиждень: `post-create.sh` записує `global-min-publish-age` у домашню папку cargo, для всіх
+репозиторіїв контейнера (cargo 1.100 або новіший). `cargo add` і `cargo update` кажуть, які новіші версії
+вони пропустили; те, що вже є в `Cargo.lock`, береться як є. Виправлення, яке не може чекати
+тиждень, — по одному крейту:
+
+```sh
+CARGO_REGISTRY_GLOBAL_MIN_PUBLISH_AGE=0 cargo update <crate> --precise <version>
+```
+
+Проєкту npm потрібні `package-lock.json` і `.npmrc` з `ignore-scripts=true` та
+`min-release-age=7` поруч із його `package.json`: без них CI (`.github/workflows/packages.yml`)
+його не пропустить. Там кожен пакет іде ще й через Socket Firewall Free; це закрита програма, тому в
+контейнері, поруч із ключами, її немає.
+
 ## Другий dev-сервер
 
 Середовище не прив’язане до одного хоста: другий сервер (запасний або переїзд) — те саме
