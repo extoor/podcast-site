@@ -35,6 +35,14 @@ sudo DEBIAN_FRONTEND=noninteractive apt-get install -y -q clang llvm
 # upgrade of caddy drops them again: run this line once more after one.
 sudo caddy add-package github.com/caddyserver/transform-encoder github.com/mholt/caddy-ratelimit
 
+# A new version of a crate is taken when it is a week old (docs/dev.md, "New packages"): for
+# every repository here and for `cargo install` below. In cargo's home, not in a repository's
+# .cargo/config.toml: Dependabot reads that one, and would hold the security fixes back too.
+cat > "${CARGO_HOME:-$HOME/.cargo}/config.toml" <<'EOF'
+[registry]
+global-min-publish-age = "7 days"
+EOF
+
 # Rust: musl targets for the static binaries of the images (amd64 and arm64), wasm32 for
 # the player engine (audiocore);
 # audit and license checks run before every commit.

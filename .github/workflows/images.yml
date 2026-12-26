@@ -43,8 +43,13 @@ permissions:
   contents: read
 
 jobs:
+  packages:
+    name: packages
+    uses: ./.github/workflows/packages.yml
+
   build:
     name: ${{ matrix.target }}
+    needs: packages
     runs-on: ubuntu-latest
     permissions:
       contents: read

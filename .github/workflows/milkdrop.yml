@@ -32,8 +32,13 @@ env:
   CREAM_COMMIT: 0180df21f5e0bd39b9060cc5de420ed2f1f9e509
 
 jobs:
+  packages:
+    name: packages
+    uses: ./.github/workflows/packages.yml
+
   build:
     name: build archives
+    needs: packages
     runs-on: ubuntu-latest
     container: docker.io/library/rust:1.100.1-slim-trixie
     steps:

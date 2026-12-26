@@ -33,8 +33,13 @@ permissions:
   contents: read
 
 jobs:
+  packages:
+    name: packages
+    uses: ./.github/workflows/packages.yml
+
   image:
     name: radiod image
+    needs: packages
     runs-on: ubuntu-latest
     permissions:
       contents: read
