@@ -30,7 +30,7 @@ shows. Times on the site are shown in your computer's time zone.
 
 Signed in, you see a star at the end of every line: ☆ marks a track, a folder or an album, ★ takes
 the mark off; beside a folder's playlist there is one for the whole folder. From the keyboard: `*` on the
-selected line. **[★]** at the top opens your favourites: folders first, then tracks, the last marked
+selected line. The player has it for what plays: `[☆]` in its window and in the bar, `*` in the window. **[★]** at the top opens your favourites: folders first, then tracks, the last marked
 first or by name, with a filter; the player plays them as any other list. They are kept in your
 account, so they are the same on every computer. A file renamed or moved stays a favourite; one
 that left the library is shown struck through until it is back or you take its star off.

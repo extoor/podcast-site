@@ -5,6 +5,11 @@ MAJOR for incompatible changes to options, the API or the CSS variables, MINOR f
 features, PATCH for fixes. The version lives in one place, `VERSION` in `textplayer.js`;
 CI checks that every change to the file bumps it and that this file has an entry for it.
 
+## 0.61.0
+
+- The option `star`: the page's favourites. A button `[☆]` (`[★]` lit once marked) in the window's top border and in the bar's,
+  the key `*` in the window, a row in the help; none for a track that cannot be one, nor without the option.
+
 ## 0.60.3
 
 - `adopt` with links it has had before (a list filtered or put in another order on the same page): a click on one

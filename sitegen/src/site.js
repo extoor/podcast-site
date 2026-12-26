@@ -155,15 +155,17 @@ function run(el, from) {
   (data.attach || []).forEach(function (a) {
     var m = MODULES.indexOf(a[0]) < 0 ? null : window[a[0]];
     if (!m || !m.attach) return;
+    // the player made here has the tracks' stars, whatever page it is made on
+    var made = function (options) { return Object.assign({}, options, { star: stars.player }); };
     if (a[0] === "TextPlayer") {
       if (player) {
         player.adopt(a[1].links);
         if (player.setLang) player.setLang(a[1].lang);
-      } else player = m.attach(a[1]);
+      } else player = m.attach(made(a[1]));
     } else if (a[0] === "LocalFiles" || a[0] === "Favourites") {
       // the lists made in the browser (the visitor's folder, the user's favourites) go to
       // the player there is (made: the one it made)
-      m.attach(Object.assign({}, a[1], { use: player, made: function (p) { player = p; } }));
+      m.attach(Object.assign({}, a[1], { player: made(a[1].player), use: player, made: function (p) { player = p; } }));
     } else if (a[0] === "KeyNav") {
       m.attach(Object.assign({}, a[1], { go: go, from: from }));
     } else m.attach(a[1]);
@@ -281,7 +283,7 @@ function swap(url, text, push, y, relang) {
 // or * on the selected line, marks or unmarks. The marks are kept in the tab (sessionStorage),
 // so the stars of the next page are there at once.
 var stars = (function () {
-  var KEY = "favourites", marks = null, text = null, csrf = "", fail = null;
+  var KEY = "favourites", marks = null, text = null, csrf = "", fail = null, tell = null;
   function known(kind) { return marks[kind + "s"]; }
   function keep() { try { store().setItem(KEY, JSON.stringify(marks)); } catch (e) { /* asked for again */ } }
   function paint(b) {
@@ -308,6 +310,7 @@ var stars = (function () {
   }
   // the page's stars: drawn, or again as the marks are now; none for whoever is signed out
   function draw() {
+    if (tell) tell();
     if (!marks || !text) { d.querySelectorAll(".fav.ours").forEach(function (b) { b.remove(); }); return; }
     d.querySelectorAll(".fav.ours").forEach(paint);
     d.querySelectorAll("a[data-track]").forEach(function (a) {
@@ -319,10 +322,16 @@ var stars = (function () {
     });
   }
   function toggle(b) {
-    if (b.disabled || !marks || !csrf) return;
-    var kind = b.dataset.kind, id = b.dataset.id, on = b.getAttribute("aria-pressed") !== "true";
+    if (b.disabled) return;
     b.disabled = true;
-    fetch("/auth/favourites", { method: "POST", credentials: "same-origin", headers: { "Content-Type": "application/json" },
+    change(b.dataset.kind, b.dataset.id, b.getAttribute("aria-pressed") !== "true")
+      .then(function () { b.disabled = false; if (d.activeElement === d.body) b.focus({ preventScroll: true }); });
+  }
+  var asked = {};                    // on their way to the site
+  function change(kind, id, on) {
+    if (asked[kind + id] || !marks || !csrf) return Promise.resolve();
+    asked[kind + id] = 1;
+    return fetch("/auth/favourites", { method: "POST", credentials: "same-origin", headers: { "Content-Type": "application/json" },
       body: JSON.stringify({ kind: kind, id: id, on: on, csrf: csrf }) })
       .then(function (r) {
         if (!r.ok) throw r.status;
@@ -333,7 +342,7 @@ var stars = (function () {
         draw();
       })
       .catch(function (why) { fail(text.title, why === 409 ? text.full : text.failed); })
-      .then(function () { b.disabled = false; if (d.activeElement === d.body) b.focus({ preventScroll: true }); });
+      .then(function () { delete asked[kind + id]; });
   }
   d.addEventListener("click", function (e) {
     var b = e.target.closest && e.target.closest("button.fav");
@@ -359,6 +368,13 @@ var stars = (function () {
       fetch("/auth/favourites", { credentials: "same-origin", cache: "no-store" }).then(function (r) {
         return r.ok ? r.json().then(function (j) { marks = j; keep(); draw(); }) : null;
       }).catch(function () { /* the stars of before, if any */ });
+    },
+    // the player's (textplayer's option `star`)
+    player: {
+      state: function (a) { return marks && text && a.dataset.track ? known("track").indexOf(a.dataset.track) >= 0 : null; },
+      toggle: function (a) { change("track", a.dataset.track, known("track").indexOf(a.dataset.track) < 0); },
+      label: function (on) { return on ? text.remove : text.add; },
+      watch: function (fn) { tell = fn; }
     },
     // the star of the line selected
     key: function () {

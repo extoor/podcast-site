@@ -154,7 +154,7 @@ li .meta:not(:empty) { margin-left: -1ch; }
 .fav::after { content: ""; position: absolute; inset: -.2em -.6em -.2em -.9em; }
 .fav[aria-pressed="true"], .acct-btn .st { color: var(--hi); }
 .fav:hover, .fav:focus-visible { color: var(--link); outline: none; }
-.fav.named { width: auto; margin: 0; line-height: inherit; white-space: pre; }
+.fav.named { width: auto; margin: 0; line-height: inherit; white-space: pre; display: inline; top: 0; }
 .lead[data-folder] .meta { margin-right: 2ch; }
 /* over the favourites' tracks: the filter, the order */
 .fav-bar { display: flex; justify-content: space-between; align-items: baseline; gap: 2ch; margin: 0 0 1rem; }
