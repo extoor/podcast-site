@@ -313,9 +313,11 @@ with nginx or built into an image. Going back to it means bringing it in line wi
 Sign-in in development: give it `--public-url http://localhost:8080` (Google accepts plain
 HTTP only for `localhost`: open the site through a port forward, not by the host's name)
 and `GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET`, `SITE_ADMINS` in the environment, with
-`http://localhost:8080/auth/google/callback` among the OAuth client's redirect URIs; the
-database is `build/siteapp.db` (`--db` moves it; copies beside it before a schema change
-and daily). `/admin` is the admin page; the limits on the added libraries' files are set there
+`http://localhost:8080/auth/google/callback` among the OAuth client's redirect URIs; it
+also needs PostgreSQL: `utils/postgres.sh` starts one in Docker, then
+`docker exec quasar-postgres createdb -U postgres site`, `DATABASE_URL=postgresql://postgres@localhost:54329/site`
+and `DATABASE_CA=build/postgres/ca.crt`. Its data is in memory: a new start is an empty database, filled from
+`build/siteapp.db` if that SQLite file of before is there (`--db`: another one). `/admin` is the admin page; the limits on the added libraries' files are set there
 (`--limit-files`, `--limit-gb`: the defaults).
 
 ### The phone-sized preview

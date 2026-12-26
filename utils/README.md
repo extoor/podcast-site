@@ -15,6 +15,17 @@ folder: whole files, ranges, seeks. Needs Docker; everything is made for the run
 utils/store-check.sh [folder]
 ```
 
+## postgres.sh: PostgreSQL for siteapp's tests
+
+Starts a throwaway PostgreSQL in Docker, the version the clusters run: TLS with a certificate authority of
+its own (`build/postgres/`), the data in memory, reachable from this machine only. `cargo test` finds it by
+`.cargo/config.toml`; every test makes a schema of its own. CI runs the same script.
+
+```sh
+utils/postgres.sh        # again: a new, empty one
+utils/postgres.sh stop
+```
+
 ## player-test.mjs: a test page of the player
 
 For development only. Serves a page with every file of a folder: the ones the player

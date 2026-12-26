@@ -315,8 +315,11 @@ cookie посетителя) тоже идут к приложению; плее
 Вход в разработке: передайте `--public-url http://localhost:8080` (Google принимает обычный HTTP
 только для `localhost`: открывайте сайт через проброс порта, а не по имени хоста) и
 `GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET`, `SITE_ADMINS` в переменных окружения, а
-`http://localhost:8080/auth/google/callback` добавьте в redirect URI OAuth-клиента; база —
-`build/siteapp.db` (`--db` меняет путь; копии рядом — перед изменением схемы и раз в сутки).
+`http://localhost:8080/auth/google/callback` добавьте в redirect URI OAuth-клиента; ещё ему
+нужен PostgreSQL: `utils/postgres.sh` запускает его в Docker, дальше
+`docker exec quasar-postgres createdb -U postgres site`, `DATABASE_URL=postgresql://postgres@localhost:54329/site`
+и `DATABASE_CA=build/postgres/ca.crt`. Данные — в памяти: новый запуск — пустая база, которая заполняется из
+`build/siteapp.db`, если этот файл SQLite остался (`--db` — другой).
 `/admin` — страница админки; лимиты на файлы добавленных медиатек задаются там
 (`--limit-files`, `--limit-gb` — по умолчанию).
 

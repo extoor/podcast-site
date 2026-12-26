@@ -20,11 +20,7 @@
   `siteapp` (в образе generator): Deployment, который собирает сайт при запуске и каждые
   `app.rescanHours` и пишет его в том сайта (страницы отдаёт веб), с разделами из своей базы
   (админка); веб передаёт ему вход и страницы админки; база (пользователи, сессии, разделы,
-  лимиты, журналы) — в корне тома данных (ниже). Перед
-  изменением схемы и раз в сутки приложение копирует базу рядом (`siteapp.db.v<N>.bak`,
-  `siteapp.db.daily.bak`); база новее программы (образ откатили) останавливает её с
-  ошибкой, а не используется. База с тома сайта, что была раньше, копируется при первом
-  запуске;
+  лимиты, журналы) — ваш собственный PostgreSQL (см. [База](#база));
 - с `app.auth.enabled: true` приложение пускает через Google (любой аккаунт Google) и
   отдаёт страницы админки (`/admin`: пользователи, журнал входов, разделы, плеер; см. [admin.ru.md](admin.ru.md)) адресам из `app.auth.admins`
   (хотя бы один, иначе чарт не рендерится; вход никого не делает администратором).
@@ -94,10 +90,10 @@
   клиенты работают, пока идёт переезд;
 - том данных: ещё один PVC ReadWriteOnce, `<release>-data` (`data.*`; класс —
   `data.storageClass`, пусто — как у сайта; локальный на ноде держал бы поды на своей ноде),
-  для того, что скан не пересобирает: база приложения в корне, SoundFont'ы и MilkDrop — в
+  для того, что скан не пересобирает: SoundFont'ы и MilkDrop — в
   своих папках (`soundfonts/`, `milkdrop/`). Веб и Job'ы монтируют только свою папку
-  (subPath, веб — только на чтение): базу они не видят, а уборка Job'а не выходит за его
-  папку; папки заранее создаёт init-контейнер. Том переживает релиз: `helm uninstall` и
+  (subPath, веб — только на чтение), а уборка Job'а не выходит за его
+  папку; папки заранее создаёт init-контейнер. Том переживает релиз (в его корне остаётся прежняя база SQLite): `helm uninstall` и
   удалённое или убранное (prune) приложение Argo CD его оставляют (`data.keep`; удаляйте
   вручную); на новом томе Job'ы качают свои файлы заново;
 - SoundFont'ы для MIDI (опция плеера «MIDI SoundFont») лежат в папке `soundfonts/` тома
@@ -148,6 +144,7 @@
 - CNI, который выполняет NetworkPolicy (k3s — да, встроенным kube-router; один flannel —
   нет); поды DNS с метками, как в `networkPolicy.dns` (по умолчанию CoreDNS в `kube-system`,
   `k8s-app: kube-dns`); Traefik в `networkPolicy.traefikNamespace`;
+- для входа (`app.auth`): PostgreSQL, например от CloudNativePG ([База](#база));
 - для SoundFont'ов и архивов MilkDrop — HTTPS из кластера к github.com (и его хосту
   загрузок `release-assets.githubusercontent.com`).
 
@@ -348,6 +345,58 @@ kubectl -n podcasts logs deploy/podcast-site-web | tail -3
 - Адрес посетителя попадает в лог доступа (первое поле), только если его видит Traefik
   (`externalTrafficPolicy: Local` у его Service, без SNAT перед ним), а поды Traefik входят в
   `web.trustedProxies`.
+
+## База
+
+Со входом приложение держит пользователей, сессии, passkey, устройства приложения, разделы, лимиты и журналы в
+PostgreSQL. Чарт её не создаёт: подойдёт любой сервер в пространстве имён релиза. С
+[CloudNativePG](https://cloudnative-pg.io) это `Cluster`; оператор сам делает Secret'ы, которых просит чарт
+(`<имя>-app` с адресом, `<имя>-ca` с центром его сертификата):
+
+```yaml
+apiVersion: postgresql.cnpg.io/v1
+kind: Cluster
+metadata: { name: podcast-site-db, namespace: podcasts }
+spec:
+  instances: 3
+  imageName: ghcr.io/cloudnative-pg/postgresql:18.7-system-trixie
+  storage: { storageClass: <class>, size: 2Gi }
+  bootstrap:
+    initdb: { database: site, owner: site }
+---
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata: { name: podcast-site-db-from-app, namespace: podcasts }
+spec:
+  podSelector: { matchLabels: { cnpg.io/cluster: podcast-site-db } }
+  policyTypes: [Ingress]
+  ingress:
+    - from: [{ podSelector: { matchLabels: { app.kubernetes.io/component: app } } }]
+      ports: [{ port: 5432, protocol: TCP }]
+```
+
+```yaml
+app:
+  database:
+    urlSecret: { name: podcast-site-db-app }
+    caSecret: { name: podcast-site-db-ca }
+    podLabels: { cnpg.io/cluster: podcast-site-db }
+```
+
+Три экземпляра переживут отказ узла; для пробы хватит одного. Если пространство имён по умолчанию запрещает трафик,
+экземплярам нужны ещё они сами (5432, 8000), оператор (8000) и API Kubernetes. Один сайт — одна база: прод и бета
+свою не делят. Резервные копии — дело оператора (`ScheduledBackup`): приложение их не делает.
+
+- Соединение — TLS 1.3 с проверкой сертификата сервера и его имени; без него — только с `?sslmode=disable` в адресе и
+  без `caSecret`. Обновлённый центр берётся из Secret сам; после смены пароля приложение надо перезапустить.
+- Таблицы создаёт и меняет само приложение при запуске. База новее программы (образ откатили) не используется: вход
+  остаётся выключенным, причина — в журнале.
+- **Из SQLite.** До 0.10.0 базой был `/data/siteapp.db` на томе данных. При первом запуске на пустой базе данные
+  переносятся сами, всё или ничего; журнал считает строки. Её перед этим должен был хоть раз открыть siteapp 0.9.
+  Файл остаётся как был: прежний образ с этим файлом — путь назад, без того, что случилось с тех пор.
+- **Пока базы нет**, открытые разделы, их файлы, Gopher и плеер работают; вход, закрытые разделы и админка отвечают
+  503 и возвращаются сами. Приложение может даже запуститься без неё: разделы оно помнит в `sections.json` на томе
+  сайта.
 
 ## Радио DAB+ (radiod)
 
