@@ -27,4 +27,13 @@ Pre-flight checks against the live cluster. They run only where Helm can read it
 {{- fail (printf "\n\nВ Secret %s/%s нет ключа %s.\n" $.Release.Namespace $.Values.app.auth.secretName $k) -}}
 {{- end -}}
 {{- end -}}
+{{- $db := .Values.app.database -}}
+{{- range $s := list $db.urlSecret $db.caSecret -}}
+{{- if $s.name -}}
+{{- $have := (lookup "v1" "Secret" $.Release.Namespace $s.name | default dict).data | default dict -}}
+{{- if not (hasKey $have $s.key) -}}
+{{- fail (printf "\n\nНет Secret %s/%s с ключом %s для базы PostgreSQL (docs/deploy.ru.md, «База»).\n" $.Release.Namespace $s.name $s.key) -}}
+{{- end -}}
+{{- end -}}
+{{- end -}}
 {{- end -}}

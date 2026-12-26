@@ -49,6 +49,7 @@ spec:
             {{- end }}
             - --build
             - /site
+            # the SQLite database of before PostgreSQL: its data is taken over once
             - --db
             - /data/siteapp.db
             - --rules
@@ -94,6 +95,15 @@ spec:
             # from the values: it wins over a SITE_ADMINS key in the Secret (env over envFrom)
             - name: SITE_ADMINS
               value: {{ include "ps.admins" . | quote }}
+            - name: DATABASE_URL
+              valueFrom:
+                secretKeyRef:
+                  name: {{ required "app.database.urlSecret.name: the Secret with the database's address is required for sign-in" .Values.app.database.urlSecret.name }}
+                  key: {{ .Values.app.database.urlSecret.key }}
+            {{- if include "ps.databaseCa" . }}
+            - name: DATABASE_CA
+              value: /etc/database/ca.crt
+            {{- end }}
           # GOOGLE_CLIENT_ID, GOOGLE_CLIENT_SECRET
           envFrom:
             - secretRef:
@@ -123,6 +133,12 @@ spec:
             {{- include "ps.rulesMount" . | nindent 12 }}
             - name: data
               mountPath: /data
+            {{- if include "ps.databaseCa" . }}
+            # a folder, not the file alone: a renewed authority comes in while the pod runs
+            - name: database-ca
+              mountPath: /etc/database
+              readOnly: true
+            {{- end }}
             {{- if include "ps.s3" . }}
             - name: rclone-conf
               mountPath: {{ include "ps.rcloneConf" . }}
@@ -134,6 +150,13 @@ spec:
         - name: data
           persistentVolumeClaim:
             claimName: {{ include "ps.fullname" . }}-data
+        {{- if include "ps.databaseCa" . }}
+        - name: database-ca
+          secret:
+            secretName: {{ .Values.app.database.caSecret.name }}
+            defaultMode: 0440
+            items: [{ key: {{ .Values.app.database.caSecret.key | quote }}, path: ca.crt }]
+        {{- end }}
         {{- if include "ps.s3" . }}
         # only here: no other pod has the store's keys
         - name: rclone-conf

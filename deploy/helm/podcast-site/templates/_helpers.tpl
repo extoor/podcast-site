@@ -374,6 +374,11 @@ The administrators (app.auth.admins), comma-separated: at least one, each an e-m
 {{- $admins | join "," | lower -}}
 {{- end }}
 
+{{/* "true" when the application checks the database's certificate (app.database.caSecret). */}}
+{{- define "ps.databaseCa" -}}
+{{- if and .Values.app.auth.enabled .Values.app.database.caSecret.name }}true{{ end -}}
+{{- end }}
+
 {{/* "true" when the release has a data volume (<release>-data): the application's
 database, the SoundFonts or the MilkDrop files need it. Fails on the values it replaced, so
 they are not dropped unnoticed. */}}

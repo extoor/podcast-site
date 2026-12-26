@@ -137,8 +137,7 @@ app:
   #   kubectl -n <ns> create secret generic podcast-site-auth \
   #     --from-literal=GOOGLE_CLIENT_ID=<id> --from-literal=GOOGLE_CLIENT_SECRET=<secret>
   # The application then reaches Google over HTTPS (networkPolicy: 443 to public
-  # addresses); its database (users, sessions, sections, limits, the logs) is on the
-  # data volume below.
+  # addresses) and needs its database (below).
   auth:
     enabled: false
     secretName: podcast-site-auth
@@ -146,6 +145,19 @@ app:
     # administrator, the first one included; with sign-in on, the chart refuses to render
     # without at least one. Real addresses go in your own values (deploy/local), not here.
     admins: []
+  # The application's PostgreSQL (users, sessions, passkeys, the app's devices, sections,
+  # limits, the logs), with sign-in: made outside the chart, in the release's namespace, e.g. by
+  # CloudNativePG (docs/deploy.md, "The database"; its Secrets, for a Cluster named <db>, are
+  # <db>-app and <db>-ca). urlSecret: the Secret with its address,
+  # postgresql://<user>:<password>@<host>:5432/<database>. caSecret: the Secret with the
+  # certificate of the authority that signed the server's (TLS, the host's name checked); no name:
+  # the address must say ?sslmode=disable. podLabels, port: its pods, for the network policy.
+  # While it is away the open sections work.
+  database:
+    urlSecret: { name: "", key: uri }
+    caSecret: { name: "", key: ca.crt }
+    podLabels: {}
+    port: 5432
   # Audius (audius.co, an open music platform) as one more library, "audius": its charts,
   # a chart a genre, the week's trending playlists and the charts' first artists become
   # folders at every scan; its section's page has a search of Audius's tracks. The
@@ -191,10 +203,8 @@ app:
       namespace: ""
       podLabels:
         app.kubernetes.io/name: prometheus
-  # The application's database (SQLite, /data/siteapp.db) is on the data volume (data
-  # below). Before a schema change and once a day the application copies it beside it
-  # (siteapp.db.v<N>.bak, siteapp.db.daily.bak). A database of the site volume's
-  # (/site/siteapp.db, before that volume) is copied over on the first start.
+  # Before PostgreSQL the database was SQLite on the data volume (/data/siteapp.db): its data is
+  # taken over at the first start on an empty database; the file stays as it was.
   resources:
     requests: { cpu: 20m, memory: 64Mi }
     limits: { memory: 256Mi }
@@ -264,16 +274,15 @@ ay:
 libraries: []
 
 # The data volume: one ReadWriteOnce PVC, <release>-data, for what the scan does not
-# rebuild — the application's database at its root (app.enabled), the SoundFonts in
+# rebuild — the SoundFonts in
 # soundfonts/ and the MilkDrop presets and textures in milkdrop/. Made when any of them is
-# on. web and the Jobs mount only their folder (subPath; web read-only): neither sees the
-# database, and a Job's clean-up can't reach past its folder. keep: the volume outlives the
+# on; also with app.enabled: the SQLite database of before PostgreSQL is at its root. web and
+# the Jobs mount only their folder (subPath; web read-only), and a Job's clean-up can't reach past its folder. keep: the volume outlives the
 # release (helm uninstall, an Argo CD application deleted or pruned leave it; delete it by
-# hand) — nothing rebuilds the database; the Jobs fill their folders again on a new one.
+# hand); the Jobs fill their folders again on a new one.
 # storageClass: empty takes site.storageClass (all pods of the release live on one node:
 # with a replicated class there, this volume must move with them). size: the SoundFonts
-# take ~180 MB, MilkDrop ~160 MB and as much again while an archive is being replaced, the
-# database a few MB.
+# take ~180 MB, MilkDrop ~160 MB and as much again while an archive is being replaced.
 data:
   storageClass: ""
   size: 1Gi
