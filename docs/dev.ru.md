@@ -313,6 +313,10 @@ MP3 играет через `<audio>`, а модули не играют вов�
 вернувшись, становится собой. Номера есть и в `catalog.json`: без базы сайт знает те, что были, новые файлы получают
 свои, когда она вернётся.
 
+Страницу «Избранное» (`web/favourites`, TypeScript и Svelte) собирает Node.js: `npm ci && npm run build` в её папке, дальше siteapp
+с `--favourites web/favourites/dist/favourites.js` (или `$FAVOURITES_JS`) и входом; без него избранного на сайте нет. В образе её
+собирает стадия `docker/Dockerfile`; самого Node.js в образе нет.
+
 `--milkdrop <milkviz.wasm>` (с `--engine`; или `$MILKDROP_WASM`) добавляет на сайт плагин
 MilkDrop в плеере: его скрипт, движок, стартовый список и наши пресеты; наборы пресетов и
 текстуры — из `MILKDROP_DIR` у nginx (папки `original/`, `cream/`, `textures/` —
