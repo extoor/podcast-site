@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.13.1 — 2026-12-27
+
+- Libraries updated: rusqlite 0.44 (reads the former SQLite file once), sha2 0.11, base64 0.23, getrandom 0.4, id3 1.17.6. One
+  copy of each in the program now; nothing else changes.
+
 ## 0.13.0 — 2026-12-27
 
 - A user chooses which sections stand in their lists: ticks in the profile (`/account`, «Sections»). One not needed is gone from
