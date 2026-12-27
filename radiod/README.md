@@ -2,6 +2,9 @@
 
 # radiod
 
+> Since 0.6.0 radiod is a project of its own: [extoor/dab-radiod](https://github.com/extoor/dab-radiod). This
+> folder is the copy of before; it is not developed any more.
+
 A DAB+ receiver for the site: it takes the I/Q samples of one ensemble from an RTL-SDR dongle
 behind `rtl_tcp` and gives every station of it as a live stream. Everything from the samples
 to the AAC frames is this crate's own code (no SDR or DAB library): ETSI EN 300 401 (DAB) and

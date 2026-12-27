@@ -23,7 +23,7 @@ There are three schemes:
 
 ```mermaid
 flowchart LR
-    S[("Site<br/>(nginx, HTTP Range)")]
+    S[("Site<br/>(HTTP Range)")]
     subgraph Tab["Browser tab"]
         P["Page: pump()<br/>decides when and how much<br/>to download"]
         W["Worklet (audio thread)<br/>bytes not decoded yet<br/>+ audiocore decoder"]
@@ -186,9 +186,9 @@ and their songs jump back. None of the parameters above apply to them.
 
 ## On a quasar-sink device
 
-The player sends the stream to the device (the Raspberry Pi or the Mac) through the
-browser extension. There are two ways to get the bytes there: the "Files to the device"
-option in O → Output.
+The player sends the stream to the device (a Raspberry Pi, a Mac, a PC) through the browser
+extension, or without it through quasar-sink on this computer. There are two ways to get the bytes
+there: the "Files to the device" option in O → Output.
 
 ### "through the browser"
 

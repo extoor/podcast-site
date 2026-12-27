@@ -127,6 +127,8 @@ the options (`O`) turns it off (then no metadata is kept).
 | `outputCookie` | `"tp_output"`           | cookie that keeps the audio output picked in the options (a device id; none: the system's; no cookie yet: quasar-sink on this computer once it answers, else the system's) |
 | `sinkFetchCookie` | `"tp_sink_fetch"` | quasar-sink: `"0"` — the page sends the device the files' bytes, though it can download them itself |
 | `sinkVisCookie` | `"tp_sink_vis_from"` | quasar-sink: the analyzer's sound — `"device"` (its sound back) or `"local"` (decoded in the browser); none: as the files go |
+| `sinkDsdCookie` | `"tp_sink_dsd"` | quasar-sink: how DSD goes out, by output (JSON `{ output: "<mode>[@<×88.2 kHz, 0: max>[@<filter>]]" }`) |
+| `resampleCookie` | `"tp_resample"` | a stream at another rate than the output's: the resampler's quality, `"high"` or `"fast"` (none: `"best"`), or `"never"` — a quasar-sink output plays only what it takes bit for bit |
 | `plugins`      | `null`                  | visualizer plugins by id, `{ milkdrop: { script, wasm, presets, list, textures, first } }`: URLs of `milkviz.js`, its engine, the presets' folder, their list, the shaders' pictures (see below); `first` — the preset to start with |
 | `plugin`       | `"milkdrop"`            | the plugin picked until the visitor picks another in the options (`""`: none) |
 | `pluginCookie` | `"tp_plugin"`           | cookie that keeps the plugin picked in the options (`-`: none) |
@@ -204,7 +206,7 @@ the analyzer names the new one (`─ Fire ─`). Each colors the segments by the
 With the `engine` option MP3 plays through Web Audio instead of an `<audio>` element. The
 page downloads the file itself, in range requests of about 20 s of it (512 KB to 4 MB) as
 needed to stay about two minutes ahead, 32 MB at most (a failed request is retried), and an AudioWorklet
-(`worklet.js`) decodes it with [audiocore](../../audiocore) — Rust built to WebAssembly,
+(`worklet.js`) decodes it with [audiocore](https://github.com/extoor/audiocore) — Rust built to WebAssembly,
 bit-exact with minimp3. What it adds:
 
 - **gapless playback** (`gapless: true`): the encoder delay and padding are cut off (from

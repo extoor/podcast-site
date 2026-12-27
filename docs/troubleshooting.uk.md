@@ -30,9 +30,16 @@ kubectl -n podcasts describe pod -l app.kubernetes.io/component=gopherd | tail -
 helm template podcast-site deploy/helm/podcast-site -f deploy/local/values.yaml | less
 ```
 
-## Збирання сайту (generator)
+## Збирання сайту
 
-Веб і Gopher готові, лише коли генератор хоча б раз зібрав сайт.
+Веб і Gopher готові, лише коли сайт хоча б раз зібрано. З `app.enabled` його збирає
+застосунок — коли стартує і кожні `app.rescanHours` годин:
+
+```sh
+kubectl -n podcasts logs deploy/podcast-site-app | tail -40
+```
+
+Без нього — генератор:
 
 ```sh
 kubectl -n podcasts logs job/podcast-site-generator-init
@@ -51,7 +58,7 @@ kubectl -n podcasts logs -f job/podcast-site-build-now
 2026-12-07 21:15:19 UTC  ✗  Audius: тренды: таймаут
 ```
 
-У кінці журналу — рядок `Готово: … страниц HTML …`. Версію зібраного сайту видно внизу
+У кінці журналу — рядок `Готово … страниц HTML …`. Версію зібраного сайту видно внизу
 сторінки (`rev <коміт>`) і в кореневому меню Gopher (`Версия:`): якщо там старий коміт — образ
 не оновився (`rollout restart` і перезбирання, див. «Оновлення» в [deploy.uk.md](deploy.uk.md)).
 
@@ -97,7 +104,7 @@ kubectl -n podcasts logs deploy/podcast-site-app | grep -E 'база|База'
 
 | У журналі | Що робити |
 |---|---|
-| `Connection refused`, `не ответила вовремя` | Сервер не працює або недосяжний з пода: його поди, `app.database.podLabels` і `port`, політика з його боку. |
+| `Connection refused`, `не ответила вовремя` | Сервер не працює або недосяжний з пода: його поди, `app.database.podLabels` і `port`, політика з його боку. Один такий рядок одразу після старту, а далі `База готова` — це нормально: мережева політика доходить до нового пода трохи пізніше. |
 | `invalid peer certificate` | `caSecret` — не центр цього сервера, або в адресі ім'я, якого немає в сертифікаті. |
 | `password authentication failed` | Пароль в `urlSecret` уже не той; після зміни перезапустіть застосунок. |
 | `база новее программы` | Старіший образ на новішій базі: поверніть новіший образ. |

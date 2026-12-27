@@ -7,8 +7,8 @@ has its own screens and plays the music itself (the audiocore engine); everythin
 comes from the site through this API: sections, folders and albums, tracks with their format, live
 radio, MilkDrop presets, links to files.
 
-It runs with the site application only (`PAGES=app`); a static site has no API. It goes to the beta
-site first, to production on the owner's decision.
+It runs with the site application only (`PAGES=app`); a static site has no API. Changes go to the
+beta site first, then to production.
 
 ## Principles
 
