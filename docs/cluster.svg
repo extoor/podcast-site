@@ -245,7 +245,7 @@
 <text x="1352" y="304" class="s">releases: SoundFonts, MilkDrop</text>
 <text x="1352" y="376" class="h">Google</text>
 <text x="1352" y="399" class="b">sign-in (OpenID), over TLS</text>
-<text x="1352" y="480" class="h">Audius</text>
+<text x="1352" y="480" class="h">Online audio service</text>
 <text x="1352" y="503" class="b">API; the sound goes to the</text>
 <text x="1352" y="520" class="s">browser from its storage</text>
 <text x="1352" y="622" class="h">Object storage</text>

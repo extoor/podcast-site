@@ -1,6 +1,6 @@
 <svg xmlns="http://www.w3.org/2000/svg" width="1600" height="1190" viewBox="0 0 1600 1190" role="img" aria-labelledby="t d">
 <title id="t">Quasar Radio: how the site works</title>
-<desc id="d">Libraries in folders or S3, Audius and DAB+ radio are the sources; siteapp scans them into a catalog with lasting ids, renders files onto the site volume, keeps users and their favourites in PostgreSQL and sends the music; nginx serves the web over HTTPS and gopherd serves Gopher. People listen in the browser with the audiocore engine, in the Android app, on a DAC through quasar-sink, in Gopher clients and media players. Below: the delivery pipeline from git to Kubernetes.</desc>
+<desc id="d">Libraries in folders or S3, an online audio service and DAB+ radio are the sources; siteapp scans them into a catalog with lasting ids, renders files onto the site volume, keeps users and their favourites in PostgreSQL and sends the music; nginx serves the web over HTTPS and gopherd serves Gopher. People listen in the browser with the audiocore engine, in the Android app, on a DAC through quasar-sink, in Gopher clients and media players. Below: the delivery pipeline from git to Kubernetes.</desc>
 <defs>
   <linearGradient id="bg" x1="0" y1="0" x2="1" y2="1">
     <stop offset="0" stop-color="#090d1c"/><stop offset="1" stop-color="#101833"/>
@@ -96,7 +96,7 @@
 <text x="72" y="551" class="b">FLAC · DSD · WAV · Ogg · Opus · AAC</text>
 <text x="72" y="572" class="b">a folder = an album, CD1, CD2 = its discs</text>
 <rect x="48" y="700" width="5" height="84" rx="2.5" fill="#ffc13d"/>
-<text x="72" y="732" class="h">Audius</text>
+<text x="72" y="732" class="h">Online audio service</text>
 <text x="330" y="732" class="s mono" text-anchor="end">open API</text>
 <text x="72" y="760" class="b">charts, genres, playlists, artists, search</text>
 <rect x="48" y="798" width="5" height="106" rx="2.5" fill="#ffe14d"/>
