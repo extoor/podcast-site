@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.13.2 — 2026-12-27
+
+- Libraries updated: tokio 1.54.2, rustls 0.23.49, aws-lc-rs 1.20.0 (aws-lc 5.16), getrandom 0.4.4. Nothing else changes.
+
 ## 0.13.1 — 2026-12-27
 
 - Libraries updated: rusqlite 0.44 (reads the former SQLite file once), sha2 0.11, base64 0.23, getrandom 0.4, id3 1.17.6. One
