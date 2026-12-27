@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.14.1 — 2026-12-27
+
+- The scan by the schedule is counted from the last full scan. Until now every change of the sections in the admin pages
+  started the hours anew, so a site changed more often than that never scanned, and new files did not come up. The retries (a
+  scan that failed, the radio without its stations) were put off the same way.
+
 ## 0.14.0 — 2026-12-27
 
 - `GET /auth/cover/<id>`: a track's cover for the site's own pages, by the visitor's session — what another player plays on a
