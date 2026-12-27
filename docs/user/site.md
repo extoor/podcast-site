@@ -24,7 +24,8 @@ site speaks your browser's language.
 `[☺ sign in]` at the right (or the key **L**) — with a Google account or a passkey (a
 fingerprint, a face, a phone; you add one in your profile after the first sign-in with
 Google). Signed in, you see the sections open to you; the profile sets the name the site
-shows. Times on the site are shown in your computer's time zone.
+shows and, under «Sections», which of them stand in your menu: untick the ones you do not need, and they are
+gone from the site's menu and from the app (their pages, your favourites and history stay). Times on the site are shown in your computer's time zone.
 
 ## Favourites
 

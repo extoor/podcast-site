@@ -128,7 +128,8 @@ those counters. The charts are drawn by uPlot, which the site serves itself.
 
 ## 6 Profile
 
-Everyone's own page (`/account`), not only an administrator's: the nickname, the passkeys
+Everyone's own page (`/account`), not only an administrator's: the nickname, the sections (which
+of those they may see stand in their menu and in the app; a wish, not a right: the access is set in «3 Sections»), the passkeys
 (up to ten; add one after signing in with Google) and the sessions — where you are signed in,
 with «end» for one and «sign out everywhere else» — and the apps (Quasar Player on a phone,
 [API](api.md)): each with its name, when it signed in and was last used, and «revoke». A

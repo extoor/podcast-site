@@ -213,6 +213,24 @@ async fn a_nickname_is_kept_and_freed() {
 }
 
 #[tokio::test(flavor = "multi_thread")]
+async fn sections_are_hidden_and_shown() {
+    let db = fresh().await;
+    let (a, b) = (user(&db, "a").await, user(&db, "b").await);
+    let hidden = async |u: i64| db.user(u).await.unwrap().unwrap().hidden;
+    assert!(a.hidden.is_empty());
+    db.set_hidden(a.id, &["zx", "mp3", "zx"], &[])
+        .await
+        .unwrap();
+    db.set_hidden(a.id, &["zx"], &[]).await.unwrap();
+    assert_eq!(hidden(a.id).await, ["mp3", "zx"], "each once");
+    db.set_hidden(a.id, &["dsd"], &["mp3", "none"])
+        .await
+        .unwrap();
+    assert_eq!(hidden(a.id).await, ["dsd", "zx"]);
+    assert!(hidden(b.id).await.is_empty(), "the user's own only");
+}
+
+#[tokio::test(flavor = "multi_thread")]
 async fn limits_and_settings() {
     let db = fresh().await;
     let (a, b) = (user(&db, "a").await, user(&db, "b").await);

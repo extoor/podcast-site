@@ -26,6 +26,7 @@ const MIGRATIONS: &[&str] = &[
     include_str!("db/catalog.sql"),
     include_str!("db/favourites.sql"),
     include_str!("db/listened.sql"),
+    include_str!("db/hidden.sql"),
 ];
 
 /// Rows sent at once in one statement.
@@ -155,6 +156,8 @@ pub struct User {
     pub blocked: bool,
     /// The nickname the user (or an administrator) chose; empty: none.
     pub nick: String,
+    /// The sections the user keeps out of their lists, by id (nothing to do with access).
+    pub hidden: Vec<String>,
 }
 
 impl User {
@@ -289,7 +292,7 @@ pub struct Login {
 /// A user's columns (of `users u`), as `user_row` reads them.
 macro_rules! user_cols {
     () => {
-        "u.id, u.email, u.name, u.created, u.last_login, u.blocked, u.nick"
+        "u.id, u.email, u.name, u.created, u.last_login, u.blocked, u.nick, u.hidden"
     };
 }
 
@@ -304,6 +307,7 @@ fn user_row(r: &Row) -> Read<User> {
         last_login: r.try_get(4)?,
         blocked: r.try_get(5)?,
         nick: r.try_get(6)?,
+        hidden: r.try_get(7)?,
     })
 }
 
@@ -324,14 +328,14 @@ macro_rules! live_session {
 
 fn session_row(r: &Row) -> Read<(String, Session)> {
     Ok((
-        r.try_get(12)?,
+        r.try_get(13)?,
         Session {
             user: user_row(r)?,
-            csrf: r.try_get(7)?,
-            ip: r.try_get(8)?,
-            agent: r.try_get(9)?,
-            last_seen: r.try_get(10)?,
-            row: r.try_get(11)?,
+            csrf: r.try_get(8)?,
+            ip: r.try_get(9)?,
+            agent: r.try_get(10)?,
+            last_seen: r.try_get(11)?,
+            row: r.try_get(12)?,
         },
     ))
 }
@@ -352,13 +356,13 @@ macro_rules! device {
 fn device_row(r: &Row) -> Read<Device> {
     Ok(Device {
         user: user_row(r)?,
-        id: r.try_get(7)?,
-        name: r.try_get(8)?,
-        jkt: r.try_get(9)?,
-        created: r.try_get(10)?,
-        last_seen: r.try_get(11)?,
-        ip: r.try_get(12)?,
-        agent: r.try_get(13)?,
+        id: r.try_get(8)?,
+        name: r.try_get(9)?,
+        jkt: r.try_get(10)?,
+        created: r.try_get(11)?,
+        last_seen: r.try_get(12)?,
+        ip: r.try_get(13)?,
+        agent: r.try_get(14)?,
     })
 }
 
@@ -725,6 +729,20 @@ impl Db {
         }
     }
 
+    /// Takes sections out of the user's lists and brings others back; the rest stay as they are.
+    pub async fn set_hidden(&self, user_id: i64, hide: &[&str], show: &[&str]) -> Result<()> {
+        let mut c = self.conn().await?;
+        c.run(
+            "UPDATE users SET hidden = ARRAY(
+                 SELECT DISTINCT id FROM unnest(hidden || $2::text[]) AS t (id)
+                 WHERE id <> ALL ($3::text[]) ORDER BY id)
+             WHERE id = $1",
+            &[&user_id, &hide, &show],
+        )
+        .await?;
+        Ok(())
+    }
+
     /// The site's sections, in order; the presets until an administrator saves a list.
     pub async fn sections(&self) -> Result<Vec<SectionDef>> {
         let mut c = self.conn().await?;
@@ -960,7 +978,7 @@ impl Db {
             )
             .await?;
         maybe(row, |r| {
-            Ok((passkey_row(r, 8)?, user_row(r)?, r.try_get(7)?))
+            Ok((passkey_row(r, 9)?, user_row(r)?, r.try_get(8)?))
         })
     }
 
@@ -1271,7 +1289,7 @@ impl Db {
                 &[&id, &now],
             )
             .await?;
-        maybe(row, |r| Ok((r.try_get(15)?, device_row(r)?)))
+        maybe(row, |r| Ok((r.try_get(16)?, device_row(r)?)))
     }
 
     /// What a refresh token is (live, its user not blocked).
@@ -1295,7 +1313,7 @@ impl Db {
                 &[&T(hash), &now],
             )
             .await?;
-        let previous = maybe(row, |r| Ok((device_row(r)?, r.try_get::<_, i64>(14)?)))?;
+        let previous = maybe(row, |r| Ok((device_row(r)?, r.try_get::<_, i64>(15)?)))?;
         Ok(previous.map_or(Refresh::Unknown, |(d, at)| Refresh::Previous(d, at)))
     }
 

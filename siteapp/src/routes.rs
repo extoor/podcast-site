@@ -14,7 +14,7 @@ use axum::extract::{Form, Path, Query, State as Shared};
 use axum::http::{HeaderMap, HeaderValue, StatusCode, header};
 use axum::response::{IntoResponse, Response};
 use axum::routing::{get, post};
-use podscan::catalog::KINDS;
+use podscan::catalog::{KINDS, SectionDef};
 use serde::Deserialize;
 use std::sync::{Arc, LazyLock};
 
@@ -129,6 +129,7 @@ pub fn router(app: Arc<App>) -> Router {
             .route("/account/apps/revoke", post(crate::device::revoke))
             .route("/account", get(account))
             .route("/account/nick", post(account_nick))
+            .route("/account/sections", post(account_sections))
             .route("/account/sessions/end", post(end_session))
             .route("/account/sessions/others", post(end_others))
             .route("/admin/users/sessions", post(admin_end_sessions))
@@ -498,22 +499,23 @@ async fn logout(
 /// page), or 401; 503 while the database is away (the open sections, no account buttons).
 /// Only the site's own pages can read it (no CORS); never cached.
 async fn me(Shared(app): Shared<Arc<App>>, headers: HeaderMap) -> Response {
-    // the sections this visitor sees (the closed ones they may too): the page's script
+    // the sections this visitor sees (the closed ones they may too) less those they have
+    // hidden from themselves: the page's script
     // draws the switcher with them; signed out — the open ones (401); no sign-in at all —
     // the open ones and 404 (no account buttons)
     let built = app.pages.get().map(|p| p.sections).unwrap_or_default();
     let defs = section_defs(&app).unwrap_or_default();
-    let sections = |viewer| -> Vec<serde_json::Value> {
+    let sections = |viewer, hidden: &[String]| -> Vec<serde_json::Value> {
         defs.iter()
             .filter(|d| built.contains(&d.id))
-            .filter(|d| crate::sections::can_see(d, viewer))
+            .filter(|d| crate::sections::listed(d, viewer, hidden))
             .map(|d| serde_json::json!({"id": d.id, "label": d.label, "path": d.path}))
             .collect()
     };
     let (status, body) = match &app.auth {
         None => (
             StatusCode::NOT_FOUND,
-            serde_json::json!({ "sections": sections(None) }),
+            serde_json::json!({ "sections": sections(None, &[]) }),
         ),
         Some(auth) => match auth.session(&headers).await {
             Ok(Some((s, _))) => {
@@ -525,17 +527,17 @@ async fn me(Shared(app): Shared<Arc<App>>, headers: HeaderMap) -> Response {
                         "name": u.shown_name(),
                         "admin": admin,
                         "csrf": s.csrf,
-                        "sections": sections(Some((u.id, admin))),
+                        "sections": sections(Some((u.id, admin)), &u.hidden),
                     }),
                 )
             }
             Ok(None) => (
                 StatusCode::UNAUTHORIZED,
-                serde_json::json!({ "sections": sections(None) }),
+                serde_json::json!({ "sections": sections(None, &[]) }),
             ),
             Err(e) => (
                 crate::private::away(e),
-                serde_json::json!({ "sections": sections(None) }),
+                serde_json::json!({ "sections": sections(None, &[]) }),
             ),
         },
     };
@@ -1560,8 +1562,9 @@ async fn account(Shared(app): Shared<Arc<App>>, headers: HeaderMap) -> Response 
         esc(t.pk.hint),
     );
     let body = format!(
-        "{}{}{}",
+        "{}{}{}{}",
         ui::frame("focus", &esc(t.profile), &inner),
+        shown_sections(&app, &auth, &s, t, m.as_deref()),
         ui::frame("", &esc(t.pk.title), &passkeys),
         ui::frame("", &esc(t.sessions), &sessions)
     ) + &ui::frame("", &esc(t.app.devices), &devices);
@@ -1588,6 +1591,81 @@ async fn account(Shared(app): Shared<Arc<App>>, headers: HeaderMap) -> Response 
     }
     .render();
     own(StatusCode::OK, html, None)
+}
+
+/// The sections of the last build a signed-in user may see, in the site's order.
+pub(crate) fn sections_of(app: &App, user: &User, admin: bool) -> Vec<SectionDef> {
+    let built = app.pages.get().map(|p| p.sections).unwrap_or_default();
+    let defs = section_defs(app).unwrap_or_default();
+    defs.iter()
+        .filter(|d| built.contains(&d.id))
+        .filter(|d| crate::sections::can_see(d, Some((user.id, admin))))
+        .cloned()
+        .collect()
+}
+
+/// The profile's sections: which of them the user wants in the lists; nothing to choose from —
+/// no pane.
+fn shown_sections(app: &App, auth: &Auth, s: &Session, t: &Text, m: Option<&str>) -> String {
+    let all = sections_of(app, &s.user, auth.is_admin(&s.user.email));
+    if all.is_empty() {
+        return String::new();
+    }
+    let ticks: String = all
+        .iter()
+        .map(|d| {
+            let id = esc(&d.id);
+            let on = if s.user.hidden.contains(&d.id) { "" } else { " checked" };
+            // `of`: offered, so one added since is not taken for unticked
+            format!(
+                r#"<label><input type="hidden" name="of" value="{id}"><input type="checkbox" name="show" value="{id}"{on}> {}</label>"#,
+                esc(&d.label)
+            )
+        })
+        .collect();
+    let note = match m {
+        Some("sections") => format!(r#"<p class="ok">{}</p>"#, esc(t.saved)),
+        _ => String::new(),
+    };
+    let inner = format!(
+        r#"<form method="post" action="/account/sections" data-watch><input type="hidden" name="csrf" value="{}"><div class="checks">{ticks}</div>{note}<div class="actions"><button type="submit">{}</button></div><p class="note">{}</p></form>"#,
+        esc(&s.csrf),
+        esc(t.save),
+        esc(t.sections_own)
+    );
+    ui::frame("", &esc(t.sections), &inner)
+}
+
+/// A user chooses which sections stand in their lists.
+async fn account_sections(
+    Shared(app): Shared<Arc<App>>,
+    headers: HeaderMap,
+    Form(fields): Form<Vec<(String, String)>>,
+) -> Response {
+    let (auth, s) = match user_session(&app, &headers, "/account").await {
+        Ok(v) => v,
+        Err(r) => return r,
+    };
+    let all = |key: &str| -> Vec<&str> {
+        let of = fields.iter().filter(|(k, _)| k == key);
+        of.map(|(_, v)| v.as_str()).collect()
+    };
+    let csrf = all("csrf").first().copied().unwrap_or_default().to_owned();
+    if !auth.form_ok(&headers, &s, &csrf) {
+        let (t, _) = ui::language(&headers, None);
+        return message(&app, t, StatusCode::FORBIDDEN, t.profile, t.stale_form);
+    }
+    let (of, ticked) = (all("of"), all("show"));
+    let theirs = sections_of(&app, &s.user, auth.is_admin(&s.user.email));
+    let (show, hide): (Vec<&str>, Vec<&str>) = theirs
+        .iter()
+        .map(|d| d.id.as_str())
+        .filter(|id| of.contains(id))
+        .partition(|id| ticked.contains(id));
+    match auth.db.set_hidden(s.user.id, &hide, &show).await {
+        Ok(()) => back("/account", "sections"),
+        Err(e) => broken(&app, &headers, e),
+    }
 }
 
 /// A user sets their own nickname.

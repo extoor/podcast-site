@@ -1471,6 +1471,25 @@ mod flow {
                 "invalid_request",
             ),
             ("passkeys/delete", json!({"id": 1}), 200, "passkeys"),
+            // a section hidden twice is hidden once; one the user does not see, no word of
+            (
+                "sections",
+                json!({"id": "zx", "hidden": true}),
+                200,
+                r#""hidden":true"#,
+            ),
+            (
+                "sections",
+                json!({"id": "zx", "hidden": true}),
+                200,
+                r#""hidden":true"#,
+            ),
+            (
+                "sections",
+                json!({"id": "none", "hidden": true}),
+                400,
+                "invalid_request",
+            ),
         ] {
             let a = site
                 .change(&phone, &format!("/api/v1/profile/{path}"), &access, &body)
@@ -1478,6 +1497,34 @@ mod flow {
             assert_eq!(a.status, status, "{path} {body}: {}", a.body);
             assert!(a.body.contains(what), "{path} {body}: {}", a.body);
         }
+        // out of the lists alone: it opens as before, and everyone else has it
+        assert_eq!(
+            ids(&site.api(&phone, "/api/v1/sections", &access).await),
+            ["mp3"]
+        );
+        let zx = site.api(&phone, "/api/v1/sections/zx", &access).await;
+        assert_eq!(zx.status, 200);
+        assert_eq!(
+            site.auth()
+                .db
+                .user(other.id)
+                .await
+                .unwrap()
+                .unwrap()
+                .hidden
+                .len(),
+            0
+        );
+        let back = json!({"id": "zx", "hidden": false});
+        let p = site
+            .change(&phone, "/api/v1/profile/sections", &access, &back)
+            .await;
+        let p: serde_json::Value = serde_json::from_str(&p.body).unwrap();
+        assert_eq!(p["sections"][1]["hidden"], false);
+        assert_eq!(
+            ids(&site.api(&phone, "/api/v1/sections", &access).await),
+            ["mp3", "zx"]
+        );
         let left = async |u: i64| {
             site.auth()
                 .db
@@ -1817,6 +1864,68 @@ mod flow {
             assert_eq!(*auth.known.sections().unwrap(), defs);
             assert_eq!(auth.db.sections().await.unwrap(), defs);
         }
+    }
+
+    /// Sections a user hides from themselves on the site: out of their menu, open by address, and
+    /// the front page is another one; nothing changes for the others.
+    #[tokio::test(flavor = "multi_thread")]
+    async fn sections_hidden_by_a_user() {
+        let site = Site::start().await;
+        let (cookie, csrf) = site.sign_in("u").await;
+        let (other, _) = site.sign_in("other").await;
+        let get = async |cookie: &str, path: &str, from: &str| {
+            let mut h = vec![("cookie", cookie.to_owned())];
+            if !from.is_empty() {
+                h.push(("referer", format!("{ORIGIN}{from}")));
+            }
+            site.call("GET", path, &h, "").await
+        };
+        let save = async |origin: &str, fields: &str| {
+            let headers = [
+                ("cookie", cookie.clone()),
+                ("origin", origin.into()),
+                ("content-type", "application/x-www-form-urlencoded".into()),
+            ];
+            let body = format!("csrf={csrf}&{fields}");
+            site.call("POST", "/account/sections", &headers, &body)
+                .await
+                .status
+        };
+        let menu = async |cookie: &str| ids(&get(cookie, "/auth/me", "").await);
+        let page = get(&cookie, "/account", "").await.body;
+        assert_eq!(page.matches(r#"name="show""#).count(), 2);
+        assert_eq!(page.matches(r#"" checked> "#).count(), 2);
+
+        assert_eq!(save("https://evil.example", "of=mp3").await, 403);
+        assert_eq!(menu(&cookie).await, ["mp3", "zx"]);
+        // only what the form offered: zx, not in it, is not taken for unticked
+        assert_eq!(save(ORIGIN, "of=mp3&of=none&show=x").await, 303);
+        assert_eq!(menu(&cookie).await, ["zx"]);
+        assert_eq!(menu(&other).await, ["mp3", "zx"]);
+        let page = get(&cookie, "/account", "").await.body;
+        assert_eq!(page.matches(r#"" checked> "#).count(), 1);
+
+        // its section is the front page's: the first one left instead
+        let front = get(&cookie, "/", "").await;
+        assert_eq!(
+            (front.status, front.headers[header::LOCATION].as_bytes()),
+            (303, &b"/zx/"[..])
+        );
+        assert_eq!(get(&cookie, "/", "/account").await.status, 303);
+        // as nginx asks for it, by the visitor's language
+        assert_eq!(get(&cookie, "/ru/", "").await.status, 303);
+        assert_eq!(get(&cookie, "/", "/dir/f/").await.status, 200, "the way up");
+        assert_eq!(get(&cookie, "/dir/f/", "").await.status, 200);
+        assert_eq!(get(&other, "/", "").await.status, 200);
+        assert_eq!(get("", "/", "").await.status, 200);
+
+        // all of them: no loop, the front page as it is
+        assert_eq!(save(ORIGIN, "of=mp3&of=zx").await, 303);
+        assert!(menu(&cookie).await.is_empty());
+        assert_eq!(get(&cookie, "/", "").await.status, 200);
+        assert_eq!(get(&cookie, "/zx/", "").await.status, 200);
+        assert_eq!(save(ORIGIN, "of=mp3&of=zx&show=mp3&show=zx").await, 303);
+        assert_eq!(menu(&cookie).await, ["mp3", "zx"]);
     }
 
     /// Favourites in the browser and on the phone: only the user's own, only what they see,

@@ -148,6 +148,11 @@ pub async fn handout(
     if let Some(r) = search(&app, uri.path(), &headers).await {
         return r;
     }
+    if is_front(uri.path())
+        && let Some(to) = instead_of_root(&app, &headers).await
+    {
+        return crate::routes::see_other(&to, &[]);
+    }
     let page = page_file(&app, uri.path(), &headers).await;
     match page.unwrap_or_else(Page::Not) {
         Page::Send { to, open } => {
@@ -697,6 +702,39 @@ async fn page_file(app: &App, path: &str, headers: &HeaderMap) -> Result<Page, S
         to: format!("/_site/{kind}/{rel}"),
         open,
     })
+}
+
+/// The site's front page, in any language: nginx asks for the language's own folder.
+fn is_front(path: &str) -> bool {
+    sitegen::html::LANGS
+        .iter()
+        .any(|l| path.strip_prefix(l.prefix) == Some("/"))
+}
+
+/// Where the site's front page leads a user who has hidden its section from themselves: to the
+/// first section of their list; `None`: the front page itself — also for one who comes to it
+/// from that section's own pages (their way up), and while the database is away.
+async fn instead_of_root(app: &App, headers: &HeaderMap) -> Option<String> {
+    let auth = app.auth.as_ref()?;
+    let (s, _) = auth.session(headers).await.ok()??;
+    if s.user.hidden.is_empty() {
+        return None;
+    }
+    let all = crate::routes::sections_of(app, &s.user, auth.is_admin(&s.user.email));
+    let hidden = |d: &SectionDef| s.user.hidden.contains(&d.id);
+    all.iter()
+        .find(|d| d.path.is_empty())
+        .filter(|d| hidden(d))?;
+    let from = headers
+        .get(header::REFERER)
+        .and_then(|v| v.to_str().ok())
+        .and_then(|v| v.strip_prefix(auth.origin.trim_end_matches('/')))
+        .unwrap_or_default();
+    if ["/dir/", "/podcast/"].iter().any(|p| from.starts_with(p)) {
+        return None;
+    }
+    let first = all.iter().find(|d| !hidden(d))?;
+    Some(format!("/{}", first.path))
 }
 
 /// The part of the build folder (`www`, `playlists`) and the file in it a request path
