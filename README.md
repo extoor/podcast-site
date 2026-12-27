@@ -16,7 +16,7 @@
 
 A small catalog of podcasts and music served over two protocols at once, **Gopher** and **HTTP(S)**.
 It is built from folders of files, on disk or in S3: podcasts (MP3), tracker modules (MOD, XM, S3M, IT), ZX
-Spectrum music, albums (FLAC, DSD and more); besides them Audius and DAB+ radio. A scan makes menus,
+Spectrum music, albums (FLAC, DSD and more); besides them an online audio service and DAB+ radio. A scan makes menus,
 pages and M3U8 playlists. A static site of them is enough for the open sections; with the site
 application there are also sign-in, closed sections, favourites, the admin pages and an API.
 
@@ -49,7 +49,7 @@ file, and siteapp sends the music.
 | [`store`](store/) | Where a library is: a folder, or S3 read directly (AWS signature v4, ranges, rclone's `crypt`), with counters of how the server does. |
 | [`podcasts.toml`](podcasts.toml) | Rules that assign episodes to podcasts (shows): spellings of the album tag and file name prefixes. |
 | [`sitegen`](sitegen/) | Builds the Gopher menus and the HTML pages from `catalog.json`. |
-| [`siteapp`](siteapp/) | The site as an application (axum): builds the site as `sitegen --scan` does, again on a schedule and on SIGHUP, writes the pages to the site volume and answers nginx (`PAGES=app`): who may have a page or a file, the files from S3, sign-in (Google, passkeys), the admin pages, favourites and recent, the API, Audius and the radio. Its data is in PostgreSQL. |
+| [`siteapp`](siteapp/) | The site as an application (axum): builds the site as `sitegen --scan` does, again on a schedule and on SIGHUP, writes the pages to the site volume and answers nginx (`PAGES=app`): who may have a page or a file, the files from S3, sign-in (Google, passkeys), the admin pages, favourites and recent, the API, the online audio service and the radio. Its data is in PostgreSQL. |
 | [`gopherd`](gopherd/) | Read-only Gopher server (Rust, tokio). |
 | [`qlog`](qlog/) | Log lines of the programs above: UTC time, a sign (`·` news, `!` warning, `✗` error), the message; in colour, `NO_COLOR` turns it off. |
 | [`nginx`](nginx/) | Web server config (nginx): pages, playlists, audio with Range requests (seeking), headers, limits. |
@@ -86,8 +86,8 @@ The web and Gopher use the same paths:
 | `/media/<path>` | MP3 and modules (only `*.mp3`, `*.mod`, `*.xm`, `*.s3m`, `*.it`, `*.pt3`) | the same (type 9) |
 | `/modules/<path>` | the same from the second library, the tracker modules (`--modules`, default `/media/trackers`) | the same (type 9) |
 | `/ay/<path>` | the same from the third, ZX Spectrum (AY) music (`--ay`, default `/media/ay`) | the same (type 9) |
-| `/lib/<id>/<path>` | the files of the added libraries (albums: FLAC, DSD, MP3; `lib/audius/<id>.mp3` — tracks of Audius: a redirect to Audius's storage, the browser fetches the media itself; `lib/audius/<id>.jpg` — its picture, through the application; `lib/live/<SId>.loas` — a DAB+ station live from radiod, streamed through the application) through the application, only to those who see their section (else 404, signed out 401) | — |
-| `/<section>/search/<words>/` | a search of Audius's tracks, in the section that has them (its page has the box; the words are part of the path, the page is made when asked for) | — |
+| `/lib/<id>/<path>` | the files of the added libraries (albums: FLAC, DSD, MP3; tracks of an online audio service: a redirect to its storage, the browser fetches the media itself, their pictures come through the application; `lib/live/<SId>.loas` — a DAB+ station live from radiod, streamed through the application) through the application, only to those who see their section (else 404, signed out 401) | — |
+| `/<section>/search/<words>/` | a search of the online audio service's tracks, in the section that has them (its page has the box; the words are part of the path, the page is made when asked for) | — |
 
 The pages, the player's files and the playlists are built with gzip copies next to them
 (`<file>.gz`); nginx sends those as they are (`gzip_static`) instead of compressing
@@ -231,7 +231,7 @@ GitHub Actions (`.github/workflows/`):
 
 Working, in production: the web over HTTPS and Gopher on port 70 of its own address, in Kubernetes;
 the site application with sign-in, closed sections, favourites, recent and the admin pages; the libraries
-from S3, Audius, DAB+ radio; the player with its own engine, MilkDrop and quasar-sink; the API and the
+from S3, an online audio service, DAB+ radio; the player with its own engine, MilkDrop and quasar-sink; the API and the
 Android app.
 
 ## License
