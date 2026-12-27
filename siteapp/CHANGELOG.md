@@ -1,5 +1,15 @@
 # Changelog
 
+## 0.13.0 — 2026-12-27
+
+- A user chooses which sections stand in their lists: ticks in the profile (`/account`, «Sections»). One not needed is gone from
+  the site's menu and from the app; it is a wish, not a right: its pages, files, the favourites and the history from it work as
+  before, and nobody else is concerned. Kept with the user (`users.hidden`, the fifth step of the schema).
+- The front page of one who has hidden its section leads to the first section of their list, except from that section's own
+  pages (the way up).
+- API: `sections` in `/api/v1/profile`, `POST /api/v1/profile/sections`; `/api/v1/sections` is without the hidden ones, so an
+  older app does not show them either.
+
 ## 0.12.1 — 2026-12-26
 
 - The database not answering the first try after the start is a warning in the log, not an error: a new pod asks before the

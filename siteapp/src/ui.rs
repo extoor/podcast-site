@@ -145,6 +145,8 @@ d.querySelectorAll('form[data-watch]').forEach(function(f){
 f.addEventListener('input',function(e){if(e.target.name)dirty=true});
 f.addEventListener('change',function(e){if(e.target.name)dirty=true});
 f.addEventListener('submit',function(){dirty=false})});
+// the site's pages draw their menu from what the tab remembers first: not the one before this change
+d.querySelectorAll('form[action="/account/sections"]').forEach(function(f){f.addEventListener('submit',function(){try{sessionStorage.removeItem('sections')}catch(e){}})});
 addEventListener('beforeunload',function(e){if(dirty){e.preventDefault();e.returnValue=''}});
 d.addEventListener('submit',function(e){var m=e.target.getAttribute('data-confirm');if(m&&!confirm(m))e.preventDefault()});
 var add=d.querySelector('[data-passkey-add]'),msg=d.querySelector('[data-passkey-msg]');
@@ -712,6 +714,8 @@ pub struct Text {
     pub saved: &'static str,
     pub nick_taken: &'static str,
     pub nick_invalid: &'static str,
+    /// The profile's sections: what a tick does.
+    pub sections_own: &'static str,
     /// The sections tab.
     pub s: SecText,
     /// Passkeys: the profile's list, the messages of their ceremonies.
@@ -926,6 +930,7 @@ pub const TEXTS: [Text; 3] = [
         saved: "Saved.",
         nick_taken: "Someone already has this nickname.",
         nick_invalid: "Not a nickname: 2 to 32 letters, digits, spaces and . _ -.",
+        sections_own: "Untick what you do not need: it leaves your menu here and your lists in the app. Its pages still open, and your favourites and history stay as they are.",
         pk: PkText {
             title: "Passkeys",
             hint: "A passkey lives on this device, on your phone or in a password manager, and signs you in without Google. Add one here after signing in with Google.",
@@ -1147,6 +1152,7 @@ pub const TEXTS: [Text; 3] = [
         saved: "Збережено.",
         nick_taken: "Такий нік уже є в іншого користувача.",
         nick_invalid: "Це не нік: від 2 до 32 літер, цифр, пробілів та . _ -.",
+        sections_own: "Зніміть позначку з непотрібного: воно зникне з вашого меню тут і зі списків у застосунку. Сторінки відкриватимуться, як і раніше, обране та історія залишаться.",
         pk: PkText {
             title: "Passkey",
             hint: "Passkey живе на цьому пристрої, на телефоні чи в менеджері паролів і пускає без Google. Додайте його тут, увійшовши через Google.",
@@ -1368,6 +1374,7 @@ pub const TEXTS: [Text; 3] = [
         saved: "Сохранено.",
         nick_taken: "Такой ник уже есть у другого пользователя.",
         nick_invalid: "Это не ник: от 2 до 32 букв, цифр, пробелов и . _ -.",
+        sections_own: "Снимите отметку с ненужного: оно исчезнет из вашего меню здесь и из списков в приложении. Страницы откроются, как и раньше, избранное и история останутся.",
         pk: PkText {
             title: "Passkey",
             hint: "Passkey живёт на этом устройстве, на телефоне или в менеджере паролей и пускает без Google. Добавьте его здесь, войдя через Google.",

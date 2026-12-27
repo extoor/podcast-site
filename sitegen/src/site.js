@@ -528,7 +528,9 @@ b.textContent="[☺ "+(me?(me.name.length>24?me.name.slice(0,23)+"…":me.name):
 b.setAttribute("aria-haspopup","menu");b.setAttribute("aria-expanded",menu?"true":"false");
 el.hidden=false}
 function sections(list){var nav=d.querySelector("nav.sections");if(!nav||!list||!list.length)return;
-var cur=nav.getAttribute("data-cur");nav.textContent="";
+var cur=nav.getAttribute("data-cur"),own=nav.querySelector(".cur");nav.textContent="";
+// the section the user has hidden from themselves, open by its address: its name stands here
+if(cur&&own&&!list.some(function(s){return s.id==cur}))list=[{id:cur,label:own.textContent}].concat(list);
 list.forEach(function(s,i){if(i){var p=d.createElement("span");p.className="sep";p.textContent=" | ";nav.append(p)}
 var a;if(s.id==cur){a=d.createElement("span");a.className="cur";a.setAttribute("aria-current","true")}
 else{a=d.createElement("a");a.href="/"+s.path}a.textContent=s.label;nav.append(a)});

@@ -36,6 +36,12 @@ pub fn can_see(d: &SectionDef, viewer: Option<(i64, bool)>) -> bool {
         }
 }
 
+/// Whether a section stands in the visitor's lists (the switcher, the app): they may see it and
+/// have not hidden it from themselves (`User::hidden`).
+pub fn listed(d: &SectionDef, viewer: Option<(i64, bool)>, hidden: &[String]) -> bool {
+    can_see(d, viewer) && !hidden.contains(&d.id)
+}
+
 /// A section not saved yet: empty, shown, from the libraries.
 fn blank() -> SectionDef {
     SectionDef {

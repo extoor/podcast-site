@@ -246,7 +246,7 @@ impl Auth {
         let result = self.finish_inner(headers, code, state).await;
         let (event, user, detail) = match &result {
             Ok((_, _, u)) => (Event::In, Some(u), String::new()),
-            Err((Some(u), _)) => (Event::Blocked, Some(u), String::new()),
+            Err((Some(u), _)) => (Event::Blocked, Some(&**u), String::new()),
             Err((None, e)) => (Event::Failed, None, format!("{e:#}")),
         };
         self.log(event, user, &detail, &Client::of(headers)).await;
@@ -307,7 +307,7 @@ impl Auth {
         headers: &HeaderMap,
         code: &str,
         state: &str,
-    ) -> Result<([HeaderValue; 2], String, User), (Option<User>, anyhow::Error)> {
+    ) -> Result<([HeaderValue; 2], String, User), (Option<Box<User>>, anyhow::Error)> {
         let fail = |e: anyhow::Error| (None, e);
         let cookie_state = cookie(headers, &self.cookie_name("login"));
         if cookie_state.as_deref() != Some(state) || state.is_empty() {
@@ -331,7 +331,7 @@ impl Auth {
             .await
             .map_err(fail)?;
         if user.blocked {
-            return Err((Some(user), anyhow::Error::new(Blocked)));
+            return Err((Some(Box::new(user)), anyhow::Error::new(Blocked)));
         }
         let session = self
             .open_session(user.id, &Client::of(headers))

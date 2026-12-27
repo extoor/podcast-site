@@ -6,7 +6,7 @@
 //! session through it (no CSRF), and it sends no CORS headers.
 
 use crate::routes::{App, section_defs};
-use crate::sections::can_see;
+use crate::sections::{can_see, listed};
 use axum::Router;
 use axum::extract::{Path, State as Shared};
 use axum::http::{HeaderMap, HeaderValue, Method, StatusCode, Uri, header};
@@ -647,15 +647,17 @@ fn said(r: Response) -> Response {
     }
 }
 
-/// `GET /api/v1/sections`: the sections this user sees, in the switcher's order.
+/// `GET /api/v1/sections`: the sections this user sees, in the switcher's order, less those
+/// they have hidden from themselves (the profile has them all).
 async fn sections(
     Shared(app): Shared<Arc<App>>,
     method: Method,
     uri: Uri,
     headers: HeaderMap,
 ) -> Response {
-    let viewer = match crate::device::viewer(&app, &headers, &method, &uri).await {
-        Ok(v) => v,
+    let (viewer, hidden) = match crate::device::caller(&app, &headers, &method, &uri).await {
+        Ok(Some((v, device))) => (Some(v), device.user.hidden),
+        Ok(None) => (None, Vec::new()),
         Err(r) => return r,
     };
     let snap = match snapshot(&app) {
@@ -669,7 +671,10 @@ async fn sections(
     let list: Vec<&Value> = snap
         .listed
         .iter()
-        .filter(|l| defs.iter().any(|d| d.id == l.id && can_see(d, viewer)))
+        .filter(|l| {
+            defs.iter()
+                .any(|d| d.id == l.id && listed(d, viewer, &hidden))
+        })
         .map(|l| &l.entry)
         .collect();
     send(&Made::of(&json!({ "sections": list })), &headers)
