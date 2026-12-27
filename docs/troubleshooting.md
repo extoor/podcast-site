@@ -31,9 +31,16 @@ kubectl -n podcasts describe pod -l app.kubernetes.io/component=gopherd | tail -
 helm template podcast-site deploy/helm/podcast-site -f deploy/local/values.yaml | less
 ```
 
-## Site build (generator)
+## Site build
 
-Web and Gopher become ready only after the generator has built the site at least once.
+Web and Gopher become ready only after the site has been built at least once. With `app.enabled` the
+application builds it, at its start and every `app.rescanHours`:
+
+```sh
+kubectl -n podcasts logs deploy/podcast-site-app | tail -40
+```
+
+Without it, the generator:
 
 ```sh
 kubectl -n podcasts logs job/podcast-site-generator-init
@@ -52,7 +59,7 @@ environment turns the colours off.
 2026-12-07 21:15:19 UTC  ✗  Audius: тренды: таймаут
 ```
 
-The log ends with `Готово: … страниц HTML …`. The version of the built site is at the bottom of
+The log ends with `Готово … страниц HTML …`. The version of the built site is at the bottom of
 every page (`rev <commit>`) and in the Gopher root menu (`Версия:`): an old commit there means
 the image wasn't updated (`rollout restart` and a rebuild, see "Updates" in [deploy.md](deploy.md)).
 
@@ -98,7 +105,7 @@ kubectl -n podcasts logs deploy/podcast-site-app | grep -E 'база|База'
 
 | In the log | What to do |
 |---|---|
-| `Connection refused`, `не ответила вовремя` | The server is away or not reachable from the pod: its pods, `app.database.podLabels` and `port`, a policy on its side. |
+| `Connection refused`, `не ответила вовремя` | The server is away or not reachable from the pod: its pods, `app.database.podLabels` and `port`, a policy on its side. One such line right after a start, then `База готова`, is normal: the network policy reaches a new pod a moment later. |
 | `invalid peer certificate` | `caSecret` is not the authority of this server, or the address has a name its certificate has not. |
 | `password authentication failed` | The password in `urlSecret` is not the server's now; restart the application after changing it. |
 | `база новее программы` | An older image on a newer database: go back to the newer image. |

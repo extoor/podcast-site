@@ -30,7 +30,7 @@ The Helm chart `deploy/helm/podcast-site` deploys everything:
   chart (`app.auth.secretName`, keys `GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET`;
   `helm install`/`upgrade` stops without it); the application then reaches
   Google over HTTPS (its NetworkPolicy allows 443 to public addresses);
-- `generator` is a CronJob (`generator.schedule`) plus a Job after every install/upgrade;
+- without `app.enabled` (a static site) `generator` is a CronJob (`generator.schedule`) plus a Job after every install/upgrade;
   a finished generator Job is deleted after `generator.ttlSecondsAfterFinished` (a day by
   default), so one failed run does not leave a failed-Job alert firing for days;
   the built site lives on a ReadWriteOnce PVC (`site.storageClass`, `openebs-hostpath` by
@@ -130,9 +130,10 @@ The Helm chart `deploy/helm/podcast-site` deploys everything:
   `url`, its `namespace` and `podLabels` (for the network policy). One Prometheus may have several sites:
   each asks only for the series of its own namespace;
 - every pod passes Pod Security "restricted"; NetworkPolicy is deny by default
-  (`networkPolicy.enabled`, on): no pod takes or opens a connection, except web from
-  Traefik (port 8080), gopherd from anyone on its port, and the SoundFont and MilkDrop Jobs
-  to DNS and to HTTPS on public addresses.
+  (`networkPolicy.enabled`, on), and every way that is open is a policy of its own: web from Traefik
+  (port 8080) and to the application (8082); the application to DNS, HTTPS on public addresses, S3
+  (`storage.*`), its database, radiod (`app.live`), and from Prometheus (`app.metrics`); gopherd from anyone
+  on its port; the SoundFont and MilkDrop Jobs to DNS and to HTTPS on public addresses.
 
 ## What the cluster needs
 
@@ -187,8 +188,19 @@ libraries:                 # optional: album libraries
   - { id: albums, at: "<remote>:<bucket>/<path/to/albums>" }
 app:
   enabled: true            # the libraries in S3 need the application
+  auth:                    # sign-in with Google; its Secret is made by hand
+    enabled: true
+    secretName: podcast-site-auth
+    admins: [admin@example.org]
+  database:                # with sign-in: "The database" below
+    urlSecret: { name: podcast-site-db-app }
+    caSecret: { name: podcast-site-db-ca }
+    podLabels: { cnpg.io/cluster: podcast-site-db }
   audius:
     appName: <app-name>    # optional: Audius as the library "audius"
+  live:                    # optional: "DAB+ radio" below
+    url: http://radiod.radio:8090
+    namespace: radio
 ```
 
 All settings with comments are in `deploy/helm/podcast-site/values.yaml`.
@@ -324,8 +336,9 @@ helm upgrade --install podcast-site deploy/helm/podcast-site -n podcasts -f depl
 kubectl -n podcasts get pods -w
 ```
 
-Right after the install a Job builds the site (`podcast-site-generator-init`); the web and
-Gopher pods become ready when it is done. Check:
+With `app.enabled` the application builds the site at its start (its log: `kubectl -n podcasts logs
+deploy/podcast-site-app`); its database must be there before. Without it a Job does
+(`podcast-site-generator-init`). The web and Gopher pods become ready when the site is built. Check:
 
 ```sh
 kubectl -n podcasts get pods,certificate,ingressroute
@@ -410,11 +423,13 @@ application makes none.
 
 ## DAB+ radio (radiod)
 
-[radiod](../radiod/README.md) takes one DAB+ ensemble from an RTL-SDR dongle behind `rtl_tcp`
+[radiod](https://github.com/extoor/dab-radiod) takes one DAB+ ensemble from an RTL-SDR dongle behind `rtl_tcp`
 and gives its stations to the sites. `rtl_tcp` takes one client at a time, so radiod is one
-deployment of its own chart (`deploy/helm/radiod`, its own namespace), and every site —
+deployment of its own chart, in its own namespace, and every site —
 production and beta alike — is its client over HTTP: a station is decoded once, however many
-listen. Its Application (`deploy/argocd/radiod.yaml`; the real one in `deploy/local/`):
+listen. Since 0.6.0 (23.12.2026) it is a project of its own: the chart, the image and the example of the
+Application are there; `radiod/` and `deploy/helm/radiod` here are the copy of before, not developed any
+more. Its values:
 
 ```yaml
 rtl: 192.0.2.10:1234      # rtl_tcp; a host name needs rtlCidr as well
@@ -446,24 +461,22 @@ app:
   one folder, each played live through the application (`/lib/live/<SId>.loas`, nginx passes
   the stream on unbuffered). Its section «QUASAR / LIVE» (`live/`) is made after the first
   scan, closed: tick its listeners in the admin pages (rebroadcast rights: keep it closed).
-- Image: `ghcr.io/<owner>/<repo>/radiod`, built by its own workflow (`radiod.yml`); with Image
-  Updater as in `deploy/argocd/image-updater.yaml` (`image.tag` of the Application `radiod`).
-  The example follows `radiod:latest` (radiod on main); while its Application is on the beta
-  branch (image tag `beta`), the entry must follow `radiod:beta` instead — without an entry,
-  a new build never rolls out.
+- Image: `ghcr.io/extoor/dab-radiod`; its versions and updates are described in its repository.
 - Check: `kubectl -n radio port-forward deploy/radiod 8090` and `curl localhost:8090/stations`
   — the ensemble, its stations and the receiver's state.
 
 ## Updates
 
 The images are `latest` with `pullPolicy: Always`, rebuilt from `main` and weekly. To take
-them and rebuild the site at once (otherwise it is rebuilt on `generator.schedule`):
+them and rebuild the site at once (otherwise it is rebuilt on its schedule):
 
 ```sh
 helm upgrade --install podcast-site deploy/helm/podcast-site -n podcasts -f deploy/local/values.yaml
-kubectl -n podcasts rollout restart deploy/podcast-site-web deploy/podcast-site-gopherd
-kubectl -n podcasts create job --from=cronjob/podcast-site-generator podcast-site-build-now
+kubectl -n podcasts rollout restart deploy/podcast-site-app deploy/podcast-site-web deploy/podcast-site-gopherd
 ```
+
+The application rebuilds the site at its start. Without `app.enabled` leave `deploy/podcast-site-app` out and run
+the generator: `kubectl -n podcasts create job --from=cronjob/podcast-site-generator podcast-site-build-now`.
 
 With ArgoCD the first command is `argocd app sync podcast-site` (or wait for the automated
 sync). Argo CD alone does not see a new image: the tag stays `latest`, the manifests don't
@@ -473,7 +486,7 @@ The web server rolls out without a gap: the new pod is ready before the old one 
 (`maxUnavailable: 0`), and the old one keeps serving `web.drainSeconds` (5) after it is taken
 out of the Service, then finishes what it serves (nginx stops on SIGQUIT). A live stream is
 cut then all the same; the player takes it again within a second. The application cannot do
-the same (one writer of its database: `Recreate`), so a new app image is a few seconds without
+the same (one writer of the site volume: `Recreate`), so a new app image is a few seconds without
 pages.
 
 ## ArgoCD
@@ -524,7 +537,7 @@ argocd app history podcast-site
 ```
 
 - ArgoCD notices a new commit in `main` within about 3 minutes; `--refresh` makes it look now.
-- The `generator-init` Job runs as a Sync hook (not PostSync, which would wait for pods that
+- Without `app.enabled` the `generator-init` Job runs as a Sync hook (not PostSync, which would wait for pods that
   only get healthy once the site is built): every sync rebuilds the site.
 - The Secret check (`templates/checks.yaml`) needs the live cluster and is skipped in ArgoCD.
 - The pods roll by themselves when the libraries or their places change (`checksum/storage`), not when the
@@ -540,7 +553,7 @@ your own patches.
 follows the `latest` tag of the images in GHCR. When CI pushes a new build, it sets
 the Application's Helm parameter `image.tags.<image>` to `latest@sha256:<digest>`: the
 manifests change, Argo CD syncs, the pods roll onto the new images, and the
-`generator-init` hook rebuilds the site with the new generator. Nothing is written to git
+site is rebuilt: by the new application at its start, or by the `generator-init` hook. Nothing is written to git
 (write-back through the Argo CD API). The images are public, so it needs no registry
 credentials.
 
@@ -580,10 +593,11 @@ CI builds the images with the tag `beta` from every push to it → the Argo CD a
 `podcast-site-beta` installs the chart from that branch into the namespace
 `podcasts-beta`, and Image Updater rolls out each new `beta` build (the second entry in
 `deploy/argocd/image-updater.yaml`). Beta has no Gopher (`gopher.enabled: false`; the
-pages link to production's Gopher), its own domain, certificate and site volume.
+pages link to production's Gopher), its own domain, certificate, volumes and
+database.
 
 `deploy/argocd/application-beta.yaml` is the example; your copy with the real domain goes
-to `deploy/local/`. Beta needs its own copy of the Secret with rclone.conf and a DNS record for its
+to `deploy/local/`. Beta needs its own copy of the Secret with rclone.conf, with sign-in a database and a Google client's Secret of its own ([The database](#the-database)), and a DNS record for its
 domain (to the same Traefik as production):
 
 ```sh

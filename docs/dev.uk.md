@@ -314,7 +314,7 @@ MP3 грає через `<audio>`, а модулі не грають зовсі�
 вона повернеться.
 
 Власні сторінки користувача (`web/mine`, TypeScript і Svelte) збирає Node.js: `npm ci && npm run build` у її папці, далі siteapp
-з `--mine web/mine/dist/mine.js` (або `$MINE_JS`) і входом; без нього обраного на сайті немає. В образі її
+з `--mine web/mine/dist/mine.js` (або `$MINE_JS`) і входом; без нього на сайті немає обраного й нещодавнього. В образі її
 збирає стадія `docker/Dockerfile`; самого Node.js в образі немає.
 
 `--milkdrop <milkviz.wasm>` (з `--engine`; або `$MILKDROP_WASM`) додає на сайт плагін

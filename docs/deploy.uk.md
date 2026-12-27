@@ -29,7 +29,7 @@
   (`app.auth.secretName`, ключі `GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET`; без нього
   `helm install`/`upgrade` зупиняється); застосунок тоді ходить до Google по HTTPS
   (його NetworkPolicy дозволяє 443 на публічні адреси);
-- `generator` — CronJob (`generator.schedule`) і Job після кожного встановлення/оновлення;
+- без `app.enabled` (статичний сайт) `generator` — CronJob (`generator.schedule`) і Job після кожного встановлення/оновлення;
   завершений Job генератора видаляється через `generator.ttlSecondsAfterFinished` (типово
   доба), щоб одне невдале виконання не залишало алерт про Job, що впав, на кілька днів;
   зібраний сайт лежить на PVC ReadWriteOnce (`site.storageClass`, типово
@@ -125,9 +125,10 @@
   `namespace` і `podLabels` (для мережевої політики). Один Prometheus може мати кілька сайтів: кожен
   питає лише ряди свого простору імен;
 - усі поди проходять Pod Security «restricted»; NetworkPolicy — заборона за замовчуванням
-  (`networkPolicy.enabled`, увімкнено): жоден под не приймає й не відкриває з'єднань, окрім
-  веб-пода від Traefik (порт 8080), gopherd від будь-кого на його порт і Job'ів SoundFont'ів
-  та MilkDrop до DNS та HTTPS на публічні адреси.
+  (`networkPolicy.enabled`, увімкнено), а кожен відкритий шлях — окрема політика: веб від Traefik
+  (порт 8080) і до застосунку (8082); застосунок — до DNS, HTTPS на публічних адресах, S3 (`storage.*`),
+  своєї бази, radiod (`app.live`) і від Prometheus (`app.metrics`); gopherd — від будь-кого на його порт;
+  Job'и SoundFont'ів і MilkDrop — до DNS і HTTPS на публічних адресах.
 
 ## Що потрібно в кластері
 
@@ -181,8 +182,19 @@ libraries:                 # за бажанням: медіатеки альб�
   - { id: albums, at: "<remote>:<bucket>/<path/to/albums>" }
 app:
   enabled: true            # медіатекам у S3 потрібен застосунок
+  auth:                    # вхід через Google; його Secret створюється вручну
+    enabled: true
+    secretName: podcast-site-auth
+    admins: [admin@example.org]
+  database:                # разом із входом: нижче, «База»
+    urlSecret: { name: podcast-site-db-app }
+    caSecret: { name: podcast-site-db-ca }
+    podLabels: { cnpg.io/cluster: podcast-site-db }
   audius:
     appName: <app-name>    # за бажання: Audius медіатекою "audius"
+  live:                    # за бажання: нижче, «Радіо DAB+»
+    url: http://radiod.radio:8090
+    namespace: radio
 ```
 
 Усі параметри з коментарями — у `deploy/helm/podcast-site/values.yaml`.
@@ -318,8 +330,9 @@ helm upgrade --install podcast-site deploy/helm/podcast-site -n podcasts -f depl
 kubectl -n podcasts get pods -w
 ```
 
-Одразу після встановлення Job (`podcast-site-generator-init`) збирає сайт; поди вебу й Gopher
-стають готовими, коли він закінчить. Перевірка:
+З `app.enabled` сайт збирає застосунок, коли стартує (його журнал: `kubectl -n podcasts logs
+deploy/podcast-site-app`); його база має бути створена раніше. Без нього — Job
+(`podcast-site-generator-init`). Поди вебу й Gopher стають готовими, коли сайт зібрано. Перевірка:
 
 ```sh
 kubectl -n podcasts get pods,certificate,ingressroute
@@ -401,11 +414,12 @@ app:
 
 ## Радіо DAB+ (radiod)
 
-[radiod](../radiod/README.uk.md) бере один мультиплекс DAB+ з брелока RTL-SDR за `rtl_tcp` і
+[radiod](https://github.com/extoor/dab-radiod) бере один мультиплекс DAB+ з донгла RTL-SDR за `rtl_tcp` і
 віддає його станції сайтам. `rtl_tcp` приймає одного клієнта за раз, тому radiod — одне
-розгортання власного чарту (`deploy/helm/radiod`, свій простір імен), а кожен сайт — і прод, і
-бета — його клієнт по HTTP: станція декодується один раз, скільки б її не слухали. Його
-Application (`deploy/argocd/radiod.yaml`; справжній — у `deploy/local/`):
+розгортання власного чарту, у своєму просторі імен, а кожен сайт — і прод, і
+бета — його клієнт по HTTP: станція декодується один раз, скільки б її не слухали. З 0.6.0
+(23.12.2026) це окремий проєкт: чарт, образ і приклад Application — там; `radiod/` і
+`deploy/helm/radiod` тут — попередня копія, вона більше не розвивається. Його значення:
 
 ```yaml
 rtl: 192.0.2.10:1234      # rtl_tcp; для імені хоста потрібен ще rtlCidr
@@ -437,24 +451,22 @@ app:
   грає наживо через застосунок (`/lib/live/<SId>.loas`, nginx передає потік без буферизації).
   Її розділ «QUASAR / LIVE» (`live/`) створюється після першого сканування закритим:
   відмітьте слухачів в адмінці (права на ретрансляцію: тримайте його закритим).
-- Образ: `ghcr.io/<owner>/<repo>/radiod`, його збирає власний workflow (`radiod.yml`); з Image
-  Updater — як у `deploy/argocd/image-updater.yaml` (`image.tag` в Application `radiod`).
-  Приклад стежить за `radiod:latest` (radiod на main); поки його Application на гілці beta (тег
-  образу `beta`), запис має стежити за `radiod:beta` — без запису нова збірка не викочується
-  ніколи.
+- Образ: `ghcr.io/extoor/dab-radiod`; його версії й оновлення описані в його репозиторії.
 - Перевірка: `kubectl -n radio port-forward deploy/radiod 8090` і `curl localhost:8090/stations`
   — мультиплекс, його станції й стан приймача.
 
 ## Оновлення
 
 Образи — `latest` з `pullPolicy: Always`, перезбираються з `main` і раз на тиждень. Підтягнути їх
-і одразу перезібрати сайт (інакше він перезбереться за `generator.schedule`):
+і одразу перезібрати сайт (інакше він перезбереться за розкладом):
 
 ```sh
 helm upgrade --install podcast-site deploy/helm/podcast-site -n podcasts -f deploy/local/values.yaml
-kubectl -n podcasts rollout restart deploy/podcast-site-web deploy/podcast-site-gopherd
-kubectl -n podcasts create job --from=cronjob/podcast-site-generator podcast-site-build-now
+kubectl -n podcasts rollout restart deploy/podcast-site-app deploy/podcast-site-web deploy/podcast-site-gopherd
 ```
+
+Застосунок перезбирає сайт, коли стартує. Без `app.enabled` приберіть `deploy/podcast-site-app` і запустіть
+генератор: `kubectl -n podcasts create job --from=cronjob/podcast-site-generator podcast-site-build-now`.
 
 З ArgoCD перша команда — `argocd app sync podcast-site` (або дочекайтеся автосинхронізації).
 Сам Argo CD нового образу не помічає: тег залишається `latest`, маніфести не змінюються. З Image
@@ -463,8 +475,8 @@ Updater (нижче) нові образи викочуються самі.
 Вебсервер викочується без перерви: новий под готовий раніше, ніж іде старий
 (`maxUnavailable: 0`), а старий ще `web.drainSeconds` (5) секунд відповідає після того, як його
 прибрали з Service, і потім доробляє розпочате (nginx зупиняється за SIGQUIT). Прямий ефір при
-цьому все одно обривається; плеєр підхоплює його за секунду. Застосунок так не може (у його бази
-один писар: `Recreate`), тому новий образ app — кілька секунд без сторінок.
+цьому все одно обривається; плеєр підхоплює його за секунду. Застосунок так не може (том сайту
+пише один: `Recreate`), тому новий образ app — кілька секунд без сторінок.
 
 ## ArgoCD
 
@@ -514,7 +526,7 @@ argocd app history podcast-site
 ```
 
 - Новий коміт у `main` ArgoCD помічає приблизно за 3 хвилини; `--refresh` — одразу.
-- Job `generator-init` — хук фази Sync (не PostSync: той чекав би подів, які здорові лише
+- Без `app.enabled` Job `generator-init` — хук фази Sync (не PostSync: той чекав би подів, які здорові лише
   із зібраним сайтом): кожна синхронізація перезбирає сайт.
 - Перевірка Secret (`templates/checks.yaml`) потребує живого кластера й в ArgoCD пропускається.
 - Поди перекочуються самі коли змінюються медіатеки чи їхнє місце (`checksum/storage`), але не під час
@@ -529,8 +541,8 @@ argocd app history podcast-site
 [Argo CD Image Updater](https://github.com/argoproj-labs/argocd-image-updater) (v1.x)
 стежить за тегом `latest` образів у GHCR. Коли CI викладає нове збирання, він ставить
 Helm-параметр Application `image.tags.<образ>` у `latest@sha256:<digest>`: маніфести
-змінюються, Argo CD синхронізує, поди переходять на нові образи, а хук `generator-init`
-одразу перезбирає сайт новим генератором. У git нічого не пишеться (запис через API Argo CD).
+змінюються, Argo CD синхронізує, поди переходять на нові образи, а сайт
+перезбирається: новим застосунком, коли він стартує, або хуком `generator-init`. У git нічого не пишеться (запис через API Argo CD).
 Образи публічні, облікові дані реєстру не потрібні.
 
 Установіть контролер Helm-чартом у неймспейс Argo CD (чарт ставить і CRD `ImageUpdater`),
@@ -567,11 +579,11 @@ argocd app get podcast-site --show-params
 кожен push у неї збирає образи з тегом `beta` → застосунок Argo CD `podcast-site-beta`
 ставить чарт із цієї гілки в неймспейс `podcasts-beta`, а Image Updater викочує кожне
 нове збирання `beta` (другий запис у `deploy/argocd/image-updater.yaml`). У беті немає Gopher
-(`gopher.enabled: false`; сторінки посилаються на Gopher продакшену), у неї свій домен,
-сертифікат і том сайту.
+(`gopher.enabled: false`; сторінки посилаються на Gopher продакшену), у неї свої домен,
+сертифікат, томи й база.
 
 `deploy/argocd/application-beta.yaml` — приклад; ваша копія зі справжнім доменом лежить у
-`deploy/local/`. Беті потрібні своя копія Secret'а з rclone.conf і DNS-запис її домену (на той
+`deploy/local/`. Беті потрібні своя копія Secret'а з rclone.conf, для входу — своя база і свій Secret клієнта Google ([База](#база)), і DNS-запис її домену (на той
 самий Traefik, що й у продакшену):
 
 ```sh

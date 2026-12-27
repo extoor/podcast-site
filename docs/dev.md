@@ -313,7 +313,7 @@ had, new files get theirs when it is back.
 
 The user's own pages (`web/mine`, TypeScript and Svelte) are built by Node.js: `npm ci && npm run build` in its folder,
 then siteapp with `--mine web/mine/dist/mine.js` (or `$MINE_JS`) and sign-in; without it the site has no
-favourites. In the image a stage of `docker/Dockerfile` builds it; Node.js itself is not in the image.
+favourites and recent. In the image a stage of `docker/Dockerfile` builds it; Node.js itself is not in the image.
 
 `--milkdrop <milkviz.wasm>` (with `--engine`; or `$MILKDROP_WASM`) puts the player's
 MilkDrop plugin on the site: its script, engine, starter list and our own presets; the

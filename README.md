@@ -14,10 +14,11 @@
   <img src="https://img.shields.io/badge/protocols-Gopher%20%7C%20HTTPS-8a2be2" alt="Gopher | HTTPS">
 </p>
 
-A small podcast catalog served over two protocols at once, **Gopher** and **HTTP(S)**.
-The catalog is built from a directory of MP3 files (and tracker modules: MOD, XM, S3M,
-IT): one scan, then static menus,
-pages and M3U8 playlists that the servers only hand out.
+A small catalog of podcasts and music served over two protocols at once, **Gopher** and **HTTP(S)**.
+It is built from folders of files, on disk or in S3: podcasts (MP3), tracker modules (MOD, XM, S3M, IT), ZX
+Spectrum music, albums (FLAC, DSD and more); besides them Audius and DAB+ radio. A scan makes menus,
+pages and M3U8 playlists. A static site of them is enough for the open sections; with the site
+application there are also sign-in, closed sections, favourites, the admin pages and an API.
 
 - **Web:** retro pages drawn with text characters only (a pixel banner made of `█`,
   box-drawing frames, no images), a DOS-style audio player in the page, full keyboard
@@ -27,6 +28,10 @@ pages and M3U8 playlists that the servers only hand out.
   shows correctly in Gopher browsers on the ZX Spectrum.
 - **Playlists:** M3U8 for every podcast, every folder and all episodes, for VLC,
   foobar2000, mpv and the like.
+- **Signed in:** sections for chosen people, favourites, what was played and where it was left, the
+  sections one does not need hidden.
+- **Beyond the browser:** the sound bit for bit on a DAC through
+  [quasar-sink](https://github.com/extoor/audiocore/tree/main/sink), and an Android app, Quasar Player, by the site's [API](docs/api.md).
 
 ## How it works
 
@@ -34,15 +39,17 @@ pages and M3U8 playlists that the servers only hand out.
 
 <sub>Click the picture to open it alone and zoom with the browser (it is vector, sharp at any size). The same in the cluster: [docs/cluster.svg](docs/cluster.svg).</sub>
 
-One set of data, two outputs. The generators run on demand or on a schedule,
-never per request; the servers only read files.
+One set of data, two outputs. The pages, menus and playlists are built at a scan, not per request. Without
+the application the servers only read files; with it nginx asks siteapp about every page and
+file, and siteapp sends the music.
 
 | Part | What it does |
 |------|--------------|
-| [`podscan`](podscan/) | Scans the media library. Reads the ID3 tag and the first MPEG frame of each file (version, bitrate, CBR/VBR, sample rate, channels, duration) in one small read, without downloading the file. Without tags, artist and title are parsed from the file name. Writes `catalog.json` and the playlists. |
+| [`podscan`](podscan/) | Scans the libraries. Reads only tags and headers (an MP3's ID3 tag and first MPEG frame, FLAC's STREAMINFO, DSD, WAV, Ogg, AAC, VGM, MIDI; the small modules and ZX files whole), and only of new and changed files. Without tags, artist and title are parsed from the file name. Writes `catalog.json` and the playlists. |
+| [`store`](store/) | Where a library is: a folder, or S3 read directly (AWS signature v4, ranges, rclone's `crypt`), with counters of how the server does. |
 | [`podcasts.toml`](podcasts.toml) | Rules that assign episodes to podcasts (shows): spellings of the album tag and file name prefixes. |
 | [`sitegen`](sitegen/) | Builds the Gopher menus and the HTML pages from `catalog.json`. |
-| [`siteapp`](siteapp/) | The site as an application (axum): builds the site as `sitegen --scan` does, again on a schedule and on SIGHUP, and writes the pages to the site volume, which nginx serves as files (ETag, gzip); nginx hands it sign-in and the admin pages (`PAGES=app`). The base of the dynamic site. |
+| [`siteapp`](siteapp/) | The site as an application (axum): builds the site as `sitegen --scan` does, again on a schedule and on SIGHUP, writes the pages to the site volume and answers nginx (`PAGES=app`): who may have a page or a file, the files from S3, sign-in (Google, passkeys), the admin pages, favourites and recent, the API, Audius and the radio. Its data is in PostgreSQL. |
 | [`gopherd`](gopherd/) | Read-only Gopher server (Rust, tokio). |
 | [`qlog`](qlog/) | Log lines of the programs above: UTC time, a sign (`·` news, `!` warning, `✗` error), the message; in colour, `NO_COLOR` turns it off. |
 | [`nginx`](nginx/) | Web server config (nginx): pages, playlists, audio with Range requests (seeking), headers, limits. |
@@ -50,7 +57,8 @@ never per request; the servers only read files.
 | [`web/textplayer`](web/textplayer/) | The DOS-style audio player; a standalone module with no dependencies, usable in other projects. |
 | [`audiocore`](https://github.com/extoor/audiocore/tree/main/audiocore) | The player's audio engine (Rust → WebAssembly), gapless, files downloaded in chunks (the small ones of chips and modules whole): MP3, FLAC, WAV, DSD (DSF, DFF, DST), Ogg Vorbis and Opus, AAC (LC, HE-AAC v1 and v2); tracker modules (MOD, XM, S3M, IT, on xmrsplayer), AY music of the ZX Spectrum (PT3 and TurboSound, PT2, PT1, STC, ST3, ST1, STP, SQT, ASC, AS0, `.ay` with its Z80 code, the dumps PSG, YM, VTX, AYC), TFC, E-Tracker (SAA1099), VGM of the OPL chips, MIDI on a SoundFont; checked against reference decoders and players ([results](https://github.com/extoor/audiocore/blob/main/audiocore/RESULTS.md)); sitegen puts it on the site as `player/audiocore.<hash>.wasm`. (its own repository, [extoor/audiocore](https://github.com/extoor/audiocore)) |
 | [`milkviz`](milkviz/) | A visualizer that plays MilkDrop presets (Rust → WebAssembly) for the player's panel; MilkDrop 1 and 2 presets (the shaders translated to GLSL), soft preset changes, our own presets; in the player as the plugin `M` (in its window, as the page's background or full screen, `Shift+M`). |
-| [`quasar-sink`](https://github.com/extoor/audiocore/tree/main/sink) | The player's sound straight to a DAC, bit for bit (Rust, Linux ALSA `hw:`, no libasound): PCM at the source's rate and depth, DSD native or DoP; for now a local file (`play`, `caps`), the player's output to it comes next. (its own repository, [extoor/audiocore](https://github.com/extoor/audiocore)) |
+| [`quasar-sink`](https://github.com/extoor/audiocore/tree/main/sink) | The player's sound straight to a DAC, bit for bit (Rust; Linux, macOS, Windows): PCM at the source's rate and depth, DSD native or DoP; on this computer or on a Raspberry Pi in the network, chosen in the player's options ([how to set it up](docs/user/quasar-sink.md)). (its own repository, [extoor/audiocore](https://github.com/extoor/audiocore)) |
+| [`radiod`](https://github.com/extoor/dab-radiod) | DAB+ radio: one ensemble from an RTL-SDR dongle behind `rtl_tcp`, every station as a live stream for the site's section «QUASAR / LIVE». (its own repository since 0.6.0, [extoor/dab-radiod](https://github.com/extoor/dab-radiod); [`radiod/`](radiod/) here is the copy of before) |
 | [`web/keynav`](web/keynav/) | Keyboard navigation for the pages: ↑↓ to select, Enter to open or play, Backspace to go back. |
 | [`web/mine`](web/mine/) | The user's own pages, favourites and recent (TypeScript, Svelte), built by Node.js into one script. |
 
@@ -69,7 +77,10 @@ The web and Gopher use the same paths:
 | `/trackers/…` | the same for tracker modules (MOD, XM, S3M, IT): a section of its own, switched under the banner (`MP3 \| TRACKER \| ZX \| LOCAL`) | the same, a link in the root menu |
 | `/zx/…` | the same for ZX Spectrum (AY) music (PT3, TurboSound too, PT2, PT1, STC with its ST3 compilation and version 1.x ST1, STP, SQT, ASC (and 0.x AS0), PSG register dumps, `.ay` files with their own Z80 player, register dumps YM, VTX and AYC) TurboFM music (TFC: two YM2203) and the SAM Coupé's E-Tracker music (SAA: the SAA1099) | the same |
 | `/local/` | a folder of the visitor's own computer, played in the browser (nothing is uploaded; Chrome and Edge remember it): [web/localfiles](web/localfiles/) | — |
-| `/favourites/` | a signed-in user's favourites (with the site application): [web/mine](web/mine/) | — |
+| `/favourites/`, `/recent/` | a signed-in user's favourites, and what they played with the place it was left at (with the site application): [web/mine](web/mine/) | — |
+| `/docs/` | help for listeners, drawn from [docs/user/](docs/user/README.md) | — |
+| `/account`, `/admin` | the user's profile; the [admin pages](docs/admin.md) (with the site application) | — |
+| `/api/v1/…` | the [API](docs/api.md) of the site's app (with the site application) | — |
 | `/lang/en`, `uk`, `ru` | the language: every page has one URL in all three, shown in the language chosen with the switcher in its corner (kept in a cookie), else in the browser's, else in English (the switcher without scripts: `/lang/<code>` keeps it and comes back to the page; no URL of the site has a query); the old `/ru/…` and `/ua/…` lead to the same page | — |
 | `/playlists/…` | M3U8, downloaded as a file | M3U8 (type 9) |
 | `/media/<path>` | MP3 and modules (only `*.mp3`, `*.mod`, `*.xm`, `*.s3m`, `*.it`, `*.pt3`) | the same (type 9) |
@@ -144,16 +155,17 @@ is its health check.
 
 ## Kubernetes
 
-The Helm chart `deploy/helm/podcast-site` deploys everything: the generator (a CronJob), nginx
-behind Traefik with a cert-manager certificate, gopherd on its own address (Multus) and the
-libraries read straight from S3 (rclone's crypt too) by the site application, all rootless under Pod Security "restricted". It installs
-with Helm or ArgoCD.
+The Helm chart `deploy/helm/podcast-site` deploys everything: the site application (or, for a static
+site, a generator as a CronJob), nginx behind Traefik with a cert-manager certificate, gopherd on its
+own address (Multus), the SoundFonts and MilkDrop's presets, all rootless under Pod Security
+"restricted". The libraries are read straight from S3 (rclone's crypt too); PostgreSQL, for sign-in, is
+yours to make (CloudNativePG in the guide). It installs with Helm or ArgoCD.
 
 - Step by step (values outside git, the Secret with rclone.conf, install, network, updates, ArgoCD):
   [docs/deploy.md](docs/deploy.md).
 - The admin pages (users, sign-in log, sections, player, keys): [docs/admin.md](docs/admin.md).
 - How the player downloads and buffers, with diagrams per format and for quasar-sink: [docs/buffering.md](docs/buffering.md).
-- Help for listeners (quasar-sink and its extension on each system, the player's keys, modes and options, the site): [docs/user/](docs/user/README.md); sitegen draws the same files as the site's pages `/docs/` (no page of the site links there).
+- Help for listeners (quasar-sink and its extension on each system, the player's keys, modes and options, the site): [docs/user/](docs/user/README.md); sitegen draws the same files as the site's pages `/docs/` (linked at the bottom of every page).
 - When something doesn't work: [docs/troubleshooting.md](docs/troubleshooting.md).
 
 ## Continuous integration
@@ -217,9 +229,10 @@ GitHub Actions (`.github/workflows/`):
 
 ## Status
 
-Working: scanning, playlists, Gopher menus and server, HTML pages, the player, nginx,
-multi-arch rootless images in GHCR, the Helm chart. The site runs in Kubernetes:
-the web over HTTPS and Gopher on port 70 of its own address.
+Working, in production: the web over HTTPS and Gopher on port 70 of its own address, in Kubernetes;
+the site application with sign-in, closed sections, favourites, recent and the admin pages; the libraries
+from S3, Audius, DAB+ radio; the player with its own engine, MilkDrop and quasar-sink; the API and the
+Android app.
 
 ## License
 
