@@ -450,7 +450,7 @@ pub async fn data(
     headers: HeaderMap,
     Path(path): Path<(String, String)>,
 ) -> Response {
-    if let Err(r) = admin_session(&app, &headers, "/admin/storage") {
+    if let Err(r) = admin_session(&app, &headers, "/admin/storage").await {
         return r;
     }
     let (Some((span, purpose)), Some(p)) = (asked(Some(&path)), app.prometheus.clone()) else {
@@ -568,7 +568,7 @@ pub async fn page(
         return not_found();
     };
     let here = format!("/admin/storage/{}/{}", SPANS[span].0, purpose_name(purpose));
-    let (_, s) = match admin_session(&app, &headers, &here) {
+    let (_, s) = match admin_session(&app, &headers, &here).await {
         Ok(v) => v,
         Err(r) => return r,
     };

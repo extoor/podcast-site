@@ -915,6 +915,8 @@ fn folder(slug: &str, title: &str, tracks: &[Track], base_url: &str) -> Folder {
                 cover: artwork_of(t)
                     .map(|_| format!("{}/{LIBRARY}/{}.jpg", podscan::catalog::ADDED, t.id)),
                 added: None,
+                id: None,
+                print: None,
             }
         })
         .collect();
@@ -926,6 +928,7 @@ fn folder(slug: &str, title: &str, tracks: &[Track], base_url: &str) -> Folder {
         total_duration_secs: episodes.iter().filter_map(|e| e.duration_secs).sum(),
         episodes,
         group: None,
+        id: None,
     }
 }
 

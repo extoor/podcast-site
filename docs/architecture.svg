@@ -124,7 +124,7 @@
 <text x="462" y="535" class="b">gophermaps · M3U8 / M3U</text>
 <text x="462" y="554" class="s">gzip copies, hashed assets</text>
 
-<text x="732" y="278" font-size="15" font-weight="700">SQLite</text>
+<text x="732" y="278" font-size="15" font-weight="700">PostgreSQL</text>
 <text x="732" y="306" class="b">users</text>
 <text x="732" y="330" class="b">sessions</text>
 <text x="732" y="354" class="b">passkeys</text>

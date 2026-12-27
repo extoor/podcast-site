@@ -5,6 +5,7 @@
 //! in the admin pages (the `settings` table), and a user's own over those.
 
 use crate::db::Db;
+use anyhow::Result;
 use std::collections::HashMap;
 use std::sync::Mutex;
 
@@ -35,20 +36,19 @@ pub const MAX_SETTING: i64 = 1_000_000;
 
 impl Limits {
     /// The site's limits: the administrator's settings over these (the program's).
-    pub fn site(self, db: &Db) -> Self {
-        let get = |key| {
-            db.setting(key)
-                .ok()
-                .flatten()
-                .and_then(|v| v.parse::<i64>().ok())
-        };
-        self.with(get(FILES_KEY), get(GB_KEY))
+    pub async fn site(self, db: &Db) -> Result<Self> {
+        Ok(self.set(db.limits(0, [FILES_KEY, GB_KEY]).await?.1))
+    }
+
+    fn set(self, [files, gb]: [Option<String>; 2]) -> Self {
+        let number = |v: Option<String>| v.and_then(|v| v.parse::<i64>().ok());
+        self.with(number(files), number(gb))
     }
 
     /// `user`'s limits: their own over the site's.
-    pub fn of(self, db: &Db, user: i64) -> Self {
-        let (files, gb) = db.user_limits(user).unwrap_or_default();
-        self.site(db).with(files, gb)
+    pub async fn of(self, db: &Db, user: i64) -> Result<Self> {
+        let ((files, gb), site) = db.limits(user, [FILES_KEY, GB_KEY]).await?;
+        Ok(self.set(site).with(files, gb))
     }
 
     /// These with the limits given (files an hour, GB a day; `None`: kept) over them.
@@ -101,7 +101,7 @@ impl Usage {
         path: &str,
         bytes: u64,
         now: i64,
-    ) -> Result<(), (Exceeded, bool)> {
+    ) -> std::result::Result<(), (Exceeded, bool)> {
         let mut users = self.users.lock().unwrap_or_else(|e| e.into_inner());
         let r = users.entry(user).or_default();
         r.files.retain(|(t, _)| *t > now - HOUR);

@@ -5,6 +5,33 @@ MAJOR for incompatible changes to options, the API or the CSS variables, MINOR f
 features, PATCH for fixes. The version lives in one place, `VERSION` in `textplayer.js`;
 CI checks that every change to the file bumps it and that this file has an entry for it.
 
+## 0.64.0
+
+- `offer`: the player folded into the bar, paused on a track to go on with where it was left; nothing of it is fetched and no
+  sound asked for before ▶. The list may be another page's.
+- The option `closed`: told when the visitor closes the player.
+
+## 0.63.0
+
+- The options, the track's star and a live station's signal are on the left of the window's top border, in this order; on the
+  right are the detach, fold and close buttons.
+
+## 0.62.0
+
+- The option `listened`: the page is told how a track is listened to — where it is, whether it came to its end, the list it plays
+  from — after half a minute of it, then every minute, on a pause and on leaving.
+- `resume` finds the track in the list of the page shown too, while another list plays.
+
+## 0.61.0
+
+- The option `star`: the page's favourites. A button `[☆]` (`[★]` lit once marked) in the window's top border and in the bar's,
+  the key `*` in the window, a row in the help; none for a track that cannot be one, nor without the option.
+
+## 0.60.3
+
+- `adopt` with links it has had before (a list filtered or put in another order on the same page): a click on one
+  opened its track as many times as the list had come.
+
 ## 0.60.2
 
 - quasar-sink taken by another player: this one stopped without a word; it says so now, and

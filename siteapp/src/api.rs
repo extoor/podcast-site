@@ -6,7 +6,7 @@
 //! session through it (no CSRF), and it sends no CORS headers.
 
 use crate::routes::{App, section_defs};
-use crate::sections::can_see;
+use crate::sections::{can_see, listed};
 use axum::Router;
 use axum::extract::{Path, State as Shared};
 use axum::http::{HeaderMap, HeaderValue, Method, StatusCode, Uri, header};
@@ -102,10 +102,17 @@ fn milkdrop() -> Made {
     }))
 }
 
-/// A track's stable id: 64 bits of the SHA-256 of its path on the site.
-pub fn track_id(path: &str) -> String {
+/// A track's id by its path alone, 64 bits of its SHA-256: what every track had before the
+/// database gave lasting ones, and has until it does. Where a track is asked for by its id
+/// this one is good too.
+pub fn path_id(path: &str) -> String {
     let d = Sha256::digest(path.as_bytes());
     d[..8].iter().map(|b| format!("{b:02x}")).collect()
+}
+
+/// A track's id: the lasting one, if it is known.
+fn track_id(e: &Episode) -> String {
+    e.id.clone().unwrap_or_else(|| path_id(&e.path))
 }
 
 /// What the format of a track is, whatever the file: codec, rate, bits, channels, bitrate.
@@ -136,7 +143,7 @@ type CoverIds<'a> = HashMap<&'a str, String>;
 
 fn track(e: &Episode, covers: &CoverIds) -> Value {
     json!({
-        "id": track_id(&e.path),
+        "id": track_id(e),
         "title": e.title,
         "artist": e.artist,
         "album": e.album,
@@ -149,6 +156,26 @@ fn track(e: &Episode, covers: &CoverIds) -> Value {
         "path": format!("/{}", e.path),
         "cover": covers.get(e.path.as_str()).map(|id| cover_url(id)),
     })
+}
+
+/// The covers of a folder's tracks, as [`Snapshot::add`] names them.
+fn covers_of(f: &Folder) -> CoverIds<'_> {
+    (f.episodes.iter())
+        .filter_map(|e| Some((e.path.as_str(), track_id(crate::covers::stands_for(f, e)?))))
+        .collect()
+}
+
+/// A track outside a folder's pages (a favourite), as they give it; `folder`: where it is, if
+/// it is in the catalog.
+pub(crate) fn track_alone(folder: Option<&Folder>, e: &Episode) -> Value {
+    let of = folder.and_then(|f| crate::covers::stands_for(f, e));
+    let covers = of.map(|of| (e.path.as_str(), track_id(of)));
+    track(e, &covers.into_iter().collect())
+}
+
+/// A folder outside its section's answer (a favourite), as that gives it.
+pub(crate) fn folder_alone(f: &Folder) -> Value {
+    folder_entry(f, &covers_of(f))
 }
 
 /// A list of tracks in pages of [`PAGE`], each with the address of the next.
@@ -175,6 +202,7 @@ fn paged(base: &str, tracks: &[&Episode], covers: &CoverIds) -> Vec<Made> {
 
 fn folder_entry(f: &Folder, covers: &CoverIds) -> Value {
     json!({
+        "id": f.id,
         "slug": f.slug,
         "title": f.title,
         "group": f.group,
@@ -227,11 +255,14 @@ impl Snapshot {
             .collect();
         let mut covers = CoverIds::new();
         for f in &sec.folders {
+            covers.extend(covers_of(f));
             for e in &f.episodes {
                 if let Some(of) = crate::covers::stands_for(f, e) {
-                    let id = track_id(&of.path);
-                    covers.insert(&e.path, id.clone());
-                    self.covers.entry(id).or_insert_with(|| of.path.clone());
+                    let id = track_id(of);
+                    // an address a phone has kept from before the lasting ids is good too
+                    for id in [path_id(&of.path), id] {
+                        self.covers.entry(id).or_insert_with(|| of.path.clone());
+                    }
                 }
             }
         }
@@ -311,6 +342,8 @@ pub fn router() -> Router<Arc<App>> {
         .route(&format!("{PREFIX}/covers/{{id}}"), get(crate::covers::get))
         .route(&format!("{PREFIX}/me"), get(me))
         .merge(crate::profile::router())
+        .merge(crate::favourites::api_router())
+        .merge(crate::recent::api_router())
         .route(&format!("{PREFIX}/links"), post(links))
         .route(&format!("{PREFIX}/sections"), get(sections))
         .route(&format!("{PREFIX}/milkdrop"), get(milkdrop_list))
@@ -390,10 +423,14 @@ pub(crate) fn snapshot(app: &App) -> Result<Arc<Snapshot>, Response> {
 }
 
 /// Whether the viewer may see a section of the build (a missing one is the same no).
-fn visible(app: &App, id: &str, viewer: Option<(i64, bool)>) -> bool {
-    section_defs(app)
-        .iter()
-        .any(|d| d.id == id && can_see(d, viewer))
+fn visible(app: &App, id: &str, viewer: Option<(i64, bool)>) -> Result<bool, Response> {
+    let defs = section_defs(app).map_err(unknown)?;
+    Ok(defs.iter().any(|d| d.id == id && can_see(d, viewer)))
+}
+
+/// The sections are not known yet (a start without the database).
+fn unknown(status: StatusCode) -> Response {
+    error(status, "not_ready")
 }
 
 /// `GET /api/v1/`: what this is — the app checks it before anything else.
@@ -414,17 +451,12 @@ async fn me(
     uri: Uri,
     headers: HeaderMap,
 ) -> Response {
-    let (id, admin) = match crate::device::viewer(&app, &headers, &method, &uri) {
+    let ((_, admin), device) = match crate::device::caller(&app, &headers, &method, &uri).await {
         Ok(Some(v)) => v,
         Ok(None) => return error(StatusCode::UNAUTHORIZED, "invalid_token"),
         Err(r) => return r,
     };
-    let name = app
-        .auth
-        .as_ref()
-        .and_then(|a| a.db.user(id).ok().flatten())
-        .map(|u| u.shown_name().to_owned())
-        .unwrap_or_default();
+    let name = device.user.shown_name();
     let mut r = Json(Bytes::from(
         json!({"name": name, "admin": admin}).to_string(),
     ))
@@ -448,7 +480,7 @@ async fn links(
     headers: HeaderMap,
     body: Bytes,
 ) -> Response {
-    let (viewer, device) = match crate::device::caller(&app, &headers, &method, &uri) {
+    let (viewer, device) = match crate::device::caller(&app, &headers, &method, &uri).await {
         Ok(Some(v)) => v,
         Ok(None) => return error(StatusCode::UNAUTHORIZED, "invalid_token"),
         Err(r) => return r,
@@ -468,13 +500,14 @@ async fn links(
     let Some(auth) = app.auth.as_ref() else {
         return error(StatusCode::NOT_FOUND, "not_found");
     };
-    let Some((key, _)) = auth
-        .db
-        .device_for_link(device.id, crate::auth::now())
-        .ok()
-        .flatten()
-    else {
-        return error(StatusCode::UNAUTHORIZED, "invalid_token");
+    if let Err(status) = section_defs(&app) {
+        return unknown(status);
+    }
+    let found = auth.db.device_for_link(device.id, crate::auth::now()).await;
+    let key = match found {
+        Ok(Some((key, _))) => key,
+        Ok(None) => return error(StatusCode::UNAUTHORIZED, "invalid_token"),
+        Err(e) => return crate::device::unavailable(e),
     };
     let until = crate::auth::now() + crate::links::LIFE;
     let owner = crate::links::Owner::Device(device.id);
@@ -511,7 +544,7 @@ async fn milkdrop_list(
     uri: Uri,
     headers: HeaderMap,
 ) -> Response {
-    if let Err(r) = crate::device::viewer(&app, &headers, &method, &uri) {
+    if let Err(r) = crate::device::viewer(&app, &headers, &method, &uri).await {
         return r;
     }
     match snapshot(&app).map(|s| s.milkdrop.clone()) {
@@ -529,7 +562,7 @@ async fn soundfonts(
     uri: Uri,
     headers: HeaderMap,
 ) -> Response {
-    if let Err(r) = crate::device::viewer(&app, &headers, &method, &uri) {
+    if let Err(r) = crate::device::viewer(&app, &headers, &method, &uri).await {
         return r;
     }
     match snapshot(&app).map(|s| s.soundfonts.clone()) {
@@ -546,10 +579,10 @@ async fn player(
     uri: Uri,
     headers: HeaderMap,
 ) -> Response {
-    if let Err(r) = crate::device::viewer(&app, &headers, &method, &uri) {
+    if let Err(r) = crate::device::viewer(&app, &headers, &method, &uri).await {
         return r;
     }
-    send(&Made::of(&json!(crate::player::load(&app))), &headers)
+    send(&Made::of(&json!(*crate::player::load(&app))), &headers)
 }
 
 /// `GET /api/v1/live/<station>`: how a live station comes in (level 0–5, SNR, errors) and
@@ -562,7 +595,7 @@ async fn live(
     uri: Uri,
     headers: HeaderMap,
 ) -> Response {
-    match station(&app, &id, &method, &uri, &headers) {
+    match station(&app, &id, &method, &uri, &headers).await {
         Ok(live) => said(live.reception(id).await),
         Err(r) => r,
     }
@@ -577,21 +610,21 @@ async fn live_picture(
     uri: Uri,
     headers: HeaderMap,
 ) -> Response {
-    match station(&app, &id, &method, &uri, &headers) {
+    match station(&app, &id, &method, &uri, &headers).await {
         Ok(live) => said(live.picture(id, name).await),
         Err(r) => r,
     }
 }
 
 /// The radio, for whoever may have station `id`.
-fn station(
+async fn station(
     app: &App,
     id: &str,
     method: &Method,
     uri: &Uri,
     headers: &HeaderMap,
 ) -> Result<Arc<crate::live::Live>, Response> {
-    let viewer = crate::device::viewer(app, headers, method, uri)?;
+    let viewer = crate::device::viewer(app, headers, method, uri).await?;
     let live = app
         .live
         .clone()
@@ -600,6 +633,7 @@ fn station(
     match crate::private::may_have(app, &format!("lib/live/{id}.loas"), viewer) {
         Ok(_) => Ok(live),
         Err(StatusCode::UNAUTHORIZED) => Err(error(StatusCode::UNAUTHORIZED, "invalid_token")),
+        Err(s @ StatusCode::SERVICE_UNAVAILABLE) => Err(unknown(s)),
         Err(_) => Err(error(StatusCode::NOT_FOUND, "not_found")),
     }
 }
@@ -613,26 +647,34 @@ fn said(r: Response) -> Response {
     }
 }
 
-/// `GET /api/v1/sections`: the sections this user sees, in the switcher's order.
+/// `GET /api/v1/sections`: the sections this user sees, in the switcher's order, less those
+/// they have hidden from themselves (the profile has them all).
 async fn sections(
     Shared(app): Shared<Arc<App>>,
     method: Method,
     uri: Uri,
     headers: HeaderMap,
 ) -> Response {
-    let viewer = match crate::device::viewer(&app, &headers, &method, &uri) {
-        Ok(v) => v,
+    let (viewer, hidden) = match crate::device::caller(&app, &headers, &method, &uri).await {
+        Ok(Some((v, device))) => (Some(v), device.user.hidden),
+        Ok(None) => (None, Vec::new()),
         Err(r) => return r,
     };
     let snap = match snapshot(&app) {
         Ok(s) => s,
         Err(r) => return r,
     };
-    let defs = section_defs(&app);
+    let defs = match section_defs(&app) {
+        Ok(d) => d,
+        Err(status) => return unknown(status),
+    };
     let list: Vec<&Value> = snap
         .listed
         .iter()
-        .filter(|l| defs.iter().any(|d| d.id == l.id && can_see(d, viewer)))
+        .filter(|l| {
+            defs.iter()
+                .any(|d| d.id == l.id && listed(d, viewer, &hidden))
+        })
         .map(|l| &l.entry)
         .collect();
     send(&Made::of(&json!({ "sections": list })), &headers)
@@ -646,7 +688,7 @@ async fn section(
     uri: Uri,
     headers: HeaderMap,
 ) -> Response {
-    let viewer = match crate::device::viewer(&app, &headers, &method, &uri) {
+    let viewer = match crate::device::viewer(&app, &headers, &method, &uri).await {
         Ok(v) => v,
         Err(r) => return r,
     };
@@ -654,8 +696,9 @@ async fn section(
         Ok(s) => s,
         Err(r) => return r,
     };
-    match snap.sections.get(&id) {
-        Some(made) if visible(&app, &id, viewer) => send(made, &headers),
+    match (snap.sections.get(&id), visible(&app, &id, viewer)) {
+        (_, Err(r)) => r,
+        (Some(made), Ok(true)) => send(made, &headers),
         _ => error(StatusCode::NOT_FOUND, "not_found"),
     }
 }
@@ -667,7 +710,7 @@ async fn first_page(
     uri: Uri,
     headers: HeaderMap,
 ) -> Response {
-    match crate::device::viewer(&app, &headers, &method, &uri) {
+    match crate::device::viewer(&app, &headers, &method, &uri).await {
         Ok(viewer) => tracks(&app, viewer, id, what, slug, 0, &headers),
         Err(r) => r,
     }
@@ -680,7 +723,7 @@ async fn page(
     uri: Uri,
     headers: HeaderMap,
 ) -> Response {
-    let viewer = match crate::device::viewer(&app, &headers, &method, &uri) {
+    let viewer = match crate::device::viewer(&app, &headers, &method, &uri).await {
         Ok(v) => v,
         Err(r) => return r,
     };
@@ -712,8 +755,10 @@ fn tracks(
         "podcasts" => "podcasts",
         _ => return error(StatusCode::NOT_FOUND, "not_found"),
     };
-    if !visible(app, &id, viewer) {
-        return error(StatusCode::NOT_FOUND, "not_found");
+    match visible(app, &id, viewer) {
+        Ok(true) => {}
+        Ok(false) => return error(StatusCode::NOT_FOUND, "not_found"),
+        Err(r) => return r,
     }
     match snap.pages.get(&(id, what, slug)).and_then(|p| p.get(n)) {
         Some(made) => send(made, headers),
@@ -726,10 +771,45 @@ mod tests {
     use super::*;
 
     #[test]
-    fn ids_are_stable_and_short() {
-        assert_eq!(track_id("media/a.mp3"), track_id("media/a.mp3"));
-        assert_ne!(track_id("media/a.mp3"), track_id("media/b.mp3"));
-        assert_eq!(track_id("media/a.mp3").len(), 16);
+    fn ids_by_the_path() {
+        // what the phones have kept: never another
+        assert_eq!(path_id("media/a.mp3"), "57eb7eff408e8c48");
+        assert_ne!(path_id("media/a.mp3"), path_id("media/b.mp3"));
+    }
+
+    /// The lasting id where it is known, the path's where it is not; a cover is found by both.
+    #[test]
+    fn lasting_ids() {
+        let catalog: Catalog = serde_json::from_value(json!({
+            "format_version": podscan::catalog::FORMAT_VERSION, "generated_at": 1, "base_url": "",
+            "sections": [{
+                "id": "mp3", "label": "", "banner": ["", ""], "path": "", "all_playlist": "",
+                "podcasts": [],
+                "folders": [{
+                    "slug": "f", "title": "F", "dir": "F", "playlist": "", "total_duration_secs": 0,
+                    "id": "folder-id",
+                    "episodes": [
+                        {"title": "a", "size": 1, "path": "media/F/a.mp3", "url": "", "tagged": true, "id": "lasting"},
+                        {"title": "b", "size": 1, "path": "media/F/b.mp3", "url": "", "tagged": true},
+                    ],
+                }],
+            }],
+        }))
+        .unwrap();
+        let s = Snapshot::of(&catalog, false, &[]);
+        let read = |m: &Made| serde_json::from_slice::<Value>(&m.body).unwrap();
+        let page = read(&s.pages[&("mp3".to_owned(), "folders", "f".to_owned())][0]);
+        let (a, b) = (&page["tracks"][0], &page["tracks"][1]);
+        assert_eq!(
+            (&a["id"], &a["cover"]),
+            (&json!("lasting"), &json!("/api/v1/covers/lasting"))
+        );
+        assert_eq!(b["id"], path_id("media/F/b.mp3"));
+        assert_eq!(read(&s.sections["mp3"])["folders"][0]["id"], "folder-id");
+        for id in ["lasting", &path_id("media/F/a.mp3")] {
+            assert_eq!(s.cover(id), Some("media/F/a.mp3"));
+        }
+        assert_eq!(s.cover(&path_id("media/F/b.mp3")), Some("media/F/b.mp3"));
     }
 
     #[test]
@@ -751,6 +831,8 @@ mod tests {
             tagged: false,
             cover: None,
             added: None,
+            id: None,
+            print: None,
         };
         let many: Vec<&Episode> = std::iter::repeat_n(&e, PAGE * 2 + 1).collect();
         let pages = paged("/api/v1/sections/mp3/folders/x", &many, &CoverIds::new());

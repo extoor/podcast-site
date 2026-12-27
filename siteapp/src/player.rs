@@ -139,18 +139,25 @@ impl Set {
 pub type Settings = BTreeMap<String, Set>;
 
 /// The settings in the database (none or unreadable: empty — the player's defaults).
-pub fn load(app: &App) -> Settings {
+pub async fn read(db: &crate::db::Db) -> anyhow::Result<Settings> {
+    let kept = db.setting(KEY).await?;
+    Ok(kept
+        .and_then(|j| serde_json::from_str(&j).ok())
+        .unwrap_or_default())
+}
+
+/// The settings as last read or saved: every page's player asks for them.
+pub fn load(app: &App) -> Arc<Settings> {
     app.auth
         .as_ref()
-        .and_then(|a| a.db.setting(KEY).ok().flatten())
-        .and_then(|j| serde_json::from_str(&j).ok())
+        .map(|a| a.known.player())
         .unwrap_or_default()
 }
 
 /// `/auth/player`: the settings as the player takes them (anyone may ask: the site's pages
 /// are everyone's). Without sign-in (no database): `{}`, the player's defaults.
 pub async fn json(Shared(app): Shared<Arc<App>>) -> Response {
-    let body = serde_json::to_string(&load(&app)).unwrap_or_else(|_| "{}".into());
+    let body = serde_json::to_string(&*load(&app)).unwrap_or_else(|_| "{}".into());
     let mut r = (StatusCode::OK, body).into_response();
     let h = r.headers_mut();
     h.insert(
@@ -192,7 +199,7 @@ pub async fn page(
         .unwrap_or_else(|| "all".into());
     let m = crate::routes::flash(&headers);
     let here = format!("/admin/player/{kind}");
-    let (auth, s) = match admin_session(&app, &headers, &here) {
+    let (auth, s) = match admin_session(&app, &headers, &here).await {
         Ok(v) => v,
         Err(r) => return r,
     };
@@ -404,7 +411,7 @@ pub async fn save(
             .map(|(_, v)| v.as_str())
             .unwrap_or_default()
     };
-    let (auth, s) = match admin_session(&app, &headers, "/admin/player") {
+    let (auth, s) = match admin_session(&app, &headers, "/admin/player").await {
         Ok(v) => v,
         Err(r) => return r,
     };
@@ -417,7 +424,10 @@ pub async fn save(
         return see_other("/admin/player", &[]);
     }
     let back = |m: &str| crate::routes::back(&format!("/admin/player/{kind}"), m);
-    let mut sets = load(&app);
+    let mut sets = match read(&auth.db).await {
+        Ok(s) => s,
+        Err(e) => return crate::routes::broken(&app, &headers, e),
+    };
     if one("reset") == "1" {
         sets.remove(kind);
     } else {
@@ -446,18 +456,12 @@ pub async fn save(
         }
     }
     let value = (!sets.is_empty()).then(|| serde_json::to_string(&sets).unwrap_or_default());
-    match auth.db.set_setting(KEY, value.as_deref()) {
-        Ok(()) => back("saved"),
-        Err(e) => {
-            qlog::error!("настройки плеера: {e:#}");
-            message(
-                &app,
-                t,
-                StatusCode::INTERNAL_SERVER_ERROR,
-                t.admin,
-                t.db_error,
-            )
+    match auth.db.set_setting(KEY, value.as_deref()).await {
+        Ok(()) => {
+            auth.known.set_player(sets);
+            back("saved")
         }
+        Err(e) => crate::routes::broken(&app, &headers, e),
     }
 }
 

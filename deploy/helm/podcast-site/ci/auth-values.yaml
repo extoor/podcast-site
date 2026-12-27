@@ -1,0 +1,11 @@
+# Sign-in and its database, as CloudNativePG names its Secrets and pods (rendered in CI).
+# Placeholders only.
+app:
+  enabled: true
+  auth:
+    enabled: true
+    admins: [admin@example.org]
+  database:
+    urlSecret: { name: example-db-app }
+    caSecret: { name: example-db-ca }
+    podLabels: { cnpg.io/cluster: example-db }

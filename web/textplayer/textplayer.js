@@ -15,7 +15,7 @@
 
   // Semantic version of this module, its only copy: the title and TextPlayer.version
   // show it. Bump it with every change and add a CHANGELOG.md entry (CI checks).
-  const VERSION = "0.60.2";
+  const VERSION = "0.64.0";
 
   const DEFAULTS = {
     links: "a[data-tp]",                 // CSS selector or an array of <a> elements
@@ -28,6 +28,13 @@
     buffering: null,                     // with the engine: a URL of the site's Buffering settings (JSON), else the defaults
     signer: null,                        // with quasar-sink: a URL that signs a link to a file of the site (POST {path} →
                                          // {url, until}): the device downloads a closed section's file itself
+    star: null,                          // the page's favourites: { state(link) → true, false or null (it cannot be one),
+                                         // toggle(link), label(on) → what the button does, watch(fn): fn called when a state
+                                         // changed }: a button [☆] in the window and the bar, the key *
+    listened: null,                      // told how a track is listened to: ({ link, list, at, ended, first }) — after half a
+                                         // minute of it (or half of a short one), then every minute of music, on a pause, at its
+                                         // end and on leaving; at: seconds from its start, list: the path of the page it plays from
+    closed: null,                        // told when the visitor closes the player: (link) — the track it had
     home: null,                          // where to go when the site refuses a track and the page itself is gone
                                          // too (a closed section no longer the visitor's); null: stay
     spectrum: true,                      // spectrum analyzer under "Buf" (same-origin audio only)
@@ -149,7 +156,7 @@
   const keyOf = (map, code, shift) => (shift && map.keys[`Shift+${code}`]) || map.keys[code] || KEYS_COMMON[code];
   // after the layout's own rows, the help's: the keys they share
   const HELP_COMMON = [["A", "spectrum"], ["V  Shift+V", "viz"], ["T  Shift+T", "theme"], ["O", "opts"],
-    ["{plugin}  Shift+{plugin}", "plugin"], ["H  Shift+H", "help"], ["Ctrl+A", "about"], ["I", "debug"],
+    ["{plugin}  Shift+{plugin}", "plugin"], ["*", "star"], ["H  Shift+H", "help"], ["Ctrl+A", "about"], ["I", "debug"],
     ["D", "detach"], ["F", "full"], ["Esc  Bksp", "back"], ["{mouse}", "mouse"]];
 
   // The H key help, in the page's language: what each row of the layout's and the shared
@@ -176,6 +183,7 @@
         plugin: "show / hide the plugin (MilkDrop) / where: in the analyzer's place, the page's background, full screen; a click on it gives it the keys: M its menu, N B next / previous preset, L lock the preset",
         help: "this help / what the analyzer mode shows",
         about: "about the player (or a click on the title)",
+        star: "favourite: add / remove, or [☆] up right",
         debug: "debug: what each module of the player uses (CPU, time, memory), now and at most; R resets the maxima",
         detach: "detach into a small window over all others, or [↗]",
         full: "full screen and back",
@@ -203,6 +211,7 @@
         plugin: "показать / спрятать плагин (MilkDrop) / где: вместо анализатора, фоном страницы, на весь экран; клик по нему отдаёт ему клавиши: M его меню, N B следующий / предыдущий пресет, L закрепить пресет",
         help: "эта справка / что показывает режим анализатора",
         about: "о плеере (или клик по заголовку окна)",
+        star: "избранное: добавить / убрать, или [☆] справа вверху",
         debug: "отладка: что тратит каждый модуль плеера (ЦП, время, память), сейчас и в максимуме; R сбрасывает максимумы",
         detach: "открепить в маленькое окно поверх всех, или [↗]",
         full: "полный экран и обратно",
@@ -230,6 +239,7 @@
         plugin: "показати / сховати плагін (MilkDrop) / де: замість аналізатора, тлом сторінки, на весь екран; клік по ньому віддає йому клавіші: M його меню, N B наступний / попередній пресет, L закріпити пресет",
         help: "ця довідка / що показує режим аналізатора",
         about: "про плеєр (або клік по заголовку вікна)",
+        star: "обране: додати / прибрати, або [☆] праворуч угорі",
         debug: "налагодження: що витрачає кожен модуль плеєра (ЦП, час, пам'ять), зараз і в максимумі; R скидає максимуми",
         detach: "відкріпити в маленьке вікно поверх усіх, або [↗]",
         full: "повний екран і назад",
@@ -601,8 +611,10 @@ ${lookCss}
    symbols' font, a line drawing (no other font of the page has it; a system's may draw it
    as a colour emoji) */
 .tp-win .tp-ink[data-ink="fold"] { font-family: var(--tp-mark-font, "JetBrains Mono Box", "JetBrains Mono", "DejaVu Sans Mono", monospace); }
-.tp-win .tp-ink[data-ink="gear"] { font-family: var(--tp-braille-font, "Noto Sans Symbols 2", "DejaVu Sans Mono", "DejaVu Sans", sans-serif);
+.tp-win .tp-ink[data-ink="gear"], .tp-win .tp-ink[data-ink="star"] { font-family: var(--tp-braille-font, "Noto Sans Symbols 2", "DejaVu Sans Mono", "DejaVu Sans", sans-serif);
   font-weight: normal; }
+/* a favourite: its star filled and lit (the hover's colours win) */
+.tp-win .tp-starred:not(:hover) .tp-ink[data-ink="star"] { color: var(--tp-value, #ff5); }
 /* a live station's signal: its bars of the marks' font (lower blocks), each in its cell,
    narrowed to leave a little gap and as tall as the brackets (inkFit); one colour for all
    lit bars by the level, warm and muted, the others dim */
@@ -842,7 +854,7 @@ html[data-tp-mini] body { padding-bottom: var(--tp-mini-h, 0px); }
   // and zoom): its ink centred on the middle of the border's double line and in its cell;
   // the glyphs between the brackets of one size (an ink box's larger side; a triangle's
   // width, its height 0.866 of it: equilateral), the brackets as they are.
-  const INK = { gear: [0.62], arrow: [0.54], fold: [0.58, 0.866], close: [0.5] };
+  const INK = { gear: [0.62], arrow: [0.54], fold: [0.58, 0.866], close: [0.5], star: [0.66] };
   // a signal bar: the full block narrowed to this share of its cell (the rest a gap), all
   // of them as tall as the brackets, their bottoms on the brackets' bottom
   const BAR_WIDTH = 0.8;
@@ -1694,7 +1706,8 @@ html[data-tp-mini] body { padding-bottom: var(--tp-mini-h, 0px); }
    *   data-file, data-title, data-artist, data-podcast, data-date,
    *   data-size (bytes), data-format (e.g. "MPEG-1 Layer III  192 kbps CBR  44.1 kHz  Stereo").
    * Returns a controller or null if there are no links: open(index), close() (stops),
-   * fold() / unfold() (the bar at the bottom and back), setLinks(list) (another list,
+   * fold() / unfold() (the bar at the bottom and back), offer({ href, at, links, page })
+   * (folded and paused on a track to go on with), setLinks(list) (another list,
    * closed), adopt(list) (another page's links, the music going on), audio, active
    * (a track in the window or the bar), current (its address), setLang(code) (another
    * language, the player going on).
@@ -4016,6 +4029,38 @@ html[data-tp-mini] body { padding-bottom: var(--tp-mini-h, 0px); }
         ? [...g, seg(" ".repeat(Math.floor(free / gaps) + (i < free % gaps ? 1 : 0)))]
         : g);
     };
+    // the track's star: marked, not, or null — no button (no favourites here, or not for it)
+    const starNow = () => { const s = o.star && cur >= 0 ? o.star.state(links[cur]) : null; return typeof s === "boolean" ? s : null; };
+    const starTap = () => { if (starNow() !== null) o.star.toggle(links[cur]); };
+    // what of the track was heard (o.listened): by the time that went on, not what was sought over
+    let hear = null;                      // { link, list, heard, at, length, told, last, n }
+    function hearSay(ended) {
+      const h = hear;
+      if (!h || h.heard < (h.length > 0 ? Math.min(30, h.length / 2) : 30)) return;
+      if (!ended && h.n && Math.abs(h.at - h.last) < 1) return;
+      h.told = h.heard;
+      h.last = h.at;
+      o.listened({ link: h.link, list: h.list, at: Math.floor(h.at), ended, first: h.n++ === 0 });
+    }
+    // done with it: another track, the player closed (the engine went on by itself: at its end)
+    function hearDone(ended = !!hear && hear.length > 0 && hear.at >= hear.length - 2) {
+      if (hear) hearSay(ended);
+      hear = null;
+    }
+    function hearing() {
+      if (!o.listened || cur < 0 || closed) return;
+      const link = links[cur], at = position() || 0, len = length();
+      if (!hear || hear.link !== link) {
+        hearDone();
+        hear = { link, list: new URL(listPage).pathname, heard: 0, at, length: 0, told: 0, last: 0, n: 0 };
+        return;
+      }
+      const went = at - hear.at;
+      hear.at = at;
+      if (len > 0 && isFinite(len)) hear.length = len;
+      if (went > 0 && went < 3) hear.heard += went;
+      if (hear.heard - hear.told >= (hear.n ? 60 : 30)) hearSay(false);
+    }
     const sep = () => `<span class="tp-fr">╟${"─".repeat(W)}╢</span>`;
     // gaps above and below the analyzer, em (see .tp-gap), measured to look the same:
     // the LED segments sit at the bottom of their thin lines, so the spectrum needs
@@ -4101,36 +4146,41 @@ html[data-tp-mini] body { padding-bottom: var(--tp-mini-h, 0px); }
       // there: with nothing left to download, what is ahead is the rest of the track.
       if (idle && isFinite(dur)) ahead = Math.max(ahead, Math.min(dur - now, target));
 
-      // on the right of the top border, before "═╗": [⚙] the options (as O; lit while they
-      // are open), [↗] where the browser can detach the player (D), [▼] fold into the bar
-      // (as Esc; with the bar), [×] close (the music too);
+      // on the left of the top border, after "╔═": [⚙] the options (as O; lit while they are
+      // open), [☆] the track's star (*), if the page has favourites and it can be one, a live
+      // station's signal; on the right, before "═╗": [↗] where the browser can detach the
+      // player (D), [▼] fold into the bar (as Esc; with the bar), [×] close (the music too);
       // all alike: three cells each of one column (a glyph may come from a fallback font of
       // another width), the glyph centred in its brackets, the brackets level with the
       // border's double line
       const tbtn = (key, hint, label, glyph, kind, on = false) => `<span class="tp-fr tp-pipbtn${on ? " tp-on" : ""}" data-key="${key}" role="button"`
         + `${hint ? ` title="${hint}"` : ""}${label ? ` aria-label="${esc(label)}"` : ""}>`
         + `${inkCells(kind, glyph)}</span>`;
-      const tbtns = [
+      const st = starNow();
+      const lbtns = [
         // the gear of the symbols' font as text, not an emoji (\ufe0e: a Mac's own font
         // has it in colour)
         tbtn("KeyO", "O", miniT.opts, "⚙\ufe0e", "gear", optsShown),
+        ...(st === null ? [] : [tbtn("Star", "*", o.star.label(st), st ? "★" : "☆", "star").replace("tp-pipbtn", st ? "tp-pipbtn tp-starred" : "tp-pipbtn")]),
+      ];
+      const tbtns = [
         ...(canDetach || canFull ? [tbtn(canDetach ? "KeyD" : "KeyF", canDetach ? "D" : "F", "", pip || isFull() ? "↙" : "↗", "arrow")] : []),
         ...(o.mini ? [tbtn("Fold", "Esc", miniT.fold, "▼", "fold")] : []),
         tbtn("Close", "", miniT.close, "×", "close"),
       ];
-      // a live station: its signal left of the buttons
       const sg = liveNow() && sigNow(), sigv = sg ? sigView(sg) : { cols: 0, html: "" };
-      const btnCols = 3 * tbtns.length + sigv.cols;
-      // the title centred when the buttons leave room for that, else moved left of them
-      const title = ` ${fit(o.title, Math.max(W - 4 - 2 * btnCols, W - 6 - btnCols, 4))} `;
-      const left = Math.max(1, Math.min(Math.floor((W - title.length) / 2), W - title.length - btnCols - 2));
+      const lCols = 3 * lbtns.length + sigv.cols, rCols = 3 * tbtns.length;
+      // the title centred when the buttons leave room for that, else moved off them; a "═" at
+      // least on both sides of it
+      const title = ` ${fit(o.title, Math.max(W - 6 - lCols - rCols, 4))} `;
+      const left = Math.max(lCols + 2, Math.min(Math.floor((W - title.length) / 2), W - title.length - rCols - 2));
       const ct = time(position()), dt = liveNow() ? " LIVE" : time(dur);
       const pw = W - 2 - 2 - ct.length - 1 - 1 - dt.length;   // "► " time " " bar " " time
 
       let html = [
         // the title: a button for About (Ctrl+A)
-        `<span class="tp-fr">╔${"═".repeat(left)}</span><span class="tp-ttl" data-key="About" title="Ctrl+A">${esc(title)}</span>` +
-          `<span class="tp-fr">${"═".repeat(W - left - title.length - btnCols - 1)}</span>${sigv.html}${tbtns.join("")}<span class="tp-fr">═╗</span>`,
+        `<span class="tp-fr">╔═</span>${lbtns.join("")}${sigv.html}<span class="tp-fr">${"═".repeat(left - lCols - 1)}</span><span class="tp-ttl" data-key="About" title="Ctrl+A">${esc(title)}</span>` +
+          `<span class="tp-fr">${"═".repeat(Math.max(0, W - left - title.length - rCols - 1))}</span>${tbtns.join("")}<span class="tp-fr">═╗</span>`,
         row(L("File:    "), V(fit(a.file || fileName(link.href), W - 11))),
         sep(),
         row(L("Title:   "), V(fit(a.title || link.textContent.trim(), W - 11))),
@@ -5390,6 +5440,7 @@ html[data-tp-mini] body { padding-bottom: var(--tp-mini-h, 0px); }
       for (const [label, id] of [...map.help, ...HELP_COMMON]) {
         if (!spec.on && /^(spectrum|viz|theme)$/.test(id)) continue;
         if (!canDetach && id === "detach") continue;
+        if (!o.star && id === "star") continue;
         const k = label.replace("{space}", help.space).replace("{mouse}", help.mouse).replaceAll("{plugin}", map.plugin);
         wrap(help.text[id] || "", tw).forEach((t, i) => lines.push(row(V((i ? "" : k).padEnd(kw)), seg(t, "tp-help"))));
       }
@@ -5943,6 +5994,8 @@ html[data-tp-mini] body { padding-bottom: var(--tp-mini-h, 0px); }
       if (pip) pip.close();                 // the player comes back into the page, hidden
     }
     function close() {
+      const had = cur >= 0 && !closed ? links[cur] : null;
+      hearDone();
       away();
       audio.pause();
       sinkRest();
@@ -5951,6 +6004,7 @@ html[data-tp-mini] body { padding-bottom: var(--tp-mini-h, 0px); }
       miniHide();
       mark();
       if (cur >= 0) links[cur].focus();
+      if (had && o.closed) o.closed(had);
     }
     // Esc, Backspace, a click beside the window: folded into the bar while there is a track
     // (the music goes on, the page can be used), else closed
@@ -5981,7 +6035,7 @@ html[data-tp-mini] body { padding-bottom: var(--tp-mini-h, 0px); }
     }
 
     // --- the bar (the folded player) ----------------------------------------------------
-    // ╔═ title — artist ══════════════[▲][×]═╗
+    // ╔═ title — artist ═══════════[☆][▲][×]═╗
     // ║ ◄◄  ▌▌  ►► │ 00:25 ███░░░░░ 59:59 │ ♪ ██████░░ ║
     // ╚══════════════════════════════════════╝
     // As many columns as fit its width (the page's column of text); narrow (a phone) the
@@ -5992,7 +6046,7 @@ html[data-tp-mini] body { padding-bottom: var(--tp-mini-h, 0px); }
     bar0.setAttribute("role", "region");
     bar0.setAttribute("aria-label", miniT.bar);
     doc.body.append(bar0);
-    let mini = null;                      // { cols, narrow, parts: { name: element }, last: { name: text } }
+    let mini = null;                      // { cols, narrow, star (its button is there), parts: { name: element }, last: { name: text } }
     const miniOn = () => !bar0.hidden;
     // the columns of its width in its font: a probe of 40 glyphs, measured once a layout
     function miniCols() {
@@ -6006,14 +6060,14 @@ html[data-tp-mini] body { padding-bottom: var(--tp-mini-h, 0px); }
       return ch > 0 ? Math.max(30, Math.floor(bar0.clientWidth / ch)) : 60;
     }
     function miniBuild() {
-      const N = miniCols(), narrow = N < 60;
+      const N = miniCols(), narrow = N < 60, star = starNow() !== null;
       // [▲] [×]: as the window's [▼] [×] (cells, the glyph centred in its brackets)
       const tbtn = (act, label, glyph, kind) => `<button type="button" class="tp-fr tp-pipbtn" data-mini="${act}" aria-label="${esc(label)}">`
         + `${inkCells(kind, glyph)}</button>`;
       const part = (name, cls = "", attrs = "") => `<span data-m="${name}"${cls ? ` class="${cls}"` : ""}${attrs ? ` ${attrs}` : ""}></span>`;
       const fr = (t) => `<span class="tp-fr">${t}</span>`;
       const top = fr("╔═") + part("ttl", "tp-ttl") + part("fill", "tp-fr")
-        + tbtn("open", miniT.open, "▲", "fold") + tbtn("close", miniT.close, "×", "close") + fr("═╗");
+        + (star ? tbtn("star", o.star.label(starNow()), "☆", "star") : "") + tbtn("open", miniT.open, "▲", "fold") + tbtn("close", miniT.close, "×", "close") + fr("═╗");
       // the transport: shapes in boxes two cells wide (in equal cells on a narrow bar)
       const icon = (act, kind, label) => `<button type="button" class="tp-ctl" data-mini="${act}" aria-label="${esc(label)}"><span class="tp-ico tp-ico-${kind}"></span></button>`;
       const ctl = (w) => [icon("prev", "prev", miniT.prev), icon("pp", "pause", miniT.pause), icon("next", "next", miniT.next)]
@@ -6031,7 +6085,7 @@ html[data-tp-mini] body { padding-bottom: var(--tp-mini-h, 0px); }
       inkFit(pre);
       const parts = {};
       for (const el of pre.querySelectorAll("[data-m], [data-mini]")) parts[el.dataset.m || el.dataset.mini] = el;
-      mini = { cols: N, narrow, parts, last: {} };
+      mini = { cols: N, narrow, star, parts, last: {} };
       miniDraw();
       miniHeight();
     }
@@ -6047,13 +6101,24 @@ html[data-tp-mini] body { padding-bottom: var(--tp-mini-h, 0px); }
     };
     function miniDraw() {
       if (!mini || cur < 0) return;
-      const N = mini.cols, a = links[cur].dataset;
+      const st = starNow();
+      // the next track may have none (another page's list), or the visitor signed in
+      if ((st !== null) !== mini.star) { miniBuild(); return; }
+      const N = mini.cols, a = links[cur].dataset, btns = mini.star ? 9 : 6;
+      if (mini.star && mini.last.star !== st) {
+        mini.last.star = st;
+        const b = mini.parts.star;
+        b.classList.toggle("tp-starred", st);
+        b.setAttribute("aria-label", o.star.label(st));
+        b.querySelector('[data-ink="star"]').textContent = st ? "★" : "☆";
+        inkFit(b);
+      }
       const air = airNow();
       const name = [a.title || links[cur].textContent.trim(), air ? air.text : a.artist].filter(Boolean).join(" — ");
-      const room = N - 2 - 2 - 6 - 2 - 1;   // ╔═ " title " … [▲][×] ═╗, one ═ at least
+      const room = N - 2 - 2 - btns - 2 - 1;   // ╔═ " title " … [☆][▲][×] ═╗, one ═ at least
       const ttl = ` ${fit(name, room)} `;
       miniSet("ttl", ttl);
-      miniSet("fill", "═".repeat(Math.max(1, N - 4 - textCols(ttl) - 6)));
+      miniSet("fill", "═".repeat(Math.max(1, N - 4 - textCols(ttl) - btns)));
       const ct = time(position()), dt = liveNow() ? " LIVE" : time(length());
       // a live station: its signal after LIVE, the bars alone
       const sg = liveNow() && sigNow(), sigv = sg ? sigView(sg) : null;
@@ -6095,7 +6160,7 @@ html[data-tp-mini] body { padding-bottom: var(--tp-mini-h, 0px); }
       if (!b) return;
       ({
         prev: () => open(cur - 1, true), next: () => open(cur + 1, true),
-        pp: () => { wake(); toggle(); }, open: unfold, close,
+        pp: () => { wake(); toggle(); }, open: unfold, close, star: starTap,
       })[b.dataset.mini]?.();
     });
     // the sliders, as the window's (see applyDrag)
@@ -6142,7 +6207,8 @@ html[data-tp-mini] body { padding-bottom: var(--tp-mini-h, 0px); }
     // a link plays its track (with a modifier key it stays a link: a new tab); a link of
     // a page shown after the one the list came from (adopt) makes its page's list the one
     // played
-    const bindLink = (a) => a.addEventListener("click", (e) => {
+    const bound = new WeakSet();     // the links with the listener: a list may come again
+    const bindLink = (a) => !bound.has(a) && bound.add(a) && a.addEventListener("click", (e) => {
       if (e.ctrlKey || e.metaKey || e.shiftKey || e.button) return;   // keep "open in new tab"
       let i = links.indexOf(a);
       if (i < 0 && shown && (i = shown.indexOf(a)) >= 0) {
@@ -6397,6 +6463,9 @@ html[data-tp-mini] body { padding-bottom: var(--tp-mini-h, 0px); }
       for (const ev of ["timeupdate", "progress", "suspend", "waiting", "volumechange", "play", "pause", "durationchange", "loadedmetadata"]) {
         a.addEventListener(ev, () => { if (a !== audio) return; if (!overlay.hidden) render(); else if (miniOn()) miniDraw(); });
       }
+      a.addEventListener("timeupdate", () => { if (a === audio) hearing(); });
+      a.addEventListener("pause", () => { if (a === audio) hearSay(false); });
+      a.addEventListener("ended", () => { if (a === audio) hearDone(true); });
       a.addEventListener("ended", () => { if (a === audio && cur + 1 < links.length) open(cur + 1); });
       a.addEventListener("refused", () => { if (a === audio) onRefused(a.refusal); });
       // a track that plays: the run of refused ones ends
@@ -6686,7 +6755,7 @@ html[data-tp-mini] body { padding-bottom: var(--tp-mini-h, 0px); }
     function action(code, shift) {
       // not keys: [▼] and [×] in the top border ([⚙] is KeyO), Ctrl+A, the plugin's name in
       // the bottom frame; R in the debug panel
-      const own = { About: () => helpToggle(helpShown === "about" ? false : "about"), Fold: fold, Close: close,
+      const own = { About: () => helpToggle(helpShown === "about" ? false : "about"), Fold: fold, Close: close, Star: starTap,
         Plugin: () => ACTIONS.plugin(shift), ...(helpShown === "debug" ? { KeyR: () => { dbgReset(); render(); } } : {}) }[code];
       if (own) return own;
       // a key hint's button says "Shift+Comma": the key with the Shift
@@ -6716,6 +6785,8 @@ html[data-tp-mini] body { padding-bottom: var(--tp-mini-h, 0px); }
       }
       if (e.ctrlKey || e.metaKey || e.altKey) return;
       if (overlay.hidden) { if (miniOn()) miniKey(e); return; }
+      // by what it types, not by its place: Shift+8, the digits' own *
+      if (e.key === "*" && starNow() !== null) { e.preventDefault(); starTap(); return; }
       // e.code, so the keys work in any keyboard layout
       if (drop && dropKey(e.code)) { e.preventDefault(); return; }
       if (optsShown && optsKey(e.code, e.shiftKey)) { e.preventDefault(); return; }
@@ -6733,6 +6804,8 @@ html[data-tp-mini] body { padding-bottom: var(--tp-mini-h, 0px); }
       if (id === "pause" || id === "next" || id === "prev") { e.preventDefault(); ACTIONS[id](); }
     }
     doc.addEventListener("keydown", onKey);
+    // a star changed, here or in the page's list
+    if (o.star && o.star.watch) o.star.watch(() => { if (cur < 0) return; if (miniOn()) miniDraw(); else if (!overlay.hidden) render(); });
     // Back to the browser (from another app, another tab, a minimised window): the focus
     // on the player again, not on the page under it (a link there showed as picked, as a
     // second playing track). Not while it is detached (D: its own window), nor away from
@@ -6744,6 +6817,9 @@ html[data-tp-mini] body { padding-bottom: var(--tp-mini-h, 0px); }
       if (a && a !== doc.body && (win.contains(a) || a.isContentEditable || /^(INPUT|TEXTAREA|SELECT)$/.test(a.tagName))) return;
       win.focus({ preventScroll: true });
     }, 0);
+    // left, or put away on a phone (it may not come back): said while there is time
+    global.addEventListener("pagehide", () => hearSay(false));
+    doc.addEventListener("visibilitychange", () => { if (doc.visibilityState === "hidden") hearSay(false); });
     global.addEventListener("focus", refocus);
     doc.addEventListener("visibilitychange", refocus);
 
@@ -6950,11 +7026,45 @@ html[data-tp-mini] body { padding-bottom: var(--tp-mini-h, 0px); }
       // in the window or the bar as it was, playing if it was (a browser that wants a click
       // first keeps it paused there: ▶ plays). Whether the track is in the list.
       resume(s) {
-        const i = s && typeof s.href === "string" ? links.findIndex((a) => a.href === s.href) : -1;
+        const find = (all) => (s && typeof s.href === "string" ? all.findIndex((a) => a.href === s.href) : -1);
+        let i = find(links);
+        // another list plays, the page's own has it: that one from now on, as by a click
+        if (shown && find(shown) >= 0) {
+          i = find(shown);
+          links.splice(0, links.length, ...shown);
+          shown = null;
+          listPage = global.location.href;
+        }
         if (i < 0) return false;
         const bar = !!s.folded && !!o.mini;
         resumeAt(i, Math.max(0, Number(s.at) || 0), !!s.playing, bar);
         if (bar) { miniShow(); plugBehind(); }
+        return true;
+      },
+      // A track to go on with: the player folded, paused on it at `at` seconds, nothing of it
+      // fetched and no sound asked for until ▶ (as when the engine is let go on a pause).
+      // `links`: the list it is in, if not this player's own (that one then is as after
+      // adopt); `page`: the path of the page that list is of. Not while there is a track.
+      // Whether it is offered.
+      offer({ href, at = 0, links: list = null, page = null }) {
+        if (!o.mini || (cur >= 0 && !closed)) return false;
+        const all = list ? [...list] : links, i = all.findIndex((a) => a.href === href);
+        if (i < 0) return false;
+        if (list) {
+          shown = [...links];
+          links.splice(0, links.length, ...all);
+          links.forEach(bindLink);
+        }
+        if (page) listPage = new URL(page, global.location.href).href;
+        at = Math.max(0, Number(at) || 0);
+        if (audio.destroy) {
+          letGo();
+          cur = i;
+          closed = false;
+          rest = { at, length: Number(links[i].dataset.duration) || NaN };
+          mark();
+        } else resumeAt(i, at, false, true);      // the browser's own element
+        miniShow();
         return true;
       },
     };

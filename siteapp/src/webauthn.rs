@@ -9,8 +9,9 @@
 use crate::auth::{self, Auth, Client, random};
 use crate::db::Event;
 use crate::passkey::{self, ALGORITHMS, CHALLENGE_TTL, Expect};
-use crate::routes::{App, error_page, not_found, see_other};
+use crate::routes::{App, broken, error_page, not_found, see_other};
 use crate::ui;
+use anyhow::Context;
 use axum::Json;
 use axum::extract::{Form, State as Shared};
 use axum::http::{HeaderMap, HeaderValue, StatusCode, header};
@@ -52,21 +53,25 @@ fn origin_checked(app: &App, headers: &HeaderMap) -> Result<Arc<Auth>, Response>
 }
 
 /// A new challenge, stored and bound to the browser: the challenge and the cookie.
-fn challenge(auth: &Auth, user: Option<i64>) -> anyhow::Result<(String, HeaderValue)> {
+async fn challenge(auth: &Auth, user: Option<i64>) -> anyhow::Result<(String, HeaderValue)> {
     let (id, challenge) = (random(24)?, random(32)?);
     let t = auth::now();
     anyhow::ensure!(
         auth.db
-            .add_challenge(&id, &challenge, user, t, t + CHALLENGE_TTL)?,
+            .add_challenge(&id, &challenge, user, t, t + CHALLENGE_TTL)
+            .await?,
         "слишком много начатых входов"
     );
     Ok((challenge, auth.passkey_cookie(&id, CHALLENGE_TTL)))
 }
 
 /// The challenge of the browser's cookie, taken (once).
-fn take_challenge(auth: &Auth, headers: &HeaderMap) -> Option<(String, Option<i64>)> {
-    let id = auth::cookie(headers, &auth.cookie_name("passkey"))?;
-    auth.db.take_challenge(&id, auth::now()).ok().flatten()
+async fn take_challenge(auth: &Auth, headers: &HeaderMap) -> anyhow::Result<(String, Option<i64>)> {
+    let taken = match auth::cookie(headers, &auth.cookie_name("passkey")) {
+        Some(id) => auth.db.take_challenge(&id, auth::now()).await?,
+        None => None,
+    };
+    taken.context("вызов не найден или устарел")
 }
 
 /// `POST /auth/passkey/options`: a challenge for `navigator.credentials.get` (any passkey
@@ -76,7 +81,7 @@ pub async fn login_options(Shared(app): Shared<Arc<App>>, headers: HeaderMap) ->
         Ok(a) => a,
         Err(r) => return r,
     };
-    match challenge(&auth, None) {
+    match challenge(&auth, None).await {
         Ok((c, cookie)) => answer(
             StatusCode::OK,
             json!({ "challenge": c, "rpId": passkey::rp_id(&auth.origin) }),
@@ -117,33 +122,33 @@ pub async fn login(
     };
     let (t, _) = ui::language(&headers, a.lang.as_deref());
     let clear = auth.passkey_cookie("", 0);
-    let h = headers.clone();
-    let a2 = auth.clone();
-    let result = tokio::task::spawn_blocking(move || sign_in(&a2, &h, &a)).await;
+    let result = sign_in(&auth, &headers, &a).await;
     let client = Client::of(&headers);
     match result {
-        Ok(Ok(Outcome::In(user, session, name))) => {
-            auth.log(Event::In, Some(&user), &format!("passkey {name}"), &client);
+        Ok(Outcome::In(user, session, name)) => {
+            auth.log(Event::In, Some(&user), &format!("passkey {name}"), &client)
+                .await;
             answer(StatusCode::OK, json!({ "ok": true }), &[session, clear])
         }
-        Ok(Ok(Outcome::Blocked(user))) => {
-            auth.log(Event::Blocked, Some(&user), "passkey", &client);
+        Ok(Outcome::Blocked(user)) => {
+            auth.log(Event::Blocked, Some(&user), "passkey", &client)
+                .await;
             answer(StatusCode::FORBIDDEN, json!({ "blocked": true }), &[clear])
         }
-        Ok(Ok(Outcome::Unknown)) => answer(
+        Ok(Outcome::Unknown) => answer(
             StatusCode::BAD_REQUEST,
             json!({ "error": t.pk.unknown }),
             &[clear],
         ),
-        Ok(Err(e)) => {
-            auth.log(Event::Failed, None, &format!("passkey: {e:#}"), &client);
+        Err(e) => {
+            auth.log(Event::Failed, None, &format!("passkey: {e:#}"), &client)
+                .await;
             answer(
                 StatusCode::BAD_REQUEST,
                 json!({ "error": t.pk.sign_in_failed }),
                 &[clear],
             )
         }
-        Err(_) => answer(StatusCode::INTERNAL_SERVER_ERROR, json!({}), &[clear]),
     }
 }
 
@@ -154,12 +159,11 @@ enum Outcome {
     Unknown,
 }
 
-fn sign_in(auth: &Auth, headers: &HeaderMap, a: &Assertion) -> anyhow::Result<Outcome> {
-    let (challenge, whose) = take_challenge(auth, headers)
-        .ok_or_else(|| anyhow::anyhow!("вызов не найден или устарел"))?;
+async fn sign_in(auth: &Auth, headers: &HeaderMap, a: &Assertion) -> anyhow::Result<Outcome> {
+    let (challenge, whose) = take_challenge(auth, headers).await?;
     anyhow::ensure!(whose.is_none(), "вызов не для входа");
     let cred = passkey::unb64(&a.id, MAX_ID)?;
-    let Some((key, user, handle)) = auth.db.passkey(&cred)? else {
+    let Some((key, user, handle)) = auth.db.passkey(&cred).await? else {
         return Ok(Outcome::Unknown);
     };
     if let Some(h) = &a.user_handle {
@@ -185,8 +189,10 @@ fn sign_in(auth: &Auth, headers: &HeaderMap, a: &Assertion) -> anyhow::Result<Ou
     if user.blocked {
         return Ok(Outcome::Blocked(user));
     }
-    auth.db.passkey_used(key.id, user.id, count, auth::now())?;
-    let session = auth.open_session(user.id, &Client::of(headers))?;
+    auth.db
+        .passkey_used(key.id, user.id, count, auth::now())
+        .await?;
+    let session = auth.open_session(user.id, &Client::of(headers)).await?;
     Ok(Outcome::In(user, session, key.name))
 }
 
@@ -206,25 +212,28 @@ pub async fn register_options(
         Ok(a) => a,
         Err(r) => return r,
     };
-    let Some((s, _)) = auth.session(&headers) else {
-        return answer(StatusCode::UNAUTHORIZED, json!({}), &[]);
+    let s = match auth.session(&headers).await {
+        Ok(Some((s, _))) => s,
+        Ok(None) => return answer(StatusCode::UNAUTHORIZED, json!({}), &[]),
+        Err(e) => return answer(crate::private::away(e), json!({}), &[]),
     };
     if !auth.form_ok(&headers, &s, &f.csrf) {
         return answer(StatusCode::FORBIDDEN, json!({}), &[]);
     }
     let u = &s.user;
-    let made = (|| -> anyhow::Result<_> {
-        let handle = auth.db.webauthn_id(u.id)?;
+    let made = async {
+        let handle = auth.db.webauthn_id(u.id).await?;
         let have: Vec<String> = auth
             .db
-            .passkeys(u.id)?
+            .passkeys(u.id)
+            .await?
             .iter()
             .map(|p| B64.encode(&p.cred_id))
             .collect();
-        let (c, cookie) = challenge(&auth, Some(u.id))?;
-        Ok((handle, have, c, cookie))
-    })();
-    match made {
+        let (c, cookie) = challenge(&auth, Some(u.id)).await?;
+        anyhow::Ok((handle, have, c, cookie))
+    };
+    match made.await {
         Ok((handle, have, c, cookie)) => answer(
             StatusCode::OK,
             json!({
@@ -268,8 +277,10 @@ pub async fn register(
         Err(r) => return r,
     };
     let (t, _) = ui::language(&headers, None);
-    let Some((s, _)) = auth.session(&headers) else {
-        return answer(StatusCode::UNAUTHORIZED, json!({}), &[]);
+    let s = match auth.session(&headers).await {
+        Ok(Some((s, _))) => s,
+        Ok(None) => return answer(StatusCode::UNAUTHORIZED, json!({}), &[]),
+        Err(e) => return answer(crate::private::away(e), json!({}), &[]),
     };
     if !auth.form_ok(&headers, &s, &a.csrf) {
         return answer(StatusCode::FORBIDDEN, json!({}), &[]);
@@ -277,17 +288,15 @@ pub async fn register(
     let clear = auth.passkey_cookie("", 0);
     let user = s.user.id;
     let name = device_name(&Client::of(&headers).agent);
-    let (h, a2) = (headers.clone(), auth.clone());
-    let result = tokio::task::spawn_blocking(move || -> anyhow::Result<bool> {
-        let (challenge, whose) = take_challenge(&a2, &h)
-            .ok_or_else(|| anyhow::anyhow!("вызов не найден или устарел"))?;
+    let result = async {
+        let (challenge, whose) = take_challenge(&auth, &headers).await?;
         anyhow::ensure!(whose == Some(user), "вызов другого пользователя");
         let cred = passkey::unb64(&a.id, MAX_ID)?;
         let spki = passkey::unb64(&a.public_key, MAX_FIELD)?;
-        let rp = passkey::rp_id(&a2.origin);
+        let rp = passkey::rp_id(&auth.origin);
         let count = passkey::check_registration(
             &Expect {
-                origin: &a2.origin,
+                origin: &auth.origin,
                 rp_id: &rp,
                 challenge: &challenge,
             },
@@ -297,13 +306,13 @@ pub async fn register(
             &spki,
             a.alg,
         )?;
-        a2.db
+        auth.db
             .add_passkey(user, &cred, &spki, a.alg, count, &name, auth::now())
-    })
-    .await;
-    match result {
+            .await
+    };
+    match result.await {
         // the profile, loaded next by the page, says it was added (its note, see `back`)
-        Ok(Ok(true)) => {
+        Ok(true) => {
             let note = format!(
                 "{}=pk-added; Path=/; Max-Age=60; Secure; HttpOnly; SameSite=Strict",
                 crate::routes::FLASH
@@ -312,12 +321,12 @@ pub async fn register(
             cookies.extend(HeaderValue::from_str(&note).ok());
             answer(StatusCode::OK, json!({ "ok": true }), &cookies)
         }
-        Ok(Ok(false)) => answer(
+        Ok(false) => answer(
             StatusCode::CONFLICT,
             json!({ "error": t.pk.limit }),
             &[clear],
         ),
-        Ok(Err(e)) => {
+        Err(e) => {
             qlog::error!("passkey не добавлен: {e:#}");
             answer(
                 StatusCode::BAD_REQUEST,
@@ -325,7 +334,6 @@ pub async fn register(
                 &[clear],
             )
         }
-        Err(_) => answer(StatusCode::INTERNAL_SERVER_ERROR, json!({}), &[clear]),
     }
 }
 
@@ -344,14 +352,16 @@ pub async fn delete(
     let Some(auth) = app.auth.clone() else {
         return not_found();
     };
-    let Some((s, _)) = auth.session(&headers) else {
-        return see_other("/auth/google", &[]);
+    let s = match auth.session(&headers).await {
+        Ok(Some((s, _))) => s,
+        Ok(None) => return see_other("/auth/google", &[]),
+        Err(e) => return broken(&app, &headers, e),
     };
     if !auth.form_ok(&headers, &s, &f.csrf) {
         return error_page(StatusCode::FORBIDDEN);
     }
-    if let Err(e) = auth.db.delete_passkey(s.user.id, f.id) {
-        qlog::error!("passkey: {e:#}");
+    if let Err(e) = auth.db.delete_passkey(s.user.id, f.id).await {
+        return broken(&app, &headers, e);
     }
     crate::routes::back("/account", "pk-deleted")
 }

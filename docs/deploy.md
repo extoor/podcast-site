@@ -20,11 +20,8 @@ The Helm chart `deploy/helm/podcast-site` deploys everything:
   `siteapp` (in the generator image): a Deployment that builds the site on start and every
   `app.rescanHours` into the site volume (web serves the pages from there), with the
   sections from its database (the admin pages); web hands it sign-in and the admin pages;
-  the database (users, sessions, sections, limits, the logs) is at the root of the data
-  volume (below). Before a schema change and once a day the application copies the
-  database beside it (`siteapp.db.v<N>.bak`, `siteapp.db.daily.bak`); a database newer
-  than the program (an image rolled back) stops it with an error instead of being used.
-  A database on the site volume from before is copied over on the first start;
+  the database (users, sessions, sections, limits, the logs) is a PostgreSQL of your own
+  (see [The database](#the-database));
 - with `app.auth.enabled: true` the application signs people in with Google (any Google
   account) and serves the admin pages (`/admin`: the users, the sign-in log, sections, the player; see [admin.md](admin.md)) to the e-mails
   in `app.auth.admins` (at least one, or the chart does not render; signing in never makes
@@ -96,11 +93,11 @@ The Helm chart `deploy/helm/podcast-site` deploys everything:
   as before, so direct clients keep working while the move goes on;
 - the data volume: one more ReadWriteOnce PVC, `<release>-data` (`data.*`; class
   `data.storageClass`, empty: the site's — a node-local one would keep the pods on its
-  node), for what a scan does not rebuild: the application's database at its root, the
-  SoundFonts and MilkDrop in folders of their own (`soundfonts/`, `milkdrop/`). web and the
-  Jobs mount only their folder (subPath, web read-only): they don't see the database, and a
+  node), for what a scan does not rebuild: the SoundFonts and
+  MilkDrop in folders of their own (`soundfonts/`, `milkdrop/`). web and the
+  Jobs mount only their folder (subPath, web read-only), and a
   Job's clean-up can't reach past its folder; an init container makes the folders first. It
-  outlives the release: `helm uninstall` and a deleted or pruned Argo CD application leave
+  outlives the release (the SQLite database of before is at its root): `helm uninstall` and a deleted or pruned Argo CD application leave
   it (`data.keep`; delete it by hand); on a new one the Jobs download their files again;
 - the SoundFonts for MIDI (the player's "MIDI SoundFont" option) live in the data volume's
   `soundfonts/` (`soundfonts.*`): after every install/upgrade a Job downloads the
@@ -152,6 +149,7 @@ The Helm chart `deploy/helm/podcast-site` deploys everything:
 - a CNI that enforces NetworkPolicy (k3s does, with its built-in kube-router; flannel
   alone does not); DNS pods labelled as in `networkPolicy.dns` (CoreDNS in `kube-system`,
   `k8s-app: kube-dns`, by default); Traefik in `networkPolicy.traefikNamespace`;
+- for sign-in (`app.auth`): PostgreSQL, e.g. by CloudNativePG ([The database](#the-database));
 - for the SoundFonts and the MilkDrop archives: HTTPS from the cluster to github.com (and its
   download host `release-assets.githubusercontent.com`).
 
@@ -353,6 +351,62 @@ kubectl -n podcasts logs deploy/podcast-site-web | tail -3
 - The visitor's address reaches the access log (the first field) only if Traefik sees it
   (`externalTrafficPolicy: Local` on its Service, no SNAT before it) and its pods are in
   `web.trustedProxies`.
+
+## The database
+
+With sign-in the application keeps its users, sessions, passkeys, the app's devices, sections, limits,
+logs and the lasting ids of the catalog's files in PostgreSQL. The chart does not make it: any server of version 18 or
+newer will do (it makes the ids, `uuidv7()`), in the release's namespace. With
+[CloudNativePG](https://cloudnative-pg.io) it is a `Cluster`; the operator makes the Secrets the chart asks for
+(`<name>-app` with the address, `<name>-ca` with the authority of its certificate):
+
+```yaml
+apiVersion: postgresql.cnpg.io/v1
+kind: Cluster
+metadata: { name: podcast-site-db, namespace: podcasts }
+spec:
+  instances: 3
+  imageName: ghcr.io/cloudnative-pg/postgresql:18.7-system-trixie
+  storage: { storageClass: <class>, size: 2Gi }
+  bootstrap:
+    initdb: { database: site, owner: site }
+---
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata: { name: podcast-site-db-from-app, namespace: podcasts }
+spec:
+  podSelector: { matchLabels: { cnpg.io/cluster: podcast-site-db } }
+  policyTypes: [Ingress]
+  ingress:
+    - from: [{ podSelector: { matchLabels: { app.kubernetes.io/component: app } } }]
+      ports: [{ port: 5432, protocol: TCP }]
+```
+
+```yaml
+app:
+  database:
+    urlSecret: { name: podcast-site-db-app }
+    caSecret: { name: podcast-site-db-ca }
+    podLabels: { cnpg.io/cluster: podcast-site-db }
+```
+
+Three instances outlive a node; one is enough for a trial. If the namespace denies traffic by default, the
+instances also need each other (5432, 8000), the operator (8000) and the Kubernetes API. One site has one
+database: production and beta do not share theirs. Its backups are the operator's (a `ScheduledBackup`): the
+application makes none.
+
+- The connection is TLS 1.3, the server's certificate and name checked; without it only with `?sslmode=disable` in
+  the address and no `caSecret`. A renewed authority is taken from the Secret by itself; after a change of the
+  password restart the application.
+- The tables are made and changed by the application at its start. A database newer than the program (an image
+  rolled back) is not used: sign-in stays off, the log says why.
+- **From SQLite.** Before 0.10.0 the database was `/data/siteapp.db` on the data volume. At the first start on an
+  empty database its data comes over by itself, all or nothing; the log counts the rows. It must have been opened by
+  siteapp 0.9 once. The file stays as it was: the image before with this file is the way back, without what has
+  happened since.
+- **While it is away** the open sections, their files, Gopher and the player work; sign-in, the closed sections and the
+  admin pages answer 503, and come back by themselves. The application may even start without it: it remembers the
+  sections in `sections.json` on the site volume.
 
 ## DAB+ radio (radiod)
 

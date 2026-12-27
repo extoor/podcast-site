@@ -71,6 +71,7 @@ fn parse_args() -> Result<Option<Options>> {
         base_url: build::base_url(&base_url)?,
         sections: podscan::catalog::presets(),
         allow_empty,
+        prints: false,
     }))
 }
 

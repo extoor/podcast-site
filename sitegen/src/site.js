@@ -61,7 +61,7 @@ function search() {
 }
 
 // The page's modules, only these, with the options in the data block.
-var MODULES = ["TextPlayer", "LocalFiles", "KeyNav"];
+var MODULES = ["TextPlayer", "LocalFiles", "Mine", "KeyNav"];
 // the player of the first page with one: kept from page to page (shown without loading)
 var player = null;
 
@@ -75,7 +75,12 @@ function snap() {
   if (!box) return;
   var r = devicePixelRatio || 1;
   var wide = matchMedia("(min-width: 40.01rem)").matches;
-  var css = Math.min(10, (innerWidth - 32) / 80);            // as the stylesheet's font-size
+  // the page's width for 76 em, the widest of our banners (a phone); a longer line of an
+  // administrator's: for that
+  var em = [].reduce.call(box.querySelectorAll(".banner"), function (m, b) {
+    return Math.max(m, (+b.style.getPropertyValue("--w") + 2) * BRICK);
+  }, 76);
+  var css = Math.min(10, (innerWidth - 32) / em);           // as the stylesheet's font-size
   var n = Math.max(1, Math.floor(css * BRICK * r));         // a brick, in device pixels
   var fs = n / (r * BRICK);
   var lh = Math.max(1, Math.round(fs * (wide ? 1.2 : 2384 / 2048) * r)) / r;
@@ -145,6 +150,65 @@ function resume() {
   if (s.page !== location.pathname || !(Date.now() - s.t < BACK_LIFE)) return;
   if (player && player.resume) player.resume(s.play);
 }
+// A track to go on with in its list, from where it was left: t.page, t.href, t.left (seconds).
+// The page is shown without loading it, so that the click that asked for it lets the sound
+// start; loaded all the same if it must be.
+function takeUp(t) {
+  var href = new URL(t.href, location.href).href;
+  try {
+    sessionStorage.setItem(BACK, JSON.stringify({ page: t.page, t: Date.now(),
+      play: { href: href, at: t.left || 0, playing: true, folded: false, list: t.page } }));
+  } catch (e) { return; }
+  if (t.page === location.pathname) resume();
+  else show(new URL(t.page, location.href).href, true, 0);
+}
+addEventListener("take-up", function (e) { takeUp(e.detail); });
+// The player made here has the tracks' stars and tells what is heard, whatever page it is
+// made on; closed by the visitor, its track is not offered again (offer).
+function made(options) {
+  return Object.assign({}, options, { star: stars.player, listened: stars.listened,
+    closed: function (a) { try { if (a.dataset.track) sessionStorage.setItem(DONE, a.dataset.track); } catch (e) { /* offered again */ } } });
+}
+// The player's script, on a page without one.
+function withPlayer(src, then, failed) {
+  if (window.TextPlayer) { then(); return; }
+  var sc = d.createElement("script");
+  sc.src = src;
+  sc.onload = function () { loaded[src] = true; then(); };
+  if (failed) sc.onerror = failed;
+  d.head.append(sc);
+}
+// The track the user was in the middle of (t.page, t.href, t.left): the player stands folded
+// with it, paused where it was left, in the list it was played from; nothing of it is fetched
+// before the visitor asks for it. Not over a page whose list the browser makes.
+var DONE = "go-on";
+function offer(t, src) {
+  if (!t || playing()) return;
+  try { if (sessionStorage.getItem(DONE) === t.id) return; } catch (e) { /* offered then */ }
+  var parts = function (doc) {
+    try { return JSON.parse(doc.getElementById("page-data").textContent).attach || []; } catch (e) { return []; }
+  };
+  if (parts(d).some(function (a) { return a[0] === "LocalFiles" || a[0] === "Mine"; })) return;
+  var at = { href: new URL(t.href, location.href).href, at: t.left || 0, page: t.page };
+  if (t.page === location.pathname) { if (player) player.offer(at); return; }
+  fetch(t.page, { credentials: "same-origin", headers: { Accept: "text/html" } }).then(function (r) {
+    if (!r.ok) throw r.status;
+    return r.text();
+  }).then(function (text) {
+    var doc = new DOMParser().parseFromString(text, "text/html");
+    var its = parts(doc).filter(function (a) { return a[0] === "TextPlayer"; })[0];
+    var links = its ? [].slice.call(doc.querySelectorAll(its[1].links)) : [];
+    if (!links.some(function (a) { return a.href === at.href; })) return;
+    withPlayer(src, function () {
+      if (playing()) return;
+      if (player) player.offer(Object.assign(at, { links: links }));
+      else {
+        player = TextPlayer.attach(made(Object.assign({}, its[1], { links: links })));
+        if (player) player.offer(at);
+      }
+    });
+  }).catch(function () { /* no offer then */ });
+}
 // A page's parts once it is there: `from` — the path of the page it was reached from
 // without loading (null: loaded).
 function run(el, from) {
@@ -159,10 +223,11 @@ function run(el, from) {
       if (player) {
         player.adopt(a[1].links);
         if (player.setLang) player.setLang(a[1].lang);
-      } else player = m.attach(a[1]);
-    } else if (a[0] === "LocalFiles") {
-      // the visitor's folder: its lists go to the player there is (made: the one it made)
-      m.attach(Object.assign({}, a[1], { use: player, made: function (p) { player = p; } }));
+      } else player = m.attach(made(a[1]));
+    } else if (a[0] === "LocalFiles" || a[0] === "Mine") {
+      // the lists made in the browser (the visitor's folder, the user's own pages) go to
+      // the player there is (made: the one it made)
+      m.attach(Object.assign({}, a[1], { player: made(a[1].player), use: player, made: function (p) { player = p; } }));
     } else if (a[0] === "KeyNav") {
       m.attach(Object.assign({}, a[1], { go: go, from: from }));
     } else m.attach(a[1]);
@@ -255,6 +320,9 @@ function swap(url, text, push, y, relang) {
   if (relang) { here = lang; d.documentElement.lang = lang; }
   cur.replaceWith(d.adoptNode(main));
   old.replaceWith(d.adoptNode(data));
+  // its buttons at once, not after the scripts below
+  var says = JSON.parse(data.textContent).account;
+  if (acct && says) acct(says);
   // the scripts it has that this page had not (each once), then its modules
   var news = want.filter(function (src) { return !loaded[src]; });
   var next = function () {
@@ -267,6 +335,7 @@ function swap(url, text, push, y, relang) {
       return;
     }
     run(data, from);
+    resume();                        // a track to go on with here (takeUp)
     scrollTo(0, y);
     snap();
   };
@@ -274,9 +343,137 @@ function swap(url, text, push, y, relang) {
   return true;
 }
 
+// A user's favourites (the application's /auth/favourites): a star at the end of every line
+// with something that has a lasting id (data-track of its link, data-folder of its line), a
+// button beside a folder's playlist; on their own page the page's script draws them. A click,
+// or * on the selected line, marks or unmarks. The marks are kept in the tab (sessionStorage),
+// so the stars of the next page are there at once.
+var stars = (function () {
+  var KEY = "favourites", marks = null, text = null, csrf = "", fail = null, tell = null, src = "";
+  function known(kind) { return marks[kind + "s"]; }
+  function keep() { try { store().setItem(KEY, JSON.stringify(marks)); } catch (e) { /* asked for again */ } }
+  function paint(b) {
+    var on = known(b.dataset.kind).indexOf(b.dataset.id) >= 0, says = on ? text.remove : text.add;
+    b.setAttribute("aria-pressed", on);
+    b.textContent = on ? "★" : "☆";
+    b.title = says;
+    b.setAttribute("aria-label", says);
+    if (b.classList.contains("named")) {
+      var s = d.createElement("span");
+      s.className = "txt";
+      s.textContent = " " + (on ? text.marked : text.add);
+      b.append(s);
+    }
+  }
+  function star(kind, id, named) {
+    var b = d.createElement("button");
+    b.type = "button";
+    b.className = "fav ours" + (named ? " named" : "");
+    b.dataset.kind = kind;
+    b.dataset.id = id;
+    paint(b);
+    return b;
+  }
+  // the page's stars: drawn, or again as the marks are now; none for whoever is signed out
+  function draw() {
+    if (tell) tell();
+    if (!marks || !text) { d.querySelectorAll(".fav.ours").forEach(function (b) { b.remove(); }); return; }
+    d.querySelectorAll(".fav.ours").forEach(paint);
+    d.querySelectorAll("a[data-track]").forEach(function (a) {
+      var li = a.closest("li");
+      if (li && !li.querySelector(":scope > .fav")) li.append(star("track", a.dataset.track));
+    });
+    d.querySelectorAll("[data-folder]").forEach(function (x) {
+      if (!x.querySelector(":scope > .fav")) x.append(star("folder", x.dataset.folder, x.tagName !== "LI"));
+    });
+  }
+  function toggle(b) {
+    if (b.disabled) return;
+    b.disabled = true;
+    change(b.dataset.kind, b.dataset.id, b.getAttribute("aria-pressed") !== "true")
+      .then(function () { b.disabled = false; if (d.activeElement === d.body) b.focus({ preventScroll: true }); });
+  }
+  var asked = {};                    // on their way to the site
+  function change(kind, id, on) {
+    if (asked[kind + id] || !marks || !csrf) return Promise.resolve();
+    asked[kind + id] = 1;
+    return fetch("/auth/favourites", { method: "POST", credentials: "same-origin", headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ kind: kind, id: id, on: on, csrf: csrf }) })
+      .then(function (r) {
+        if (!r.ok) throw r.status;
+        marks[kind + "s"] = known(kind).filter(function (x) { return x !== id; });
+        if (on) known(kind).unshift(id);
+        keep();
+        dispatchEvent(new CustomEvent("favourite", { detail: { kind: kind, id: id, on: on } }));
+        draw();
+      })
+      .catch(function (why) { fail(text.title, why === 409 ? text.full : text.failed); })
+      .then(function () { delete asked[kind + id]; });
+  }
+  // a change the user's own page asks for (web/mine); done(true) once the site made it
+  addEventListener("mine", function (e) {
+    var q = e.detail;
+    fetch(q.path, { method: "POST", credentials: "same-origin", headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(Object.assign({ csrf: csrf }, q.body)) })
+      .then(function (r) { if (!r.ok) throw r.status; q.done(true); })
+      .catch(function () { fail(text.title, text.failed); q.done(false); });
+  });
+  // a list made in the browser is there
+  addEventListener("rows", draw);
+  d.addEventListener("click", function (e) {
+    var b = e.target.closest && e.target.closest("button.fav");
+    if (b) toggle(b);
+  });
+  return {
+    // a page of the site: its texts (none: the site has no favourites), the player's script
+    page: function (t, says, player) {
+      text = t;
+      src = player;
+      fail = says;
+      if (!marks && t) try { marks = JSON.parse(store().getItem(KEY)); } catch (e) { marks = null; }
+      draw();
+    },
+    // who the visitor is: the session's token; signed out — null
+    user: function (token) {
+      csrf = token || "";
+      if (!csrf || !text) {
+        marks = null;
+        try { store().removeItem(KEY); } catch (e) { /* nothing kept */ }
+        draw();
+        return;
+      }
+      fetch("/auth/favourites", { credentials: "same-origin", cache: "no-store" }).then(function (r) {
+        return r.ok ? r.json().then(function (j) { marks = j; keep(); draw(); offer(j.last, src); }) : null;
+      }).catch(function () { /* the stars of before, if any */ });
+    },
+    // the player's (textplayer's option `star`)
+    player: {
+      state: function (a) { return marks && text && a.dataset.track ? known("track").indexOf(a.dataset.track) >= 0 : null; },
+      toggle: function (a) { change("track", a.dataset.track, known("track").indexOf(a.dataset.track) < 0); },
+      label: function (on) { return on ? text.remove : text.add; },
+      watch: function (fn) { tell = fn; }
+    },
+    // what the player says of the track it plays (textplayer's option `listened`)
+    listened: function (h) {
+      var id = h.link.dataset.track;
+      if (!id || !csrf) return;
+      fetch("/auth/recent", { method: "POST", credentials: "same-origin", keepalive: true, headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ id: id, at: h.at, ended: h.ended, first: h.first, from: h.list, csrf: csrf }) }).catch(function () { /* the next one */ });
+    },
+    // the star of the line selected
+    key: function () {
+      var li = d.activeElement && d.activeElement.closest("li"), b = li && li.querySelector(":scope > .fav");
+      if (b) toggle(b);
+      return !!b;
+    }
+  };
+})();
+
 // The account button in the nav row, drawn from /auth/me of the site application (the
 // pages are the same for everyone): signed out — [☺ sign in]; signed in — [☺ name ▼],
-// a menu over the page. Keys: L — sign in or the menu, ↑↓ in it, Enter, Esc; G — the
+// a menu over the page. The last answer (the name, an admin or not) is kept in the tab, so
+// the next page has its buttons at once and they do not blink; the new answer corrects them.
+// Keys: L — sign in or the menu, ↑↓ in it, Enter, Esc; G — the
 // admin pages. Without the application (a static site: 404): nothing.
 var acct = null;                    // the account button's state, after its first page
 function account(T) {
@@ -284,20 +481,21 @@ if(acct){acct(T);return}
 var el=d.getElementById("acct");if(!el||!window.fetch)return;
 var me=null,menu=null,list=null,known=false;
 // another page shown without loading: its button and switcher drawn from what is known
-acct=function(T2){T=T2;menu=null;el=d.getElementById("acct");if(!el)return;if(known)draw();if(list)sections(list)};
+acct=function(T2){T=T2;stars.page(T.favourites,fail,T.player);if(menu){menu.remove();menu=null}el=d.getElementById("acct");if(!el)return;if(known)draw();if(list)sections(list)};
 function paused(){return!!d.querySelector(".tp-overlay:not([hidden])")||d.documentElement.hasAttribute("data-tp-detached")}
 function google(){leave();location.href="/auth/google"}
 function passkey(){close(false);
 passkeySignIn().then(function(r){if(r=="in"){leave();location.reload()}
 else if(r=="blocked")location.href="/auth/blocked";
-else if(r)fail(r.error||T.failed+(r.name?" ("+r.name+")":""))})}
-function fail(text){var show=function(){TextPlayer.message({title:T.passkey,text:text,ok:"OK"})};
-if(window.TextPlayer&&TextPlayer.message){show();return}
-var sc=d.createElement("script");sc.src=T.player;sc.onload=show;sc.onerror=function(){alert(text)};d.head.append(sc)}
+else if(r)fail(T.passkey,r.error||T.failed+(r.name?" ("+r.name+")":""))})}
+function fail(title,text){var show=function(){TextPlayer.message({title:title,text:text,ok:"OK"})};
+withPlayer(T.player,show,function(){alert(text)})}
 function go(u){leave();location.href=u}
-function logout(){var back=function(){leave();location.reload()};
+function logout(){var back=function(){saw({});leave();location.reload()};
+// drawn from what is kept, the session's token may be still on its way
+asked.then(function(){if(!me||!me.csrf){back();return}
 fetch("/auth/logout",{method:"POST",credentials:"same-origin",redirect:"manual",
-headers:{"Content-Type":"application/x-www-form-urlencoded"},body:"csrf="+encodeURIComponent(me.csrf)}).then(back,back)}
+headers:{"Content-Type":"application/x-www-form-urlencoded"},body:"csrf="+encodeURIComponent(me.csrf)}).then(back,back)})}
 function btn(text,fn){var b=d.createElement("button");b.type="button";b.className="acct-btn";
 b.textContent=text;b.onclick=fn;return b}
 function line(t){var s=d.createElement("span");s.className="acct-line";s.textContent=t;return s}
@@ -321,12 +519,18 @@ el.append(menu);draw();menu.querySelector("button").focus({preventScroll:true})}
 function toggle(){if(menu)close(true);else open()}
 function draw(){var b=el.querySelector(":scope > button");
 if(!b){b=btn("",toggle);b.title="L";el.prepend(b)}
+// the way to the favourites, beside
+var f=el.querySelector(":scope > a");if(f&&!me){f.remove();f=null}if(!f&&me&&T.favourites){f=d.createElement("a");f.className="acct-btn";f.href="/favourites/";
+f.title=T.favourites.title;f.setAttribute("aria-label",T.favourites.title);f.innerHTML='[<span class="st">★</span>]';
+if(location.pathname==f.pathname)f.setAttribute("aria-current","page");el.prepend(f)}
 var car=d.createElement("span");car.className="tri tri-v";car.textContent=menu?"▲":"▼";
 b.textContent="[☺ "+(me?(me.name.length>24?me.name.slice(0,23)+"…":me.name):T["in"])+" ";b.append(car,"]");
 b.setAttribute("aria-haspopup","menu");b.setAttribute("aria-expanded",menu?"true":"false");
 el.hidden=false}
 function sections(list){var nav=d.querySelector("nav.sections");if(!nav||!list||!list.length)return;
-var cur=nav.getAttribute("data-cur");nav.textContent="";
+var cur=nav.getAttribute("data-cur"),own=nav.querySelector(".cur");nav.textContent="";
+// the section the user has hidden from themselves, open by its address: its name stands here
+if(cur&&own&&!list.some(function(s){return s.id==cur}))list=[{id:cur,label:own.textContent}].concat(list);
 list.forEach(function(s,i){if(i){var p=d.createElement("span");p.className="sep";p.textContent=" | ";nav.append(p)}
 var a;if(s.id==cur){a=d.createElement("span");a.className="cur";a.setAttribute("aria-current","true")}
 else{a=d.createElement("a");a.href="/"+s.path}a.textContent=s.label;nav.append(a)});
@@ -462,13 +666,24 @@ function hint() {
     });
   }, 500);
 }
-hint();
+// asked once the page is all there: what comes of it goes into its lists
+var asked=new Promise(function(yes){var go=function(){hint();yes(ask())};
+if(d.readyState==="loading")d.addEventListener("DOMContentLoaded",go);else go()});
+function saw(who){try{if(who)sessionStorage.setItem("who",JSON.stringify(who));else sessionStorage.removeItem("who")}catch(e){}}
+function none(){me=null;known=false;close(false);el.hidden=true}
+try{var was=JSON.parse(sessionStorage.getItem("who")||"null");if(was){me=was.name?{name:was.name,admin:was.admin}:null;known=true;draw()}}catch(e){}
 function keep(list){try{sessionStorage.setItem("sections",JSON.stringify(list||[]))}catch(e){}}
 try{var nav0=d.querySelector("nav.sections"),kept=JSON.parse(sessionStorage.getItem("sections")||"null");
-if(nav0&&kept&&kept.some(function(s){return s.id==nav0.getAttribute("data-cur")}))sections(kept)}catch(e){}
-fetch("/auth/me",{credentials:"same-origin",cache:"no-store"}).then(function(r){
-if(r.status==200)return r.json().then(function(j){me=j;known=true;list=j.sections;draw();keep(j.sections);sections(j.sections)});
-if(r.status==401)return r.json().then(function(j){known=true;list=j.sections;draw();keep(j.sections);sections(j.sections)},function(){known=true;draw()})}).catch(function(){});
+if(nav0&&kept&&(!nav0.getAttribute("data-cur")||kept.some(function(s){return s.id==nav0.getAttribute("data-cur")})))sections(kept)}catch(e){}
+stars.page(T.favourites,fail,T.player);
+function ask(){return fetch("/auth/me",{credentials:"same-origin",cache:"no-store"}).then(function(r){
+if(r.status==200)return r.json().then(function(j){me=j;known=true;saw({name:j.name,admin:j.admin});list=j.sections;draw();keep(j.sections);sections(j.sections);stars.user(j.csrf)});
+if(r.status==404)saw(null);
+if(r.status==404||r.status==503)none();
+if(r.status==503)return r.json().then(function(j){list=kept||j.sections;sections(list)},function(){});   // not known who: no button
+if(r.status==401||r.status==404)stars.user(null);
+if(r.status==401){me=null;saw({})}
+if(r.status==401)return r.json().then(function(j){known=true;list=j.sections;draw();keep(j.sections);sections(j.sections)},function(){known=true;draw()})}).catch(function(){})}
 d.addEventListener("click",function(e){if(menu&&el&&e.composedPath().indexOf(el)<0)close(false)});
 d.addEventListener("keydown",function(e){
 if(!el||el.hidden||e.ctrlKey||e.metaKey||e.altKey||e.defaultPrevented||paused())return;
@@ -479,9 +694,21 @@ i=e.key=="ArrowDown"?Math.min(bs.length-1,i+1):Math.max(0,i<0?0:i-1);bs[i].focus
 if(e.key=="Backspace"){e.preventDefault();e.stopPropagation();close(true);return}
 return}
 var t=e.target;if(t&&(t.isContentEditable||/^(INPUT|TEXTAREA|SELECT)$/.test(t.tagName)))return;
-if(e.code=="KeyL"){e.preventDefault();open()}
+if(e.key=="*"){if(stars.key())e.preventDefault()}
+else if(e.code=="KeyL"){e.preventDefault();open()}
 else if(e.code=="KeyG"&&me&&me.admin){e.preventDefault();go("/admin")}},true)}
 
-if (d.readyState === "loading") d.addEventListener("DOMContentLoaded", ready);
-else ready();
+if (d.readyState === "loading") {
+  d.addEventListener("DOMContentLoaded", ready);
+  // the header as soon as it is read: the page's scripts may take longer than its first drawing
+  var early = new MutationObserver(function () {
+    if (!d.querySelector(".navr nav.lang")) return;
+    early.disconnect();
+    var says = null;
+    try { says = JSON.parse(d.getElementById("page-data").textContent).account; } catch (e) { return; }
+    if (says) account(says);
+  });
+  early.observe(d.documentElement, { childList: true, subtree: true });
+  d.addEventListener("DOMContentLoaded", function () { early.disconnect(); });
+} else ready();
 })();

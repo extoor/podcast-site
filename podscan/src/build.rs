@@ -39,6 +39,8 @@ pub struct Options {
     /// not as a volume gone (see `scan::scan_cached`): `--allow-empty`, the admin's
     /// rescan.
     pub allow_empty: bool,
+    /// Each file's print too (`scan::prints`): for the site application's database.
+    pub prints: bool,
 }
 
 /// Checks a base URL: http(s), no spaces or control characters; trailing `/` dropped.
@@ -111,12 +113,15 @@ pub fn scan_folders(o: &Options) -> Result<Vec<Folder>> {
     );
     let cache = scan::Cache::load(&path, &stamp);
     let had = cache.len();
-    let (folders, cache, read) =
+    let (mut folders, mut cache, read) =
         scan::scan_cached(&roots, &o.base_url, &rules, cache, o.allow_empty)?;
     qlog::info!(
         "файлов: {}, прочитано {read} (в кэше было {had})",
         cache.len()
     );
+    if o.prints {
+        scan::prints(&roots, &mut folders, &mut cache);
+    }
     if let Err(e) = fs::create_dir_all(&o.out)
         .map_err(anyhow::Error::from)
         .and_then(|()| cache.save(&path))
@@ -562,6 +567,8 @@ mod tests {
             tagged: false,
             cover: None,
             added: None,
+            id: None,
+            print: None,
         }
     }
 
@@ -574,6 +581,7 @@ mod tests {
             total_duration_secs: 0,
             episodes: paths.iter().map(|p| ep(p)).collect(),
             group: None,
+            id: None,
         }
     }
 
@@ -720,6 +728,7 @@ mod tests {
             base_url: "http://x".into(),
             sections: presets(),
             allow_empty: false,
+            prints: false,
         };
         let folders = || {
             vec![

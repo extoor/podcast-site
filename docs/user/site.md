@@ -24,7 +24,25 @@ site speaks your browser's language.
 `[☺ sign in]` at the right (or the key **L**) — with a Google account or a passkey (a
 fingerprint, a face, a phone; you add one in your profile after the first sign-in with
 Google). Signed in, you see the sections open to you; the profile sets the name the site
-shows. Times on the site are shown in your computer's time zone.
+shows and, under «Sections», which of them stand in your menu: untick the ones you do not need, and they are
+gone from the site's menu and from the app (their pages, your favourites and history stay). Times on the site are shown in your computer's time zone.
+
+## Favourites
+
+Signed in, you see a star at the end of every line: ☆ marks a track, a folder or an album, ★ takes
+the mark off; beside a folder's playlist there is one for the whole folder. From the keyboard: `*` on the
+selected line. The player has it for what plays: `[☆]` in its window and in the bar, `*` in the window. **[★]** at the top opens your favourites: folders first, then tracks, the last marked
+first or by name, with a filter; the player plays them as any other list. They are kept in your
+account, so they are the same on every computer. A file renamed or moved stays a favourite; one
+that left the library is shown struck through until it is back or you take its star off.
+
+## Recent, and going on
+
+What you listen to for half a minute is kept in your account with the place you left it at. The next time, here or on
+another computer, the player stands folded at the bottom of the page with that
+track, paused where you left it: ▶ goes on, `[×]` puts it away. «Recent», beside the favourites (**[★]**),
+has the last 500 tracks: when, and where you stopped; a click goes on from there in the list it was played from. Under it — clear the
+history, or keep none at all.
 
 ## Playlists
 

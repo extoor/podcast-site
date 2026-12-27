@@ -73,6 +73,13 @@ RUN case "$TARGETARCH" in \
  && echo "$t" > /rust-target \
  && rustup target add "$t" wasm32-unknown-unknown
 
+# --- the web modules made by Node.js (web/mine): ready files, no Node.js in an image ----
+# npm ci: what the lock file names, checked by its hashes, no package's script run (.npmrc)
+FROM --platform=$BUILDPLATFORM docker.io/library/node:26-alpine AS web-modules
+WORKDIR /src
+COPY web/mine ./
+RUN npm ci --no-audit --no-fund && npm run build
+
 # --- the site's programs and WebAssembly modules ----------------------------------------
 FROM toolchain AS build
 ARG TARGETARCH
@@ -174,6 +181,9 @@ ENV AUDIOCORE_WASM=/usr/share/podcast-site/audiocore.wasm
 # not in ENV: the plugin needs the presets and textures on the server, so the chart sets
 # MILKDROP_WASM to this file only with milkdrop.enabled
 COPY --from=build /out/milkviz.wasm /usr/share/podcast-site/milkviz.wasm
+# the favourites' page (siteapp with sign-in takes it; the static site has no use for it)
+COPY --from=web-modules /src/dist/mine.js /usr/share/podcast-site/mine.js
+ENV MINE_JS=/usr/share/podcast-site/mine.js
 # /site owned by the image user: a fresh volume mounted there inherits it (in Kubernetes
 # the pod sets fsGroup: 65532 as well)
 COPY --from=build --chown=65532:65532 /out/site /site

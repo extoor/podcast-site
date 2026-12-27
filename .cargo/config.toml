@@ -1,0 +1,5 @@
+# Where the tests of siteapp's database run: the throwaway server of utils/postgres.sh (which
+# reads the port here). A variable set outside wins.
+[env]
+TEST_DATABASE_URL = "postgresql://postgres@localhost:54329/postgres"
+TEST_DATABASE_CA = { value = "build/postgres/ca.crt", relative = true }

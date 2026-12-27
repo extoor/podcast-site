@@ -1,5 +1,73 @@
 # Changelog
 
+## 0.13.1 — 2026-12-27
+
+- Libraries updated: rusqlite 0.44 (reads the former SQLite file once), sha2 0.11, base64 0.23, getrandom 0.4, id3 1.17.6. One
+  copy of each in the program now; nothing else changes.
+
+## 0.13.0 — 2026-12-27
+
+- A user chooses which sections stand in their lists: ticks in the profile (`/account`, «Sections»). One not needed is gone from
+  the site's menu and from the app; it is a wish, not a right: its pages, files, the favourites and the history from it work as
+  before, and nobody else is concerned. Kept with the user (`users.hidden`, the fifth step of the schema).
+- The front page of one who has hidden its section leads to the first section of their list, except from that section's own
+  pages (the way up).
+- API: `sections` in `/api/v1/profile`, `POST /api/v1/profile/sections`; `/api/v1/sections` is without the hidden ones, so an
+  older app does not show them either.
+
+## 0.12.1 — 2026-12-26
+
+- The database not answering the first try after the start is a warning in the log, not an error: a new pod asks before the
+  network lets it out. It is an error if it does not answer the second try either, or goes away later.
+
+## 0.12.0 — 2026-12-26
+
+- Favourites: a signed-in user marks files and folders with a star in any list of the site; `/favourites/` lists them
+  (`web/mine`, given by `--mine` or `$MINE_JS`; without it, or without sign-in, the site has none).
+  Kept in the database by the lasting ids (tables `favourite_tracks`, `favourite_folders`, the third step of the
+  schema), up to 5000 of each: a renamed or moved file stays marked, one that left the libraries is named and is back
+  when the file is. A file of a section closed to the user since is neither listed nor named.
+- Recent: the last 500 files a user listened to, when, where they were left and the list they were played from (table
+  `listened`, the fourth step): `/recent/`, and an offer to go on over a section's lists. A user may clear the history or
+  keep none (`users.history`).
+- `/auth/favourites`, `/auth/recent` for the site's pages; `/api/v1/favourites`, `/api/v1/recent` for the app.
+- What is somebody's favourite is never forgotten by the sweep of what is long gone from the catalog.
+
+## 0.11.0 — 2026-12-26
+
+- Every folder and file of the catalog has a lasting id in the database (UUID version 7; tables `folders` and `tracks`,
+  the second step of the schema), for what users will keep: favourites, playlists. A renamed or moved file is known by
+  its content (a hash of its size and of 64 KB from its middle, taken once per file by the scan), a replaced one by
+  its place, a folder by most of its files. What is gone keeps its id and has it again when it comes back; Audius's
+  tracks are forgotten 90 days after they left the lists.
+- API: a track's `id` is the lasting one, a folder has an `id`. Covers' addresses with the ids of before work on. The
+  pages' addresses, the playlists and Gopher are as they were.
+- While the database is away the ids are those of the last catalog; new files have the id of their path until it is
+  back, then the catalog is written again without a scan.
+
+## 0.10.0 — 2026-12-26
+
+- The database is PostgreSQL (`$DATABASE_URL`, needed for sign-in; tokio-postgres, all the SQL in `db`) instead of
+  SQLite. TLS 1.3 with the server's certificate checked against its authority (`$DATABASE_CA`, read again for every new
+  connection: it is renewed now and then); without TLS only by an explicit `sslmode=disable`. Four connections, every
+  wait bounded, the limits kept by locks in the database.
+- The SQLite file (`--db`) is taken over once, at the first start on an empty database: users, sessions, passkeys,
+  the app's devices, sections, settings and the logs, under the same ids, all or nothing, the rows counted on both
+  sides. The file is only read: it is the way back.
+- While the database is away the open sections work, their files, Gopher, the player and the app without sign-in too:
+  the sections with who sees them are kept in memory and in `sections.json` of the build folder. What depends on who
+  asks answers 503 — not "signed out", not "not there": the phones stay signed in, nobody gets past a limit. Sections not
+  known at all: nothing is shown (it used to be the presets, which are open).
+- A change an administrator or a user makes that the database did not take is said to have failed; it was only logged.
+- The daily copy beside the database and the copy before a schema change are gone: the server's backups are for that.
+
+## 0.9.1 — 2026-12-26
+
+- Phones whose sign-in has run out, and unused codes of the app's sign-in, go in the hourly sweep: until now only when
+  somebody began a sign-in with a passkey, so an expired phone stayed in the profile's list (it could open nothing).
+- Tests of everything the application relies on in its database, by its functions alone (`db/contract.rs`): the same
+  tests are for the next database, PostgreSQL.
+
 ## 0.9.0 — 2026-12-23
 
 - How the S3 servers do, measured where the site asks them (`store::stats`): the wait of every request for the first
