@@ -167,6 +167,7 @@ addEventListener("take-up", function (e) { takeUp(e.detail); });
 // made on; closed by the visitor, its track is not offered again (offer).
 function made(options) {
   return Object.assign({}, options, { star: stars.player, listened: stars.listened,
+    art: function (a) { return a.dataset.track ? "/auth/cover/" + encodeURIComponent(a.dataset.track) : ""; },
     closed: function (a) { try { if (a.dataset.track) sessionStorage.setItem(DONE, a.dataset.track); } catch (e) { /* offered again */ } } });
 }
 // The player's script, on a page without one.

@@ -1412,6 +1412,16 @@ mod flow {
                 .unwrap()
                 .starts_with("private")
         );
+        // for the site's own pages by the visitor's session, and by the number of any track
+        let theirs = closed.rsplit('/').next().unwrap();
+        let at = format!("/auth/cover/{theirs}");
+        assert_eq!(site.call("GET", &at, &[], "").await.status, 404);
+        let mine = ("cookie", cookie.clone());
+        let got = site.call("GET", &at, &[mine], "").await;
+        assert_eq!(got.status, 200);
+        assert_eq!(got.headers[header::CONTENT_LENGTH], "6");
+        let any = format!("/auth/cover/{}", open.rsplit('/').next().unwrap());
+        assert_eq!(site.call("GET", &any, &[], "").await.status, 200);
         for no in ["/api/v1/covers/0000000000000000", "/api/v1/covers/..%2f"] {
             assert_eq!(site.call("GET", no, &[], "").await.status, 404);
         }

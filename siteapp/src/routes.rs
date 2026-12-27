@@ -87,7 +87,8 @@ pub fn router(app: Arc<App>) -> Router {
     // player's download settings
     let mut r = Router::new()
         .route("/auth/me", get(me))
-        .route("/auth/player", get(crate::player::json));
+        .route("/auth/player", get(crate::player::json))
+        .route("/auth/cover/{id}", get(crate::covers::page));
     if app.auth.is_some() {
         r = r
             .route("/auth/google", get(login))

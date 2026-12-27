@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.14.0 — 2026-12-27
+
+- `GET /auth/cover/<id>`: a track's cover for the site's own pages, by the visitor's session — what another player plays on a
+  quasar-sink is told by its number, and the player shows its picture. As the API's: to whoever may have the track.
+- A cover is found by the number of any track of the album, not only of the one the picture is named after (the API too).
+
 ## 0.13.2 — 2026-12-27
 
 - Libraries updated: tokio 1.54.2, rustls 0.23.49, aws-lc-rs 1.20.0 (aws-lc 5.16), getrandom 0.4.4. Nothing else changes.

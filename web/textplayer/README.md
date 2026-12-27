@@ -86,6 +86,7 @@ the options (`O`) turns it off (then no metadata is kept).
 | `width`        | `70`                    | inner width of the window, in characters |
 | `bufferTarget` | `60`                    | seconds buffered ahead of the playhead shown as a full `Buf` bar (`<audio>`; with the engine the full bar is its reserve) |
 | `signer`       | `null`                  | with quasar-sink: a URL that signs a link to a file of the site (`POST {"path": "/lib/…"}`, `/media/…`, `/modules/…`, `/ay/…` → `{"url": "/sig/…", "until": <Unix seconds>}`; 401 — not signed in: the file's own address) for the device to download a closed section's file itself |
+| `art`          | `null`                  | the picture of a track another player plays on a quasar-sink: `art(link)` → its address on the page's own site (`link.dataset.track` — the track's number there) or `""` |
 | `star`         | `null`                  | the page's favourites: `{ state(link), toggle(link), label(on), watch(fn) }` — `state` says whether the link's track is one (`true`, `false`; `null` — it cannot be: no button), `toggle` changes it, `label` is the button's name, `watch` is given a function to call when a state changed. A button `[☆]` in the window's top border and in the bar's, the key `*` in the window, a row in the help |
 | `listened`     | `null`                  | told how a track is listened to: `({ link, list, at, ended, first })` — `at` seconds from its start, `list` the path of the page it plays from, `first` — of this listening for the first time. After half a minute of music (half of a short track), then every minute of it, on a pause, at the end and on leaving |
 | `closed`       | `null`                  | told when the visitor closes the player: `(link)`, the track it had (0.64.0) |
@@ -364,6 +365,10 @@ change of mode), `O` — the options in its
   work in any keyboard layout. Back to the browser (from another app or tab), the focus is
   on the player again, not on the page under it.
 - Mouse: click or drag on the progress and volume bars; a click outside the window folds it, as does `[▼]` on the right of the top border (with `mini`); `[×]` next to it closes the player and stops the music (0.47.0); `[⚙]` on the left opens the options (as `O`, lit while they are open), `[☆]` beside it is the option `star`.
+- **What plays elsewhere**: what another player (a guest's phone, another tab) plays on a quasar-sink the page knows stands in this
+  one as if it were played here — the bar, the window, the cover (`art`), the star, the keys — unless this page plays, or has
+  started its own later. The orders go to the device, nothing is taken over; `[×]` stops it there. No analyzer: its sound is not
+  here. An older player there is only paused, let go on and stopped. quasar-sink 0.22.0, the extension 0.8.0 or none.
 - **The bar** (option `mini`): the folded player at the bottom of the browser's window, the
   music going on and the page in use; it stays in place while the page scrolls under it.
   As wide as `--tp-mini-width` (a site sets its column of text) in `--tp-mini-font-size`,

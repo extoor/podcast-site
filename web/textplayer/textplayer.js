@@ -15,7 +15,7 @@
 
   // Semantic version of this module, its only copy: the title and TextPlayer.version
   // show it. Bump it with every change and add a CHANGELOG.md entry (CI checks).
-  const VERSION = "0.64.0";
+  const VERSION = "0.65.0";
 
   const DEFAULTS = {
     links: "a[data-tp]",                 // CSS selector or an array of <a> elements
@@ -28,6 +28,7 @@
     buffering: null,                     // with the engine: a URL of the site's Buffering settings (JSON), else the defaults
     signer: null,                        // with quasar-sink: a URL that signs a link to a file of the site (POST {path} →
                                          // {url, until}): the device downloads a closed section's file itself
+    art: null,                           // the picture of a track another player plays on a quasar-sink: art(link) → its address, link.dataset.track its id
     star: null,                          // the page's favourites: { state(link) → true, false or null (it cannot be one),
                                          // toggle(link), label(on) → what the button does, watch(fn): fn called when a state
                                          // changed }: a button [☆] in the window and the bar, the key *
@@ -92,11 +93,11 @@
   // The bar's buttons and sliders, for a screen reader (the bar shows only glyphs).
   const MINI = {
     en: { bar: "Player", prev: "Previous track", play: "Play", pause: "Pause", next: "Next track",
-      open: "Open the player", fold: "Fold the player into a bar", close: "Close the player", opts: "Options", seek: "Position", vol: "Volume" },
+      open: "Open the player", fold: "Fold the player into a bar", close: "Close the player", other: "another player", opts: "Options", seek: "Position", vol: "Volume" },
     ru: { bar: "Плеер", prev: "Предыдущий трек", play: "Играть", pause: "Пауза", next: "Следующий трек",
-      open: "Развернуть плеер", fold: "Свернуть плеер в полосу", close: "Закрыть плеер", opts: "Настройки", seek: "Позиция", vol: "Громкость" },
+      open: "Развернуть плеер", fold: "Свернуть плеер в полосу", close: "Закрыть плеер", other: "играет другой плеер", opts: "Настройки", seek: "Позиция", vol: "Громкость" },
     uk: { bar: "Плеєр", prev: "Попередній трек", play: "Грати", pause: "Пауза", next: "Наступний трек",
-      open: "Розгорнути плеєр", fold: "Згорнути плеєр у смугу", close: "Закрити плеєр", opts: "Налаштування", seek: "Позиція", vol: "Гучність" },
+      open: "Розгорнути плеєр", fold: "Згорнути плеєр у смугу", close: "Закрити плеєр", other: "грає інший плеєр", opts: "Налаштування", seek: "Позиція", vol: "Гучність" },
   };
 
   // Visualizer plugins the player knows: a script that defines `global` with
@@ -392,6 +393,7 @@
       sinkBand: "DSD band", dsdBands: { "": "auto", normal: "normal", wide: "wide (176.4 kHz+, DSD128+)" },
       sinkAuto: "auto", sinkOutGone: "{name}: the output picked is not there now: it plays where the device plays by itself.",
       sinkTaken: "{name}: another player plays there now. Press play to take it back.",
+      sinkStopped: "{name}: stopped from another player. Press play to go on.",
       sinkLost: "{name} is not answering: the sound plays here, in the browser. Pick it in Options (O) again to retry.",
       goneTitle: "Playback",
       goneSignIn: "Your session has ended: sign in again (here or in another tab) and the track goes on by itself.",
@@ -427,6 +429,7 @@
       sinkBand: "DSD полоса", dsdBands: { "": "авто", normal: "обычная", wide: "широкая (от 176,4 кГц, DSD128+)" },
       sinkAuto: "авто", sinkOutGone: "{name}: выбранного выхода сейчас нет — играет там, где устройство играет само.",
       sinkTaken: "{name}: там теперь играет другой плеер. Чтобы вернуть, нажмите «играть».",
+      sinkStopped: "{name}: остановлено с другого плеера. Чтобы продолжить, нажмите «играть».",
       sinkLost: "{name} не отвечает: звук играет здесь, в браузере. Чтобы попробовать снова, выберите его в настройках (O).",
       goneTitle: "Воспроизведение",
       goneSignIn: "Сессия закончилась: войдите снова (здесь или в другой вкладке), и трек продолжится сам.",
@@ -462,6 +465,7 @@
       sinkBand: "DSD смуга", dsdBands: { "": "авто", normal: "звичайна", wide: "широка (від 176,4 кГц, DSD128+)" },
       sinkAuto: "авто", sinkOutGone: "{name}: вибраного виходу зараз немає — грає там, де пристрій грає сам.",
       sinkTaken: "{name}: там тепер грає інший плеєр. Щоб повернути, натисніть «грати».",
+      sinkStopped: "{name}: зупинено з іншого плеєра. Щоб продовжити, натисніть «грати».",
       sinkLost: "{name} не відповідає: звук грає тут, у браузері. Щоб спробувати знову, виберіть його в налаштуваннях (O).",
       goneTitle: "Відтворення",
       goneSignIn: "Сесія закінчилася: увійдіть знову (тут або в іншій вкладці), і трек продовжиться сам.",
@@ -1979,6 +1983,14 @@ html[data-tp-mini] body { padding-bottom: var(--tp-mini-h, 0px); }
     const doc = global.document, KEY = "quasarSink";
     const HERE = "here", URL_HERE = "ws://127.0.0.1:7700", STORE = "quasar-sink", PIECE = 1 << 20;
     const ext = () => !!doc && doc.documentElement.hasAttribute("data-quasar-sink");
+    // this page, to quasar-sink: what it plays there is its own when it looks (`look`)
+    const ME = global.crypto && global.crypto.randomUUID ? global.crypto.randomUUID() : Math.random().toString(36).slice(2);
+    // an extension before 0.8.0 knows no looking: it would take the device
+    const looks = () => {
+      if (!ext()) return !!direct;
+      const [a, b] = doc.documentElement.getAttribute("data-quasar-sink").split(".").map(Number);
+      return a > 0 || b >= 8;
+    };
     const stored = () => {
       try {
         const v = JSON.parse(global.localStorage.getItem(STORE) || "null");
@@ -2053,13 +2065,14 @@ html[data-tp-mini] body { padding-bottom: var(--tp-mini-h, 0px); }
     };
     // the WebSocket to the device here, carried over a MessagePort as the extension's link;
     // `to`: carried on by it to that device in the network
-    function directLink(peek, to) {
+    function directLink(peek, to, look) {
       const ch = new global.MessageChannel(), port = ch.port2;
-      let ws, open = false, done = false;
+      let ws, open = false, done = false, keep = 0;
       const queue = [];
       const end = () => {
         if (done) return;
         done = true;
+        global.clearInterval(keep);
         try { ws.close(); } catch { /* closed */ }
         port.postMessage({ t: "gone" });
         port.close();
@@ -2078,8 +2091,11 @@ html[data-tp-mini] body { padding-bottom: var(--tp-mini-h, 0px); }
         }
         const via = to ? { to } : {};
         if (peek) { ws.send(JSON.stringify(Object.assign({ t: "outputs", token: direct.token }, via))); return; }
-        ws.send(JSON.stringify(Object.assign({ t: "hello", token: direct.token, site: global.location.origin }, via)));
+        ws.send(JSON.stringify(Object.assign(look ? { t: "watch", token: direct.token, me: ME }
+          : { t: "hello", token: direct.token, site: global.location.origin, me: ME }, via)));
         open = true;
+        // one that only looks is taken for gone if it is silent
+        if (look) keep = global.setInterval(() => ws.send('{"t":"keep"}'), 20000);
         for (const x of queue.splice(0)) ws.send(x);
       };
       ws.onmessage = (x) => {
@@ -2211,17 +2227,37 @@ html[data-tp-mini] body { padding-bottom: var(--tp-mini-h, 0px); }
       // where this site is allowed: quasar-sink's own page, back to this one after
       allowUrl: () => `http://127.0.0.1:7700/allow/${encodeURIComponent(global.location.origin + global.location.pathname)}`,
       // a connection to a device: { port, close() }
-      connect(id, peek = false) {
+      connect(id, peek = false, look = false) {
         if ((id === HERE || id.startsWith("lan:")) && !ext()) {
-          const port = directLink(peek, id.startsWith("lan:") ? id.slice(4) : null);
+          const port = directLink(peek, id.startsWith("lan:") ? id.slice(4) : null, look);
           return Promise.resolve({ port, close: () => { port.postMessage({ t: "close" }); global.setTimeout(() => port.close(), 0); } });
         }
         const n = ++seq;
         return new Promise((ok, no) => {
           waiting.set(n, { ok, no });
-          ask("connect", { n, device: id, peek });
+          ask("connect", { n, device: id, peek, look, me: ME });
           global.setTimeout(() => { if (waiting.delete(n)) no(new Error("the extension did not answer")); }, 5000);
         }).then((port) => ({ port, close: () => { port.close(); ask("close", { n }); } }));
+      },
+      // what plays on the device, whoever plays it (quasar-sink 0.22.0): `heard` gets each
+      // `state`, then null when the connection is over (true: not to be tried again); the
+      // answer: { say(message), close() }, or null — not from here
+      look(id, heard) {
+        if (!looks()) return null;
+        let c = null, over = false;
+        const end = (no) => { if (over) return; over = true; if (c) c.close(); heard(null, no); };
+        this.connect(id, false, true).then((x) => {
+          c = x;
+          if (over) { c.close(); return; }
+          c.port.onmessage = (e) => {
+            const m = e.data || {};
+            if (m.t === "state") { if (!over) heard(m); } else if (m.t === "gone" || m.t === "denied") end(m.t === "denied");
+          };
+        }, () => end(false));
+        return {
+          say: (m) => { if (c && !over) c.port.postMessage(m); },
+          close: () => { if (over) return; over = true; if (c) c.close(); },
+        };
       },
       // the device's outputs: { list: [{ id, name, usb, dsd, pcm }], auto } or null (an
       // older device or extension, no answer)
@@ -2357,8 +2393,22 @@ html[data-tp-mini] body { padding-bottom: var(--tp-mini-h, 0px); }
       if (local && m.t !== "pause" && m.t !== "resume" && m.t !== "vis" && m.t !== "fetch"
         && (m.t !== "data" || !devGets(byId(m.id)))) lpost(m.t === "data" ? Object.assign({}, m, { buf: m.buf.slice(0) }) : m);
       if (remote && m.t === "data") DBG.bump("sink.sent", m.buf.byteLength);
-      return port ? port.postMessage(m, transfer) : queue.push([m, transfer]);
+      if (port) port.postMessage(m, transfer); else queue.push([m, transfer]);
+      if (m.t === "open") about(byId(m.id));
     };
+    let shows = false;                   // remote: its hello says it shows what plays to its other players
+    // remote: what a stream is, for the players that look at what plays there; a station
+    // paused has no stream: its name alone
+    function about(t) {
+      if (!shows || !t) return;
+      const d = duration(t), known = isFinite(d) && d > 0;
+      const m = Object.assign({ t: "about" }, remote.about(t.url), { length: known ? d : 0, at: t.base || 0, live: !!t.live, seek: known && !t.live });
+      if (!t.halted) m.id = t.id;
+      const said = JSON.stringify(m);
+      if (t.said === said) return;
+      t.said = said;
+      port.postMessage(m);
+    }
     const taps = [];                     // analysers waiting for the node
     let engineVersion = "";              // what the worklet says (About)
     const ready = remote ? remote.connect().then((c) => {
@@ -3196,6 +3246,9 @@ html[data-tp-mini] body { padding-bottom: var(--tp-mini-h, 0px); }
           sinkVersion = typeof m.version === "string" ? m.version : "";
           fetches = !!m.fetch;
           devVis = !!m.vis;
+          shows = !!m.remote;
+          about(cur);
+          about(next);
           if (remote && remote.alias) remote.alias(m.alias);
           visApply();                                      // "as the files": now it is known how they go
           // a device older than LOAS would take the radio's bytes as AAC and stay silent:
@@ -3217,6 +3270,10 @@ html[data-tp-mini] body { padding-bottom: var(--tp-mini-h, 0px); }
         case "engine":
           engineVersion = m.version || "";
           break;
+        // asked by another player that looks at what plays there
+        case "remote":
+          if (remote && !dead) remote.asked(m.do, Number(m.at) || 0);
+          break;
         case "format": {
           const t = byId(m.id);
           if (t && !t.rate) {
@@ -3228,6 +3285,7 @@ html[data-tp-mini] body { padding-bottom: var(--tp-mini-h, 0px); }
             Object.assign(t, { rate: m.rate, total, bitrate, start: m.start, padding: m.padding, seek: m.seek || null, block: m.block || 0,
               granule: m.granule || 0, warm: m.warm || 0 });
             if (t === cur) { fire("durationchange"); fire("loadedmetadata"); }
+            about(t);
           }
           break;
         }
@@ -3350,7 +3408,7 @@ html[data-tp-mini] body { padding-bottom: var(--tp-mini-h, 0px); }
         case "denied":
         case "gone":
           for (const end of [...gets.values()]) end({ cancelled: true });
-          if (remote && !dead) remote.lost(m.t);
+          if (remote && !dead) remote.lost(m.t, m.why, shows);
           break;
         case "ended":
           if (!cur || m.id !== cur.id) break;
@@ -3400,6 +3458,8 @@ html[data-tp-mini] body { padding-bottom: var(--tp-mini-h, 0px); }
       buffering(json) { cfg.buffering.set(json); ticks.splice(0).forEach((r) => r()); },
       // the rate the browser plays at (the device's; the engine converts every stream to it)
       get outputRate() { return remote ? (out && out.rate) || 0 : ctx.sampleRate; },
+      // quasar-sink: the track's name or length learnt since
+      about() { about(cur); },
       // quasar-sink's: the DAC's format ({ format, rate, dop }, once a track opened it)
       get remote() { return remote ? { out, version: sinkVersion } : null; },
       // quasar-sink: whether it downloads the files itself (when it can; else the page
@@ -3499,7 +3559,7 @@ html[data-tp-mini] body { padding-bottom: var(--tp-mini-h, 0px); }
         paused = true;
         post({ t: "pause" });
         // live: nothing is kept while paused (the bytes would pile up, and play on late)
-        if (cur && cur.live && !cur.halted) { stop(cur); cur.halted = true; }
+        if (cur && cur.live && !cur.halted) { stop(cur); cur.halted = true; about(cur); }
         if (shadow) visQuiet();
         localSync();
         if (keep) keep.pause();
@@ -3571,7 +3631,7 @@ html[data-tp-mini] body { padding-bottom: var(--tp-mini-h, 0px); }
     // a time to be set once the track's length is known (resumeAt), and the time shown
     let held = null;
     // the track playing is a live stream (no length, no seek)
-    const liveNow = () => cur >= 0 && LIVE.test(pathOf(links[cur].href));
+    const liveNow = () => (farA ? far.s.live : cur >= 0 && LIVE.test(pathOf(links[cur].href)));
     // The engine let go while nothing plays, its connection to quasar-sink with it: the
     // player closed, the page left, the connection broken on a pause. Where the track was
     // and how long it is (still shown, still sought in). Nobody holds the device then, no
@@ -3585,6 +3645,19 @@ html[data-tp-mini] body { padding-bottom: var(--tp-mini-h, 0px); }
       audio.destroy();
     };
     const length = () => (rest ? rest.length : audio.duration);
+    // another player's on a quasar-sink, when that is what is shown (farShow): it, its track as a
+    // link; and when this page's own was started last (0: never, or let go)
+    let far = null, farA = null, ownStart = 0;
+    const lead = () => farA || (cur >= 0 ? links[cur] : null);
+    const lenNow = () => (farA ? far.s.length || NaN : length());
+    const atNow = () => {
+      if (!farA) return position();
+      const at = far.s.at + (far.s.state === "playing" ? (global.performance.now() - far.since) / 1000 : 0);
+      return far.s.length ? Math.min(far.s.length, at) : at;
+    };
+    const pausedNow = () => (farA ? far.s.state === "paused" : audio.paused);
+    // a quasar-sink's volume is the DAC's own
+    const volNow = () => (farA ? 1 : audio.volume);
     const position = () => (rest ? rest.at : held && held.a === audio && held.i === cur && !(audio.duration > 0) ? held.at : audio.currentTime);
     // closed (not folded into the bar): nothing playing to show; the links of a page the
     // site showed after the one the list played came from (adopt)
@@ -3810,7 +3883,7 @@ html[data-tp-mini] body { padding-bottom: var(--tp-mini-h, 0px); }
         const f = +(out.from / 1000).toFixed(1);
         return [`${name} ${f}→${k} kHz`, `${f}→${k} kHz`, `→${k} kHz`];
       }
-      const exact = cur >= 0 && (FLAC.test(pathOf(links[cur].href)) || WAV.test(pathOf(links[cur].href)));
+      const exact = farA ? /^(flac|wav)$/.test(far.s.sound.kind) : cur >= 0 && (FLAC.test(pathOf(links[cur].href)) || WAV.test(pathOf(links[cur].href)));
       return [`${name} ${k} kHz ${exact ? "bit-perfect" : "direct"}`, `${name} ${k} kHz`, name];
     };
     // what the engine of quasar-sink is given: the connection through the extension; when
@@ -3820,7 +3893,19 @@ html[data-tp-mini] body { padding-bottom: var(--tp-mini-h, 0px); }
       dsd,
       connect: () => sinkBridge.connect(id),
       alias: (a) => sinkBridge.alias(id, a),
-      lost: (why) => {
+      // the track's name, for the other players that look at the device; what they ask for
+      about: (url) => {
+        const i = links.findIndex((a) => a.href === url), a = links[i];
+        const x = (a && a.dataset) || {};
+        return { title: a ? x.title || a.textContent.trim() : "", artist: x.artist || "", album: x.podcast || "", date: x.date || "", format: x.format || "",
+          file: a ? x.file || fileName(a.href) : "", item: x.track || "", index: Math.max(0, i), count: links.length, next: i >= 0 && i < links.length - 1, prev: i > 0 };
+      },
+      asked: (what, to) => {
+        if (cur < 0 || closed) return;
+        ({ pause: () => audio.pause(), resume: () => { if (audio.paused) toggleOwn(); }, seek: () => seekOwn(Math.min(length(), to)),
+          next: () => open(cur + 1), prev: () => open(cur - 1) })[what]?.();
+      },
+      lost: (why, how, shows) => {
         const at = position(), playing = !audio.paused, name = sinkLabel(`qs:${id}`);
         // the connection ended (the computer slept, the service was updated) while nothing
         // plays: no news to anybody, connected again when it is played
@@ -3829,8 +3914,11 @@ html[data-tp-mini] body { padding-bottom: var(--tp-mini-h, 0px); }
         // would take it from each other; played again, it is taken back
         if (why === "taken") {
           letGo();
-          render();
-          if (playing && !closed) message({ title: "quasar-sink", text: optsText.sinkTaken.replace("{name}", name), lookCookie: o.lookCookie });
+          ownStart = 0;
+          if (lead()) render();
+          farShow();
+          // (one that shows what plays there: this player shows it now)
+          if (playing && !closed && (how === "stop" || !shows)) message({ title: "quasar-sink", text: (how === "stop" ? optsText.sinkStopped : optsText.sinkTaken).replace("{name}", name), lookCookie: o.lookCookie });
           return;
         }
         // it played on this computer: once more before it is given up — after a sleep the
@@ -3969,14 +4057,15 @@ html[data-tp-mini] body { padding-bottom: var(--tp-mini-h, 0px); }
     // Audius's tracks), fetched from the page's own site when the track plays: over the
     // file's own (then not looked for).
     const coverLink = (url) => {
+      if (farA && farA.href === url) return (o.art && o.art(farA)) || "";
       const a = links.find((l) => l.href === url);
       // a live station's: the picture it shows now
       return (saidNow()?.href === url && said.pic) || (a && a.dataset.cover) || "";
     };
     let coverOf = "";          // the address of the last one asked for
     function coverFetch() {
-      if (!coverOn() || !spec.on || cur < 0 || !global.createImageBitmap) return;
-      const url = links[cur].href, src = coverLink(url);
+      if (!coverOn() || !spec.on || !lead() || !global.createImageBitmap) return;
+      const url = lead().href, src = coverLink(url);
       // a station's picture changes while it plays: the one before stays until the next is here
       if (!src || (covers.has(url) && src === coverOf)) return;
       if (covers.has(url) && src !== said?.pic) return;
@@ -3993,12 +4082,12 @@ html[data-tp-mini] body { padding-bottom: var(--tp-mini-h, 0px); }
           // (a station may show another by now)
           if (!got || !covers.has(url) || coverLink(url) !== src) return;
           covers.set(url, got);
-          if (cur >= 0 && links[cur].href === url) render();
+          if (lead()?.href === url) render();
         })
         .catch(() => { /* no picture */ });
     }
     // the playing file's cover cells, if shown and it has one
-    const coverNow = () => (coverOn() && spec.on && cur >= 0 && covers.get(links[cur].href)) || null;
+    const coverNow = () => (coverOn() && spec.on && lead() && covers.get(lead().href)) || null;
     // the key layout (KEYMAPS), as chosen in the options
     let keymap = [readCookie(o.keysCookie), o.keys].find((id) => KEYMAPS[id]) || KEYMAP_IDS[0];
     let look = [readCookie(o.lookCookie), o.look]
@@ -4030,8 +4119,8 @@ html[data-tp-mini] body { padding-bottom: var(--tp-mini-h, 0px); }
         : g);
     };
     // the track's star: marked, not, or null — no button (no favourites here, or not for it)
-    const starNow = () => { const s = o.star && cur >= 0 ? o.star.state(links[cur]) : null; return typeof s === "boolean" ? s : null; };
-    const starTap = () => { if (starNow() !== null) o.star.toggle(links[cur]); };
+    const starNow = () => { const s = o.star && lead() ? o.star.state(lead()) : null; return typeof s === "boolean" ? s : null; };
+    const starTap = () => { if (starNow() !== null) o.star.toggle(lead()); };
     // what of the track was heard (o.listened): by the time that went on, not what was sought over
     let hear = null;                      // { link, list, heard, at, length, told, last, n }
     function hearSay(ended) {
@@ -4121,26 +4210,26 @@ html[data-tp-mini] body { padding-bottom: var(--tp-mini-h, 0px); }
       if (drop) dropDraw();
     }
     function draw() {
-      const link = links[cur], a = link.dataset;
-      const dur = length(), size = Number(a.size);
+      const link = lead(), a = link.dataset;
+      const dur = lenNow(), size = Number(a.size);
       const kbps = size > 0 && isFinite(dur) && dur > 0 ? Math.round((size * 8) / dur / 1000) : null;
-      const db = audio.volume > 0 ? Math.round(20 * Math.log10(audio.volume)) + "dB" : "mute";
+      const db = volNow() > 0 ? Math.round(20 * Math.log10(volNow())) + "dB" : "mute";
       // Buffer health: audio buffered ahead of the playhead. Browsers do not download
       // the whole file, they keep a window ahead (Chrome: about 1.5 minutes), so the
       // share of the file loaded so far would only follow the playhead.
-      const now = position();
-      let ahead = 0;
-      for (let i = 0; i < audio.buffered.length; i++) {
+      const now = atNow();
+      let ahead = farA ? far.s.ahead : 0;
+      if (!farA) for (let i = 0; i < audio.buffered.length; i++) {
         if (audio.buffered.start(i) <= now + 0.5 && now <= audio.buffered.end(i)) {
           ahead = audio.buffered.end(i) - now;
         }
       }
       // Not downloading while it has enough to play: the browser holds all it wants
       // (it suspends at its own limit, and near the end there is nothing left to get).
-      const idle = audio.networkState === audio.NETWORK_IDLE && audio.readyState >= audio.HAVE_FUTURE_DATA;
+      const idle = !farA && audio.networkState === audio.NETWORK_IDLE && audio.readyState >= audio.HAVE_FUTURE_DATA;
       // a full bar: the engine's reserve for this stream (the chosen seconds, or fewer when
       // they would be more than it keeps in bytes), the element's bufferTarget
-      const target = audio.bufferFull || o.bufferTarget;
+      const target = (!farA && audio.bufferFull) || o.bufferTarget;
       const buf = idle ? 1 : Math.min(1, ahead / (target * 0.98));
       // Near the end browsers report little buffered ahead even when all of it is
       // there: with nothing left to download, what is ahead is the rest of the track.
@@ -4174,7 +4263,7 @@ html[data-tp-mini] body { padding-bottom: var(--tp-mini-h, 0px); }
       // least on both sides of it
       const title = ` ${fit(o.title, Math.max(W - 6 - lCols - rCols, 4))} `;
       const left = Math.max(lCols + 2, Math.min(Math.floor((W - title.length) / 2), W - title.length - rCols - 2));
-      const ct = time(position()), dt = liveNow() ? " LIVE" : time(dur);
+      const ct = time(atNow()), dt = liveNow() ? " LIVE" : time(dur);
       const pw = W - 2 - 2 - ct.length - 1 - 1 - dt.length;   // "► " time " " bar " " time
 
       let html = [
@@ -4192,7 +4281,7 @@ html[data-tp-mini] body { padding-bottom: var(--tp-mini-h, 0px); }
           return two ? [row(L("On air:  "), V(one)), row(L("         "), V(fit(two, W - 11)))]
             : [row(L("Artist:  "), V(fit(a.artist, W - 11))), row(L("On air:  "), V(one))];
         })(),
-        row(L("Date:    "), V((a.date || "").padEnd(14)), L("Track: "), V(`${cur + 1}/${links.length}`.padEnd(10)),
+        row(L("Date:    "), V((a.date || "").padEnd(14)), L("Track: "), V((farA ? (far.s.count ? `${far.s.tags.index + 1}/${far.s.count}` : "—") : `${cur + 1}/${links.length}`).padEnd(10)),
             // no size told (a stream's track): no label either
             ...(size > 0 ? [L("Size: "), V(size >= 1e6 ? `${Math.round(size / 1e6)} MB` : `${Math.max(1, Math.round(size / 1e3))} KB`)] : [])),
         sep(),
@@ -4203,8 +4292,8 @@ html[data-tp-mini] body { padding-bottom: var(--tp-mini-h, 0px); }
           // (no sync — no sound, no codec; the owner's wish)
           const g = liveNow() && sigNow();
           const codec = g && !g.synced ? optsText.noSignal : a.format || (kbps ? `${kbps} kbps` : "");
-          const hz = audio.tap && audio.outputRate, far = audio.tap && audio.remote;
-          if (!hz && !cast && !far) return [row(L("Codec:   "), V(fit(codec, W - 11)))];
+          const hz = farA ? (far.s.out || {}).rate || 0 : audio.tap && audio.outputRate, there = farA ? { out: far.s.out } : audio.tap && audio.remote;
+          if (!hz && !cast && !there) return [row(L("Codec:   "), V(fit(codec, W - 11)))];
           // under "Vol:" (its label, a bar of 13, " " and 5 for the dB): the same column;
           // short of room, the fields one space apart, not two; still short, at the end.
           // The engine's rate, and whether the track's own is converted to it: "44.1→48
@@ -4212,7 +4301,7 @@ html[data-tp-mini] body { padding-bottom: var(--tp-mini-h, 0px); }
           // A long codec keeps its text: the rate's shorter forms first ("→48 kHz" or
           // "direct": the track's own rate is in the codec), the codec cut only past them.
           const k = (x) => +(x / 1000).toFixed(1), from = hz && audio.sourceRate;
-          const forms = cast ? ["cast"] : far ? sinkOut(far.out, sinkLabel(sink).slice(0, 12))
+          const forms = cast && !farA ? ["cast"] : there ? sinkOut(there.out, sinkLabel(farA ? `qs:${far.id}` : sink).slice(0, 12))
             : from && from !== hz ? [`${k(from)}→${k(hz)} kHz`, `→${k(hz)} kHz`]
             : from ? [`${k(hz)} kHz direct`, "direct"] : [`${k(hz)} kHz`];
           const roomFor = (out) => W - 2 - 9 - 2 - 5 - out.length;
@@ -4227,15 +4316,15 @@ html[data-tp-mini] body { padding-bottom: var(--tp-mini-h, 0px); }
         // middle, volume right: the free columns are shared out between them
         row(...spread(
           // who decodes: the WebAssembly engine, or the browser behind <audio>
-          [L("Decoder: "), V(audio.tap ? "audiocore" : BROWSER)],
+          [L("Decoder: "), V(farA || audio.tap ? "audiocore" : BROWSER)],
           [L("Buf: "), seg(bar(buf, 13), "tp-lb"), V(" " + time(ahead))],
-          [L("Vol: "), seg(bar(audio.volume, 13), "tp-lb tp-slider", 'data-act="vol"'), V(" " + db.padStart(5))],
+          [L("Vol: "), seg(bar(volNow(), 13), "tp-lb tp-slider", 'data-act="vol"'), V(" " + db.padStart(5))],
         )),
         // the playback section: progress (and the analyzer), between two separators
         sep(),
         row(seg(" ", "tp-lb tp-mark", "", snake.on ? snake.html()
-              : audio.paused ? '<span class="tp-pa">▌▐</span>' : '<span class="tp-pl">▶</span>'), L(" " + ct + " "),
-            seg(bar(position() / dur, pw), "tp-lb tp-slider", 'data-act="seek"'), L(" " + dt)),
+              : pausedNow() ? '<span class="tp-pa">▌▐</span>' : '<span class="tp-pl">▶</span>'), L(" " + ct + " "),
+            seg(bar(atNow() / dur, pw), "tp-lb tp-slider", 'data-act="seek"'), L(" " + dt)),
         // the analyzer belongs to the playback section: no separator above it
         // the analyzer: a gap line (frame only), the drawing, a gap line: the same space
         // above it as below
@@ -4384,7 +4473,7 @@ html[data-tp-mini] body { padding-bottom: var(--tp-mini-h, 0px); }
     // what is playing through the engine, for the modes only some music has: "tracker"
     // (MOD, XM, S3M, IT), "ay" (AY music), else "" (MP3, or no engine)
     const playing = () => {
-      if (!audio.tracker || cur < 0) return "";
+      if (!audio.tracker || farA || cur < 0) return "";
       const path = pathOf(links[cur].href);
       return AY.test(path) ? "ay" : TRACKER.test(path) ? "tracker" : "";
     };
@@ -4983,6 +5072,7 @@ html[data-tp-mini] body { padding-bottom: var(--tp-mini-h, 0px); }
       return true;
     }
     function specStart() {
+      if (farA) return;                              // its sound is not here
       if (!spec.on || !spec.shown || cast) return;   // casting: the sound is on the device
       if (!specGraph()) return;
       if (spec.ctx.state === "suspended") spec.ctx.resume().catch(() => {});
@@ -5405,6 +5495,8 @@ html[data-tp-mini] body { padding-bottom: var(--tp-mini-h, 0px); }
       if (rest || (audio.tap && sinkWanted(links[i].href) !== !!audio.remote)) engineFresh(links[i].href);
       cur = i;
       closed = false;
+      far = farA = null;
+      ownStart = global.performance.now();
       mark();
       audio.src = links[cur].href;
       audio.play().catch(() => {});
@@ -5994,6 +6086,8 @@ html[data-tp-mini] body { padding-bottom: var(--tp-mini-h, 0px); }
       if (pip) pip.close();                 // the player comes back into the page, hidden
     }
     function close() {
+      // another player's: stopped there, as this one's own would be
+      if (farA) { away(); miniHide(); farSay("stop"); return; }
       const had = cur >= 0 && !closed ? links[cur] : null;
       hearDone();
       away();
@@ -6001,20 +6095,22 @@ html[data-tp-mini] body { padding-bottom: var(--tp-mini-h, 0px); }
       sinkRest();
       sleep();
       closed = true;
+      ownStart = 0;
       miniHide();
       mark();
+      farShow();
       if (cur >= 0) links[cur].focus();
       if (had && o.closed) o.closed(had);
     }
     // Esc, Backspace, a click beside the window: folded into the bar while there is a track
     // (the music goes on, the page can be used), else closed
     function fold() {
-      if (!o.mini || cur < 0) { close(); return; }
+      if (!o.mini || !lead()) { close(); return; }
       away();
       miniShow();
       plugBehind();
       sigKeep();
-      if (links[cur].isConnected) links[cur].focus({ preventScroll: true });
+      if (cur >= 0 && !farA && links[cur].isConnected) links[cur].focus({ preventScroll: true });
     }
     // [▲] in the bar: the window again, as it was
     // with the bar: the plugin as the page's background goes on behind the page (full screen
@@ -6023,7 +6119,7 @@ html[data-tp-mini] body { padding-bottom: var(--tp-mini-h, 0px); }
       if (plugOn() && plugView() === "back") { plugFit(false); plugStart(); }
     }
     function unfold() {
-      if (cur < 0) return;
+      if (!lead()) return;
       miniHide();
       overlay.hidden = false;
       specStart();
@@ -6100,11 +6196,11 @@ html[data-tp-mini] body { padding-bottom: var(--tp-mini-h, 0px); }
       else mini.parts[name].textContent = text;
     };
     function miniDraw() {
-      if (!mini || cur < 0) return;
+      if (!mini || !lead()) return;
       const st = starNow();
       // the next track may have none (another page's list), or the visitor signed in
       if ((st !== null) !== mini.star) { miniBuild(); return; }
-      const N = mini.cols, a = links[cur].dataset, btns = mini.star ? 9 : 6;
+      const N = mini.cols, a = lead().dataset, btns = mini.star ? 9 : 6;
       if (mini.star && mini.last.star !== st) {
         mini.last.star = st;
         const b = mini.parts.star;
@@ -6114,12 +6210,12 @@ html[data-tp-mini] body { padding-bottom: var(--tp-mini-h, 0px); }
         inkFit(b);
       }
       const air = airNow();
-      const name = [a.title || links[cur].textContent.trim(), air ? air.text : a.artist].filter(Boolean).join(" — ");
+      const name = [a.title || lead().textContent.trim(), air ? air.text : a.artist].filter(Boolean).join(" — ");
       const room = N - 2 - 2 - btns - 2 - 1;   // ╔═ " title " … [☆][▲][×] ═╗, one ═ at least
       const ttl = ` ${fit(name, room)} `;
       miniSet("ttl", ttl);
       miniSet("fill", "═".repeat(Math.max(1, N - 4 - textCols(ttl) - btns)));
-      const ct = time(position()), dt = liveNow() ? " LIVE" : time(length());
+      const ct = time(atNow()), dt = liveNow() ? " LIVE" : time(lenNow());
       // a live station: its signal after LIVE, the bars alone
       const sg = liveNow() && sigNow(), sigv = sg ? sigView(sg) : null;
       const sigW = sigv ? 1 + sigv.cols : 0;
@@ -6135,10 +6231,10 @@ html[data-tp-mini] body { padding-bottom: var(--tp-mini-h, 0px); }
         mini.parts.sig.innerHTML = sigHtml;
         inkFit(mini.parts.sig);
       }
-      miniSet("seek", bar(position() / length(), Math.max(4, pw)));
-      miniSet("vol", bar(audio.volume, volW));
+      miniSet("seek", bar(atNow() / lenNow(), Math.max(4, pw)));
+      miniSet("vol", bar(volNow(), volW));
       if (mini.narrow) miniSet("pad", " ".repeat(Math.max(0, N - 4 - 3 * Math.floor((N - 4 - 7) / 3) - 7)));
-      const playing = !audio.paused;
+      const playing = !pausedNow();
       if (mini.last.pp !== playing) {
         mini.last.pp = playing;
         mini.parts.pp.firstChild.className = `tp-ico tp-ico-${playing ? "pause" : "play"}`;
@@ -6159,7 +6255,7 @@ html[data-tp-mini] body { padding-bottom: var(--tp-mini-h, 0px); }
       const b = e.target.closest("[data-mini]");
       if (!b) return;
       ({
-        prev: () => open(cur - 1, true), next: () => open(cur + 1, true),
+        prev: () => step(-1), next: () => step(1),
         pp: () => { wake(); toggle(); }, open: unfold, close, star: starTap,
       })[b.dataset.mini]?.();
     });
@@ -6187,22 +6283,127 @@ html[data-tp-mini] body { padding-bottom: var(--tp-mini-h, 0px); }
     };
     global.addEventListener("resize", miniResize);
     if (doc.fonts && doc.fonts.addEventListener) doc.fonts.addEventListener("loadingdone", miniResize);
+
+    // --- what another player plays on a quasar-sink --------------------------------------
+    // The devices the page knows are looked at while the page is seen (their `watch`: nothing
+    // is taken over). What a guest, or another tab, plays there stands in the player as if it
+    // were played here — the same bar, the same window, the orders go to the device — unless
+    // this page plays, or has started its own later. `far`: the one shown; `farA`: its track as
+    // a link of the list would be. The place goes by the clock between the device's words.
+    const fars = new Map();              // a device's id → { link, s (its state), since, start, tries, timer }
+    let farAll = [];                     // the devices' ids
+    let farTick = 0;
+    const farOwn = () => cur >= 0 && !closed;
+    function farPick() {
+      if (!o.mini || (farOwn() && !audio.paused)) return null;
+      const all = [...fars].filter(([, f]) => f.s && (!farOwn() || f.start > ownStart))
+        .sort(([, a], [, b]) => (a.s.state === "paused") - (b.s.state === "paused") || b.start - a.start);
+      return all[0] || null;
+    }
+    function farLook(id, f) {
+      const go = () => {
+        f.link = sinkBridge.look(id, (m, no) => {
+          if (fars.get(id) !== f || !f.link) return;
+          if (m) {
+            const num = (x) => (Number.isFinite(x) && x > 0 ? x : 0), str = (x) => (typeof x === "string" ? x : "");
+            const was = f.s;
+            f.tries = 0;
+            f.since = global.performance.now();
+            f.s = ["playing", "paused", "waiting"].includes(m.state) && !m.mine ? { state: m.state, track: m.track, at: num(m.at), length: num(m.length),
+              ahead: num(m.ahead), live: !!m.live, seek: !!m.seek && num(m.length) > 0, count: num(m.count), out: m.out || null, sound: m.sound || {},
+              tags: { title: str(m.title) || miniT.other, artist: str(m.artist), podcast: str(m.album), date: str(m.date), format: str(m.format) || str((m.sound || {}).kind).toUpperCase(),
+                file: str(m.file), track: str(m.item), index: num(m.index) } } : null;
+            if (f.s && f.s.state !== "paused" && (!was || was.state === "paused")) f.start = f.since;
+          } else {
+            f.s = null;
+            // an older quasar-sink, or the key no longer taken: not asked again
+            if (!no) f.timer = global.setTimeout(go, Math.min(60000, 5000 * 2 ** f.tries++));
+          }
+          farShow();
+        });
+      };
+      go();
+    }
+    function farSync() {
+      const seen = doc.visibilityState === "visible";
+      for (const [id, f] of fars) {
+        const gone = !farAll.includes(id);
+        // not seen: nothing is held; what it showed stays till the page is back
+        if ((gone || !seen) && f.link) { const l = f.link; f.link = null; l.close(); }
+        if (gone || !seen) global.clearTimeout(f.timer);
+        if (gone) fars.delete(id);
+      }
+      if (seen) for (const id of farAll) {
+        if (!fars.has(id)) fars.set(id, { link: null, s: null, since: 0, start: 0, tries: 0, timer: 0 });
+        const f = fars.get(id);
+        if (!f.link) farLook(id, f);
+      }
+      farShow();
+    }
+    const farDraw = () => { if (!overlay.hidden) render(); else if (miniOn()) miniDraw(); };
+    function farShow() {
+      const had = farA, [id, f] = farPick() || [];
+      global.clearTimeout(farTick);
+      far = f || null;
+      if (!f) {
+        if (!had) return;
+        farA = null;
+        // the page's own again, if it has one
+        if (farOwn()) { if (overlay.hidden) miniShow(); else render(); } else { away(); miniHide(); }
+        return;
+      }
+      const href = `quasar-sink:#${id}/${f.s.track}`;
+      if (!had || had.href !== href) farA = Object.assign(doc.createElement("a"), { href });
+      far.id = id;
+      for (const [k, v] of Object.entries(f.s.tags)) farA.dataset[k] = v;
+      if (!had || had.href !== href) coverFetch();
+      if (overlay.hidden && !miniOn()) miniShow(); else farDraw();
+      if (f.s.state === "playing" && doc.visibilityState === "visible") farTick = global.setTimeout(farShow, 1000 - (atNow() * 1000) % 1000 + 10);
+    }
+    // said to the device; shown at once, its own word comes a moment later
+    function farSay(what, at) {
+      const s = far.s, now = at === undefined ? atNow() : at;
+      if (!far.link) return;
+      far.link.say(Object.assign({ t: "remote", do: what, track: s.track }, at === undefined ? {} : { at }));
+      s.at = now;
+      far.since = global.performance.now();
+      if (what === "pause") s.state = "paused";
+      if (what === "resume") { s.state = "waiting"; far.start = far.since; }
+      if (what === "stop") far.s = null;
+      farShow();
+    }
+    if (canEngine) {
+      sinkBridge.watch((list) => { farAll = list.map((d) => d.id); farSync(); });
+      doc.addEventListener("visibilitychange", farSync);
+      // gone, or kept frozen for "back": nothing is held by it
+      global.addEventListener("pagehide", () => { for (const f of fars.values()) if (f.link) { const l = f.link; f.link = null; l.close(); } });
+      global.addEventListener("pageshow", (e) => { if (e.persisted) farSync(); });
+    }
+
+    // the track before, or after, by a button or a key
+    const step = (n) => (farA ? farSay(n > 0 ? "next" : "prev") : open(cur + n));
     const seekTo = (at) => {
-      const end = length();
+      const end = lenNow();
       if (!isFinite(end)) return;
       at = Math.max(0, Math.min(end, at));
+      if (farA) { if (far.s.seek) farSay("seek", at); } else seekOwn(at);
+    };
+    const seekOwn = (at) => {
+      if (!isFinite(length())) return;
       if (!rest) audio.currentTime = at;
       else { rest.at = at; if (!overlay.hidden) render(); else if (miniOn()) miniDraw(); }
     };
-    const seekBy = (d) => seekTo(position() + d);
-    const volBy = (d) => { unmuted = 0; audio.volume = Math.max(0, Math.min(1, Math.round((audio.volume + d) * 16) / 16)); };
+    const seekBy = (d) => seekTo(atNow() + d);
+    const volBy = (d) => { if (farA) return; unmuted = 0; audio.volume = Math.max(0, Math.min(1, Math.round((audio.volume + d) * 16) / 16)); };
     // M (mpv's keys): the sound off, and back to the volume it had
     let unmuted = 0;
     const muteToggle = () => {
+      if (farA) return;
       if (audio.volume > 0) { unmuted = audio.volume; audio.volume = 0; } else { audio.volume = unmuted || 1; unmuted = 0; }
     };
     const play = () => { if (!engineBack(true)) audio.play().catch(() => {}); };
-    const toggle = () => (audio.paused ? play() : audio.pause());
+    const toggleOwn = () => (audio.paused ? play() : audio.pause());
+    const toggle = () => (farA ? farSay(pausedNow() ? "resume" : "pause") : toggleOwn());
 
     // a link plays its track (with a modifier key it stays a link: a new tab); a link of
     // a page shown after the one the list came from (adopt) makes its page's list the one
@@ -6384,7 +6585,7 @@ html[data-tp-mini] body { padding-bottom: var(--tp-mini-h, 0px); }
     // what the station playing said last (its text or none, its picture's address): an
     // answer missed changes nothing
     let said = null;
-    const saidNow = () => (said && cur >= 0 && said.href === links[cur].href ? said : null);
+    const saidNow = () => (said && !farA && cur >= 0 && said.href === links[cur].href ? said : null);
     const airNow = () => saidNow()?.air || null;
     // the player's text in two lines of `n` columns, broken at a space
     const inTwo = (text, n) => {
@@ -6406,7 +6607,7 @@ html[data-tp-mini] body { padding-bottom: var(--tp-mini-h, 0px); }
       if (!overlay.hidden) render(); else if (miniOn()) miniDraw();
     }
     // the one of the station playing now
-    const sigNow = () => (sig && cur >= 0 && sig.href === links[cur].href ? sig : null);
+    const sigNow = () => (sig && !farA && cur >= 0 && sig.href === links[cur].href ? sig : null);
     const sigWords = (g) => {
       const t = optsText;
       if (!g.synced || !g.level) return t.noSignal;
@@ -6446,7 +6647,7 @@ html[data-tp-mini] body { padding-bottom: var(--tp-mini-h, 0px); }
       sigKeep();
     });
     function bind(a) {
-      a.addEventListener("play", () => { if (a === audio) wake(); });
+      a.addEventListener("play", () => { if (a === audio) { ownStart = global.performance.now(); wake(); farShow(); } });
       // (the engine's stream tells no "playing": its time going on starts it too; cheap)
       for (const ev of ["play", "playing", "timeupdate"]) a.addEventListener(ev, () => { if (a === audio) sigKeep(); });
       // paused, the bars go dim; playing again, lit
@@ -6665,6 +6866,7 @@ html[data-tp-mini] body { padding-bottom: var(--tp-mini-h, 0px); }
     const ms = global.navigator && global.navigator.mediaSession;
     function nowPlaying() {
       coverFetch();
+      if (audio.about) audio.about();
       if (!ms || cur < 0 || !global.MediaMetadata) return;
       const a = links[cur].dataset, name = a.title || links[cur].textContent.trim();
       // a live station: what is on the air first, then whose air it is
@@ -6707,8 +6909,8 @@ html[data-tp-mini] body { padding-bottom: var(--tp-mini-h, 0px); }
     const applyDrag = (x) => {
       const f = Math.min(1, Math.max(0, (x - drag.left) / drag.width));
       if (drag.act === "seek") {
-        seekTo(f * length());
-      } else {
+        seekTo(f * lenNow());
+      } else if (!farA) {
         audio.volume = Math.round(f * 16) / 16;
       }
     };
@@ -6765,7 +6967,7 @@ html[data-tp-mini] body { padding-bottom: var(--tp-mini-h, 0px); }
     }
     // what the keys do (KEYMAPS, KEYS_COMMON); each gets whether Shift was held
     const ACTIONS = {
-      pause: () => toggle(), next: () => open(cur + 1), prev: () => open(cur - 1),
+      pause: () => toggle(), next: () => step(1), prev: () => step(-1),
       back1: () => seekBy(-1), fwd1: () => seekBy(1), back5: () => seekBy(-5), fwd5: () => seekBy(5),
       back10: () => seekBy(-10), fwd10: () => seekBy(10), back60: () => seekBy(-60), fwd60: () => seekBy(60),
       louder: () => volBy(1 / 16), quieter: () => volBy(-1 / 16), mute: () => muteToggle(), close: () => close(),
