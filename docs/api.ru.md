@@ -111,7 +111,7 @@ MilkDrop, ссылки на файлы.
 | `GET /api/v1/sections/<id>` | по желанию | `{"id", "label", "banner", "kinds", "search", "folders": [{"id", "slug", "title", "group", "tracks", "duration", "cover", "added"}], "podcasts": [{"slug", "title", "tracks", "duration", "cover", "added"}]}` |
 | `GET /api/v1/sections/<id>/folders/<slug>` | по желанию | `{"total", "tracks": [...], "next"}` — по 500 треков на странице; `next` — путь следующей страницы или `null` |
 | `GET /api/v1/sections/<id>/podcasts/<slug>` | по желанию | то же для выпусков подкаста |
-| `GET /api/v1/covers/<id>` | необязательно | обложка по адресу из `cover`: JPEG, PNG или WebP, как она есть в медиатеке (до 16 МБ: хранить уменьшенной); 404 — её нет |
+| `GET /api/v1/covers/<id>` | необязательно | обложка по адресу из `cover` или по id любого трека альбома: JPEG, PNG или WebP, как она есть в медиатеке (до 16 МБ: хранить уменьшенной); 404 — её нет |
 | `GET /api/v1/favourites` | да | `{"tracks": [...], "folders": [...]}` — избранное пользователя, последнее добавленное первым: трек и папка как выше, у каждого `marked` (когда), у папки ещё `section`; файл, пропавший из медиатек, — `{"id", "title", "artist", "gone": true, "marked"}`. Чего пользователь сейчас не видит, того нет |
 | `GET /api/v1/favourites/ids` | да | то же, только `id`: для звёздочек в списке |
 | `POST /api/v1/favourites` | да | `{"kind": "track"` или `"folder", "id", "on"}` добавляет или убирает; ответ — `{"on"}`. 404 — нет или не его, 409 `too_many` — уже 5000 такого вида. Добавить можно только по постоянному номеру (UUID) |

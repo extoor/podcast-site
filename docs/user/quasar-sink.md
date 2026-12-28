@@ -197,6 +197,11 @@ the last way.
 Several players may be connected at once; the sound is the one's who pressed play last. A page
 opened or a track on a pause stops nobody's music, and the player that was stopped says so.
 
+What another player plays (a guest's phone, a browser) stands in your own player, on the site and in the app, as if you had started
+it: pause it, go on, move in the track, turn to the next one, without playing anything of your own first. Of that and your own
+track, the one started last is shown. Everybody let in on the device can. It takes quasar-sink 0.22.0 and the app 0.22.0; an older
+player is only paused and let go on.
+
 ## In the player
 
 Open the player, press **O** (the options), then **Output**. Under **Device** your devices

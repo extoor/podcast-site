@@ -18,15 +18,23 @@
 //! tells where a track's bytes are (a signed address of a content node, which sends on
 //! to its storage). Every call carries the application's name (`app_name`), as Audius
 //! asks.
+//!
+//! A list that does not answer at a scan is asked again and, still silent, stays as it was
+//! the last time it did ([`keep`]): its pages do not go from the site for it.
+
+mod keep;
 
 use anyhow::{Context, Result, bail};
 use axum::body::Body;
 use axum::http::{HeaderValue, StatusCode, header};
 use axum::response::{IntoResponse, Response};
+use keep::{Got, Kept, Kind, Miss, Named, Pace};
 use podscan::catalog::{Episode, Folder};
 use serde::Deserialize;
+use serde::de::DeserializeOwned;
 use std::collections::HashMap;
 use std::io::Read;
+use std::path::Path;
 use std::pin::Pin;
 use std::sync::{Arc, Mutex};
 use std::task::{Context as TaskContext, Poll};
@@ -112,8 +120,11 @@ const ARTISTS: usize = 20;
 const PER_SEARCH: usize = 50;
 pub const SEARCH_MAX: usize = 100;
 
-/// Requests to Audius at a time during a scan.
-const AT_ONCE: usize = 8;
+/// Requests to Audius at a time during a scan (with 8 it now and then answers `429`).
+const AT_ONCE: usize = 4;
+
+/// What its lists gave last, in the build folder.
+pub const KEPT: &str = "audius.json";
 
 /// How long a track's stream address is used again (it is signed with a time).
 const ADDRESS_TTL: Duration = Duration::from_secs(60);
@@ -126,6 +137,8 @@ const DIRECT: &[&str] = &[".r2.cloudflarestorage.com"];
 const PIECE: usize = 64 << 10;
 
 pub struct Audius {
+    /// The API's address ([`API`]; a test's own).
+    api: String,
     app_name: String,
     agent: ureq::Agent,
     /// Where each track's bytes were found lately.
@@ -227,6 +240,10 @@ fn valid_id(id: &str) -> bool {
 
 impl Audius {
     pub fn new(app_name: &str) -> Result<Self> {
+        Self::at(API, app_name)
+    }
+
+    fn at(api: &str, app_name: &str) -> Result<Self> {
         if !valid_app_name(app_name) {
             bail!("некорректное имя приложения Audius: {app_name:?}");
         }
@@ -235,11 +252,12 @@ impl Audius {
             .timeout_connect(Some(Duration::from_secs(10)))
             .timeout_recv_response(Some(Duration::from_secs(20)))
             .timeout_recv_body(Some(Duration::from_secs(120)))
-            .https_only(true)
+            .https_only(api == API)
             .user_agent("siteapp")
             .build()
             .into();
         Ok(Self {
+            api: api.to_owned(),
             app_name: app_name.to_owned(),
             agent,
             addresses: Mutex::default(),
@@ -250,10 +268,18 @@ impl Audius {
     }
 
     /// The charts, genres, playlists and artists as folders of the catalog (`base_url`:
-    /// the site's, for the playlists' links). One that fails is left out (said so); none
-    /// at all: an error.
-    pub fn folders(&self, base_url: &str) -> Result<Vec<Folder>> {
+    /// the site's, for the playlists' links). One that does not answer is as it was the
+    /// last time ([`KEPT`] in the folder `build`), if that was not too long ago, or left
+    /// out (said so); none at all: an error.
+    pub fn folders(&self, base_url: &str, build: &Path) -> Result<Vec<Folder>> {
+        let pace = Pace::new();
+        self.gather(base_url, &build.join(KEPT), crate::auth::now(), &pace)
+    }
+
+    fn gather(&self, base_url: &str, file: &Path, now: i64, pace: &Pace) -> Result<Vec<Folder>> {
         let started = Instant::now();
+        let mut before = Kept::read(file);
+        let mut kept = Kept::default();
         let mut jobs: Vec<Job> = CHARTS
             .iter()
             .map(|(slug, title, path, time)| Job {
@@ -282,67 +308,91 @@ impl Audius {
                 ("limit", PER_GENRE.to_string()),
             ],
         }));
-        match self.playlists() {
-            Ok(list) => jobs.extend(list.into_iter().map(|p| Job {
-                slug: format!("audius-playlist-{}", id_slug(&p.id)),
-                title: p.playlist_name.trim().to_owned(),
-                group: PLAYLISTS_GROUP,
-                path: format!("/playlists/{}/tracks", p.id),
-                query: Vec::new(),
-            })),
-            Err(e) => qlog::warn!("Audius: плейлисты: {e:#}"),
-        }
-        let mut results = run(&jobs, |j| self.tracks(&j.path, &j.query));
-        // the artists: the first ones of the week's chart, then of the underground one
-        let mut artists: Vec<(String, String)> = Vec::new();
-        for i in [0, 3] {
-            if let Some(Ok(tracks)) = results.get(i) {
-                for u in tracks.iter().filter_map(|t| t.user.as_ref()) {
-                    if artists.len() < ARTISTS
-                        && valid_id(&u.id)
-                        && !artists.iter().any(|(id, _)| *id == u.id)
-                    {
-                        artists.push((u.id.clone(), u.name.trim().to_owned()));
-                    }
-                }
+        let list = match pace.insist(|| self.playlists()) {
+            Ok(list) => Some(list),
+            Err(e) => {
+                qlog::warn!("Audius: плейлисты: {:#}; остаются прошлые", e.why);
+                None
             }
-        }
-        let more: Vec<Job> = artists
-            .into_iter()
-            .map(|(id, name)| Job {
-                slug: format!("audius-artist-{}", id_slug(&id)),
-                title: name,
+        };
+        kept.playlists = keep::names(list, before.playlists.take(), now);
+        jobs.extend(kept.playlists.iter().flat_map(|g| &g.what).map(|p| Job {
+            slug: format!("audius-playlist-{}", id_slug(&p.id)),
+            title: p.name.clone(),
+            group: PLAYLISTS_GROUP,
+            path: format!("/playlists/{}/tracks", p.id),
+            query: Vec::new(),
+        }));
+        let mut results = run(&jobs, |j| pace.insist(|| self.tracks(&j.path, &j.query)));
+        // the artists: the first ones of the week's chart, then of the underground one; both
+        // are needed: by one of them they would be others
+        let artists = match (&results[0], &results[3]) {
+            (Ok(week), Ok(underground)) => Some(artists_of(week.iter().chain(underground))),
+            _ => None,
+        };
+        kept.artists = keep::names(artists, before.artists.take(), now).or_else(|| {
+            // none known from before: those of the one that answered
+            let some = [0, 3].iter().filter_map(|i| results[*i].as_ref().ok());
+            let what = artists_of(some.flatten());
+            Some(Got { at: now, what })
+        });
+        let more: Vec<Job> = (kept.artists.iter().flat_map(|g| &g.what))
+            .map(|a| Job {
+                slug: format!("audius-artist-{}", id_slug(&a.id)),
+                title: a.name.clone(),
                 group: ARTISTS_GROUP,
-                path: format!("/users/{id}/tracks"),
+                path: format!("/users/{}/tracks", a.id),
                 query: vec![
                     ("sort", "plays".to_owned()),
                     ("limit", PER_ARTIST.to_string()),
                 ],
             })
             .collect();
-        results.extend(run(&more, |j| self.tracks(&j.path, &j.query)));
+        results.extend(run(&more, |j| {
+            pace.insist(|| self.tracks(&j.path, &j.query))
+        }));
         jobs.extend(more);
         let mut out = Vec::new();
-        let mut failed = 0;
+        let (mut failed, mut old) = (0, 0);
         for (job, res) in jobs.iter().zip(results) {
-            match res {
-                Ok(tracks) if !tracks.is_empty() => {
-                    let mut f = folder(&job.slug, &job.title, &tracks, base_url);
-                    f.group = Some(job.group.to_owned());
-                    out.push(f);
+            let got = match res {
+                Ok(tracks) if tracks.is_empty() => continue,
+                Ok(tracks) => {
+                    let mut what = folder(&job.slug, &job.title, &tracks, base_url);
+                    what.group = Some(job.group.to_owned());
+                    Got { at: now, what }
                 }
-                Ok(_) => {}
+                Err(e) if e.kind == Kind::Gone => {
+                    qlog::warn!("Audius: {}: {:#}: подборки больше нет", job.title, e.why);
+                    continue;
+                }
                 Err(e) => {
-                    qlog::warn!("Audius: {}: {e:#}", job.title);
                     failed += 1;
+                    let Some(got) = before.take(&job.slug, now, base_url) else {
+                        qlog::warn!("Audius: {}: {:#}; прошлой подборки нет", job.title, e.why);
+                        continue;
+                    };
+                    old += 1;
+                    qlog::warn!(
+                        "Audius: {}: {:#}; остаётся прошлая, ей {} ч",
+                        job.title,
+                        e.why,
+                        (now - got.at) / 3600
+                    );
+                    got
                 }
-            }
+            };
+            out.push(got.what.clone());
+            kept.put(got);
         }
         if out.is_empty() && failed > 0 {
             bail!("Audius не ответил");
         }
+        if let Err(e) = kept.write(file) {
+            qlog::warn!("Audius: подборки не сохранены: {e:#}");
+        }
         qlog::info!(
-            "скан {LIBRARY}: подборок {}, треков {} за {:.1} с",
+            "скан {LIBRARY}: подборок {} (прошлых {old}), треков {} за {:.1} с",
             out.len(),
             out.iter().map(|f| f.episodes.len()).sum::<usize>(),
             started.elapsed().as_secs_f64()
@@ -359,58 +409,56 @@ impl Audius {
                 ("query", term.to_owned()),
                 ("limit", PER_SEARCH.to_string()),
             ],
-        )?;
+        );
+        // somebody waits for it: asked once
+        let tracks = tracks.map_err(|e| e.why)?;
         Ok(folder("audius-search", "", &tracks, "").episodes)
     }
 
     /// The week's trending playlists (not albums: those are an artist's).
-    fn playlists(&self) -> Result<Vec<Playlist>> {
-        let mut res = self
-            .get("/playlists/trending")
-            .query("time", "week")
-            .query("limit", PLAYLISTS.to_string())
-            .call()
-            .context("запрос")?;
-        if res.status() != 200 {
-            bail!("ответ {}", res.status());
-        }
-        let list: Playlists = res
-            .body_mut()
-            .with_config()
-            .limit(16 << 20)
-            .read_json()
-            .context("ответ не JSON")?;
-        Ok(list
-            .data
-            .into_iter()
-            .filter(|p| valid_id(&p.id) && !p.playlist_name.trim().is_empty())
+    fn playlists(&self) -> Result<Vec<Named>, Miss> {
+        let query = [
+            ("time", "week".to_owned()),
+            ("limit", PLAYLISTS.to_string()),
+        ];
+        let list: Playlists = self.ask("/playlists/trending", &query)?;
+        Ok((list.data.into_iter())
+            .map(|p| Named {
+                id: p.id,
+                name: p.playlist_name.trim().to_owned(),
+            })
+            .filter(|p| valid_id(&p.id) && !p.name.is_empty())
             .collect())
+    }
+
+    /// What a list of the API gives, asked for once.
+    fn ask<T: DeserializeOwned>(&self, path: &str, query: &[(&str, String)]) -> Result<T, Miss> {
+        let mut req = self.get(path);
+        for (k, v) in query {
+            req = req.query(*k, v);
+        }
+        let mut res = (req.call().context("запрос")).map_err(Miss::away)?;
+        if res.status() != 200 {
+            let after = res.headers().get(header::RETRY_AFTER);
+            let after = after.and_then(|v| v.to_str().ok());
+            return Err(Miss::of(res.status().as_u16(), after));
+        }
+        (res.body_mut().with_config().limit(16 << 20).read_json())
+            .context("ответ не JSON")
+            .map_err(Miss::away)
     }
 
     /// A request to the API (`path` after `/v1`), with the application's name.
     fn get(&self, path: &str) -> ureq::RequestBuilder<ureq::typestate::WithoutBody> {
         self.agent
-            .get(format!("{API}{path}"))
+            .get(format!("{}{path}", self.api))
             .query("app_name", &self.app_name)
     }
 
     /// The tracks an API's list gives (only those anyone may play), at most
     /// [`PER_PLAYLIST`].
-    fn tracks(&self, path: &str, query: &[(&str, String)]) -> Result<Vec<Track>> {
-        let mut req = self.get(path);
-        for (k, v) in query {
-            req = req.query(*k, v);
-        }
-        let mut res = req.call().context("запрос")?;
-        if res.status() != 200 {
-            bail!("ответ {}", res.status());
-        }
-        let tracks: Tracks = res
-            .body_mut()
-            .with_config()
-            .limit(16 << 20)
-            .read_json()
-            .context("ответ не JSON")?;
+    fn tracks(&self, path: &str, query: &[(&str, String)]) -> Result<Vec<Track>, Miss> {
+        let tracks: Tracks = self.ask(path, query)?;
         Ok(tracks
             .data
             .into_iter()
@@ -826,7 +874,7 @@ fn direct_host(url: &str) -> bool {
 }
 
 /// Each job's result, [`AT_ONCE`] at a time, in the jobs' order.
-fn run<T: Send>(jobs: &[Job], f: impl Fn(&Job) -> Result<T> + Sync) -> Vec<Result<T>> {
+fn run<T: Send>(jobs: &[Job], f: impl Fn(&Job) -> Result<T, Miss> + Sync) -> Vec<Result<T, Miss>> {
     let mut out = Vec::with_capacity(jobs.len());
     for chunk in jobs.chunks(AT_ONCE) {
         std::thread::scope(|s| {
@@ -834,10 +882,27 @@ fn run<T: Send>(jobs: &[Job], f: impl Fn(&Job) -> Result<T> + Sync) -> Vec<Resul
             for h in handles {
                 out.push(
                     h.join()
-                        .unwrap_or_else(|_| Err(anyhow::anyhow!("сбой потока"))),
+                        .unwrap_or_else(|_| Err(Miss::away(anyhow::anyhow!("сбой потока")))),
                 );
             }
         });
+    }
+    out
+}
+
+/// The first [`ARTISTS`] artists of the tracks.
+fn artists_of<'a>(tracks: impl Iterator<Item = &'a Track>) -> Vec<Named> {
+    let mut out: Vec<Named> = Vec::with_capacity(ARTISTS);
+    for u in tracks.filter_map(|t| t.user.as_ref()) {
+        if out.len() == ARTISTS {
+            break;
+        }
+        if valid_id(&u.id) && !out.iter().any(|a| a.id == u.id) {
+            out.push(Named {
+                id: u.id.clone(),
+                name: u.name.trim().to_owned(),
+            });
+        }
     }
     out
 }
@@ -986,5 +1051,188 @@ mod tests {
         );
         let f = folder("audius-x", "X", &[t], "");
         assert_eq!(f.episodes[0].cover.as_deref(), Some("lib/audius/Ab1.jpg"));
+    }
+
+    /// A stand-in for Audius's API: `answer` has a request's path (with its query) and how
+    /// many times it was asked before, and gives the status, a `Retry-After` and the body.
+    type Answer = dyn Fn(&str, usize) -> (u16, Option<u32>, String) + Send + Sync;
+
+    fn api(answer: Arc<Answer>) -> (Audius, Arc<Mutex<HashMap<String, usize>>>) {
+        use std::io::{BufRead, BufReader, Write};
+        let l = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        let audius = Audius::at(&format!("http://{}", l.local_addr().unwrap()), "test").unwrap();
+        let asked = Arc::new(Mutex::new(HashMap::new()));
+        let seen = asked.clone();
+        std::thread::spawn(move || {
+            for s in l.incoming() {
+                let (mut s, answer, seen) = (s.unwrap(), answer.clone(), seen.clone());
+                std::thread::spawn(move || {
+                    let mut lines = BufReader::new(s.try_clone().unwrap()).lines();
+                    let first = lines.next().unwrap().unwrap();
+                    for l in lines {
+                        if l.unwrap().is_empty() {
+                            break;
+                        }
+                    }
+                    let path = first.split(' ').nth(1).unwrap().to_owned();
+                    let n = {
+                        let mut seen = seen.lock().unwrap();
+                        let n = seen.entry(path.clone()).or_insert(0);
+                        *n += 1;
+                        *n - 1
+                    };
+                    let (status, after, body) = answer(&path, n);
+                    let after = after.map_or(String::new(), |s| format!("retry-after: {s}\r\n"));
+                    let _ = write!(
+                        s,
+                        "HTTP/1.1 {status} X\r\n{after}content-length: {}\r\nconnection: close\r\n\r\n{body}",
+                        body.len()
+                    );
+                });
+            }
+        });
+        (audius, asked)
+    }
+
+    /// What Audius gives when all is well: two playlists, every list one track named after
+    /// it, by an artist of its own.
+    fn well(path: &str) -> (u16, Option<u32>, String) {
+        let body = if path.starts_with("/playlists/trending") {
+            r#"{"data":[{"id":"p1","playlist_name":"One"},{"id":"p2","playlist_name":"Two"}]}"#
+                .to_owned()
+        } else {
+            let id: String = path
+                .bytes()
+                .fold(1u64, |h, b| {
+                    h.wrapping_mul(1_099_511_628_211) ^ u64::from(b)
+                })
+                .to_string();
+            let id = &id[..12];
+            format!(
+                r#"{{"data":[{{"id":"{id}","title":"T","user":{{"id":"u{id}","name":"A"}}}}]}}"#
+            )
+        };
+        (200, None, body)
+    }
+
+    fn scan(a: &Audius, file: &Path, now: i64) -> Result<Vec<Folder>> {
+        let pace = Pace::of(Duration::from_secs(20), Duration::from_millis(5));
+        a.gather("https://example.org", file, now, &pace)
+    }
+
+    fn slugs(f: &[Folder]) -> Vec<&str> {
+        f.iter().map(|f| f.slug.as_str()).collect()
+    }
+
+    #[test]
+    fn a_list_that_is_silent_stays_as_it_was() {
+        let file = std::env::temp_dir().join(format!("siteapp-audius-{}.json", std::process::id()));
+        let _ = std::fs::remove_file(&file);
+        let (a, _) = api(Arc::new(|p, _| well(p)));
+        let first = scan(&a, &file, 1_000).unwrap();
+        // the charts, the genres, two playlists, the artists of two charts
+        assert_eq!(first.len(), CHARTS.len() + GENRES.len() + 2 + 2);
+
+        // too many requests for a genre and for a chart the artists are of, the playlists'
+        // list broken, one playlist gone, a genre answering the second time only
+        let (b, asked) = api(Arc::new(|p, n| match p {
+            _ if p.contains("genre=Rock") => (429, None, String::new()),
+            _ if p.starts_with("/tracks/trending/underground") => (503, None, String::new()),
+            _ if p.starts_with("/playlists/trending") => (200, None, "{".to_owned()),
+            _ if p.starts_with("/playlists/p1/") => (404, None, String::new()),
+            _ if p.contains("genre=Jazz") && n == 0 => (429, Some(0), String::new()),
+            _ if p.contains("genre=Pop") => (403, None, String::new()),
+            _ => well(p),
+        }));
+        let second = scan(&b, &file, 2_000).unwrap();
+        let mut rest = slugs(&first);
+        rest.retain(|s| *s != "audius-playlist-p1");
+        assert_eq!(slugs(&second), rest);
+        let paths = |f: &[Folder], slug: &str| -> Vec<String> {
+            let f = f.iter().find(|f| f.slug == slug).unwrap();
+            f.episodes.iter().map(|e| e.path.clone()).collect()
+        };
+        for slug in ["audius-genre-rock", "audius-underground"] {
+            assert_eq!(paths(&second, slug), paths(&first, slug));
+        }
+        let times = |what: &str| -> usize {
+            let asked = asked.lock().unwrap();
+            asked
+                .iter()
+                .filter(|(p, _)| p.contains(what))
+                .map(|(_, n)| n)
+                .sum()
+        };
+        assert_eq!(times("genre=Rock"), keep::TRIES as usize);
+        assert_eq!(times("genre=Jazz"), 2);
+        // no use in asking the same again
+        assert_eq!((times("genre=Pop"), times("/playlists/p1/")), (1, 1));
+
+        // silent for long: gone by the time of its own last answer, the others are newer
+        let third = scan(&b, &file, 1_000 + keep::KEEP).unwrap();
+        for slug in [
+            "audius-genre-rock",
+            "audius-underground",
+            "audius-playlist-p2",
+        ] {
+            assert!(!slugs(&third).contains(&slug), "{slug}");
+        }
+        assert!(slugs(&third).contains(&"audius-genre-jazz"));
+
+        // nobody answers at all: all as it was, asked by another address of the site
+        let (c, _) = api(Arc::new(|_, _| (500, None, String::new())));
+        let pace = Pace::of(Duration::from_secs(20), Duration::from_millis(1));
+        let now = 1_001 + keep::KEEP;
+        let fourth = c.gather("https://example.net", &file, now, &pace).unwrap();
+        assert_eq!(slugs(&fourth), slugs(&third));
+        let e = &fourth[0].episodes[0];
+        assert_eq!(e.url, format!("https://example.net/{}", e.path));
+        // and nothing kept: an error, the file left as it is
+        assert!(scan(&c, &file, now + 2 * keep::KEEP).is_err());
+        assert_eq!(scan(&c, &file, now).unwrap().len(), fourth.len());
+        // written by something else: nothing kept, no failure
+        std::fs::write(&file, "[]").unwrap();
+        assert_eq!(scan(&a, &file, now).unwrap().len(), first.len());
+        std::fs::remove_file(&file).unwrap();
+    }
+
+    #[test]
+    fn a_wait_asked_for_is_everyones() {
+        assert_eq!(Miss::of(404, None).kind, Kind::Gone);
+        assert_eq!(Miss::of(400, None).kind, Kind::Refused);
+        assert_eq!(Miss::of(502, Some("5")).kind, Kind::Away);
+        assert_eq!(
+            Miss::of(429, Some("Wed, 21 Oct 2026")).kind,
+            Kind::Hold(None)
+        );
+        let hour = Some(Duration::from_secs(3600));
+        assert_eq!(Miss::of(429, Some("3600")).kind, Kind::Hold(hour));
+        assert_eq!(Miss::of(503, Some("3600")).kind, Kind::Hold(hour));
+        // more than a clock can hold: no panic
+        let pace = Pace::of(Duration::from_secs(5), Duration::from_millis(1));
+        let asked = std::cell::Cell::new(0);
+        let ask = || {
+            asked.set(asked.get() + 1);
+            Err::<(), _>(Miss::of(429, Some(&u64::MAX.to_string())))
+        };
+        let started = Instant::now();
+        // told to wait longer than there is: not asked again, nor anything else, at once
+        assert!(pace.insist(ask).is_err());
+        assert!(pace.insist(ask).is_err());
+        assert_eq!(asked.get(), 1);
+        assert!(started.elapsed() < Duration::from_secs(1));
+        // told to wait a second: waited
+        let pace = Pace::of(Duration::from_secs(5), Duration::from_millis(1));
+        let n = std::cell::Cell::new(0);
+        let done = pace.insist(|| {
+            n.set(n.get() + 1);
+            if n.get() == 1 {
+                Err(Miss::of(429, Some("1")))
+            } else {
+                Ok(())
+            }
+        });
+        assert!(done.is_ok());
+        assert!(started.elapsed() >= Duration::from_secs(1));
     }
 }

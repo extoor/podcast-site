@@ -3,14 +3,18 @@
 //! tags), read from the library when asked for and kept by the app. The API names one for
 //! every track that may have it: whether it has is known only once read (404).
 //!
+//! `GET /auth/cover/<id>` is the same for the site's own pages, by the visitor's session.
+//!
 //! To whoever may have the track. Not a file of the library: no limits, no log.
 
 use crate::api::{error, snapshot};
+use crate::device::Viewer;
 use crate::private::{library_root, may_have};
 use crate::routes::App;
 use axum::extract::{Path, State as Shared};
 use axum::http::{HeaderMap, HeaderValue, Method, StatusCode, Uri, header};
 use axum::response::{IntoResponse, Response};
+
 use podscan::catalog::{Episode, Folder};
 use podscan::picture::{self, Picture};
 use std::sync::Arc;
@@ -108,6 +112,23 @@ pub async fn get(
         Ok(v) => v,
         Err(r) => return r,
     };
+    picture_of(app, id, viewer).await
+}
+
+/// `GET /auth/cover/<id>`: the same for a page of the site, by its visitor's session (what
+/// another player plays on a quasar-sink is told by its number alone).
+pub async fn page(
+    Shared(app): Shared<Arc<App>>,
+    Path(id): Path<String>,
+    headers: HeaderMap,
+) -> Response {
+    match crate::private::viewer(&app, &headers).await {
+        Ok(v) => picture_of(app, id, v).await,
+        Err(s) => error(s, "unavailable"),
+    }
+}
+
+async fn picture_of(app: Arc<App>, id: String, viewer: Option<Viewer>) -> Response {
     let none = || error(StatusCode::NOT_FOUND, "not_found");
     let rel = match snapshot(&app) {
         Ok(s) => s.cover(&id).map(str::to_owned),

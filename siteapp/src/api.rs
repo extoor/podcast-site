@@ -258,9 +258,9 @@ impl Snapshot {
             covers.extend(covers_of(f));
             for e in &f.episodes {
                 if let Some(of) = crate::covers::stands_for(f, e) {
-                    let id = track_id(of);
-                    // an address a phone has kept from before the lasting ids is good too
-                    for id in [path_id(&of.path), id] {
+                    // by any of its tracks; an address a phone has kept from before the
+                    // lasting ids is good too
+                    for id in [path_id(&e.path), track_id(e)] {
                         self.covers.entry(id).or_insert_with(|| of.path.clone());
                     }
                 }

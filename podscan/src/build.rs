@@ -518,7 +518,7 @@ pub fn summary(catalog: &Catalog) -> String {
 
 /// Writes to a temporary file next to `path` and renames it, so readers (servers)
 /// never see a half-written file.
-fn write_atomic(path: &Path, data: &[u8]) -> Result<()> {
+pub fn write_atomic(path: &Path, data: &[u8]) -> Result<()> {
     let mut tmp = path.as_os_str().to_owned();
     tmp.push(".tmp");
     let tmp = PathBuf::from(tmp);

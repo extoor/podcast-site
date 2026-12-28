@@ -5,6 +5,16 @@ MAJOR for incompatible changes to options, the API or the CSS variables, MINOR f
 features, PATCH for fixes. The version lives in one place, `VERSION` in `textplayer.js`;
 CI checks that every change to the file bumps it and that this file has an entry for it.
 
+## 0.65.0
+
+- What another player plays on a quasar-sink the page knows (a guest's phone, another tab) stands in the player as if it were
+  played here: the same bar and window, its cover, its star, the same keys and buttons; the orders go to the device and nothing is
+  taken over (quasar-sink 0.22.0, its extension 0.8.0). Of that and the page's own track, the one started last is shown; what
+  plays here goes before. `[×]` stops it there. The analyzer stands still: its sound is not here.
+- What plays here on a quasar-sink is seen by its other players, and does what they ask. Stopped by one of them, it says so;
+  another's music in its place just shows.
+- The option `art`: the picture of such a track, by its number.
+
 ## 0.64.0
 
 - `offer`: the player folded into the bar, paused on a track to go on with where it was left; nothing of it is fetched and no

@@ -109,7 +109,7 @@ signature of `/sig/` links out.
 | `GET /api/v1/sections/<id>` | optional | `{"id", "label", "banner", "kinds", "search", "folders": [{"id", "slug", "title", "group", "tracks", "duration", "cover", "added"}], "podcasts": [{"slug", "title", "tracks", "duration", "cover", "added"}]}` |
 | `GET /api/v1/sections/<id>/folders/<slug>` | optional | `{"total", "tracks": [...], "next"}` — 500 tracks a page; `next` — the next page's path, or `null` |
 | `GET /api/v1/sections/<id>/podcasts/<slug>` | optional | the same for a podcast's episodes |
-| `GET /api/v1/covers/<id>` | optional | a cover, as `cover` names it: JPEG, PNG or WebP as it is in the library (up to 16 MB: keep it scaled down); 404 — it has none |
+| `GET /api/v1/covers/<id>` | optional | a cover, as `cover` names it, or by the id of any track of the album: JPEG, PNG or WebP as it is in the library (up to 16 MB: keep it scaled down); 404 — it has none |
 | `GET /api/v1/favourites` | yes | `{"tracks": [...], "folders": [...]}` — the user's favourites, the last marked first: a track and a folder as above, each with `marked` (when), a folder with its `section`; a file that left the libraries — `{"id", "title", "artist", "gone": true, "marked"}`. What the user does not see now is left out |
 | `GET /api/v1/favourites/ids` | yes | the same by `id` alone: for the stars of a list |
 | `POST /api/v1/favourites` | yes | `{"kind": "track"` or `"folder", "id", "on"}` marks or takes the mark off; the answer — `{"on"}`. 404 — not there or not theirs, 409 `too_many` — 5000 of a kind already. Only a lasting id (a UUID) can be marked |

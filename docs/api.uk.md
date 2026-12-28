@@ -111,7 +111,7 @@ ZeroSSL ECC і запасними — корені Sectigo та USERTrust ECC. �
 | `GET /api/v1/sections/<id>` | за бажанням | `{"id", "label", "banner", "kinds", "search", "folders": [{"id", "slug", "title", "group", "tracks", "duration", "cover", "added"}], "podcasts": [{"slug", "title", "tracks", "duration", "cover", "added"}]}` |
 | `GET /api/v1/sections/<id>/folders/<slug>` | за бажанням | `{"total", "tracks": [...], "next"}` — по 500 треків на сторінці; `next` — шлях наступної сторінки або `null` |
 | `GET /api/v1/sections/<id>/podcasts/<slug>` | за бажанням | те саме для випусків подкасту |
-| `GET /api/v1/covers/<id>` | необов'язково | обкладинка за адресою з `cover`: JPEG, PNG або WebP, як вона є в медіатеці (до 16 МБ: зберігайте зменшеною); 404 — її немає |
+| `GET /api/v1/covers/<id>` | необов'язково | обкладинка за адресою з `cover` або за id будь-якого треку альбому: JPEG, PNG або WebP, як вона є в медіатеці (до 16 МБ: зберігайте зменшеною); 404 — її немає |
 | `GET /api/v1/favourites` | так | `{"tracks": [...], "folders": [...]}` — обране користувача, останнє додане перше: трек і тека як вище, у кожного `marked` (коли), у теки ще `section`; файл, що зник із медіатек, — `{"id", "title", "artist", "gone": true, "marked"}`. Чого користувач зараз не бачить, того немає |
 | `GET /api/v1/favourites/ids` | так | те саме, лише `id`: для зірочок у списку |
 | `POST /api/v1/favourites` | так | `{"kind": "track"` або `"folder", "id", "on"}` додає або прибирає; відповідь — `{"on"}`. 404 — немає або не його, 409 `too_many` — уже 5000 такого виду. Додати можна лише за постійним номером (UUID) |

@@ -1,5 +1,30 @@
 # Changelog
 
+## 0.14.2 — 2026-12-28
+
+- A list of Audius that does not answer at a scan (`429`, a fault, a timeout) is asked again, up to four times, as late as
+  Audius asks (`Retry-After`, all requests wait then), three minutes a scan at most. Still silent, it stays on the site as it was
+  the last time it answered, for a week at most (`build/audius.json`, a restart keeps it too); until now its folders went till the
+  next scan and their files were marked as gone. The same with the playlists' list and the charts the artists are taken from. A
+  list Audius no longer has (`404`) goes at once.
+- Four requests to Audius at a time at a scan instead of eight.
+
+## 0.14.1 — 2026-12-27
+
+- The scan by the schedule is counted from the last full scan. Until now every change of the sections in the admin pages
+  started the hours anew, so a site changed more often than that never scanned, and new files did not come up. The retries (a
+  scan that failed, the radio without its stations) were put off the same way.
+
+## 0.14.0 — 2026-12-27
+
+- `GET /auth/cover/<id>`: a track's cover for the site's own pages, by the visitor's session — what another player plays on a
+  quasar-sink is told by its number, and the player shows its picture. As the API's: to whoever may have the track.
+- A cover is found by the number of any track of the album, not only of the one the picture is named after (the API too).
+
+## 0.13.2 — 2026-12-27
+
+- Libraries updated: tokio 1.54.2, rustls 0.23.49, aws-lc-rs 1.20.0 (aws-lc 5.16), getrandom 0.4.4. Nothing else changes.
+
 ## 0.13.1 — 2026-12-27
 
 - Libraries updated: rusqlite 0.44 (reads the former SQLite file once), sha2 0.11, base64 0.23, getrandom 0.4, id3 1.17.6. One

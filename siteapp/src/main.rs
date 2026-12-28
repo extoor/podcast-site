@@ -31,6 +31,7 @@ use std::sync::Arc;
 use std::time::Duration;
 use tokio::net::TcpListener;
 use tokio::sync::Notify;
+use tokio::time::Instant;
 
 const APP_HELP: &str = "\
   --listen <АДРЕС>      адрес страниц сайта (по умолчанию 127.0.0.1:8082)
@@ -519,17 +520,44 @@ fn library_of(folders: &[Folder]) -> Vec<(String, String, [usize; KINDS.len()])>
         .collect()
 }
 
-/// Builds the site now, then again every `every` and whenever asked: a scan of the
-/// libraries on start, on schedule, on SIGHUP and from the admin pages (`rebuild`); a new
-/// split into sections when they change (`resplit`), from the folders of the last scan,
-/// without reading a file. With `--scan`, the first round puts up the last scan's catalog
-/// first (if there is one), so the pages are up in a moment rather than after the scan.
 /// After a full scan that failed: the next one.
 const RETRY: Duration = Duration::from_secs(600);
 /// After a full scan without the radio's stations (see `live`): the next one (a scan
 /// with nothing new to read takes seconds).
 const LIVE_RETRY: Duration = Duration::from_secs(120);
 
+/// How a full scan ended, for when the next one is due.
+#[derive(Clone, Copy, Debug, PartialEq)]
+enum Ended {
+    Well,
+    /// Failed: the site keeps its last build meanwhile.
+    Failed,
+    /// Without the radio's stations.
+    NoStations,
+}
+
+/// The next scan by the clock and why; `None`: only when asked (`--rescan 0`, all well).
+/// Counted from the last full scan alone: a build without one (a section changed) must not
+/// put it off, or a site whose sections are changed often would never scan.
+fn next_scan(
+    now: Instant,
+    every: Option<Duration>,
+    ended: Ended,
+) -> Option<(Instant, &'static str)> {
+    let soon = |retry: Duration| Some(every.map_or(retry, |d| d.min(retry)));
+    let (pause, why) = match ended {
+        Ended::Well => (every, "по расписанию"),
+        Ended::Failed => (soon(RETRY), "повтор после ошибки скана"),
+        Ended::NoStations => (soon(LIVE_RETRY), "повтор: станции радио"),
+    };
+    Some((now + pause?, why))
+}
+
+/// Builds the site now, then again every `every` and whenever asked: a scan of the
+/// libraries on start, on schedule, on SIGHUP and from the admin pages (`rebuild`); a new
+/// split into sections when they change (`resplit`), from the folders of the last scan,
+/// without reading a file. With `--scan`, the first round puts up the last scan's catalog
+/// first (if there is one), so the pages are up in a moment rather than after the scan.
 async fn builder(
     settings: Arc<Settings>,
     app: Arc<AppState>,
@@ -557,6 +585,7 @@ async fn builder(
     let mut renumbered = false;
     let mut scan = true;
     let mut why = "запуск";
+    let mut next = None;
     loop {
         let (s, a, known) = (settings.clone(), app.clone(), folders.clone());
         let full = scan || known.is_none();
@@ -604,9 +633,9 @@ async fn builder(
                 Some(f) if !full => f,
                 _ => {
                     let mut f = build::scan_folders(&o)?;
-                    // Audius: its charts as of now (it failing leaves them out, the rest goes on)
+                    // Audius: its charts as of now, those that do not answer as they were
                     if let Some(au) = &a.audius {
-                        match au.folders(&o.base_url) {
+                        match au.folders(&o.base_url, &s.build) {
                             Ok(more) => f.extend(more),
                             Err(e) => qlog::error!("Audius: {e:#}"),
                         }
@@ -668,9 +697,7 @@ async fn builder(
                 _ => {}
             }
         }
-        // a full scan that failed (a library's volume gone, most often) is tried again
-        // soon, not at the next --rescan: the site keeps its last build meanwhile
-        let failed = full && !matches!(result, Ok(Ok(_)));
+        let failed = !matches!(result, Ok(Ok(_)));
         match result {
             Ok(Ok((scanned, n))) => {
                 if scanned.is_some() {
@@ -688,27 +715,32 @@ async fn builder(
             Err(e) => qlog::error!("ошибка сборки: {e}"),
         }
         let resplit = app.resplit.clone();
-        // the radio had no stations (radiod just started, or did not answer): soon again
-        let live_missing = full
-            && app
+        if full {
+            // the radio had no stations: radiod just started, or did not answer
+            let no_stations = app
                 .live_missing
                 .swap(false, std::sync::atomic::Ordering::Relaxed);
-        let every = if failed {
-            Some(every.map_or(RETRY, |d| d.min(RETRY)))
-        } else if live_missing {
-            Some(every.map_or(LIVE_RETRY, |d| d.min(LIVE_RETRY)))
-        } else {
-            every
-        };
+            let ended = if failed {
+                Ended::Failed
+            } else if no_stations {
+                Ended::NoStations
+            } else {
+                Ended::Well
+            };
+            next = next_scan(Instant::now(), every, ended);
+        }
         let again = async {
-            match every {
-                Some(d) => tokio::time::sleep(d).await,
+            match next {
+                Some((at, why)) => {
+                    tokio::time::sleep_until(at).await;
+                    why
+                }
                 None => std::future::pending().await,
             }
         };
         renumbered = false;
         (scan, why) = tokio::select! {
-            _ = again => (true, if failed { "повтор после ошибки скана" } else if live_missing { "повтор: станции радио" } else { "по расписанию" }),
+            why = again => (true, why),
             _ = rebuild.notified() => (true, "по запросу: админка или SIGHUP"),
             _ = resplit.notified() => (false, "разделы изменены"),
             f = ids_again(&app, folders.clone()) => {
@@ -862,4 +894,26 @@ async fn stop() {
     }
     #[cfg(not(unix))]
     let _ = tokio::signal::ctrl_c().await;
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    const HOURS: Duration = Duration::from_secs(6 * 3600);
+
+    #[test]
+    fn the_next_scan_is_counted_from_the_last_one() {
+        let now = Instant::now();
+        let after = |every, ended| next_scan(now, every, ended).map(|(at, _)| at - now);
+        assert_eq!(after(Some(HOURS), Ended::Well), Some(HOURS));
+        assert_eq!(after(Some(HOURS), Ended::Failed), Some(RETRY));
+        assert_eq!(after(Some(HOURS), Ended::NoStations), Some(LIVE_RETRY));
+        // more often than the retries: as often as asked
+        let minute = Duration::from_secs(60);
+        assert_eq!(after(Some(minute), Ended::Failed), Some(minute));
+        // no schedule: only what went wrong is tried again
+        assert_eq!(after(None, Ended::Well), None);
+        assert_eq!(after(None, Ended::Failed), Some(RETRY));
+    }
 }
