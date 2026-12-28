@@ -56,7 +56,8 @@ environment turns the colours off.
 ```text
 2026-12-07 21:15:03 UTC  ·  скан media: /media
 2026-12-07 21:15:04 UTC  !  media/KissFM: пропущено не-аудио: 1
-2026-12-07 21:15:19 UTC  ✗  Audius: тренды: таймаут
+2026-12-07 21:15:19 UTC  !  Audius: Rock: ответ 429; остаётся прошлая, ей 6 ч
+2026-12-07 21:15:20 UTC  ✗  радио: radiod /stations: ответ 503
 ```
 
 The log ends with `Готово … страниц HTML …`. The version of the built site is at the bottom of

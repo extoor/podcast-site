@@ -633,9 +633,9 @@ async fn builder(
                 Some(f) if !full => f,
                 _ => {
                     let mut f = build::scan_folders(&o)?;
-                    // Audius: its charts as of now (it failing leaves them out, the rest goes on)
+                    // Audius: its charts as of now, those that do not answer as they were
                     if let Some(au) = &a.audius {
-                        match au.folders(&o.base_url) {
+                        match au.folders(&o.base_url, &s.build) {
                             Ok(more) => f.extend(more),
                             Err(e) => qlog::error!("Audius: {e:#}"),
                         }

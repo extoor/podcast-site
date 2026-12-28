@@ -1,5 +1,14 @@
 # Changelog
 
+## 0.14.2 — 2026-12-28
+
+- A list of Audius that does not answer at a scan (`429`, a fault, a timeout) is asked again, up to four times, as late as
+  Audius asks (`Retry-After`, all requests wait then), three minutes a scan at most. Still silent, it stays on the site as it was
+  the last time it answered, for a week at most (`build/audius.json`, a restart keeps it too); until now its folders went till the
+  next scan and their files were marked as gone. The same with the playlists' list and the charts the artists are taken from. A
+  list Audius no longer has (`404`) goes at once.
+- Four requests to Audius at a time at a scan instead of eight.
+
 ## 0.14.1 — 2026-12-27
 
 - The scan by the schedule is counted from the last full scan. Until now every change of the sections in the admin pages

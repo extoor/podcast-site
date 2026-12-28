@@ -73,7 +73,8 @@ The Helm chart `deploy/helm/podcast-site` deploys everything:
   `app.audius.appName` (the name its API is told; needs `app.enabled`): its charts
   (trending of the week, the month, all time, underground), a chart for each of a few
   genres, the week's trending playlists and the charts' first artists become folders at
-  every scan, each group under its heading; the section's page has a search of Audius's
+  every scan, each group under its heading; a list that does not answer is asked again and,
+  still silent, stays as it was the last time (a week at most); the section's page has a search of Audius's
   tracks (`/audius/search/<words>/`, made when asked for). The application checks every
   request for a track (`/lib/audius/<id>.mp3`) as for any library (the section, the
   limits, the log) and redirects the browser to Audius's storage: the visitors fetch the
